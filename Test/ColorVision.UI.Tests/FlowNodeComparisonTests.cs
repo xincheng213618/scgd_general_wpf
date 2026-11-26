@@ -133,6 +133,31 @@ public sealed class FlowNodeComparisonTests : IDisposable
     }
 
     [Fact]
+    public void LegacyRunLookupRequiresOneExactSerialWithoutABatch()
+    {
+        string path = Path.Combine(_directory, "legacy-serial.db");
+        int legacyId;
+        using (var db = CreateDatabase(path))
+        {
+            legacyId = AddRun(db, null, "Exact ", "legacy-flow").Id;
+            AddRun(db, 100, "Exact ", "modern-flow");
+            AddRun(db, null, "Repeated", "ambiguous-first");
+            AddRun(db, null, "Repeated", "ambiguous-second");
+        }
+        byte[] before = File.ReadAllBytes(path);
+        var source = new FlowAnalysisDataSource(path);
+
+        Assert.Equal(legacyId, Assert.Single(Lookup("Exact ")).Id);
+        Assert.Empty(Lookup("Exact"));
+        Assert.Empty(Lookup("exact "));
+        Assert.Empty(Lookup("Repeated"));
+        Assert.Equal(before, File.ReadAllBytes(path));
+
+        List<FlowRunRecord> Lookup(string serial) => source.GetSameFlowRuns(
+            new FlowExecutionAnalysisSession(100, serial, null, null, [], [], [], _time, 0, source));
+    }
+
+    [Fact]
     public void MissingFlowTableOrNodeIdentityDoesNotGuessOtherBatches()
     {
         string path = Path.Combine(_directory, "old.db");

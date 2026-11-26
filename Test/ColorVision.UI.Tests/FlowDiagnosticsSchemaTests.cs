@@ -106,6 +106,12 @@ public class FlowDiagnosticsSchemaTests
                 SELECT name FROM sqlite_master
                 WHERE type = 'index' AND tbl_name = 'FlowRunRecord' AND name = 'idx_flow_run_normalized_key_id'
                 """));
+            string legacySerialIndex = db.Ado.GetString("""
+                SELECT sql FROM sqlite_master
+                WHERE type = 'index' AND tbl_name = 'FlowRunRecord' AND name = 'idx_flow_run_legacy_serial'
+                """);
+            Assert.Contains("(serial_number COLLATE BINARY)", legacySerialIndex, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("WHERE batch_id IS NULL AND serial_number IS NOT NULL", legacySerialIndex, StringComparison.OrdinalIgnoreCase);
             string attemptIndex = db.Ado.GetString("""
                 SELECT sql FROM sqlite_master
                 WHERE type = 'index' AND tbl_name = 'FlowNodeAttempt' AND name = 'idx_flow_node_attempt_run_node_number'

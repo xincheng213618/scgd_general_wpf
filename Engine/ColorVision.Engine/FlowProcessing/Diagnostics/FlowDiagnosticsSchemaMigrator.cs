@@ -54,6 +54,12 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                     CREATE INDEX IF NOT EXISTS idx_flow_run_normalized_key_id
                     ON FlowRunRecord ({FlowRunIdentitySql.TrimmedKey("flow_key")} COLLATE BINARY, id DESC);
                     """);
+                // Only records without a batch use the exact-serial fallback.
+                db.Ado.ExecuteCommand("""
+                    CREATE INDEX IF NOT EXISTS idx_flow_run_legacy_serial
+                    ON FlowRunRecord (serial_number COLLATE BINARY)
+                    WHERE batch_id IS NULL AND serial_number IS NOT NULL;
+                    """);
                 db.Ado.ExecuteCommand("""
                     CREATE INDEX IF NOT EXISTS idx_flow_node_record_completed_end
                     ON FlowNodeRecord (node_id, end_time DESC)
