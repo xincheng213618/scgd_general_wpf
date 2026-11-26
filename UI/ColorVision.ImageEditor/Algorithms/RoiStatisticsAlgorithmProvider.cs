@@ -4,6 +4,7 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading;
@@ -112,9 +113,17 @@ namespace ColorVision.ImageEditor.Algorithms
             ChannelAccumulator[] channels = Enumerable.Range(0, channelCount)
                 .Select(index => new ChannelAccumulator(index, ChannelName(image.Format, index), image.Format, floatingCapacity))
                 .ToArray();
-            long includedPixels = boundsCovered
-                ? Scan<FullBounds>(image, roi, originX, originY, channels, cancellationToken, context.Progress)
-                : Scan<ShapeBoundary>(image, roi, originX, originY, channels, cancellationToken, context.Progress);
+            long includedPixels;
+            if (boundsCovered)
+            {
+                includedPixels = image.Format.BitsPerChannel() switch
+                {
+                    8 => ScanIntegerRectangle<byte>(image, roi, originX, originY, channels, cancellationToken, context.Progress),
+                    16 when BitConverter.IsLittleEndian => ScanIntegerRectangle<ushort>(image, roi, originX, originY, channels, cancellationToken, context.Progress),
+                    _ => Scan<FullBounds>(image, roi, originX, originY, channels, cancellationToken, context.Progress),
+                };
+            }
+            else includedPixels = Scan<ShapeBoundary>(image, roi, originX, originY, channels, cancellationToken, context.Progress);
             if (includedPixels == 0)
                 return ValueTask.FromResult(Failure(context, "roi_empty_after_clip", "The ROI does not contain any image pixel centers after clipping.", "roi"));
 
@@ -203,6 +212,38 @@ namespace ColorVision.ImageEditor.Algorithms
                 return true;
             }
             return requiredBytes > MaximumExactFloatingValueBytes;
+        }
+
+        private static long ScanIntegerRectangle<T>(
+            AlgorithmImageBuffer image,
+            AlgorithmPixelRoi roi,
+            int originX,
+            int originY,
+            ChannelAccumulator[] channels,
+            CancellationToken cancellationToken,
+            IProgress<AlgorithmProgress>? progress)
+            where T : unmanaged, IBinaryInteger<T>
+        {
+            ReadOnlySpan<byte> data = image.Data.Span;
+            int pixelBytes = image.Format.BytesPerPixel();
+            int width = roi.MaximumXExclusive - roi.MinimumX;
+            int height = roi.MaximumYExclusive - roi.MinimumY;
+            int firstColumnBytes = (roi.MinimumX - originX) * pixelBytes;
+            int rowBytes = width * pixelBytes;
+            for (int row = 0; row < height; row++)
+            {
+                if ((row & 31) == 0)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    progress?.Report(new AlgorithmProgress(0.05 + 0.42 * row / height, "roi.scan"));
+                }
+                int offset = (roi.MinimumY + row - originY) * image.Stride + firstColumnBytes;
+                ReadOnlySpan<T> samples = MemoryMarshal.Cast<byte, T>(data.Slice(offset, rowBytes));
+                foreach (ChannelAccumulator channel in channels)
+                    channel.AddIntegerRow(samples, channels.Length);
+            }
+            foreach (ChannelAccumulator channel in channels) channel.UpdateIntegerSaturationCounts();
+            return (long)width * height;
         }
 
         private static long Scan<TMembership>(
@@ -672,6 +713,41 @@ namespace ColorVision.ImageEditor.Algorithms
             public double Maximum { get; private set; } = double.NegativeInfinity;
             public double Mean { get; private set; }
             public double StandardDeviation => ValidCount == 0 ? double.NaN : Math.Sqrt(_m2 / ValidCount);
+
+            public void AddIntegerRow<T>(ReadOnlySpan<T> samples, int channelCount)
+                where T : unmanaged, IBinaryInteger<T>
+            {
+                long[] counts = _integerCounts!;
+                long count = ValidCount;
+                int minimum = count == 0 ? counts.Length - 1 : (int)Minimum;
+                int maximum = count == 0 ? 0 : (int)Maximum;
+                double mean = Mean;
+                double m2 = _m2;
+                // Keep Welford's update order for each channel, even when channels share one row.
+                for (int index = Index; index < samples.Length; index += channelCount)
+                {
+                    int value = int.CreateTruncating(samples[index]);
+                    counts[value]++;
+                    minimum = Math.Min(minimum, value);
+                    maximum = Math.Max(maximum, value);
+                    count++;
+                    double delta = value - mean;
+                    mean += delta / count;
+                    m2 += delta * (value - mean);
+                }
+                ValidCount = count;
+                Minimum = minimum;
+                Maximum = maximum;
+                Mean = mean;
+                _m2 = m2;
+            }
+
+            public void UpdateIntegerSaturationCounts()
+            {
+                long[] counts = _integerCounts!;
+                LowSaturatedCount = counts[0];
+                HighSaturatedCount = counts[^1];
+            }
 
             public void Add(double value)
             {

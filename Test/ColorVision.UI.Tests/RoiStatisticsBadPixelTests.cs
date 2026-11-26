@@ -34,8 +34,41 @@ public sealed class RoiStatisticsBadPixelTests
             .Where(measurement => measurement.Name == "channel.percentile").Select(measurement => measurement.Value));
     }
 
+    [Fact]
+    public async Task IntegerRectangleMatchesTheSamePixelsInAPolygonWithPaddedRows()
+    {
+        const int width = 15, height = 13, stride = width * 6 + 3;
+        byte[] data = new byte[stride * height];
+        for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+        {
+            int offset = y * stride + x * 6;
+            BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(offset), (ushort)(x == 4 && y == 3 ? ushort.MaxValue : 83 * x + 167 * y));
+            BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(offset + 2), (ushort)(x == 5 && y == 4 ? 0 : 331 * x + 13 * y));
+            BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(offset + 4), 30000);
+        }
+        using AlgorithmImageBuffer image = new(width, height, stride, AlgorithmImageFormat.Bgr48, data);
+        using AlgorithmResult rectangle = await Run(new RectangleAlgorithmRoi(1, 1, 11, 9));
+        using AlgorithmResult polygon = await Run(new PolygonAlgorithmRoi([new(.5, .5), new(11.5, .5), new(11.5, 9.5), new(.5, 9.5)]));
+
+        Assert.Equal(AlgorithmResultStatus.Succeeded, rectangle.Status);
+        Assert.Equal(rectangle.Status, polygon.Status);
+        Assert.Equal(rectangle.Artifacts.Where(IsNumeric).Select(Serialize), polygon.Artifacts.Where(IsNumeric).Select(Serialize));
+
+        ValueTask<AlgorithmResult> Run(AlgorithmRoi roi) => ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
+        {
+            Invocation = AlgorithmInvocation.Create(StandardAlgorithmIds.RoiStatistics, new RoiStatisticsParameters(), roi),
+            Inputs = [new AlgorithmInput { Name = "source", Image = image }],
+            RequiredCapabilities = AlgorithmHostCapabilities.Headless | AlgorithmHostCapabilities.Local | AlgorithmHostCapabilities.Roi,
+        });
+
+        static bool IsNumeric(AlgorithmArtifact artifact) => artifact is AlgorithmMeasurementArtifact or AlgorithmTableArtifact;
+        static string Serialize(AlgorithmArtifact artifact) => JsonSerializer.Serialize(artifact, artifact.GetType(), AlgorithmJson.Options);
+    }
+
     [Theory]
     [InlineData("rectangle")]
+    [InlineData("integer rectangle")]
     [InlineData("physical circle")]
     [InlineData("clipped polygon")]
     public async Task DisplayRegionKeepsStatisticsAndBadPixelCoordinatesInTheFullImage(string shape)
@@ -55,6 +88,7 @@ public sealed class RoiStatisticsBadPixelTests
         AlgorithmRoi roi = shape switch
         {
             "rectangle" => new RectangleAlgorithmRoi(3.25, 2.25, 6, 5),
+            "integer rectangle" => new RectangleAlgorithmRoi(4, 3, 6, 5),
             "physical circle" => new CircleAlgorithmRoi(new(6 * 25.4 / dpiX, 4 * 25.4 / dpiY), 0.48)
                 { CoordinateSpace = AlgorithmCoordinateSpace.Physical },
             _ => new PolygonAlgorithmRoi([new(4, -1), new(10, 3), new(9, 7), new(4, 7)]),
