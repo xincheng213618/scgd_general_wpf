@@ -955,7 +955,8 @@ namespace ProjectARVRPro
             InitializeSchema();
             using SqlSugarClient db = CreateClient();
             bool restrictHistory = query.ToExclusive - query.From <= TimeSpan.FromDays(1) && HasRecordsOutsideRange(db, query);
-            var candidates = ReadCombinedRecords(db, CombinedCandidateRecordsSql, restrictHistory, includeRecordDetails: false,
+            bool fullHistory = query.From == DateTime.MinValue && query.ToExclusive == DateTime.MaxValue;
+            var candidates = ReadCombinedRecords(db, CombinedCandidateRecordsSql, restrictHistory, includeRecordDetails: false, fullHistory,
                 new SugarParameter("@From", query.From), new SugarParameter("@ToExclusive", query.ToExclusive));
             List<ResultStatisticsCombinedRecordRow> pairs = MatchCombinedRecords(candidates, query);
             List<ResultStatisticsSample> samples = pairs.Select(item => new ResultStatisticsSample
@@ -994,7 +995,7 @@ namespace ProjectARVRPro
             // A short range already uses the bounded serial number lookup.
             if (query.ToExclusive - query.From <= TimeSpan.FromDays(1))
             {
-                var records = ReadCombinedRecords(db, CombinedCandidateRecordsSql, HasRecordsOutsideRange(db, query), includeRecordDetails: true,
+                var records = ReadCombinedRecords(db, CombinedCandidateRecordsSql, HasRecordsOutsideRange(db, query), includeRecordDetails: true, fullHistory: false,
                     new SugarParameter("@From", query.From), new SugarParameter("@ToExclusive", query.ToExclusive));
                 var matches = MatchCombinedRecords(records, query);
                 return new ResultStatisticsCombinedPage { TotalCount = matches.Count, Rows = SliceCombinedPage(matches, skip, query.PageSize) };
@@ -1027,7 +1028,7 @@ namespace ProjectARVRPro
                         )
                         """;
                     string pageIds = JsonSerializer.Serialize(page.SelectMany(item => new[] { item.Left.Id, item.Right.Id }));
-                    var details = ReadCombinedRecords(db, pageCandidatesSql, restrictHistory: true, includeRecordDetails: true,
+                    var details = ReadCombinedRecords(db, pageCandidatesSql, restrictHistory: true, includeRecordDetails: true, fullHistory: false,
                         new SugarParameter("@PageIds", pageIds)).ToDictionary(item => item.Id);
                     for (int i = 0; i < page.Count; i++)
                     {
@@ -1133,7 +1134,7 @@ namespace ProjectARVRPro
             """;
 
         private List<ResultStatisticsRecordRow> ReadCombinedRecords(SqlSugarClient db, string candidateRecordsSql,
-            bool restrictHistory, bool includeRecordDetails, params SugarParameter[] parameters)
+            bool restrictHistory, bool includeRecordDetails, bool fullHistory, params SugarParameter[] parameters)
         {
             // Keep a superset of possible sides. The matcher still validates the full suffix and global adjacency.
             const string candidateHistoryFilter = """
@@ -1168,6 +1169,14 @@ namespace ProjectARVRPro
             // The prepared local index can seek just the preceding execution for each dashboard candidate.
             // Materialize the boundaries once because both the flow count and runtime use them.
             bool seekHistory = restrictHistory && !includeRecordDetails && _readOnlyDatabase == null;
+            bool scanLocalDashboardHistory = fullHistory && _readOnlyDatabase == null;
+            string historyFilter = restrictHistory ? candidateHistoryFilter : string.Empty;
+            if (scanLocalDashboardHistory)
+            {
+                // Rows without a side marker cannot supply a pair or share a trimmed SN with a side.
+                // The global predecessor lookup still sees every row.
+                historyFilter = """WHERE instr(upper("SN"), '_L_') > 0 OR instr(upper("SN"), '_R_') > 0""";
+            }
             string flowBoundaries = seekHistory ? $$"""
                     SELECT O."Id", O."SN", O."ResultId", O."CreateTime", O."UpdateTime", O."TotalResult", O."IsFinalized",
                            {{PreviousResultIdBySerialSql}} AS "PreviousResultId"
@@ -1178,10 +1187,22 @@ namespace ProjectARVRPro
                            {{historyDetails}} "IsFinalized",
                            COALESCE(LAG("ResultId") OVER SerialNumberHistory, 0) AS "PreviousResultId" {{executionIndex}}
                     FROM "ObjectiveTestResultRecord"
-                    {{(restrictHistory ? candidateHistoryFilter : string.Empty)}}
+                    {{historyFilter}}
                     WINDOW SerialNumberHistory AS (PARTITION BY TRIM("SN") ORDER BY "Id" ROWS UNBOUNDED PRECEDING)
                 """;
-            const string candidateFilter = """WHERE R."Id" IN (SELECT "Id" FROM CandidateRecords)""";
+            string candidateFilter = seekHistory ? string.Empty : """WHERE R."Id" IN (SELECT "Id" FROM CandidateRecords)""";
+            if (scanLocalDashboardHistory)
+            {
+                // With every completion time in range, all finalized rows are already candidates.
+                // Check within this read so the shortcut and its fallback share one snapshot.
+                candidateFilter = """
+                    WHERE (
+                        NOT EXISTS (SELECT 1 FROM "ObjectiveTestResultRecord" WHERE "UpdateTime" < @From)
+                        AND NOT EXISTS (SELECT 1 FROM "ObjectiveTestResultRecord" WHERE "UpdateTime" >= @ToExclusive)
+                        AND NOT EXISTS (SELECT 1 FROM "ObjectiveTestResultRecord" WHERE "UpdateTime" IS NULL)
+                    ) OR R."Id" IN (SELECT "Id" FROM CandidateRecords)
+                    """;
+            }
             string sql = $$"""
                 WITH {{candidateRecordsSql}}, {{flowCte}}
                 RecordFlowBoundaries AS {{(seekHistory ? "MATERIALIZED" : string.Empty)}}
@@ -1210,7 +1231,7 @@ namespace ProjectARVRPro
                        {{rowDetails}} R."ResultId", R."PreviousResultId", R."PreviousObjectiveId",
                        {{flowColumns}}
                 FROM RankedRecords AS R
-                {{(seekHistory ? string.Empty : candidateFilter)}}
+                {{candidateFilter}}
                 ORDER BY R."Id";
                 """;
             return db.Ado.SqlQuery<ResultStatisticsRecordRow>(ReadSql(sql), parameters);

@@ -1027,7 +1027,9 @@ public sealed class ResultStatisticsTests
             CreateRecord("BODY_r_000002\u2003", false, day.AddSeconds(2), 20_000, "right", true),
             CreateRecord("UNMATCHED_L_000100", true, day.AddMinutes(1), 20_000, "left-only", true),
             CreateRecord("OTHER", true, day.AddMinutes(2), 1_000, "interleaved", true),
-            CreateRecord("UNMATCHED_R_000125", true, day.AddMinutes(2).AddSeconds(5), 20_000, "right-only", true));
+            CreateRecord("UNMATCHED_R_000125", true, day.AddMinutes(2).AddSeconds(5), 20_000, "right-only", true),
+            CreateRecord("FUTURE_L_000000", true, day.AddDays(8), 20_000, "left", true),
+            CreateRecord("FUTURE_R_000030", true, day.AddDays(8).AddSeconds(30), 20_000, "right", true));
         var query = new ResultStatisticsQuery { From = day, ToExclusive = day.AddDays(1), PageSize = 100 };
 
         ResultStatisticsCombinedPage page = store.QueryCombinedRecords(query);
@@ -1040,6 +1042,16 @@ public sealed class ResultStatisticsTests
         Assert.Equal(3_000, pair.TransitionMilliseconds);
         Assert.False(pair.Result);
         Assert.Equal(1, dashboard.Summary.TotalCount);
+
+        var bounded = store.QueryCombinedDashboard(new() { From = day, ToExclusive = day.AddDays(7) },
+            ResultStatisticsPeriodMode.All, day);
+        Assert.Equal(1, bounded.Summary.TotalCount);
+        Assert.Equal(47_000, Assert.Single(bounded.Trend).AverageCtMilliseconds);
+
+        var fullHistory = store.QueryCombinedDashboard(new() { From = DateTime.MinValue, ToExclusive = DateTime.MaxValue },
+            ResultStatisticsPeriodMode.All, day);
+        Assert.Equal(2, fullHistory.Summary.TotalCount);
+        Assert.Equal(1, fullHistory.Summary.FailCount);
         Assert.Equal(1, dashboard.Summary.FailCount);
         Assert.Equal(47_000, dashboard.Summary.AverageCtMilliseconds);
         Assert.Equal(3_000, dashboard.AverageTransitionMilliseconds);
