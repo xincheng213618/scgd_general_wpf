@@ -40,6 +40,67 @@ public class FlowDiagnosticsSchemaTests
             FlowTemplateSnapshotFactory.Create(templateId: 1, "not-base64"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NodeWriterRetainsTimingOnlyWhenRequestedAfterPayloadFailure(bool preserveTiming)
+    {
+        string path = ConfigService.Instance.GetRequiredService<FlowNodeRecordConfig>().SqliteDbPath;
+        using SqlSugarClient db = CreateDb(path);
+        const int batch = 782_961;
+        string serial = $"writer'校验-{Guid.NewGuid():N}";
+        var startedAt = new DateTime(2026, 11, 27, 5, 3, 2).AddTicks(1234567);
+        var finishedAt = startedAt.AddSeconds(2);
+        FlowNodeRecord record = new() { BatchId = batch, SerialNumber = serial, StartTime = startedAt };
+        FlowNodeMessage message = new()
+        {
+            BatchId = batch, SerialNumber = serial, MsgId = "MQTT'🧭", SendTime = startedAt, SendPayload = "",
+            RecvTime = finishedAt, State = FlowMessageState.Fail,
+        };
+
+        int recordId = await FlowNodeRecordDataBaseHelper.InsertNodeExecutionAsync(record, message, preserveTiming);
+        Assert.True(recordId > 0);
+        Assert.Equal(recordId, message.NodeRecordId);
+        var stored = db.Queryable<FlowNodeMessage>().InSingle(message.Id);
+        Assert.Equal(message.MsgId, stored.MsgId);
+        Assert.Equal(serial, stored.SerialNumber);
+        Assert.Equal(startedAt, stored.SendTime);
+        Assert.Null(stored.RecvTime);
+        Assert.Equal(FlowMessageState.Sent, stored.State);
+        Assert.Equal(new FlowNodeMessagePayloads("", null), FlowNodeMessagePayloadStorage.LoadPayloads(db, message.Id));
+
+        record.EndTime = finishedAt;
+        record.ElapsedMs = 2000;
+        message.RecvPayload = "\ud800"; // Strict UTF-8 rejects an unpaired surrogate after the metadata write.
+        await FlowNodeRecordDataBaseHelper.UpdateNodeExecutionAsync(record, message, preserveTiming);
+        Assert.Equal(preserveTiming ? finishedAt : (DateTime?)null, db.Queryable<FlowNodeRecord>().InSingle(recordId).EndTime);
+        stored = db.Queryable<FlowNodeMessage>().InSingle(message.Id);
+        Assert.Null(stored.RecvTime);
+        Assert.Equal(FlowMessageState.Sent, stored.State);
+
+        message.RecvPayload = "接收 🧭";
+        message.StatusCode = -1;
+        await FlowNodeRecordDataBaseHelper.UpdateNodeExecutionAsync(record, message, preserveTiming);
+        stored = db.Queryable<FlowNodeMessage>().InSingle(message.Id);
+        Assert.Equal(finishedAt, stored.RecvTime);
+        Assert.Equal(-1, stored.StatusCode);
+        Assert.Equal(FlowMessageState.Fail, stored.State);
+        Assert.Equal(new FlowNodeMessagePayloads("", message.RecvPayload), FlowNodeMessagePayloadStorage.LoadPayloads(db, message.Id));
+
+        string failedSerial = serial + "-invalid-send";
+        FlowNodeRecord failedRecord = new() { BatchId = batch, SerialNumber = failedSerial, StartTime = startedAt };
+        FlowNodeMessage failedMessage = new()
+        {
+            BatchId = batch, SerialNumber = failedSerial, SendTime = startedAt, SendPayload = "\ud800",
+        };
+        int failedId = await FlowNodeRecordDataBaseHelper.InsertNodeExecutionAsync(failedRecord, failedMessage, preserveTiming);
+        Assert.Equal(preserveTiming, failedId > 0);
+        Assert.Equal(0, failedMessage.Id);
+        Assert.Null(failedMessage.NodeRecordId);
+        Assert.Equal(preserveTiming, db.Queryable<FlowNodeRecord>().Any(row => row.SerialNumber == failedSerial));
+        Assert.False(db.Queryable<FlowNodeMessage>().Any(row => row.SerialNumber == failedSerial));
+    }
+
     [Fact]
     public async Task ConfiguredReadersReuseNodeWriterSchemaDuringAnotherWrite()
     {

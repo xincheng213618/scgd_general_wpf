@@ -9,6 +9,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using ParameterType = System.Data.DbType;
 
 namespace ColorVision.Engine.FlowProcessing.Diagnostics
 {
@@ -250,7 +251,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                         startMessage == null ? null : () =>
                         {
                             startMessage.NodeRecordId = recordId;
-                            int id = db.Insertable(startMessage).ExecuteReturnIdentity();
+                            int id = InsertStartMessage(db, startMessage);
                             FlowNodeMessagePayloadStorage.SaveSendPayload(db, id, startMessage.SendPayload);
                             messageId = id;
                         },
@@ -303,7 +304,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                         () => db.Updateable(record).ExecuteCommand(),
                         message == null ? null : () =>
                         {
-                            db.Updateable(message).ExecuteCommand();
+                            UpdateMessageMetadata(db, message);
                             FlowNodeMessagePayloadStorage.SaveRecvPayload(db, message.Id, message.RecvPayload);
                         },
                         preserveTimingOnMessageFailure);
@@ -316,6 +317,57 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 completion.TrySetResult(true);
             });
             return completion.Task;
+        }
+
+        private static int InsertStartMessage(SqlSugarClient db, FlowNodeMessage message)
+        {
+            // The queued start snapshot has no receive fields. Keep payload storage in the same transaction.
+            return db.Ado.GetInt("""
+                INSERT INTO FlowNodeMessage (
+                    batch_id, serial_number, node_record_id, node_id, node_name, msg_id, event_name,
+                    send_topic, send_time, recv_topic, recv_time, status_code, status_message, state)
+                VALUES (
+                    @batchId, @serialNumber, @nodeRecordId, @nodeId, @nodeName, @msgId, @eventName,
+                    @sendTopic, @sendTime, NULL, NULL, NULL, NULL, @state);
+                SELECT last_insert_rowid();
+                """,
+                new SugarParameter("@batchId", message.BatchId),
+                new SugarParameter("@serialNumber", message.SerialNumber, ParameterType.String),
+                new SugarParameter("@nodeRecordId", message.NodeRecordId, ParameterType.Int32),
+                new SugarParameter("@nodeId", message.NodeId, ParameterType.String),
+                new SugarParameter("@nodeName", message.NodeName, ParameterType.String),
+                new SugarParameter("@msgId", message.MsgId, ParameterType.String),
+                new SugarParameter("@eventName", message.EventName, ParameterType.String),
+                new SugarParameter("@sendTopic", message.SendTopic, ParameterType.String),
+                new SugarParameter("@sendTime", message.SendTime, ParameterType.DateTime),
+                new SugarParameter("@state", (long)message.State));
+        }
+
+        private static void UpdateMessageMetadata(SqlSugarClient db, FlowNodeMessage message)
+        {
+            db.Ado.ExecuteCommand("""
+                UPDATE FlowNodeMessage SET
+                    batch_id = @batchId, serial_number = @serialNumber, node_record_id = @nodeRecordId,
+                    node_id = @nodeId, node_name = @nodeName, msg_id = @msgId, event_name = @eventName,
+                    send_topic = @sendTopic, send_time = @sendTime, recv_topic = @recvTopic,
+                    recv_time = @recvTime, status_code = @statusCode, status_message = @statusMessage, state = @state
+                WHERE id = @id;
+                """,
+                new SugarParameter("@id", message.Id),
+                new SugarParameter("@batchId", message.BatchId),
+                new SugarParameter("@serialNumber", message.SerialNumber, ParameterType.String),
+                new SugarParameter("@nodeRecordId", message.NodeRecordId, ParameterType.Int32),
+                new SugarParameter("@nodeId", message.NodeId, ParameterType.String),
+                new SugarParameter("@nodeName", message.NodeName, ParameterType.String),
+                new SugarParameter("@msgId", message.MsgId, ParameterType.String),
+                new SugarParameter("@eventName", message.EventName, ParameterType.String),
+                new SugarParameter("@sendTopic", message.SendTopic, ParameterType.String),
+                new SugarParameter("@sendTime", message.SendTime, ParameterType.DateTime),
+                new SugarParameter("@recvTopic", message.RecvTopic, ParameterType.String),
+                new SugarParameter("@recvTime", message.RecvTime, ParameterType.DateTime),
+                new SugarParameter("@statusCode", message.StatusCode, ParameterType.Int32),
+                new SugarParameter("@statusMessage", message.StatusMessage, ParameterType.String),
+                new SugarParameter("@state", (long)message.State));
         }
 
         private static void WriteNodeExecution(SqlSugarClient db, Action writeTiming, Action? writeMessage,
