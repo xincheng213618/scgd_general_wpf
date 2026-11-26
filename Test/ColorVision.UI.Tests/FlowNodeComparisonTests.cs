@@ -279,6 +279,59 @@ public sealed class FlowNodeComparisonTests : IDisposable
     }
 
     [Fact]
+    public void LargeLegacyBatchKeepsWindowBoundariesAndSnapshotOwnership()
+    {
+        const int batchId = 3;
+        FlowNodeRecord first = new()
+        {
+            Id = 1, BatchId = batchId, SerialNumber = "sn", NodeId = "fov", NodeName = "FOV",
+            StartTime = _time, EndTime = _time.AddMilliseconds(100),
+        };
+        FlowNodeRecord open = new()
+        {
+            Id = 2, BatchId = batchId, SerialNumber = "sn", NodeId = "open", NodeName = "Open",
+            StartTime = _time.AddSeconds(-2),
+        };
+        FlowNodeRecord sameStartHigherId = new()
+        {
+            Id = 3, BatchId = batchId, SerialNumber = first.SerialNumber, NodeId = first.NodeId, NodeName = first.NodeName,
+            StartTime = first.StartTime, EndTime = first.EndTime,
+        };
+        FlowNodeRecord[] fillers = Enumerable.Range(0, 20).Select(index => new FlowNodeRecord
+        {
+            Id = index + 4, BatchId = batchId, SerialNumber = "sn", NodeId = "fov", NodeName = "FOV",
+            StartTime = _time.AddSeconds(index + 10), EndTime = _time.AddSeconds(index + 11),
+        }).ToArray();
+        FlowNodeMessage lower = new() { Id = 2, BatchId = batchId, NodeName = "FOV", SendTime = _time.AddMilliseconds(-250) };
+        FlowNodeMessage upper = new() { Id = 3, BatchId = batchId, NodeId = "fov", SendTime = _time.AddMilliseconds(350) };
+        FlowNodeMessage equalUpper = new() { Id = 4, BatchId = batchId, NodeId = "fov", SendTime = upper.SendTime };
+        FlowNodeMessage tooEarly = new() { Id = 1, BatchId = batchId, NodeId = "fov", SendTime = lower.SendTime.AddTicks(-1) };
+        FlowNodeMessage tooLate = new() { Id = 5, BatchId = batchId, NodeId = "fov", SendTime = upper.SendTime.AddTicks(1) };
+        FlowNodeMessage lateOpen = new() { Id = 6, BatchId = batchId, NodeId = "open", SendTime = _time.AddDays(1) };
+        var lookup = new FlowExecutionAnalysisPresentation.NodeMessageLookup([open, sameStartHigherId, .. fillers, first],
+            [tooLate, equalUpper, lower, tooEarly, upper, lateOpen]);
+
+        Assert.Equal(new[] { lower, equalUpper, upper }, lookup.GetMessages(first));
+        Assert.Empty(lookup.GetMessages(sameStartHigherId));
+        Assert.Same(lateOpen, Assert.Single(lookup.GetMessages(open)));
+
+        FlowNodeRecord copy = new()
+        {
+            Id = first.Id, BatchId = batchId, SerialNumber = first.SerialNumber, NodeId = first.NodeId, NodeName = first.NodeName,
+            StartTime = _time.AddDays(1), EndTime = _time.AddDays(1),
+        };
+        Assert.Equal(lookup.GetMessages(first), lookup.GetMessages(copy));
+
+        FlowNodeRecord external = new()
+        {
+            Id = 100, BatchId = batchId, SerialNumber = first.SerialNumber, NodeId = first.NodeId,
+            StartTime = upper.SendTime, EndTime = upper.SendTime,
+        };
+        Assert.Equal(new[] { equalUpper, upper, tooLate }, lookup.GetMessages(external));
+        Assert.Equal(new[] { lower, equalUpper, upper }, lookup.GetMessages(first));
+    }
+
+    [Fact]
     public void SelectingAndFilteringBatchesKeepsThePinnedPayload()
     {
         string path = Path.Combine(_directory, "ui.db");

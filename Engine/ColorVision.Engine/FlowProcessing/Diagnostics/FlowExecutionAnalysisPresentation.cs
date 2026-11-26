@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using System.Threading;
 
 namespace ColorVision.Engine.FlowProcessing.Diagnostics
 {
@@ -450,19 +451,30 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 
                 LegacyMessageOwners legacyOwners = _legacyOwners.Value;
                 IEnumerable<FlowNodeRecord> candidates = legacyOwners.RecordsByBatch[record.BatchId];
-                bool inSnapshot = candidates.Any(candidate => IsSameRecord(candidate, record));
+                IEnumerable<FlowNodeMessage> legacyMessages = _byExecution[legacyKey];
+                LegacyBatchWindows? windows = legacyOwners.GetBatchWindows(record.BatchId, candidates, legacyMessages);
+                FlowNodeRecord? snapshotRecord = null;
+                bool inSnapshot = windows != null && record.Id > 0
+                    ? windows.RecordsById.TryGetValue(record.Id, out snapshotRecord)
+                    : candidates.Any(candidate => IsSameRecord(candidate, record));
                 if (!inSnapshot)
                     candidates = candidates.Append(record);
 
+                // A caller can pass the same ID with different timestamps. Use the range only for a snapshot row.
+                if (windows != null && ReferenceEquals(snapshotRecord, record))
+                    legacyMessages = windows.MessagesInWindow(record);
+
                 List<FlowNodeMessage>? matches = null;
-                foreach (FlowNodeMessage message in _byExecution[legacyKey])
+                foreach (FlowNodeMessage message in legacyMessages)
                 {
                     if (!IsSameRun(record, message) || !IsSameNode(record, message))
                         continue;
 
                     // A legacy message has the same owner across lookups of the same snapshot.
                     FlowNodeRecord? owner = inSnapshot
-                        ? legacyOwners.ByMessage.GetOrAdd(message, static (item, batch) => FindLegacyMessageOwner(item, batch), candidates)
+                        ? legacyOwners.ByMessage.GetOrAdd(message,
+                            static (item, state) => FindLegacyMessageOwner(item, state.Windows?.CandidateRecords(item.SendTime) ?? state.Candidates),
+                            (Windows: windows, Candidates: candidates))
                         : FindLegacyMessageOwner(message, candidates);
                     if (owner != null && IsSameRecord(owner, record))
                         (matches ??= []).Add(message);
@@ -472,9 +484,102 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 
             private sealed class LegacyMessageOwners(IReadOnlyList<FlowNodeRecord> records)
             {
+                private const int MinimumIndexedRecords = 16;
+                private ConcurrentDictionary<int, LegacyBatchWindows?>? _batchWindows;
+
                 internal ILookup<int, FlowNodeRecord> RecordsByBatch { get; } = records.ToLookup(record => record.BatchId);
                 internal ConcurrentDictionary<FlowNodeMessage, FlowNodeRecord?> ByMessage { get; } =
                     new(ReferenceEqualityComparer.Instance);
+
+                internal LegacyBatchWindows? GetBatchWindows(int batchId, IEnumerable<FlowNodeRecord> candidates,
+                    IEnumerable<FlowNodeMessage> messages)
+                {
+                    if (!candidates.TryGetNonEnumeratedCount(out int count) || count < MinimumIndexedRecords)
+                        return null;
+
+                    return LazyInitializer.EnsureInitialized(ref _batchWindows).GetOrAdd(batchId,
+                        static (_, state) => LegacyBatchWindows.Create(state.Candidates, state.Messages, state.Count),
+                        (Candidates: candidates, Messages: messages, Count: count));
+                }
+            }
+
+            private sealed class LegacyBatchWindows(
+                Dictionary<int, FlowNodeRecord> recordsById,
+                FlowNodeRecord[] completed,
+                List<FlowNodeRecord> open,
+                FlowNodeMessage[] messages,
+                long maximumDurationTicks)
+            {
+                private static readonly long ToleranceTicks = LegacyMessageMatchTolerance.Ticks;
+                internal Dictionary<int, FlowNodeRecord> RecordsById { get; } = recordsById;
+
+                internal static LegacyBatchWindows? Create(IEnumerable<FlowNodeRecord> records,
+                    IEnumerable<FlowNodeMessage> messages, int count)
+                {
+                    var byId = new Dictionary<int, FlowNodeRecord>(count);
+                    var completed = new List<FlowNodeRecord>(count);
+                    var open = new List<FlowNodeRecord>();
+                    long maximumDuration = 0;
+                    foreach (FlowNodeRecord record in records)
+                    {
+                        long start = record.StartTime.Ticks;
+                        long end = (record.EndTime ?? DateTime.MaxValue).Ticks;
+                        // The fast path needs unambiguous record identity and valid DateTime arithmetic.
+                        if (record.Id <= 0 || !byId.TryAdd(record.Id, record) || start < ToleranceTicks
+                            || (end != DateTime.MaxValue.Ticks && end > DateTime.MaxValue.Ticks - ToleranceTicks))
+                            return null;
+
+                        if (end == DateTime.MaxValue.Ticks)
+                            open.Add(record);
+                        else
+                        {
+                            completed.Add(record);
+                            maximumDuration = Math.Max(maximumDuration, end - start);
+                        }
+                    }
+
+                    completed.Sort(static (left, right) => left.StartTime.CompareTo(right.StartTime));
+                    return new(byId, completed.ToArray(), open, messages.ToArray(), maximumDuration);
+                }
+
+                internal IEnumerable<FlowNodeRecord> CandidateRecords(DateTime sendTime)
+                {
+                    // A completed row can start at most its duration plus the tolerance before the message.
+                    long start = sendTime.Ticks - maximumDurationTicks - ToleranceTicks;
+                    long end = sendTime.Ticks + ToleranceTicks;
+                    int first = LowerBound(completed, start, static record => record.StartTime.Ticks);
+                    int stop = LowerBound(completed, end + 1, static record => record.StartTime.Ticks);
+                    for (int index = first; index < stop; index++)
+                        yield return completed[index];
+                    foreach (FlowNodeRecord record in open)
+                        yield return record;
+                }
+
+                internal IEnumerable<FlowNodeMessage> MessagesInWindow(FlowNodeRecord record)
+                {
+                    long start = record.StartTime.Ticks - ToleranceTicks;
+                    long end = (record.EndTime ?? DateTime.MaxValue).Ticks;
+                    if (end != DateTime.MaxValue.Ticks)
+                        end += ToleranceTicks;
+                    int first = LowerBound(messages, start, static message => message.SendTime.Ticks);
+                    int stop = LowerBound(messages, end + 1, static message => message.SendTime.Ticks);
+                    return new ArraySegment<FlowNodeMessage>(messages, first, Math.Max(0, stop - first));
+                }
+
+                private static int LowerBound<T>(T[] items, long ticks, Func<T, long> getTicks)
+                {
+                    int first = 0;
+                    int last = items.Length;
+                    while (first < last)
+                    {
+                        int middle = first + (last - first) / 2;
+                        if (getTicks(items[middle]) < ticks)
+                            first = middle + 1;
+                        else
+                            last = middle;
+                    }
+                    return first;
+                }
             }
         }
 
