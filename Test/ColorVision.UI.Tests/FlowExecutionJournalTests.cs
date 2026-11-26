@@ -222,6 +222,46 @@ public sealed class FlowExecutionJournalTests
     }
 
     [Fact]
+    public void CompletionKeepsLegacyAttemptIdentityAndTimestampConversion()
+    {
+        WithJournal((db, journal) =>
+        {
+            FlowRunRecord run = BeginRun(journal, FlowTemplateSnapshotFactory.Create(42, [83, 84, 78, 68]), "legacy-attempt-date");
+            const long attemptId = (long)int.MaxValue + 42;
+            db.Ado.ExecuteCommand("""
+                INSERT INTO FlowNodeAttempt (id, run_record_id, legacy_node_record_id,
+                    node_id, attempt_no, invocation_id, started_time_utc)
+                VALUES (@id, @runId, NULL, 'old-node', 8, 'old-invocation', '2026-11-26T10:00:00.1234567+09:00');
+                """, new SugarParameter("@id", attemptId), new SugarParameter("@runId", run.Id));
+            FlowNodeAttempt original = db.Queryable<FlowNodeAttempt>().InSingle(attemptId);
+            DateTime terminalTime = new DateTime(2026, 11, 26, 14, 30, 0, DateTimeKind.Utc).AddTicks(1234567);
+            journal.CompleteRun(run.Id, FlowStatus.Failed, 1000, terminalTime, FlowFinalOutcome.Failed);
+
+            DateTime completedAt = terminalTime.AddTicks(42);
+            FlowNodeAttempt completed = journal.CompleteAttempt(attemptId, "Failed", "", "结束 🧭", completedAt);
+            FlowNodeAttempt retried = journal.CompleteAttempt(attemptId, "Failed", "", "结束 🧭", completedAt.AddSeconds(1));
+            Assert.Equal(attemptId, completed.Id);
+            Assert.Equal(run.Id, completed.RunRecordId);
+            Assert.Equal(original.StartedTimeUtc, completed.StartedTimeUtc);
+            Assert.Equal(original.StartedTimeUtc.Kind, completed.StartedTimeUtc.Kind);
+            Assert.Equal(original.InvocationId, completed.InvocationId);
+            Assert.Equal(original.AttemptNo, completed.AttemptNo);
+            Assert.Null(completed.LegacyNodeRecordId);
+            Assert.Equal(completedAt, retried.CompletedTimeUtc);
+            Assert.Throws<InvalidOperationException>(() => journal.CompleteAttempt(attemptId, "Succeeded"));
+
+            using var reader = db.Ado.GetDataReader("""
+                SELECT @expectedStart, started_time_utc, error_code, error_message FROM FlowNodeAttempt WHERE id = @id;
+                """,
+                new SugarParameter("@expectedStart", original.StartedTimeUtc), new SugarParameter("@id", attemptId));
+            Assert.True(reader.Read());
+            Assert.Equal(reader.GetString(0), reader.GetString(1));
+            Assert.Equal("", reader.GetString(2));
+            Assert.Equal("结束 🧭", reader.GetString(3));
+        });
+    }
+
+    [Fact]
     public void AttemptsAndIncidentsUseStableIdempotencyKeys()
     {
         WithJournal((db, journal) =>

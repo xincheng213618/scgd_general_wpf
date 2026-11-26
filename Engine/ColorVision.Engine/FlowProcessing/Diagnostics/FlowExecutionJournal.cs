@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using ParameterType = System.Data.DbType;
 
 namespace ColorVision.Engine.FlowProcessing.Diagnostics
 {
@@ -339,9 +340,36 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 attempt.Outcome = outcome;
                 attempt.ErrorCode = errorCode;
                 attempt.ErrorMessage = errorMessage;
-                db.Updateable(attempt).ExecuteCommand();
+                if (db.CurrentConnectionConfig.DbType == DbType.Sqlite)
+                    UpdateSqliteAttempt(attempt);
+                else
+                    db.Updateable(attempt).ExecuteCommand();
                 return attempt;
             });
+        }
+
+        private void UpdateSqliteAttempt(FlowNodeAttempt attempt)
+        {
+            // Bind the same fields as the entity update, including the start time parsed from older rows.
+            db.Ado.ExecuteCommand("""
+                UPDATE FlowNodeAttempt SET
+                    run_record_id = @runId, legacy_node_record_id = @legacyId, node_id = @nodeId,
+                    attempt_no = @attemptNo, invocation_id = @invocation, started_time_utc = @started,
+                    completed_time_utc = @completed, outcome = @outcome, error_code = @errorCode,
+                    error_message = @errorMessage
+                WHERE id = @id;
+                """,
+                new SugarParameter("@id", attempt.Id),
+                new SugarParameter("@runId", attempt.RunRecordId),
+                new SugarParameter("@legacyId", attempt.LegacyNodeRecordId, ParameterType.Int32),
+                new SugarParameter("@nodeId", attempt.NodeId, ParameterType.String),
+                new SugarParameter("@attemptNo", attempt.AttemptNo),
+                new SugarParameter("@invocation", attempt.InvocationId, ParameterType.String),
+                new SugarParameter("@started", attempt.StartedTimeUtc, ParameterType.DateTime),
+                new SugarParameter("@completed", attempt.CompletedTimeUtc, ParameterType.DateTime),
+                new SugarParameter("@outcome", attempt.Outcome, ParameterType.String),
+                new SugarParameter("@errorCode", attempt.ErrorCode, ParameterType.String),
+                new SugarParameter("@errorMessage", attempt.ErrorMessage, ParameterType.String));
         }
 
         public FlowIncident CreateIncident(FlowIncident incident)
