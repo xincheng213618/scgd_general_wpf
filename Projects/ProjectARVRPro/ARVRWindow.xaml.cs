@@ -2094,8 +2094,7 @@ namespace ProjectARVRPro
         {
             ViewResluts.Clear();
             ImageView.Clear();
-            outputText.Document.Blocks.Clear();
-            outputText.Background = Brushes.Transparent;
+            ClearResultOutputText();
         }
 
         private void Button_Click_EditResultConfig(object sender, RoutedEventArgs e)
@@ -2320,12 +2319,14 @@ namespace ProjectARVRPro
                 bool needsHistoryPayload = result.Id > 0 && result.ViewResultJson == null;
                 try
                 {
-                    if (needsHistoryPayload || result.FlowStatus != FlowStatus.Completed)
+                    if (result.FlowStatus != FlowStatus.Completed)
                     {
-                        outputText.Background = Brushes.Transparent;
-                        outputText.Document.Blocks.Clear();
-                        if (result.FlowStatus == FlowStatus.Completed)
-                            SNtextBox.Focus();
+                        RenderResultOutputText(result);
+                    }
+                    else if (needsHistoryPayload)
+                    {
+                        ClearResultOutputText();
+                        SNtextBox.Focus();
                     }
                     else
                     {
@@ -2463,6 +2464,10 @@ namespace ProjectARVRPro
                         requestCancellation.Dispose();
                     }
                 });
+            }
+            else
+            {
+                ClearResultOutputText();
             }
         }
 
@@ -2921,6 +2926,17 @@ namespace ProjectARVRPro
 
         private void RenderResultOutputText(ProjectARVRReuslt result)
         {
+            if (result.FlowStatus != FlowStatus.Completed)
+            {
+                ClearResultOutputText();
+                if (CreateFailedResultParagraph(result) is { } failure)
+                {
+                    outputText.Document.Blocks.Add(failure);
+                    outputText.ScrollToHome();
+                }
+                return;
+            }
+
             outputText.Background = result.Result ? Brushes.Lime : Brushes.Red;
             outputText.Document.Blocks.Clear(); // 清除之前的内容
 
@@ -2959,6 +2975,12 @@ namespace ProjectARVRPro
             AppendOutputLine(paragraph, "Pass/Fail Criteria:", foreground, outputFontSize);
             AppendOutputLine(paragraph, result.Result ? "Pass" : "Fail", foreground, outputFontSize);
             outputText.Document.Blocks.Add(paragraph);
+        }
+
+        private void ClearResultOutputText()
+        {
+            outputText.Document.Blocks.Clear();
+            outputText.Background = Brushes.Transparent;
         }
 
         private static void AppendOutputLine(Paragraph paragraph, string text, Brush foreground, double fontSize)
