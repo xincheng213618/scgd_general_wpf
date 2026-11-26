@@ -362,7 +362,7 @@ namespace ColorVision.ImageEditor.Algorithms
             }
         }
 
-        private static void SwapRedBlue24(byte[] data)
+        internal static void SwapRedBlue24(Span<byte> data)
         {
             int offset = 0;
             if (Ssse3.IsSupported)
