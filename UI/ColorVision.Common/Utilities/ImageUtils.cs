@@ -59,6 +59,9 @@ namespace ColorVision.Common.Utilities
             Span<int> grayScratch = isGray && chunkBytes >= 4 * pixelBytes
                 ? stackalloc int[HistogramBinCount * 3] : Span<int>.Empty;
             grayScratch.Clear();
+            Span<int> wideRgbScratch = isWideRgb && chunkBytes >= 2 * pixelBytes
+                ? stackalloc int[HistogramBinCount * 3] : Span<int>.Empty;
+            wideRgbScratch.Clear();
             byte[] pixelData = ArrayPool<byte>.Shared.Rent(chunkBytes);
             try
             {
@@ -77,13 +80,7 @@ namespace ColorVision.Common.Utilities
                     }
                     else if (isWideRgb)
                     {
-                        // Each little-endian 16-bit channel uses its high byte as the bin index.
-                        for (int i = 0; i < length; i += pixelBytes)
-                        {
-                            channel1[pixelData[i + 1]]++;
-                            channel2[pixelData[i + 3]]++;
-                            channel3[pixelData[i + 5]]++;
-                        }
+                        CountWideRgb(pixelData.AsSpan(0, length), pixelBytes, channel1, channel2, channel3, wideRgbScratch);
                     }
                     else
                     {
@@ -109,6 +106,15 @@ namespace ColorVision.Common.Utilities
                 for (int i = 0; i < HistogramBinCount; i++)
                     channel1[i] += grayScratch[i] + grayScratch[HistogramBinCount + i] + grayScratch[2 * HistogramBinCount + i];
             }
+            if (!wideRgbScratch.IsEmpty)
+            {
+                for (int i = 0; i < HistogramBinCount; i++)
+                {
+                    channel1[i] += wideRgbScratch[i];
+                    channel2[i] += wideRgbScratch[HistogramBinCount + i];
+                    channel3[i] += wideRgbScratch[2 * HistogramBinCount + i];
+                }
+            }
 
             if (format == PixelFormats.Gray8)
             {
@@ -130,6 +136,34 @@ namespace ColorVision.Common.Utilities
                 Unsafe.Add(ref greenBase, (byte)(pixel >> 8))++;
                 Unsafe.Add(ref blueBase, (byte)pixel)++;
             }
+        }
+
+        private static void CountWideRgb(ReadOnlySpan<byte> pixels, int pixelBytes, int[] red, int[] green, int[] blue, Span<int> scratch)
+        {
+            ref byte firstPixel = ref MemoryMarshal.GetReference(pixels);
+            ref int redBase = ref MemoryMarshal.GetArrayDataReference(red);
+            ref int greenBase = ref MemoryMarshal.GetArrayDataReference(green);
+            ref int blueBase = ref MemoryMarshal.GetArrayDataReference(blue);
+            ref int secondBins = ref MemoryMarshal.GetReference(scratch);
+            // Alternating bins let identical high bytes from adjacent pixels accumulate independently.
+            int pairBytes = pixelBytes * 2;
+            int offset = 0;
+            for (; offset <= pixels.Length - pairBytes; offset += pairBytes)
+            {
+                CountWideRgbPixel(ref Unsafe.Add(ref firstPixel, offset), ref redBase, ref greenBase, ref blueBase);
+                CountWideRgbPixel(ref Unsafe.Add(ref firstPixel, offset + pixelBytes),
+                    ref secondBins, ref Unsafe.Add(ref secondBins, HistogramBinCount), ref Unsafe.Add(ref secondBins, 2 * HistogramBinCount));
+            }
+            if (offset < pixels.Length)
+                CountWideRgbPixel(ref Unsafe.Add(ref firstPixel, offset), ref redBase, ref greenBase, ref blueBase);
+        }
+
+        private static void CountWideRgbPixel(ref byte pixel, ref int red, ref int green, ref int blue)
+        {
+            // The packed pixel has at least six bytes. Only the high byte of each 16-bit channel is used.
+            Unsafe.Add(ref red, Unsafe.Add(ref pixel, 1))++;
+            Unsafe.Add(ref green, Unsafe.Add(ref pixel, 3))++;
+            Unsafe.Add(ref blue, Unsafe.Add(ref pixel, 5))++;
         }
 
         private static void CountGrayscale(ReadOnlySpan<byte> pixels, int pixelBytes, int[] bins, Span<int> scratch)
