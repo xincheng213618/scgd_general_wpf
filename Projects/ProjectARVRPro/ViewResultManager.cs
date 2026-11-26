@@ -724,12 +724,7 @@ namespace ProjectARVRPro
                 // Keep the gate until the synchronous SQLite read and decompression have finished.
                 string? json = await Task.Run(() =>
                 {
-                    using var db = new SqlSugarClient(new ConnectionConfig
-                    {
-                        ConnectionString = _historyReadConnectionString,
-                        DbType = DbType.Sqlite,
-                        IsAutoCloseConnection = true
-                    });
+                    using SqlSugarClient db = CreateHistoryReadClient();
                     return ResultJsonPayloadStorage.LoadViewResultJson(db, id);
                 }, cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
@@ -746,27 +741,45 @@ namespace ProjectARVRPro
             if (objectiveRecordId <= 0)
                 return Array.Empty<ProjectARVRReuslt>();
 
-            return ResultJsonPayloadStorage.RunDatabaseMaintenance(() =>
+            using SqlSugarClient db = CreateHistoryReadClient();
+            // Resolve the batch boundaries, steps and payloads from one committed WAL snapshot.
+            db.Ado.Open();
+            db.Ado.Transaction = ((SqliteConnection)db.Ado.Connection).BeginTransaction(deferred: true);
+            try
             {
-                ObjectiveTestResultRecord? record = _db.Queryable<ObjectiveTestResultRecord>()
+                ObjectiveTestResultRecord? record = db.Queryable<ObjectiveTestResultRecord>()
                     .Where(item => item.Id == objectiveRecordId)
                     .First();
-                if (record == null || record.ResultId <= 0 || string.IsNullOrWhiteSpace(record.SN))
-                    return (IReadOnlyList<ProjectARVRReuslt>)Array.Empty<ProjectARVRReuslt>();
-
-                int previousResultId = _db.Queryable<ObjectiveTestResultRecord>()
-                    .Where(item => item.SN == record.SN && item.Id < record.Id)
-                    .OrderBy(item => item.Id, OrderByType.Desc)
-                    .Select(item => item.ResultId)
-                    .First();
-                List<ProjectARVRReuslt> results = _db.Queryable<ProjectARVRReuslt>()
-                    .Where(item => item.SN == record.SN && item.Id > previousResultId && item.Id <= record.ResultId)
-                    .OrderBy(item => item.Id, OrderByType.Asc)
-                    .ToList();
-                ResultJsonPayloadStorage.LoadViewResultJsons(_db, results);
+                IReadOnlyList<ProjectARVRReuslt> results = [];
+                if (record != null && record.ResultId > 0 && !string.IsNullOrWhiteSpace(record.SN))
+                {
+                    int previousResultId = db.Queryable<ObjectiveTestResultRecord>()
+                        .Where(item => item.SN == record.SN && item.Id < record.Id)
+                        .OrderBy(item => item.Id, OrderByType.Desc)
+                        .Select(item => item.ResultId)
+                        .First();
+                    results = db.Queryable<ProjectARVRReuslt>()
+                        .Where(item => item.SN == record.SN && item.Id > previousResultId && item.Id <= record.ResultId)
+                        .OrderBy(item => item.Id, OrderByType.Asc)
+                        .ToList();
+                    ResultJsonPayloadStorage.LoadViewResultJsons(db, results);
+                }
+                db.Ado.CommitTran();
                 return results;
-            });
+            }
+            catch
+            {
+                db.Ado.RollbackTran();
+                throw;
+            }
         }
+
+        private SqlSugarClient CreateHistoryReadClient() => new(new ConnectionConfig
+        {
+            ConnectionString = _historyReadConnectionString,
+            DbType = DbType.Sqlite,
+            IsAutoCloseConnection = true
+        });
 
         internal static void AddLiveResult(ObservableCollection<ProjectARVRReuslt> results, ProjectARVRReuslt item)
         {

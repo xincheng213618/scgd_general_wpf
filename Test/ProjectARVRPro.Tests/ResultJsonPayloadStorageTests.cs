@@ -118,6 +118,61 @@ public sealed class ResultJsonPayloadStorageTests
     }
 
     [Fact]
+    public async Task ObjectiveExportReadsCommittedDetailsWhileTheWriterHoldsMaintenance()
+    {
+        using var database = new TemporaryPayloadDatabase();
+        using var manager = new ViewResultManager(database.Path, new ViewResultManagerConfig());
+        const string serial = "same-batch-serial";
+        const string originalJson = """{"status":"original"}""";
+        const string updatedJson = """{"status":"updated"}""";
+        var previous = new ProjectARVRReuslt { SN = serial };
+        manager.Save(previous);
+        manager.SaveObjectiveTestResult(0, previous, new ObjectiveTestResult());
+        var first = new ProjectARVRReuslt { SN = serial, Model = "original", ViewResultJson = originalJson };
+        manager.Save(first);
+        manager.Save(new ProjectARVRReuslt { SN = "other-serial" });
+        var last = new ProjectARVRReuslt { SN = serial, Model = "last", ViewResultJson = originalJson };
+        manager.Save(last);
+        int objectiveId = manager.SaveObjectiveTestResult(0, last, new ObjectiveTestResult());
+
+        var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var releaseWriter = new ManualResetEventSlim();
+        Task writer = Task.Factory.StartNew(() => ResultJsonPayloadStorage.RunDatabaseMaintenance(() =>
+        {
+            using SqlSugarClient db = database.CreateClient();
+            db.Ado.BeginTran();
+            db.Ado.ExecuteCommand("""UPDATE "ARVRReuslt" SET "Model" = 'updated' WHERE "Id" = @id;""",
+                new SugarParameter("@id", first.Id));
+            ResultJsonPayloadStorage.SaveViewResultJson(db, first.Id, updatedJson);
+            pending.SetResult();
+            if (!releaseWriter.Wait(TimeSpan.FromSeconds(10)))
+                throw new TimeoutException("The reader did not release the fixture writer.");
+            db.Ado.CommitTran();
+        }), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+        try
+        {
+            await pending.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            IReadOnlyList<ProjectARVRReuslt> rows = await Task.Run(() => manager.GetObjectiveTestFlowResults(objectiveId))
+                .WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(writer.IsCompleted);
+            Assert.Equal([first.Id, last.Id], rows.Select(row => row.Id));
+            Assert.Equal("original", rows[0].Model);
+            Assert.All(rows, row => Assert.Equal(originalJson, row.ViewResultJson));
+        }
+        finally
+        {
+            releaseWriter.Set();
+            await writer;
+        }
+
+        IReadOnlyList<ProjectARVRReuslt> committed = manager.GetObjectiveTestFlowResults(objectiveId);
+        Assert.Equal("updated", committed[0].Model);
+        Assert.Equal(updatedJson, committed[0].ViewResultJson);
+        Assert.Equal(originalJson, committed[1].ViewResultJson);
+    }
+
+    [Fact]
     public void LiveListEvictionPreservesHistoryAndAnExportStillOwningTheResult()
     {
         using var database = new TemporaryPayloadDatabase();
