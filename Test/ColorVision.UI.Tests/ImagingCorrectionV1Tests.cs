@@ -134,6 +134,46 @@ public sealed class ImagingCorrectionV1Tests
     }
 
     [Fact]
+    public async Task LargePaddedGray16CorrectionPreservesAllRowsAndDiagnosticCounts()
+    {
+        const int width = 1051, height = 1001, sourceStride = width * 2 + 3, darkStride = width * 2 + 7;
+        byte[] sourceBytes = new byte[sourceStride * height], darkBytes = new byte[darkStride * height];
+        byte[] expectedPixels = new byte[width * height * 2], expectedMask = new byte[width * height];
+        int invalidPixels = 0, clippedSamples = 0;
+        for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+            {
+                int pattern = (x + y * 3) % 17;
+                bool invalid = pattern == 0, clips = pattern == 1;
+                ushort raw = clips ? (ushort)1500 : (ushort)6000;
+                ushort darkValue = invalid ? ushort.MaxValue : (ushort)2500;
+                ushort expected = pattern switch { 0 => 16384, 1 => 0, _ => 3500 };
+                int index = y * width + x;
+                BinaryPrimitives.WriteUInt16LittleEndian(sourceBytes.AsSpan(y * sourceStride + x * 2), raw);
+                BinaryPrimitives.WriteUInt16LittleEndian(darkBytes.AsSpan(y * darkStride + x * 2), darkValue);
+                BinaryPrimitives.WriteUInt16LittleEndian(expectedPixels.AsSpan(index * 2), expected);
+                expectedMask[index] = invalid ? (byte)0 : byte.MaxValue;
+                if (invalid) invalidPixels++;
+                if (clips) clippedSamples++;
+            }
+
+        using var source = new AlgorithmImageBuffer(width, height, sourceStride, AlgorithmImageFormat.Gray16, sourceBytes);
+        using var dark = new AlgorithmImageBuffer(width, height, darkStride, AlgorithmImageFormat.Gray16, darkBytes);
+        using AlgorithmResult result = await RunAsync(source, new ImagingCorrectionParameters
+        {
+            EnableDarkFrame = true,
+            InvalidReferencePolicy = InvalidReferencePixelPolicy.FillConstant,
+            InvalidReferenceFillNormalized = 0.25,
+        }, [Input("dark-frame", dark)]);
+
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        Assert.Equal(expectedPixels, Image(result, "corrected-image").Data.ToArray());
+        Assert.Equal(expectedMask, Image(result, "correction-validity-mask").Data.ToArray());
+        Assert.Equal(invalidPixels, Measurement(result, "imaging-correction.invalid_pixel_count"));
+        Assert.Equal(clippedSamples, Measurement(result, "imaging-correction.clipped_low_samples"));
+    }
+
+    [Fact]
     public async Task ZeroAndSaturatedReferencesFollowStructuredPoliciesAndRangeRules()
     {
         using AlgorithmImageBuffer source = ByteBuffer(2, 1, [100, 100]);

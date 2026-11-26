@@ -461,11 +461,63 @@ namespace ColorVision.ImageEditor.Algorithms
             CancellationToken cancellationToken,
             IProgress<AlgorithmProgress>? progress)
         {
+            // Integer radiometric output rows are independent. Keep rejecting invocations in raster order.
+            int workers = Math.Min(source.Height, Math.Min(Environment.ProcessorCount, 4));
+            bool useParallel = workers > 1
+                && !source.Format.IsFloatingPoint()
+                && (long)source.Width * source.Height >= 1024 * 1024
+                && (dark != null || flat != null || shading != null)
+                && parameters.InvalidReferencePolicy != InvalidReferencePixelPolicy.RejectInvocation;
+            if (!useParallel)
+            {
+                ApplyRadiometricRows(source, dark, flat, shading, destination, validity, correctedChannels, parameters,
+                    flatTargets, shadingTarget, statistics, 0, source.Height, cancellationToken, progress);
+                return;
+            }
+
+            var workerStatistics = new CorrectionStatistics[workers];
+            progress?.Report(new AlgorithmProgress(0.2, "imaging-correction.apply"));
+            Parallel.For(0, workers, new ParallelOptions { MaxDegreeOfParallelism = workers, CancellationToken = cancellationToken }, worker =>
+            {
+                int start = (int)((long)source.Height * worker / workers);
+                int end = (int)((long)source.Height * (worker + 1) / workers);
+                var local = new CorrectionStatistics();
+                ApplyRadiometricRows(source, dark, flat, shading, destination, validity, correctedChannels, parameters,
+                    flatTargets, shadingTarget, local, start, end, cancellationToken, progress: null);
+                workerStatistics[worker] = local;
+            });
+            foreach (CorrectionStatistics local in workerStatistics)
+            {
+                statistics.InvalidOutputPixels += local.InvalidOutputPixels;
+                statistics.ClippedLowSamples += local.ClippedLowSamples;
+                statistics.ClippedHighSamples += local.ClippedHighSamples;
+                statistics.NonFiniteOutputSamples += local.NonFiniteOutputSamples;
+            }
+            progress?.Report(new AlgorithmProgress(0.75, "imaging-correction.apply"));
+        }
+
+        private static void ApplyRadiometricRows(
+            AlgorithmImageBuffer source,
+            AlgorithmImageBuffer? dark,
+            AlgorithmImageBuffer? flat,
+            AlgorithmImageBuffer? shading,
+            byte[] destination,
+            byte[] validity,
+            int correctedChannels,
+            ImagingCorrectionParameters parameters,
+            double[] flatTargets,
+            double shadingTarget,
+            CorrectionStatistics statistics,
+            int firstRow,
+            int endRow,
+            CancellationToken cancellationToken,
+            IProgress<AlgorithmProgress>? progress)
+        {
             int sourceChannels = source.Format.Channels();
             int sampleBits = source.Format.BitsPerChannel();
             int rowBytes = checked(source.Width * sourceChannels * (sampleBits / 8));
             bool copyIntegerRows = (sampleBits is 8 or 16) && dark == null && flat == null && shading == null;
-            for (int y = 0; y < source.Height; y++)
+            for (int y = firstRow; y < endRow; y++)
             {
                 if ((y & 15) == 0)
                 {
