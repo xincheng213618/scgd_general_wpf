@@ -248,6 +248,14 @@ namespace ColorVision.UI.LogImp.Controls
             if (latestAtTop)
                 displayEntries.Reverse();
 
+            int evictedMatches = -1;
+            if (UsesVirtualizedRendering && IsSearchActive && MaxEntries > 0
+                && displayEntries.Count > MaxEntries - _entries.Count && LogSearchHelper.IsKeywordSearch(_searchText))
+            {
+                int evicted = Math.Min(_entries.Count, displayEntries.Count - (MaxEntries - _entries.Count));
+                evictedMatches = CountEvictedMatches(evicted, latestAtTop);
+            }
+
             if (latestAtTop)
                 _entries.InsertRange(0, displayEntries);
             else
@@ -257,7 +265,7 @@ namespace ColorVision.UI.LogImp.Controls
             if (RetainsPlainText)
                 AppendPlainText(displayEntries, latestAtTop, removedCount);
             if (UsesVirtualizedRendering)
-                UpdateVisibleEntriesAfterAppend(displayEntries, latestAtTop, removedCount);
+                UpdateVisibleEntriesAfterAppend(displayEntries, latestAtTop, removedCount, evictedMatches);
 
             if (autoScroll && !_suspendAutoScroll)
             {

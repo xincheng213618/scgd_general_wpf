@@ -42,4 +42,45 @@ public sealed class LogViewerControlTests
             Assert.Equal(string.Empty, mirror.GetValue(viewer));
         });
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RollingKeywordFilterKeepsMatchingRowsInOrderAcrossTrimming(bool latestAtTop)
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            var viewer = new LogViewerControl { ViewerMode = LogViewerMode.Virtualized, MaxEntries = 4 };
+            viewer.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
+            ListBox list = Assert.IsType<ListBox>(viewer.FindName("EntriesListBox"));
+            list.SetCurrentValue(ItemsControl.ItemsSourceProperty, viewer.VisibleEntries);
+            var duplicate = new LogEntry("keep duplicate", LogEntryLevel.Info);
+            var hidden = new LogEntry("hide this", LogEntryLevel.Warning);
+            var retained = new LogEntry("keep selected", LogEntryLevel.Info);
+            var incoming = new LogEntry("keep new", LogEntryLevel.Info);
+
+            viewer.SetEntries([duplicate, hidden, duplicate, retained], latestAtTop);
+            Assert.True(viewer.ApplySearchFilter("keep"));
+            list.SelectedItem = retained;
+            Assert.Same(retained, list.SelectedItem);
+            viewer.AppendEntries([hidden, incoming], latestAtTop, autoScroll: false);
+            Assert.Null(list.SelectedItem);
+            AssertVisible([duplicate, retained, incoming]);
+
+            var another = new LogEntry("keep another", LogEntryLevel.Info);
+            viewer.AppendEntries([retained, incoming, hidden, duplicate, another], latestAtTop, autoScroll: false);
+            AssertVisible([incoming, duplicate, another]);
+
+            Assert.False(viewer.ApplySearchFilter("["));
+            viewer.AppendEntries([hidden, retained], latestAtTop, autoScroll: false);
+            AssertVisible([incoming, duplicate, another]);
+
+            void AssertVisible(LogEntry[] chronological)
+            {
+                if (latestAtTop) Array.Reverse(chronological);
+                Assert.Equal(chronological, viewer.VisibleEntries);
+                Assert.Equal(chronological, list.Items.Cast<LogEntry>());
+            }
+        });
+    }
 }
