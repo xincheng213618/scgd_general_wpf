@@ -7,6 +7,7 @@ using ColorVision.Engine.Services.POI;
 using ColorVision.FileIO;
 using Newtonsoft.Json.Linq;
 using System.IO;
+using System.Runtime.InteropServices;
 
 namespace ColorVision.UI.Tests;
 
@@ -385,6 +386,31 @@ public sealed class CVRawManualCieCalculatorTests
         CVRawManualCieConfig config = CreateIdentityConfig();
         config.A = float.MaxValue;
 
+        Assert.Throws<InvalidOperationException>(() => CVRawManualCieCalculator.Calculate(raw, config));
+    }
+
+    [Fact]
+    public void CalculateHandlesTheLastPixelOfALargeImageAndRetainsOverflowValidation()
+    {
+        using CVCIEFile raw = CreateRaw(16);
+        raw.Cols = 1025;
+        raw.Rows = 512;
+        int pixelCount = raw.Cols * raw.Rows;
+        raw.Data = new byte[pixelCount * 3 * sizeof(ushort)];
+        Span<ushort> packed = MemoryMarshal.Cast<byte, ushort>(raw.Data.AsSpan());
+        packed[^3] = 111;
+        packed[^2] = 222;
+        packed[^1] = 333;
+        CVRawManualCieConfig config = CreateIdentityConfig();
+
+        var result = CVRawManualCieCalculator.Calculate(raw, config);
+        ReadOnlySpan<float> xyz = MemoryMarshal.Cast<byte, float>(result.XyzData.AsSpan());
+
+        Assert.Equal(333f, xyz[pixelCount - 1]);
+        Assert.Equal(222f, xyz[2 * pixelCount - 1]);
+        Assert.Equal(111f, xyz[^1]);
+        Assert.Equal(0f, xyz[2 * pixelCount]);
+        config.A = float.MaxValue;
         Assert.Throws<InvalidOperationException>(() => CVRawManualCieCalculator.Calculate(raw, config));
     }
 
