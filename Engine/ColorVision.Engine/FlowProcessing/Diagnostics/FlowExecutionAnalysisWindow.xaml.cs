@@ -1058,8 +1058,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             if (flowRuns.Count == 0)
                 return Array.Empty<FlowRunNavigationItem>();
 
-            List<FlowRunNavigationSummary> runs = _dataSource.GetRunSummariesBySerialNumbers(
-                flowRuns.Select(run => run.SerialNumber ?? string.Empty), cancellationToken);
+            List<FlowRunNavigationSummary> runs = _dataSource.GetRunSummariesForFlowRuns(flowRuns, cancellationToken);
             return BuildSameFlowRunOrder(flowRuns, runs);
         }
 

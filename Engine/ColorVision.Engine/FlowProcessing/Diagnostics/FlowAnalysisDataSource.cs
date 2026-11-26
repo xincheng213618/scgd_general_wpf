@@ -46,10 +46,18 @@ internal sealed class FlowAnalysisDataSource
     internal List<FlowRunNavigationSummary> GetRecentRunSummaries(int batchLimit, CancellationToken cancellationToken)
         => ReadRunNavigation(db => FlowRunNavigationReader.ReadRecent(db, batchLimit, cancellationToken));
 
-    internal List<FlowRunNavigationSummary> GetRunSummariesBySerialNumbers(IEnumerable<string> serialNumbers, CancellationToken cancellationToken)
+    internal List<FlowRunNavigationSummary> GetRunSummariesForFlowRuns(IReadOnlyList<FlowRunRecord> runs, CancellationToken cancellationToken)
     {
-        string[] serials = serialNumbers.Where(serial => !string.IsNullOrWhiteSpace(serial)).Distinct(StringComparer.Ordinal).ToArray();
-        return serials.Length == 0 ? [] : ReadRunNavigation(db => FlowRunNavigationReader.ReadBySerials(db, serials, cancellationToken));
+        FlowRunRecord[] namedRuns = runs.Where(run => !string.IsNullOrWhiteSpace(run.SerialNumber)).ToArray();
+        if (namedRuns.Length == 0)
+            return [];
+
+        string[] serials = namedRuns.Select(run => run.SerialNumber!).Distinct(StringComparer.Ordinal).ToArray();
+        // Runs with explicit batches cannot match a node run elsewhere. Legacy runs
+        // still need every matching serial to find the latest node run.
+        int[]? batchIds = namedRuns.Any(run => !run.BatchId.HasValue)
+            ? null : namedRuns.Select(run => run.BatchId!.Value).Distinct().ToArray();
+        return ReadRunNavigation(db => FlowRunNavigationReader.ReadBySerials(db, serials, batchIds, cancellationToken));
     }
 
     private List<FlowRunNavigationSummary> ReadRunNavigation(Func<SqlSugarClient, List<FlowRunNavigationSummary>> read)

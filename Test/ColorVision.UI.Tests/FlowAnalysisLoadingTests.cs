@@ -224,12 +224,34 @@ public sealed class FlowAnalysisLoadingTests : IDisposable
             .Select(run => new FlowRunNavigationItem(run.Key.BatchId, run.Key.Serial, run.Min(row => row.StartTime)));
 
         Assert.Equal(expected, recent);
-        var bySerial = source.GetRunSummariesBySerialNumbers(["sn", "sn", "quoted'sn", "　"], default);
+        var bySerial = source.GetRunSummariesForFlowRuns(
+            [
+                new FlowRunRecord { SerialNumber = "sn" },
+                new FlowRunRecord { SerialNumber = "sn" },
+                new FlowRunRecord { SerialNumber = "quoted'sn" },
+                new FlowRunRecord { SerialNumber = "　" },
+            ], default);
         Assert.Equal(new[] { "quoted'sn", "sn" }, bySerial.Select(row => row.SerialNumber).Distinct().Order(StringComparer.Ordinal));
         var sameFlow = FlowExecutionAnalysisWindow.BuildSameFlowRunOrder(
             [new FlowRunRecord { SerialNumber = "sn", CompletedTime = new DateTime(2026, 10, 4) }], bySerial);
         var latest = expected.Where(run => run.SerialNumber == "sn").OrderByDescending(run => run.ExecutedTime).First();
         Assert.Equal(latest.BatchId, Assert.Single(sameFlow).BatchId);
+
+        FlowRunRecord[] batched =
+        [
+            new FlowRunRecord { BatchId = 101, SerialNumber = "sn", CompletedTime = new DateTime(2026, 10, 4) },
+            new FlowRunRecord { SerialNumber = "　" },
+        ];
+        var restricted = source.GetRunSummariesForFlowRuns(batched, default);
+        Assert.Equal(101, Assert.Single(restricted).BatchId);
+        Assert.Equal(FlowExecutionAnalysisWindow.BuildSameFlowRunOrder(batched, bySerial),
+            FlowExecutionAnalysisWindow.BuildSameFlowRunOrder(batched, restricted));
+
+        var mixed = batched.Append(new FlowRunRecord { SerialNumber = "sn", CompletedTime = new DateTime(2026, 10, 5) }).ToArray();
+        var unrestricted = source.GetRunSummariesForFlowRuns(mixed, default);
+        Assert.Contains(unrestricted, row => row.BatchId == 102 && row.SerialNumber == "sn");
+        Assert.Equal(FlowExecutionAnalysisWindow.BuildSameFlowRunOrder(mixed, bySerial),
+            FlowExecutionAnalysisWindow.BuildSameFlowRunOrder(mixed, unrestricted));
         Assert.Equal(before, File.ReadAllBytes(path));
     }
 
