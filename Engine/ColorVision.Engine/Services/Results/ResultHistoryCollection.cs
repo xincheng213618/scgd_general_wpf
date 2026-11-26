@@ -1,4 +1,5 @@
 using ColorVision.Database;
+using ColorVision.UI.Sorts;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -9,8 +10,9 @@ using System.Linq;
 namespace ColorVision.Engine.Services.Results
 {
     // Queries load fully; the next live insertion applies the usual limit to the same list.
-    internal sealed class ResultHistoryCollection<T>(Func<T, int> getId, int maxCount) : ObservableCollection<T> where T : class
+    internal sealed class ResultHistoryCollection<T>(Func<T, int> getId, int maxCount) : ObservableCollection<T>, ISortableCollection where T : class
     {
+        private const int BatchSortMinimumCount = 1000;
         private readonly SortedDictionary<int, T> _byId = new();
         private IQueryResultList<T>? _queryResults;
         private int _maxCount = Math.Max(1, maxCount);
@@ -28,6 +30,24 @@ namespace ColorVision.Engine.Services.Results
         }
 
         public bool ContainsId(int id) => _byId.ContainsKey(id);
+
+        bool ISortableCollection.TrySortBy(Func<object, object?> keySelector, IComparer<object?> keyComparer)
+        {
+            if (Count < BatchSortMinimumCount) return false;
+            CheckReentrancy();
+            T[] sorted = Items.OrderBy(keySelector.Invoke, keyComparer).ToArray();
+            int firstChanged = 0;
+            while (firstChanged < sorted.Length && ReferenceEquals(Items[firstChanged], sorted[firstChanged]))
+                firstChanged++;
+
+            if (firstChanged == sorted.Length) return true;
+            for (int i = firstChanged; i < sorted.Length; i++)
+                Items[i] = sorted[i];
+
+            OnPropertyChanged(new PropertyChangedEventArgs("Item[]"));
+            OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+            return true;
+        }
 
         protected override void InsertItem(int index, T item)
         {

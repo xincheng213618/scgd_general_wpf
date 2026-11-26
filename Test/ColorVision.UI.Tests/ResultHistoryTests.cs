@@ -7,6 +7,7 @@ using ColorVision.Engine.Services.Devices.Camera.Views;
 using ColorVision.Engine.Services.Results;
 using ColorVision.Engine.Templates.Jsons.RingGhost;
 using ColorVision.Database;
+using ColorVision.UI.Sorts;
 using Microsoft.VisualBasic.FileIO;
 using Newtonsoft.Json;
 using SqlSugar;
@@ -154,6 +155,51 @@ public sealed class ResultHistoryTests
             Assert.Null(list.SelectedItem);
             Assert.Equal(-1, list.SelectedIndex);
             Assert.Equal(2, Assert.IsType<Row>(Assert.Single(list.Items.Cast<object>())).Id);
+            list.ItemsSource = null;
+        });
+    }
+
+    [Theory]
+    [InlineData(999, false)]
+    [InlineData(1000, true)]
+    public void SortingKeepsStableOrderAndTheSelectedHistoryRows(int count, bool batchSort)
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            var history = new ResultHistoryCollection<ViewResultImage>(row => row.Id, count);
+            DateTime date = new(2026, 1, 20);
+            ViewResultImage[] rows = Enumerable.Range(1, count)
+                .Select(id => new ViewResultImage { Id = id, CreateTime = date.AddDays(id % 3) })
+                .ToArray();
+            history.QueryResults.AddRange(rows);
+            ListView list = new() { ItemsSource = history, SelectionMode = SelectionMode.Extended };
+            ViewResultImage firstSelected = rows[count / 2];
+            ViewResultImage secondSelected = rows[count / 3];
+            list.SelectedItems.Add(firstSelected);
+            list.SelectedItems.Add(secondSelected);
+
+            List<NotifyCollectionChangedAction> changes = [];
+            history.CollectionChanged += (_, args) => changes.Add(args.Action);
+            history.SortByProperty(nameof(ViewResultImage.CreateTime));
+
+            Assert.Equal(rows.OrderBy(row => row.CreateTime), history);
+            Assert.Same(firstSelected, list.SelectedItem);
+            Assert.Contains(secondSelected, list.SelectedItems.Cast<ViewResultImage>());
+            Assert.Equal(2, list.SelectedItems.Count);
+            if (batchSort)
+                Assert.Equal(NotifyCollectionChangedAction.Reset, Assert.Single(changes));
+            else
+            {
+                Assert.NotEmpty(changes);
+                Assert.All(changes, change => Assert.Equal(NotifyCollectionChangedAction.Move, change));
+            }
+
+            changes.Clear();
+            history.SortByProperty(nameof(ViewResultImage.CreateTime));
+            Assert.Empty(changes);
+            history.Add(new ViewResultImage { Id = count + 1 });
+            Assert.False(history.ContainsId(1));
+            Assert.True(history.ContainsId(count + 1));
             list.ItemsSource = null;
         });
     }
