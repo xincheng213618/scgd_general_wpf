@@ -632,6 +632,20 @@ namespace ProjectARVRPro
             if (filter.Length == 0)
                 return _recent.Take(limit).ToArray();
 
+            // A partial surrogate can split a character while the user is entering a search.
+            if (!char.IsHighSurrogate(filter[^1]))
+            {
+                int first = Array.BinarySearch(_alphabetical, filter, StringComparer.OrdinalIgnoreCase);
+                if (first < 0)
+                    first = ~first;
+
+                // Prefix matches are consecutive in the ordinal sort.
+                if (first <= _alphabetical.Length - limit
+                    && _alphabetical[first].StartsWith(filter, StringComparison.OrdinalIgnoreCase)
+                    && _alphabetical[first + limit - 1].StartsWith(filter, StringComparison.OrdinalIgnoreCase))
+                    return _alphabetical.AsSpan(first, limit).ToArray();
+            }
+
             var matches = new List<string>();
             var substringMatches = new List<string>();
             foreach (string item in _alphabetical)

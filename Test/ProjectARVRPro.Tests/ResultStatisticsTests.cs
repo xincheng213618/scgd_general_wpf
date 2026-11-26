@@ -605,6 +605,7 @@ public sealed class ResultStatisticsTests
 
         Assert.Equal(["ab-10", "AB-20", "AB-30"], suggestions.Filter("ab", 3));
         Assert.Equal(["ab-10", "AB-20", "AB-30", "ZZ-AB"], suggestions.Filter(" ab ", 4));
+        Assert.Equal(["AB-20"], suggestions.Filter("ab-20", 1));
         Assert.Equal(["ZZ-AB", "AB-20"], suggestions.Filter(string.Empty, 2));
         Assert.Empty(suggestions.Filter("ab", 0));
         Assert.Empty(suggestions.Filter("missing", 20));
