@@ -243,16 +243,30 @@ public sealed class FlowExecutionJournalTests
                 NodeId = "node-a",
                 InvocationId = "node-a-invocation-1",
             });
+            Assert.Throws<InvalidOperationException>(() => journal.BeginAttempt(new FlowNodeAttempt
+            {
+                RunRecordId = run.Id,
+                NodeId = "node-b",
+                InvocationId = "node-a-invocation-1",
+            }));
             FlowNodeAttempt second = journal.BeginAttempt(new FlowNodeAttempt
             {
                 RunRecordId = run.Id,
                 NodeId = "node-a",
                 InvocationId = "node-a-invocation-2",
             });
+            FlowNodeAttempt otherNode = journal.BeginAttempt(new FlowNodeAttempt
+            {
+                RunRecordId = run.Id,
+                NodeId = "node-b",
+                InvocationId = "node-b-invocation-1",
+            });
 
             Assert.Equal(first.Id, duplicate.Id);
+            Assert.Equal(first.Id + 1, second.Id);
             Assert.Equal(1, first.AttemptNo);
             Assert.Equal(2, second.AttemptNo);
+            Assert.Equal(1, otherNode.AttemptNo);
 
             FlowNodeAttempt completed = journal.CompleteAttempt(
                 first.Id,
@@ -288,7 +302,7 @@ public sealed class FlowExecutionJournalTests
             });
 
             Assert.Equal(incident.Id, duplicateIncident.Id);
-            Assert.Equal(2, db.Queryable<FlowNodeAttempt>().Count());
+            Assert.Equal(3, db.Queryable<FlowNodeAttempt>().Count());
             Assert.Equal(1, db.Queryable<FlowIncident>().Count());
         });
     }

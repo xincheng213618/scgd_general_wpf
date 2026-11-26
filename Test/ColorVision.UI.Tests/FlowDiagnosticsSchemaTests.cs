@@ -68,6 +68,15 @@ public class FlowDiagnosticsSchemaTests
                 SELECT name FROM sqlite_master
                 WHERE type = 'index' AND tbl_name = 'FlowRunRecord' AND name = 'idx_flow_run_normalized_key_id'
                 """));
+            string attemptIndex = db.Ado.GetString("""
+                SELECT sql FROM sqlite_master
+                WHERE type = 'index' AND tbl_name = 'FlowNodeAttempt' AND name = 'idx_flow_node_attempt_run_node_number'
+                """);
+            Assert.Contains("(run_record_id, node_id, attempt_no DESC)", attemptIndex, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal("idx_flow_node_attempt_run_node", db.Ado.GetString("""
+                SELECT name FROM sqlite_master
+                WHERE type = 'index' AND tbl_name = 'FlowNodeAttempt' AND name = 'idx_flow_node_attempt_run_node'
+                """));
 
             HashSet<string> columns = db.DbMaintenance
                 .GetColumnInfosByTableName("FlowRunRecord")

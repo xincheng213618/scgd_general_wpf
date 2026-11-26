@@ -39,6 +39,11 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                     ON FlowNodeRecord (node_id, end_time DESC)
                     WHERE end_time IS NOT NULL AND elapsed_ms > 0;
                     """);
+                // Keep the existing run/node index for reading attempts in ID order.
+                db.Ado.ExecuteCommand("""
+                    CREATE INDEX IF NOT EXISTS idx_flow_node_attempt_run_node_number
+                    ON FlowNodeAttempt (run_record_id, node_id, attempt_no DESC);
+                    """);
 
                 // FlowParam.Id is reorderable, so the old TemplateId+hash
                 // uniqueness rule cannot remain authoritative once FlowKey is

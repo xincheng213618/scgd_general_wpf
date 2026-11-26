@@ -231,6 +231,9 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 
             return WriteTransaction(() =>
             {
+                if (db.CurrentConnectionConfig.DbType == DbType.Sqlite && TryInsertSqliteAttempt(attempt))
+                    return attempt;
+
                 FlowRunRecord? run = db.Queryable<FlowRunRecord>().InSingle(attempt.RunRecordId);
                 if (run == null)
                     throw new InvalidOperationException($"找不到流程运行记录 {attempt.RunRecordId}。");
@@ -262,6 +265,46 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 attempt.Id = db.Insertable(attempt).ExecuteReturnBigIdentity();
                 return attempt;
             });
+        }
+
+        private bool TryInsertSqliteAttempt(FlowNodeAttempt attempt)
+        {
+            // A retry or a terminal run must not consume an attempt number or an identity.
+            using var reader = db.Ado.GetDataReader("""
+                INSERT INTO FlowNodeAttempt (
+                    run_record_id, legacy_node_record_id, node_id, attempt_no, invocation_id,
+                    started_time_utc, completed_time_utc, outcome, error_code, error_message)
+                SELECT @runId, @legacyId, @nodeId,
+                    COALESCE((
+                        SELECT CASE attempt_no
+                            WHEN 2147483647 THEN -2147483648
+                            ELSE attempt_no + 1 END
+                        FROM FlowNodeAttempt
+                        WHERE run_record_id = @runId AND node_id = @nodeId
+                        ORDER BY attempt_no DESC LIMIT 1
+                    ), 1),
+                    @invocation, @started, NULL, NULL, NULL, NULL
+                WHERE EXISTS (
+                    SELECT 1 FROM FlowRunRecord
+                    WHERE id = @runId AND status = @running AND completed_time_utc IS NULL
+                )
+                    AND NOT EXISTS (
+                        SELECT 1 FROM FlowNodeAttempt WHERE run_record_id = @runId AND invocation_id = @invocation
+                    )
+                RETURNING id, attempt_no
+                """,
+                new SugarParameter("@runId", attempt.RunRecordId),
+                new SugarParameter("@legacyId", attempt.LegacyNodeRecordId),
+                new SugarParameter("@nodeId", attempt.NodeId),
+                new SugarParameter("@invocation", attempt.InvocationId),
+                new SugarParameter("@started", attempt.StartedTimeUtc),
+                new SugarParameter("@running", (int)FlowStatus.Runing));
+            if (!reader.Read())
+                return false;
+
+            attempt.Id = reader.GetInt64(0);
+            attempt.AttemptNo = reader.GetInt32(1);
+            return true;
         }
 
         public FlowNodeAttempt CompleteAttempt(
