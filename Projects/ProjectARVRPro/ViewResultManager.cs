@@ -581,8 +581,12 @@ namespace ProjectARVRPro
             if (isNew)
                 ResultImageDimensions.TryPopulate(item, readMeasureResults);
 
-            bool savePayload = item.ViewResultJson != null;
+            string? json = item.ViewResultJson;
             timing?.PrepareMs = timing.FinishStage();
+            // SQLite and the shared maintenance gate are only needed for the write.
+            byte[]? payload = ResultJsonPayloadStorage.Compress(json);
+            if (json != null)
+                timing?.CompressionMs = timing.FinishStage();
             bool saved = ResultJsonPayloadStorage.RunDatabaseMaintenance(() =>
             {
                 timing?.GateWaitMs = timing.FinishStage();
@@ -601,8 +605,11 @@ namespace ProjectARVRPro
                     }
 
                     timing?.RowMs = timing.FinishStage();
-                    if (rowWritten && savePayload)
-                        ResultJsonPayloadStorage.SaveViewResultJson(_db, item.Id, item.ViewResultJson, timing);
+                    if (rowWritten && json != null)
+                    {
+                        ResultJsonPayloadStorage.SaveViewResultPayload(_db, item.Id, payload);
+                        timing?.PayloadMs = timing.FinishStage();
+                    }
                     _db.Ado.CommitTran();
                     timing?.CommitMs = timing.FinishStage();
                     return rowWritten;
@@ -779,6 +786,8 @@ namespace ProjectARVRPro
 
             var record = ObjectiveTestResultRecord.Create(result, objectiveTestResult);
             timing?.PrepareMs = timing.FinishStage();
+            byte[]? payload = ResultJsonPayloadStorage.Compress(record.ObjectiveTestResultJson);
+            timing?.CompressionMs = timing.FinishStage();
             return ResultJsonPayloadStorage.RunDatabaseMaintenance(() =>
             {
                 timing?.GateWaitMs = timing.FinishStage();
@@ -798,7 +807,8 @@ namespace ProjectARVRPro
                     }
 
                     timing?.RowMs = timing.FinishStage();
-                    ResultJsonPayloadStorage.SaveObjectiveTestResultJson(_db, record.Id, record.ObjectiveTestResultJson, timing);
+                    ResultJsonPayloadStorage.SaveObjectiveTestResultPayload(_db, record.Id, payload);
+                    timing?.PayloadMs = timing.FinishStage();
                     _db.Ado.CommitTran();
                     timing?.CommitMs = timing.FinishStage();
                     timing?.Succeeded = true;

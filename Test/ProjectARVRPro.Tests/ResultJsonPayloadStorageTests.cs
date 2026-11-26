@@ -10,6 +10,51 @@ namespace ProjectARVRPro.Tests;
 public sealed class ResultJsonPayloadStorageTests
 {
     [Fact]
+    public void PreparedPayloadKeepsMetadataUpdatesAndRollbackAtomic()
+    {
+        using var database = new TemporaryPayloadDatabase();
+        using var manager = new ViewResultManager(database.Path, new ViewResultManagerConfig());
+        using var db = database.CreateClient();
+        const string json = """{"status":"saved"}""";
+        var item = new ProjectARVRReuslt { SN = "batch", Model = "original", ViewResultJson = json };
+        manager.Save(item);
+
+        item.ViewResultJson = null;
+        item.Model = "updated";
+        manager.Save(item);
+        Assert.Equal(json, ResultJsonPayloadStorage.LoadViewResultJson(db, item.Id));
+
+        int summaryId = manager.SaveObjectiveTestResult(0, item, new ObjectiveTestResult { Msg = "original" });
+        string? summary = ResultJsonPayloadStorage.LoadObjectiveTestResultJson(db, summaryId);
+        db.Ado.ExecuteCommand("""
+            CREATE TRIGGER reject_view BEFORE UPDATE OF "ViewResultJsonGzip" ON "ARVRReuslt"
+            WHEN NEW."Model" = 'rejected'
+            BEGIN SELECT RAISE(ABORT, 'view payload rejected'); END;
+            """);
+        db.Ado.ExecuteCommand("""
+            CREATE TRIGGER reject_summary BEFORE UPDATE OF "ObjectiveTestResultJsonGzip" ON "ObjectiveTestResultRecord"
+            WHEN NEW."LastModel" = 'rejected'
+            BEGIN SELECT RAISE(ABORT, 'summary payload rejected'); END;
+            """);
+
+        var rejected = new ProjectARVRReuslt { SN = item.SN, Model = "rejected", ViewResultJson = json };
+        Assert.Contains("view payload rejected", Assert.ThrowsAny<Exception>(() => manager.Save(rejected)).Message);
+        Assert.Equal(0, rejected.Id);
+        Assert.Equal(item.Id, Assert.Single(db.Queryable<ProjectARVRReuslt>().ToList()).Id);
+        Assert.Same(item, Assert.Single(manager.ViewResluts));
+
+        rejected.Id = item.Id;
+        Assert.Contains("summary payload rejected", Assert.ThrowsAny<Exception>(
+            () => manager.SaveObjectiveTestResult(summaryId, rejected, new ObjectiveTestResult { Msg = "rejected" })).Message);
+        Assert.Equal("updated", Assert.Single(db.Queryable<ObjectiveTestResultRecord>().ToList()).LastModel);
+        Assert.Equal(summary, ResultJsonPayloadStorage.LoadObjectiveTestResultJson(db, summaryId));
+
+        item.ViewResultJson = string.Empty;
+        manager.Save(item);
+        Assert.Null(ResultJsonPayloadStorage.LoadViewResultJson(db, item.Id));
+    }
+
+    [Fact]
     public async Task DeleteSelectedStepChecksItsSnapshotAndOnlyDeletesTheLocalResult()
     {
         using var database = new TemporaryPayloadDatabase();
