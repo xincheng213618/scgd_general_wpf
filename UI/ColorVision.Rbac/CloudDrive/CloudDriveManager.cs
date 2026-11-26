@@ -37,7 +37,8 @@ public sealed class CloudDriveManager : ViewModelBase
     {
         _store = store;
         _state = _store.Load(serviceUri.AbsoluteUri);
-        Items = new ObservableCollection<CloudDriveItem>(_state.Items);
+        // Stored records are oldest first; the window shows the latest additions first.
+        Items = new ObservableCollection<CloudDriveItem>(Enumerable.Reverse(_state.Items));
         // The cloud drive always uses its own anonymous identity, independent of RBAC and browser login.
         _client = new TransferClient(http, serviceUri, _state.ClientId);
         Save();
@@ -45,7 +46,7 @@ public sealed class CloudDriveManager : ViewModelBase
 
     private void Save()
     {
-        _state.Items = Items.ToList();
+        _state.Items = Items.Reverse().ToList();
         _store.Save(_state);
     }
 
@@ -83,7 +84,7 @@ public sealed class CloudDriveManager : ViewModelBase
                 RemoteName = TransferClient.UniqueRemoteName(displayName), Size = folder ? 0 : new FileInfo(fullPath).Length
             };
             entry.UploadPath = folder ? Path.Combine(_store.PackagesDirectory, entry.Id + ".zip") : fullPath;
-            Items.Add(entry);
+            Items.Insert(0, entry);
         }
         Save();
         Status = "已加入队列，点击开始 / 继续上传。";
@@ -111,7 +112,7 @@ public sealed class CloudDriveManager : ViewModelBase
     public async Task UploadAsync(CloudDriveItem? selected = null)
     {
         if (IsBusy) return;
-        var pending = Items.Where(item => !item.IsComplete && (selected == null || item == selected)).ToList();
+        var pending = Items.Where(item => !item.IsComplete && (selected == null || item == selected)).Reverse().ToList();
         if (pending.Count == 0) { Status = "请先添加要上传的文件或文件夹。"; return; }
         IsBusy = true;
         using var cancellation = new CancellationTokenSource();

@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 
 namespace ColorVision.UI.Tests;
 
@@ -15,6 +16,36 @@ public sealed class CloudDriveTransferTests : IDisposable
     private readonly Uri _server = new("http://localhost:9998/");
 
     public CloudDriveTransferTests() => Directory.CreateDirectory(_directory);
+
+    [Fact]
+    public void UploadHistoryShowsLatestAdditionsFirstBeforeAndAfterRestart()
+    {
+        var store = new CloudDriveStore(_directory);
+        var state = store.Load(_server.AbsoluteUri);
+        state.Items = [new() { DisplayName = "z-first.bin" }, new() { DisplayName = "a-second.bin" }];
+        store.Save(state);
+        string path = Path.Combine(_directory, "m-third.bin");
+        File.WriteAllBytes(path, []);
+        using var http = new HttpClient(new UploadServer());
+
+        WpfTestHost.Invoke(() =>
+        {
+            var manager = new CloudDriveManager(store, _server, http);
+            var window = new CloudDriveWindow(manager);
+            var list = Assert.IsType<ListBox>(window.FindName("FilesList"));
+            window.Dispatcher.Invoke(() => { }, DispatcherPriority.DataBind);
+            Assert.Equal(["a-second.bin", "z-first.bin"], list.Items.Cast<CloudDriveItem>().Select(item => item.DisplayName));
+
+            manager.AddPaths([path]);
+            string[] expected = ["m-third.bin", "a-second.bin", "z-first.bin"];
+            Assert.Equal(expected, list.Items.Cast<CloudDriveItem>().Select(item => item.DisplayName));
+            window.Close();
+
+            var restored = new CloudDriveManager(store, _server, http);
+            Assert.Equal(expected, restored.Items.Select(item => item.DisplayName));
+            Assert.Equal(expected.Reverse(), store.Load(_server.AbsoluteUri).Items.Select(item => item.DisplayName));
+        });
+    }
 
     [Theory]
     [InlineData(64 * 1024, 64 * 1024)]
