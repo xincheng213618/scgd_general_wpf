@@ -219,13 +219,12 @@ namespace ColorVision.Solution.MultiImageViewer
         private static List<ImageFileInfo> PrepareFileList(List<string>? fileList, int limit, string? folderPath,
             string? selectionPath, CancellationToken token)
         {
-            IEnumerable<string> paths = folderPath == null ? fileList! : EnumerateFolderImages(folderPath, token);
+            IEnumerable<ImageFileInfo> files = folderPath == null ? EnumerateListedImages(fileList!, token) : EnumerateFolderImages(folderPath, token);
             var items = new List<ImageFileInfo>();
-            foreach (string path in paths)
+            foreach (ImageFileInfo item in files)
             {
                 token.ThrowIfCancellationRequested();
-                if (folderPath == null && !MultiImageViewerConfig.SupportedExtensions.Contains(Path.GetExtension(path).ToLowerInvariant())) continue;
-                items.Add(new ImageFileInfo(path, loadCachedInfo: false));
+                items.Add(item);
                 if (items.Count == limit) break;
             }
             // Keep the requested image in a capped folder without scanning the rest of the directory.
@@ -241,13 +240,30 @@ namespace ColorVision.Solution.MultiImageViewer
             return items;
         }
 
-        private static IEnumerable<string> EnumerateFolderImages(string folderPath, CancellationToken token)
+        private static IEnumerable<ImageFileInfo> EnumerateListedImages(List<string> paths, CancellationToken token)
+        {
+            foreach (string path in paths)
+            {
+                token.ThrowIfCancellationRequested();
+                if (MultiImageViewerConfig.SupportedExtensions.Contains(Path.GetExtension(path).ToLowerInvariant()))
+                    yield return new ImageFileInfo(path, loadCachedInfo: false);
+            }
+        }
+
+        private static IEnumerable<ImageFileInfo> EnumerateFolderImages(string folderPath, CancellationToken token)
         {
             var extensions = new HashSet<string>(MultiImageViewerConfig.SupportedExtensions, StringComparer.OrdinalIgnoreCase);
             var lookup = extensions.GetAlternateLookup<ReadOnlySpan<char>>();
             // Keep Directory.EnumerateFiles' path shape, hidden files and access errors.
-            return new FileSystemEnumerable<string>(folderPath,
-                static (ref FileSystemEntry entry) => entry.ToSpecifiedFullPath(),
+            return new FileSystemEnumerable<ImageFileInfo>(folderPath,
+                static (ref FileSystemEntry entry) =>
+                {
+                    string path = entry.ToSpecifiedFullPath();
+                    // The enumeration already supplied the metadata for regular files.
+                    return (entry.Attributes & FileAttributes.ReparsePoint) != 0
+                        ? new ImageFileInfo(path, loadCachedInfo: false)
+                        : new ImageFileInfo(path, entry.Length, entry.LastWriteTimeUtc.LocalDateTime);
+                },
                 new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false })
             {
                 ShouldIncludePredicate = (ref FileSystemEntry entry) =>

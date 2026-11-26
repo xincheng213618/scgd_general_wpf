@@ -682,13 +682,24 @@ public sealed class ImageViewHostLifecycleTests(ITestOutputHelper output)
         var scope = WpfTestHost.Invoke(() => new MultiImageScope(showThumbnails: false));
         try
         {
-            foreach (string path in paths) File.Copy(image.Path, path);
+            DateTime written = new(2024, 3, 1, 2, 3, 4, DateTimeKind.Utc);
+            for (int index = 0; index < paths.Length; index++)
+            {
+                File.Copy(image.Path, paths[index]);
+                File.SetLastWriteTimeUtc(paths[index], written.AddMinutes(index));
+            }
+            File.SetAttributes(paths[2], FileAttributes.Hidden);
             File.WriteAllText(unsupported, "not an image");
             Directory.CreateDirectory(nested);
             File.Copy(image.Path, nestedImage);
             string[] enumerated = Directory.EnumerateFiles(folderPath, "*.*", SearchOption.TopDirectoryOnly)
                 .Where(path => string.Equals(Path.GetExtension(path), ".png", StringComparison.OrdinalIgnoreCase))
                 .ToArray();
+            var expectedMetadata = enumerated.ToDictionary(path => path, path =>
+            {
+                FileInfo file = new(path);
+                return (file.Length, file.LastWriteTime);
+            });
             string preferred = enumerated[^1];
             await WpfTestHost.Invoke(() =>
             {
@@ -702,6 +713,13 @@ public sealed class ImageViewHostLifecycleTests(ITestOutputHelper output)
             {
                 Assert.Equal(preferred, scope.Viewer.GetSelectedFile()?.FilePath);
                 Assert.Equal(enumerated.Take(9).Append(preferred), scope.Viewer.ImageFiles.Select(item => item.FilePath));
+                Assert.All(scope.Viewer.ImageFiles, item =>
+                {
+                    var (length, modified) = expectedMetadata[item.FilePath];
+                    Assert.True(item.FileExists);
+                    Assert.Equal(length, item.FileSize);
+                    Assert.Equal(modified.ToBinary(), item.LastModified.ToBinary());
+                });
                 Assert.Equal(preferred, scope.View.Config.FilePath);
             });
         }
