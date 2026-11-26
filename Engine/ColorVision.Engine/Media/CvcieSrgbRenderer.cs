@@ -20,7 +20,7 @@ namespace ColorVision.Engine.Media
     {
         private const int ChunkSize = 65536;
         private const int MaxFileWorkers = 16;
-        private const int SrgbBucketCount = 8192;
+        private const int SrgbBucketCount = 1 << 14;
         private const double SrgbLinearCutoff = 0.0031308;
         private static readonly short[] SrgbBuckets = BuildSrgbBuckets();
 
@@ -323,13 +323,14 @@ namespace ColorVision.Engine.Media
         {
             var buckets = new short[SrgbBucketCount + 1];
             int cutoffBucket = (int)(SrgbLinearCutoff * SrgbBucketCount);
+            byte lower = QuantizeSrgb(0);
             for (int bucket = 0; bucket < SrgbBucketCount; bucket++)
             {
-                // Include a neighboring interval on each side to stay clear of rounding boundaries.
-                // The bucket crossing the piecewise cutoff always uses the original transfer function.
-                byte lower = QuantizeSrgb((double)Math.Max(0, bucket - 1) / SrgbBucketCount);
-                byte upper = QuantizeSrgb((double)Math.Min(SrgbBucketCount, bucket + 2) / SrgbBucketCount);
+                // The power-of-two scale gives exact bucket edges. Keep the original transfer
+                // function when the endpoints round differently or the bucket crosses the cutoff.
+                byte upper = QuantizeSrgb((double)(bucket + 1) / SrgbBucketCount);
                 buckets[bucket] = bucket != cutoffBucket && lower == upper ? lower : (short)-1;
+                lower = upper;
             }
             buckets[SrgbBucketCount] = byte.MaxValue;
             return buckets;
