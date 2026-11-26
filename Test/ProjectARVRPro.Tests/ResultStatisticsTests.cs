@@ -510,6 +510,9 @@ public sealed class ResultStatisticsTests
             CreateSample(3, "SN-3", true, new DateTime(2026, 8, 9, 10, 0, 0), 3_000),
             CreateSample(4, "SN-4", false, new DateTime(2026, 8, 9, 10, 15, 0), 4_000),
         ];
+        samples[0].FlowRunTimeMilliseconds = -20;
+        samples[1].FlowRunTimeMilliseconds = 3_000;
+        Array.Reverse(samples);
 
         ResultStatistics statistics = ResultStatisticsCalculator.Calculate(samples, from, toExclusive, now);
 
@@ -521,6 +524,8 @@ public sealed class ResultStatisticsTests
         Assert.Equal(2_500, statistics.AverageCtMilliseconds);
         Assert.Equal(1_000, statistics.MinimumCtMilliseconds);
         Assert.Equal(4_000, statistics.MaximumCtMilliseconds);
+        Assert.Equal(2, statistics.FlowRunTimeSampleCount);
+        Assert.Equal(1_500, statistics.AverageFlowRunTimeMilliseconds);
         Assert.Equal(2, statistics.CurrentHourCount);
         Assert.Equal(3, statistics.TodayCount);
 

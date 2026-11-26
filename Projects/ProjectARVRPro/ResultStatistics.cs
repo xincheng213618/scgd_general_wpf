@@ -435,59 +435,53 @@ namespace ProjectARVRPro
             ArgumentNullException.ThrowIfNull(source);
             ValidateRange(from, toExclusive);
 
-            List<ResultStatisticsSample> samples = source
+            var samples = source
                 .Where(item => item.ProductionTime >= from && item.ProductionTime < toExclusive)
                 .OrderBy(item => item.ProductionTime)
-                .ThenBy(item => item.Id)
-                .ToList();
-            ResultStatisticsMetrics overall = CalculateMetrics(samples);
-            List<double> flowRunTimes = samples.Where(item => item.FlowRunTimeMilliseconds.HasValue)
-                .Select(item => Math.Max(0, item.FlowRunTimeMilliseconds!.Value)).ToList();
+                .ThenBy(item => item.Id);
+            var overall = new ResultStatisticsMetrics();
+            var hourly = new ResultStatisticsMetrics();
+            var daily = new ResultStatisticsMetrics();
+            List<ResultStatisticsHourlyRow> hourlyRows = [];
+            List<ResultStatisticsDailyRow> dailyRows = [];
+            DateTime hour = default, day = default;
+            int flowRunTimeCount = 0;
+            double flowRunTimeSum = 0;
 
-            List<ResultStatisticsHourlyRow> hourlyRows = samples
-                .GroupBy(item => new DateTime(
-                    item.ProductionTime.Year,
-                    item.ProductionTime.Month,
-                    item.ProductionTime.Day,
-                    item.ProductionTime.Hour,
-                    0,
-                    0,
-                    item.ProductionTime.Kind))
-                .OrderByDescending(group => group.Key)
-                .Select(group =>
+            foreach (ResultStatisticsSample sample in samples)
+            {
+                DateTime time = sample.ProductionTime;
+                long hourTicks = time.Ticks - time.Ticks % TimeSpan.TicksPerHour;
+                if (hourly.TotalCount == 0 || hour.Ticks != hourTicks)
                 {
-                    ResultStatisticsMetrics metrics = CalculateMetrics(group);
-                    return new ResultStatisticsHourlyRow
-                    {
-                        Hour = group.Key,
-                        TotalCount = metrics.TotalCount,
-                        PassCount = metrics.PassCount,
-                        FailCount = metrics.FailCount,
-                        PassRate = metrics.PassRate,
-                        FailRate = metrics.FailRate,
-                        AverageCtMilliseconds = metrics.AverageCtMilliseconds,
-                    };
-                })
-                .ToList();
+                    AddHourlyRow();
+                    hour = new DateTime(hourTicks, time.Kind);
+                    hourly = default;
 
-            List<ResultStatisticsDailyRow> dailyRows = samples
-                .GroupBy(item => item.ProductionTime.Date)
-                .OrderByDescending(group => group.Key)
-                .Select(group =>
-                {
-                    ResultStatisticsMetrics metrics = CalculateMetrics(group);
-                    return new ResultStatisticsDailyRow
+                    if (daily.TotalCount == 0 || day != time.Date)
                     {
-                        Date = group.Key,
-                        TotalCount = metrics.TotalCount,
-                        PassCount = metrics.PassCount,
-                        FailCount = metrics.FailCount,
-                        PassRate = metrics.PassRate,
-                        FailRate = metrics.FailRate,
-                        AverageCtMilliseconds = metrics.AverageCtMilliseconds,
-                    };
-                })
-                .ToList();
+                        AddDailyRow();
+                        day = time.Date;
+                        daily = default;
+                    }
+                }
+
+                double cycleTime = sample.CycleTimeMilliseconds;
+                overall.Add(sample.Result, cycleTime);
+                hourly.Add(sample.Result, cycleTime);
+                daily.Add(sample.Result, cycleTime);
+
+                if (sample.FlowRunTimeMilliseconds is double flowRunTime)
+                {
+                    flowRunTimeCount++;
+                    flowRunTimeSum += Math.Max(0, flowRunTime);
+                }
+            }
+
+            AddHourlyRow();
+            AddDailyRow();
+            hourlyRows.Reverse();
+            dailyRows.Reverse();
 
             DateTime currentHour = new(now.Year, now.Month, now.Day, now.Hour, 0, 0, now.Kind);
             return new ResultStatistics
@@ -500,13 +494,47 @@ namespace ProjectARVRPro
                 AverageCtMilliseconds = overall.AverageCtMilliseconds,
                 MinimumCtMilliseconds = overall.MinimumCtMilliseconds,
                 MaximumCtMilliseconds = overall.MaximumCtMilliseconds,
-                FlowRunTimeSampleCount = flowRunTimes.Count,
-                AverageFlowRunTimeMilliseconds = flowRunTimes.Count > 0 ? flowRunTimes.Average() : 0,
+                FlowRunTimeSampleCount = flowRunTimeCount,
+                AverageFlowRunTimeMilliseconds = flowRunTimeCount > 0 ? flowRunTimeSum / flowRunTimeCount : 0,
                 CurrentHourCount = hourlyRows.FirstOrDefault(item => item.Hour == currentHour)?.TotalCount ?? 0,
                 TodayCount = dailyRows.FirstOrDefault(item => item.Date == now.Date)?.TotalCount ?? 0,
                 HourlyRows = hourlyRows,
                 DailyRows = dailyRows,
             };
+
+            void AddHourlyRow()
+            {
+                if (hourly.TotalCount == 0)
+                    return;
+
+                hourlyRows.Add(new ResultStatisticsHourlyRow
+                {
+                    Hour = hour,
+                    TotalCount = hourly.TotalCount,
+                    PassCount = hourly.PassCount,
+                    FailCount = hourly.FailCount,
+                    PassRate = hourly.PassRate,
+                    FailRate = hourly.FailRate,
+                    AverageCtMilliseconds = hourly.AverageCtMilliseconds,
+                });
+            }
+
+            void AddDailyRow()
+            {
+                if (daily.TotalCount == 0)
+                    return;
+
+                dailyRows.Add(new ResultStatisticsDailyRow
+                {
+                    Date = day,
+                    TotalCount = daily.TotalCount,
+                    PassCount = daily.PassCount,
+                    FailCount = daily.FailCount,
+                    PassRate = daily.PassRate,
+                    FailRate = daily.FailRate,
+                    AverageCtMilliseconds = daily.AverageCtMilliseconds,
+                });
+            }
         }
 
         public static IReadOnlyList<ResultStatisticsSnSummary> CalculateSnSummaries(IEnumerable<ResultStatisticsSample> source)
@@ -547,30 +575,34 @@ namespace ProjectARVRPro
 
         private static ResultStatisticsMetrics CalculateMetrics(IEnumerable<ResultStatisticsSample> source)
         {
-            List<ResultStatisticsSample> samples = source.ToList();
-            int passCount = samples.Count(item => item.Result);
-            int failCount = samples.Count - passCount;
-            List<double> cycleTimes = samples.Select(item => item.CycleTimeMilliseconds).ToList();
-            return new ResultStatisticsMetrics(
-                samples.Count,
-                passCount,
-                failCount,
-                samples.Count > 0 ? passCount / (double)samples.Count : 0,
-                samples.Count > 0 ? failCount / (double)samples.Count : 0,
-                cycleTimes.Count > 0 ? cycleTimes.Average() : 0,
-                cycleTimes.Count > 0 ? cycleTimes.Min() : 0,
-                cycleTimes.Count > 0 ? cycleTimes.Max() : 0);
+            var metrics = new ResultStatisticsMetrics();
+            foreach (ResultStatisticsSample sample in source)
+                metrics.Add(sample.Result, sample.CycleTimeMilliseconds);
+            return metrics;
         }
 
-        private sealed record ResultStatisticsMetrics(
-            int TotalCount,
-            int PassCount,
-            int FailCount,
-            double PassRate,
-            double FailRate,
-            double AverageCtMilliseconds,
-            double MinimumCtMilliseconds,
-            double MaximumCtMilliseconds);
+        private struct ResultStatisticsMetrics
+        {
+            private double _cycleTimeSum;
+            public int TotalCount { get; private set; }
+            public int PassCount { get; private set; }
+            public double MinimumCtMilliseconds { get; private set; }
+            public double MaximumCtMilliseconds { get; private set; }
+            public int FailCount => TotalCount - PassCount;
+            public double PassRate => TotalCount > 0 ? PassCount / (double)TotalCount : 0;
+            public double FailRate => TotalCount > 0 ? FailCount / (double)TotalCount : 0;
+            public double AverageCtMilliseconds => TotalCount > 0 ? _cycleTimeSum / TotalCount : 0;
+
+            public void Add(bool passed, double cycleTime)
+            {
+                MinimumCtMilliseconds = TotalCount == 0 ? cycleTime : Math.Min(MinimumCtMilliseconds, cycleTime);
+                MaximumCtMilliseconds = Math.Max(MaximumCtMilliseconds, cycleTime);
+                _cycleTimeSum += cycleTime;
+                TotalCount++;
+                if (passed)
+                    PassCount++;
+            }
+        }
     }
 
     internal sealed class ResultStatisticsSuggestions
