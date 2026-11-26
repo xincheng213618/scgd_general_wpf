@@ -1245,7 +1245,7 @@ public sealed class ResultStatisticsTests
         {
             SN = "SN-A",
             Model = "White1_Fast_Test",
-            CreateTime = new DateTime(2025, 12, 1),
+            CreateTime = new DateTime(2026, 3, 1),
             RunTime = 1_000,
             Result = true,
         });
@@ -1253,7 +1253,7 @@ public sealed class ResultStatisticsTests
         {
             SN = "SN-C",
             Model = "White1_Fast_Test",
-            CreateTime = new DateTime(2026, 3, 1),
+            CreateTime = new DateTime(2025, 12, 1),
             RunTime = 2_000,
             Result = false,
         });
@@ -1300,8 +1300,17 @@ public sealed class ResultStatisticsTests
         }, ResultStatisticsPeriodMode.All, new DateTime(2026, 3, 1, 8, 30, 0));
         Assert.Equal(1, filteredDashboard.Summary.TotalCount);
         var flowQuery = new FlowExecutionQuery { From = range.From, ToExclusive = range.ToExclusive };
+        Assert.Equal(["SN-C", "SN-A"], store.QueryFlowExecutions(flowQuery).Select(row => row.SN));
+
+        database.InsertFlow(new ProjectARVRReuslt { SN = "END-BOUNDARY", CreateTime = DateTime.MaxValue });
         Assert.Equal(2, store.QueryFlowExecutionCount(flowQuery));
-        Assert.Equal(2, store.QueryFlowExecutions(flowQuery).Count);
+        Assert.Equal("SN-A", Assert.Single(store.QueryFlowExecutions(new FlowExecutionQuery
+        {
+            From = range.From,
+            ToExclusive = range.ToExclusive,
+            PageNumber = 2,
+            PageSize = 1,
+        })).SN);
 
         database.Insert(CreateRecord("END-BOUNDARY", true, DateTime.MaxValue.AddSeconds(-1), 1_000, "excluded", true));
         Assert.Equal(3, store.QueryRecordCount(query));

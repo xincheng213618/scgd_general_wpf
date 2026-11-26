@@ -885,7 +885,9 @@ namespace ProjectARVRPro
             using SqlSugarClient db = CreateClient();
             int skip = checked((query.PageNumber - 1) * query.PageSize);
             // An unfiltered full-history page can stop in ID order as soon as the page is full.
-            string pageScan = IsUnfilteredLocalHistory(query) ? "NOT INDEXED" : string.Empty;
+            string pageScan = IsUnfilteredLocalHistory(query.From, query.ToExclusive, query.SN, query.Result)
+                ? "NOT INDEXED"
+                : string.Empty;
             var (flowSource, flowCte) = GetStatisticsFlowSource(db, """SELECT DISTINCT "SN" FROM PageRecords""");
             string sql = $$"""
                 WITH PageRecords AS
@@ -948,7 +950,7 @@ namespace ProjectARVRPro
             InitializeSchema();
 
             using SqlSugarClient db = CreateClient();
-            if (IsUnfilteredLocalHistory(query))
+            if (IsUnfilteredLocalHistory(query.From, query.ToExclusive, query.SN, query.Result))
             {
                 // Count the smallest index and subtract the two disjoint ranges of unfinished statuses.
                 const string table = "\"ObjectiveTestResultRecord\"";
@@ -968,9 +970,9 @@ namespace ProjectARVRPro
             return ApplyFilters(Query<ObjectiveTestResultRecord>(db), query).Count();
         }
 
-        private bool IsUnfilteredLocalHistory(ResultStatisticsQuery query) =>
-            _readOnlyDatabase == null && query.From == DateTime.MinValue && query.ToExclusive == DateTime.MaxValue
-            && string.IsNullOrWhiteSpace(query.SN) && !query.Result.HasValue;
+        private bool IsUnfilteredLocalHistory(DateTime from, DateTime toExclusive, string? searchText, bool? result) =>
+            _readOnlyDatabase == null && from == DateTime.MinValue && toExclusive == DateTime.MaxValue
+            && string.IsNullOrWhiteSpace(searchText) && !result.HasValue;
 
         public ResultStatisticsCombinedDashboard QueryCombinedDashboard(
             ResultStatisticsQuery query,
@@ -1517,6 +1519,21 @@ namespace ProjectARVRPro
             InitializeSchema();
 
             using SqlSugarClient db = CreateClient();
+            if (IsUnfilteredLocalHistory(query.From, query.ToExclusive, query.Model, query.Result))
+            {
+                // Descending ID order allows SQLite to stop after reading the requested page.
+                const string sql = """
+                    SELECT "Id", "SN", "Model", "CreateTime", "RunTime" AS "RunTimeMilliseconds", "Result"
+                    FROM "ARVRReuslt" NOT INDEXED
+                    WHERE "CreateTime" >= @From AND "CreateTime" < @ToExclusive
+                    ORDER BY "Id" DESC
+                    LIMIT @PageSize OFFSET @Skip;
+                    """;
+                return db.Ado.SqlQuery<FlowExecutionRecordRow>(sql,
+                    new SugarParameter("@From", query.From), new SugarParameter("@ToExclusive", query.ToExclusive),
+                    new SugarParameter("@PageSize", query.PageSize), new SugarParameter("@Skip", (query.PageNumber - 1L) * query.PageSize));
+            }
+
             return ApplyFlowFilters(Query<ProjectARVRReuslt>(db), query)
                 .OrderBy(item => item.Id, OrderByType.Desc)
                 .Select(item => new FlowExecutionRecordRow
@@ -1537,6 +1554,20 @@ namespace ProjectARVRPro
             InitializeSchema();
 
             using SqlSugarClient db = CreateClient();
+            if (IsUnfilteredLocalHistory(query.From, query.ToExclusive, query.Model, query.Result))
+            {
+                const string sql = """
+                    SELECT CASE WHEN
+                        NOT EXISTS (SELECT 1 FROM "ARVRReuslt" WHERE "CreateTime" < @From)
+                        AND NOT EXISTS (SELECT 1 FROM "ARVRReuslt" WHERE "CreateTime" >= @ToExclusive)
+                        AND NOT EXISTS (SELECT 1 FROM "ARVRReuslt" WHERE "CreateTime" IS NULL)
+                        THEN (SELECT COUNT(*) FROM "ARVRReuslt")
+                        ELSE (SELECT COUNT(*) FROM "ARVRReuslt" WHERE "CreateTime" >= @From AND "CreateTime" < @ToExclusive)
+                    END;
+                    """;
+                return db.Ado.GetInt(sql, new SugarParameter("@From", query.From), new SugarParameter("@ToExclusive", query.ToExclusive));
+            }
+
             return ApplyFlowFilters(Query<ProjectARVRReuslt>(db), query).Count();
         }
 
