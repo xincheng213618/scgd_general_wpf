@@ -42,17 +42,22 @@ public sealed partial class DisplayMetrologyProvider
             throw new MeasurementException("no_analysis_region", "没有足够的有效成像区域，请检查成像阈值与边界内缩。");
         context.Progress?.Report(new AlgorithmProgress(0.2, "dust.background", "分析成像区域内的暗斑"));
         using Mat score = new(height, width, MatType.CV_32FC1, Scalar.All(0));
+        Rect scoreBounds = Cv2.BoundingRect(mask);
+        // Only the masked scores can become candidates. The non-isolated ROI
+        // lets GaussianBlur read the same parent pixels across the score bounds.
+        using Mat smoothedRegion = new(smoothed, scoreBounds);
+        using Mat scoreRegion = new(score, scoreBounds);
         using (Mat background = new())
         using (Mat delta = new())
         {
             foreach (int kernel in new[] { 31, 121, p.BackgroundKernel }.Distinct())
             {
                 token.ThrowIfCancellationRequested();
-                Cv2.GaussianBlur(smoothed, background, new Size(kernel, kernel), 0, borderType: BorderTypes.Reflect101);
-                Cv2.Subtract(background, smoothed, delta);
+                Cv2.GaussianBlur(smoothedRegion, background, new Size(kernel, kernel), 0, borderType: BorderTypes.Reflect101);
+                Cv2.Subtract(background, smoothedRegion, delta);
                 Cv2.Max(background, 1e-6, background);
                 Cv2.Divide(delta, background, delta);
-                Cv2.Max(score, delta, score);
+                Cv2.Max(scoreRegion, delta, scoreRegion);
             }
         }
         using Mat candidateMask = new();
