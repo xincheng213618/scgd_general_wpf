@@ -22,11 +22,49 @@ public sealed partial class DisplayMetrologyProvider
 
     private static Target LocateTarget(float[] image, int width, Rect tile, double contrast, double threshold, CancellationToken token, ref TargetScratch scratch)
     {
+        float[] values = GetTargetValues(tile, ref scratch);
+        for (int y = 0; y < tile.Height; y++) Array.Copy(image, (tile.Y + y) * width + tile.X, values, y * tile.Width, tile.Width);
+        return AnalyzeTarget(values, tile, contrast, threshold, token, ref scratch);
+    }
+
+    private static Target LocateIntegerRgbTarget(AlgorithmImageBuffer image, int channel, float[] decoder,
+        Rect tile, double contrast, double threshold, CancellationToken token, ref TargetScratch scratch)
+    {
+        float[] values = GetTargetValues(tile, ref scratch);
+        int bytes = image.Format.BitsPerChannel() / 8;
+        int pixelBytes = 3 * bytes;
+        int tileOffset = tile.X * pixelBytes + channel * bytes;
+        ReadOnlySpan<byte> source = image.Data.Span;
+        for (int y = 0; y < tile.Height; y++)
+        {
+            token.ThrowIfCancellationRequested();
+            int offset = (tile.Y + y) * image.Stride + tileOffset;
+            Span<float> destination = values.AsSpan(y * tile.Width, tile.Width);
+            if (bytes == 1)
+            {
+                for (int x = 0; x < destination.Length; x++, offset += pixelBytes)
+                    destination[x] = decoder[source[offset]];
+            }
+            else
+            {
+                for (int x = 0; x < destination.Length; x++, offset += pixelBytes)
+                    destination[x] = decoder[BinaryPrimitives.ReadUInt16LittleEndian(source.Slice(offset, sizeof(ushort)))];
+            }
+        }
+        return AnalyzeTarget(values, tile, contrast, threshold, token, ref scratch);
+    }
+
+    private static float[] GetTargetValues(Rect tile, ref TargetScratch scratch)
+    {
         int tilePixels = tile.Width * tile.Height;
         if (scratch.Values == null || scratch.Values.Length != tilePixels)
             scratch.Values = new float[tilePixels];
-        float[] values = scratch.Values;
-        for (int y = 0; y < tile.Height; y++) Array.Copy(image, (tile.Y + y) * width + tile.X, values, y * tile.Width, tile.Width);
+        return scratch.Values;
+    }
+
+    private static Target AnalyzeTarget(float[] values, Rect tile, double contrast, double threshold, CancellationToken token, ref TargetScratch scratch)
+    {
+        int tilePixels = values.Length;
         float minimum = values.Min(), maximum = values.Max();
         if (maximum - minimum < contrast) return new(false, "low_contrast");
         if (scratch.Mask == null || scratch.Mask.Length != tilePixels)
@@ -52,7 +90,9 @@ public sealed partial class DisplayMetrologyProvider
     private static void MeasureRgb(AlgorithmExecutionContext context, RgbRegistrationParameters p, List<AlgorithmArtifact> artifacts, CancellationToken token)
     {
         var input = context.Inputs[0].Image;
-        float[] green = ReadSignal(input, 1, p.DecodeExponent, token);
+        // Integer BGR needs no full-image signal validation before locating targets.
+        float[]? decoder = CreateIntegerSignalDecoder(input.Format, p.DecodeExponent, input.Width * input.Height);
+        float[]? green = decoder == null ? ReadSignal(input, 1, p.DecodeExponent, token) : null;
         var rows = new List<IReadOnlyDictionary<string, JsonElement>>();
         var shapes = new List<AlgorithmGeometry>();
         var errors = new List<double>();
@@ -61,12 +101,16 @@ public sealed partial class DisplayMetrologyProvider
         float[]? moving = null;
         foreach (int channel in new[] { 2, 0 })
         {
-            moving = ReadSignal(input, channel, p.DecodeExponent, token, moving);
+            if (decoder == null) moving = ReadSignal(input, channel, p.DecodeExponent, token, moving);
             foreach (var (index, bounds) in Grid(input.Width, input.Height, p))
             {
                 token.ThrowIfCancellationRequested();
-                Target reference = referenceTargets[index] ??= LocateTarget(green, input.Width, bounds, p.MinimumContrast, p.TargetThreshold, token, ref scratch);
-                Target target = LocateTarget(moving, input.Width, bounds, p.MinimumContrast, p.TargetThreshold, token, ref scratch);
+                Target reference = referenceTargets[index] ??= decoder == null
+                    ? LocateTarget(green!, input.Width, bounds, p.MinimumContrast, p.TargetThreshold, token, ref scratch)
+                    : LocateIntegerRgbTarget(input, 1, decoder, bounds, p.MinimumContrast, p.TargetThreshold, token, ref scratch);
+                Target target = decoder == null
+                    ? LocateTarget(moving!, input.Width, bounds, p.MinimumContrast, p.TargetThreshold, token, ref scratch)
+                    : LocateIntegerRgbTarget(input, channel, decoder, bounds, p.MinimumContrast, p.TargetThreshold, token, ref scratch);
                 bool valid = reference.Valid && target.Valid;
                 double dx = target.X - reference.X, dy = target.Y - reference.Y;
                 string pair = channel == 2 ? "R-G" : "B-G";
