@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace ColorVision.ImageEditor.Algorithms;
 
@@ -13,6 +14,7 @@ public sealed partial class DisplayMetrologyProvider
 {
     private const int EdgeSpreadBins = 97;
     private const int DftFrequencyCount = 65;
+    private static readonly SemaphoreSlim FieldSfrWorker = new(1, 1);
 
     private static class DftWeights
     {
@@ -44,11 +46,32 @@ public sealed partial class DisplayMetrologyProvider
         var shapes = new List<AlgorithmGeometry>();
         var frequencies = new List<double>();
         var fieldMap = new byte[p.Rows * p.Columns];
+        IEnumerable<(int Index, Rect Bounds)> cells = Grid(width, height, p);
+        EdgeSfr[]? parallelResults = null;
+        // Share one additional worker across Field SFR calls because the outer CPU scheduler
+        // can already run many invocations. Contention falls back to serial processing.
+        const int minimumParallelPixels = 2 * 1024 * 1024;
+        if (fieldMap.Length > 1 && width * height >= minimumParallelPixels && Environment.ProcessorCount > 1 && FieldSfrWorker.Wait(0))
+        {
+            try
+            {
+                var work = cells.ToArray();
+                var results = new EdgeSfr[work.Length];
+                Parallel.For(0, work.Length, new ParallelOptions { MaxDegreeOfParallelism = 2, CancellationToken = token },
+                    index => results[index] = SlantedEdge(signal, width, work[index].Bounds, p, token));
+                parallelResults = results;
+                cells = work;
+            }
+            finally
+            {
+                FieldSfrWorker.Release();
+            }
+        }
         int valid = 0;
-        foreach (var (index, bounds) in Grid(width, height, p))
+        foreach (var (index, bounds) in cells)
         {
             token.ThrowIfCancellationRequested();
-            EdgeSfr result = SlantedEdge(signal, width, bounds, p, token);
+            EdgeSfr result = parallelResults?[index] ?? SlantedEdge(signal, width, bounds, p, token);
             rows.Add(Row(("cell", index), ("centerX_px", bounds.X + (bounds.Width - 1) / 2.0), ("centerY_px", bounds.Y + (bounds.Height - 1) / 2.0),
                 ("valid", result.Valid), ("reason", result.Reason), ("slope", result.Valid ? result.Slope : null),
                 ("edgeFitRms_px", result.Valid ? result.Residual : null), ("mtf50_cyclesPerPixel", result.Mtf50)));

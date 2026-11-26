@@ -8,7 +8,7 @@ public sealed class FieldSfrMeasurementTests
     [Fact]
     public async Task HorizontalBandsMatchTheTransposedVerticalMeasurement()
     {
-        const int width = 515, height = 1043, horizontalStride = width + 5, verticalStride = height + 7;
+        const int width = 1031, height = 2087, horizontalStride = width + 5, verticalStride = height + 7;
         byte[] horizontalPixels = new byte[horizontalStride * height], verticalPixels = new byte[verticalStride * width];
         for (int row = 0; row < 2; row++)
             for (int column = 0; column < 2; column++)
@@ -46,6 +46,8 @@ public sealed class FieldSfrMeasurementTests
         for (int cell = 0; cell < 4; cell++)
         {
             int transposedCell = cell % 2 * 2 + cell / 2;
+            Assert.Equal(cell, horizontalField[cell]["cell"].GetInt32());
+            Assert.Equal(transposedCell, verticalField[transposedCell]["cell"].GetInt32());
             Assert.True(horizontalField[cell]["valid"].GetBoolean());
             Assert.True(verticalField[transposedCell]["valid"].GetBoolean());
             foreach (string key in new[] { "slope", "edgeFitRms_px", "mtf50_cyclesPerPixel" })
