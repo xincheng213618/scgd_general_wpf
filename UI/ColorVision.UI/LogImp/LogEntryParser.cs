@@ -39,28 +39,37 @@ namespace ColorVision.UI.LogImp
             ArgumentNullException.ThrowIfNull(lines);
 
             var entries = new List<LogEntry>();
-            StringBuilder? currentEntry = null;
+            string? entryStart = null;
+            StringBuilder? multilineEntry = null;
 
             foreach (var line in lines)
             {
                 if (IsTimestampedLogLine(line))
                 {
-                    FlushCurrentEntry(entries, ref currentEntry);
-                    currentEntry = new StringBuilder(line);
+                    if (entryStart != null)
+                    {
+                        entries.Add(FromText(multilineEntry?.ToString() ?? entryStart));
+                        multilineEntry = null;
+                    }
+                    entryStart = line;
                     continue;
                 }
 
-                if (currentEntry == null)
+                if (entryStart == null)
                 {
                     entries.Add(FromText(line));
                     continue;
                 }
 
-                currentEntry.AppendLine();
-                currentEntry.Append(line);
+                multilineEntry ??= new StringBuilder(entryStart);
+                multilineEntry.AppendLine();
+                multilineEntry.Append(line);
             }
 
-            FlushCurrentEntry(entries, ref currentEntry);
+            if (entryStart != null)
+            {
+                entries.Add(FromText(multilineEntry?.ToString() ?? entryStart));
+            }
             return entries;
         }
 
@@ -104,17 +113,6 @@ namespace ColorVision.UI.LogImp
         private static bool IsTimestampedLogLine(string line)
         {
             return TryParseLogTimestamp(line, out _);
-        }
-
-        private static void FlushCurrentEntry(List<LogEntry> entries, ref StringBuilder? currentEntry)
-        {
-            if (currentEntry == null)
-            {
-                return;
-            }
-
-            entries.Add(FromText(currentEntry.ToString()));
-            currentEntry = null;
         }
 
         private static bool ContainsToken(ReadOnlySpan<char> text, string token)
