@@ -844,6 +844,59 @@ public sealed class ResultStatisticsTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void IndexlessOfflineStatisticsPreserveFlowBoundariesAndAcrossMidnightPairs(bool legacySchema)
+    {
+        using var database = new TemporaryResultDatabase();
+        new ResultStatisticsDataStore(database.Path).InitializeSchema();
+        DateTime day = new(2026, 9, 19);
+        const string left = "  FRAME_L_235940  ";
+        const string right = "FRAME_R_000002";
+        int earlierRight = InsertExecution(right, day.AddMinutes(-5), 2_000);
+        database.InsertFlow(new() { SN = left.Trim(), CreateTime = day.AddSeconds(-30), RunTime = 99_000 });
+        InsertExecution(left, day.AddSeconds(-40), 3_000);
+        int firstRight = InsertExecution(right, day.AddSeconds(2), 5_000);
+        database.InsertFlow(new() { SN = $" {right} ", CreateTime = day.AddSeconds(35), RunTime = 98_000 });
+        InsertExecution(right, day.AddMinutes(1), 7_000);
+        database.DropFlowSerialIndexes();
+        if (legacySchema)
+            database.DropFinalizedColumnForLegacySchema();
+        HashSet<string> indexesBefore = database.QueryIndexNames();
+        HashSet<string> columnsBefore = database.QueryColumnNames();
+
+        var store = new ResultStatisticsDataStore(database.Path, readOnly: true);
+        var query = new ResultStatisticsQuery { From = day, ToExclusive = day.AddDays(1), PageSize = 2 };
+        foreach (ResultStatisticsPeriodMode mode in new[] { ResultStatisticsPeriodMode.Day, ResultStatisticsPeriodMode.All })
+        {
+            var dashboard = store.QueryDashboard(query, mode, day);
+            Assert.Equal(2, dashboard.Summary.TotalCount);
+            Assert.Equal(2, dashboard.Summary.FlowRunTimeSampleCount);
+            Assert.Equal(6_000, dashboard.Summary.AverageFlowRunTimeMilliseconds);
+            var combined = store.QueryCombinedDashboard(query, mode, day);
+            Assert.Equal(1, combined.Summary.TotalCount);
+            Assert.Equal(8_000, combined.Summary.AverageFlowRunTimeMilliseconds);
+        }
+
+        var page = store.QueryRecords(query);
+        Assert.Equal([7_000L, 5_000L], page.Select(row => row.FlowRunTimeMilliseconds));
+        Assert.Equal([firstRight, earlierRight], page.Select(row => row.PreviousResultId));
+        var pair = Assert.Single(store.QueryCombinedRecords(query).Rows);
+        Assert.Equal(3_000, pair.Left.FlowRunTimeMilliseconds);
+        Assert.Equal(5_000, pair.Right.FlowRunTimeMilliseconds);
+        Assert.True(indexesBefore.SetEquals(database.QueryIndexNames()));
+        Assert.True(columnsBefore.SetEquals(database.QueryColumnNames()));
+
+        int InsertExecution(string sn, DateTime start, long runtime)
+        {
+            var record = CreateRecord(sn, true, start, 20_000, "flow", true);
+            record.ResultId = database.InsertFlow(new() { SN = sn, CreateTime = start.AddSeconds(10), RunTime = runtime }).Id;
+            database.Insert(record);
+            return record.ResultId;
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void CombinedDashboardSumsBothSidesAcrossMidnightAndExcludesIncompleteFlowData(bool readOnly)
     {
         using var database = new TemporaryResultDatabase();
@@ -1549,6 +1602,13 @@ public sealed class ResultStatisticsTests
             db.Ado.ExecuteCommand("DROP INDEX IF EXISTS \"IX_ObjectiveTestResultRecord_IsFinalized_UpdateTime\";");
             db.Ado.ExecuteCommand("DROP INDEX IF EXISTS \"IX_ObjectiveTestResultRecord_Statistics\";");
             db.Ado.ExecuteCommand("ALTER TABLE \"ObjectiveTestResultRecord\" DROP COLUMN \"IsFinalized\";");
+        }
+
+        public void DropFlowSerialIndexes()
+        {
+            using SqlSugarClient db = CreateClient();
+            db.Ado.ExecuteCommand("DROP INDEX IF EXISTS \"IX_ARVRReuslt_SN_Id\";");
+            db.Ado.ExecuteCommand("DROP INDEX IF EXISTS \"IX_ARVRReuslt_SN_CreateTime\";");
         }
 
         public void DropFlowImagePresentationColumnsForLegacySchema()

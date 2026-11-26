@@ -629,6 +629,7 @@ namespace ProjectARVRPro
         private readonly ReadOnlySqliteDatabase? _readOnlyDatabase;
         private readonly object _schemaGate = new();
         private bool _schemaInitialized;
+        private int _readOnlyFlowIndexState;
 
         public static ResultStatisticsDataStore Instance => LazyInstance.Value;
 
@@ -729,8 +730,11 @@ namespace ProjectARVRPro
                     WHERE TRIM("SN") IN (SELECT "NormalizedSerialNumber" FROM SelectedSerialNumbers)
                        OR ("SN" IS NULL AND EXISTS (SELECT 1 FROM SelectedSerialNumbers WHERE "NormalizedSerialNumber" IS NULL))
                     """;
+                var (flowSource, flowCte) = GetStatisticsFlowSource(db, $$"""
+                    SELECT DISTINCT "SN" FROM "ObjectiveTestResultRecord" WHERE {{resultFilter}}
+                    """);
                 string summarySql = $$"""
-                    WITH {{selectedSerialNumbers}}
+                    WITH {{selectedSerialNumbers}}{{flowCte}}
                     RecordFlowBoundaries AS
                     (
                         SELECT "SN", "ResultId", "CreateTime", "UpdateTime", "TotalResult", "IsFinalized",
@@ -742,7 +746,7 @@ namespace ProjectARVRPro
                     (
                         SELECT R.*,
                                (SELECT SUM(F."RunTime")
-                                FROM "ARVRReuslt" AS F
+                                FROM {{flowSource}} AS F
                                 WHERE F."SN" = R."SN"
                                   AND F."Id" > R."PreviousResultId"
                                   AND F."Id" <= R."ResultId") AS "FlowRunTimeMilliseconds"
@@ -822,7 +826,8 @@ namespace ProjectARVRPro
             InitializeSchema();
             using SqlSugarClient db = CreateClient();
             int skip = checked((query.PageNumber - 1) * query.PageSize);
-            const string sql = $$"""
+            var (flowSource, flowCte) = GetStatisticsFlowSource(db, """SELECT DISTINCT "SN" FROM PageRecords""");
+            string sql = $$"""
                 WITH PageRecords AS
                 (
                     SELECT "Id", "SN", "CreateTime" AS "StartTime", "UpdateTime" AS "EndTime", "TotalResult" AS "Result",
@@ -836,7 +841,7 @@ namespace ProjectARVRPro
                     ORDER BY "Id" DESC
                     LIMIT @PageSize OFFSET @Skip
                 ),
-                RankedRecords AS
+                {{flowCte}}RankedRecords AS
                 (
                     SELECT "Id", COALESCE(LAG("ResultId") OVER SerialNumberHistory, 0) AS "PreviousResultId",
                            COUNT(CASE WHEN "IsFinalized" = 1 OR "IsFinalized" IS NULL THEN 1 END)
@@ -850,14 +855,14 @@ namespace ProjectARVRPro
                        P."LastModel", P."BatchId", P."ResultId", P."Msg", R."PreviousResultId",
                        CASE WHEN P."ResultId" > R."PreviousResultId" THEN
                            (SELECT COUNT(*)
-                            FROM "ARVRReuslt" AS F
+                            FROM {{flowSource}} AS F
                             WHERE F."SN" = P."SN"
                               AND F."Id" > R."PreviousResultId"
                               AND F."Id" <= P."ResultId")
                            ELSE 0 END AS "FlowCount",
                        CASE WHEN P."ResultId" > R."PreviousResultId" THEN
                            COALESCE((SELECT SUM(F."RunTime")
-                                     FROM "ARVRReuslt" AS F
+                                     FROM {{flowSource}} AS F
                                      WHERE F."SN" = P."SN"
                                        AND F."Id" > R."PreviousResultId"
                                        AND F."Id" <= P."ResultId"), 0)
@@ -1018,17 +1023,18 @@ namespace ProjectARVRPro
                 WHERE TRIM("SN") IN (SELECT TRIM("SN") FROM CandidateRecords
                                     WHERE instr(upper("SN"), '_L_') > 0 OR instr(upper("SN"), '_R_') > 0)
                 """;
-            const string flowColumns = """
+            var (flowSource, flowCte) = GetStatisticsFlowSource(db, """SELECT DISTINCT "SN" FROM CandidateRecords""");
+            string flowColumns = $$"""
                     CASE WHEN R."ResultId" > R."PreviousResultId" THEN
                         (SELECT COUNT(*)
-                         FROM "ARVRReuslt" AS F
+                         FROM {{flowSource}} AS F
                          WHERE F."SN" = R."SN"
                            AND F."Id" > R."PreviousResultId"
                            AND F."Id" <= R."ResultId")
                         ELSE 0 END AS "FlowCount",
                     CASE WHEN R."ResultId" > R."PreviousResultId" THEN
                         COALESCE((SELECT SUM(F."RunTime")
-                                  FROM "ARVRReuslt" AS F
+                                  FROM {{flowSource}} AS F
                                   WHERE F."SN" = R."SN"
                                     AND F."Id" > R."PreviousResultId"
                                     AND F."Id" <= R."ResultId"), 0)
@@ -1036,7 +1042,7 @@ namespace ProjectARVRPro
                     """;
             // Unfinished batches delimit flow ownership, while only completed batches advance the execution index.
             string sql = $$"""
-                WITH {{candidateRecordsSql}}
+                WITH {{candidateRecordsSql}}{{flowCte}}
                 RecordFlowBoundaries AS
                 (
                     SELECT "Id", "SN", "ResultId", "CreateTime", "UpdateTime", "TotalResult",
@@ -1096,6 +1102,44 @@ namespace ProjectARVRPro
             }
 
             return pairs.ToList();
+        }
+
+        private (string Source, string Cte) GetStatisticsFlowSource(SqlSugarClient db, string serialNumbersSql)
+        {
+            const string table = "\"ARVRReuslt\"";
+            if (_readOnlyDatabase == null || HasReadOnlyFlowSerialIndex(db))
+                return (table, string.Empty);
+
+            // A legacy archive can lack the SN index. Scan the flow table once and keep
+            // only the relevant bare serial numbers before applying each batch's ID bounds.
+            return ("SelectedFlowRows", $$"""
+                SelectedFlowRows AS MATERIALIZED
+                (
+                    SELECT "Id", "SN", "RunTime"
+                    FROM {{table}}
+                    WHERE "SN" IN ({{serialNumbersSql}})
+                ),
+                """);
+        }
+
+        private bool HasReadOnlyFlowSerialIndex(SqlSugarClient db)
+        {
+            int state = Volatile.Read(ref _readOnlyFlowIndexState);
+            if (state == 0)
+            {
+                const string sql = """
+                    SELECT EXISTS
+                    (
+                        SELECT 1
+                        FROM temp.pragma_index_list('ARVRReuslt', 'main') AS i
+                        CROSS JOIN temp.pragma_index_xinfo(i."name", 'main') AS k
+                        WHERE i."partial" = 0 AND k."seqno" = 0 AND k."name" = 'SN' COLLATE NOCASE
+                    );
+                    """;
+                state = db.Ado.GetInt(sql) != 0 ? 1 : -1;
+                Volatile.Write(ref _readOnlyFlowIndexState, state);
+            }
+            return state > 0;
         }
 
         private bool HasRecordsOutsideRange(SqlSugarClient db, ResultStatisticsQuery query)
