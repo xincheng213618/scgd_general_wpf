@@ -1,9 +1,11 @@
 using ColorVision.UI;
 using log4net;
+using Microsoft.Data.Sqlite;
 using SqlSugar;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -23,6 +25,8 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 
         // Shared persistent connection for the write queue
         private static SqlSugarClient? _sharedDb;
+        private static string? _preparedConnectionString;
+        private static int _preparedSchemaVersion;
         private static readonly BlockingCollection<Action<SqlSugarClient>> _writeQueue = new BlockingCollection<Action<SqlSugarClient>>();
         private static readonly ConcurrentDictionary<long, Task> _pendingWriteProducers = new ConcurrentDictionary<long, Task>();
         private static Thread _writerThread;
@@ -60,10 +64,17 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 try
                 {
                     SqlSugarClient sharedDb = CreateDb();
-                    FlowDiagnosticsMaintenanceGate.RunExclusive(
-                        () => FlowDiagnosticsSchemaMigrator.EnsureSchema(sharedDb));
-
                     _sharedDb = sharedDb;
+                    FlowDiagnosticsMaintenanceGate.RunExclusive(() =>
+                    {
+                        FlowDiagnosticsSchemaMigrator.EnsureSchema(sharedDb);
+                        string connectionString = sharedDb.CurrentConnectionConfig.ConnectionString;
+                        string dataSource = new SqliteConnectionStringBuilder(connectionString).DataSource;
+                        _preparedConnectionString = Path.IsPathFullyQualified(dataSource) ? connectionString : null;
+                        if (_preparedConnectionString != null)
+                            _preparedSchemaVersion = sharedDb.Ado.GetInt("PRAGMA schema_version;");
+                    });
+
                     _writerThread = new Thread(WriteLoop)
                     {
                         IsBackground = true,
@@ -87,6 +98,21 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 }
             }
         }
+
+        internal static bool HasPreparedSchema(SqlSugarClient db) =>
+            UsesWriterDatabase(db)
+            && db.Ado.GetInt("PRAGMA schema_version;") == Volatile.Read(ref _preparedSchemaVersion);
+
+        internal static void RefreshPreparedSchema(SqlSugarClient db)
+        {
+            if (UsesWriterDatabase(db))
+                Volatile.Write(ref _preparedSchemaVersion, db.Ado.GetInt("PRAGMA schema_version;"));
+        }
+
+        private static bool UsesWriterDatabase(SqlSugarClient db) =>
+            _initialized && _preparedConnectionString != null
+            && db.CurrentConnectionConfig.DbType == DbType.Sqlite
+            && string.Equals(db.CurrentConnectionConfig.ConnectionString, _preparedConnectionString, StringComparison.Ordinal);
 
         private static void WriteLoop()
         {

@@ -1,5 +1,7 @@
 using ColorVision.Engine.FlowProcessing;
 using ColorVision.Engine.FlowProcessing.Diagnostics;
+using ColorVision.UI;
+using Microsoft.Data.Sqlite;
 using SqlSugar;
 using System.IO;
 using System.Security.Cryptography;
@@ -36,6 +38,42 @@ public class FlowDiagnosticsSchemaTests
     {
         Assert.Throws<FormatException>(() =>
             FlowTemplateSnapshotFactory.Create(templateId: 1, "not-base64"));
+    }
+
+    [Fact]
+    public async Task ConfiguredReadersReuseNodeWriterSchemaDuringAnotherWrite()
+    {
+        string path = Path.GetFullPath(ConfigService.Instance.GetRequiredService<FlowNodeRecordConfig>().SqliteDbPath);
+        string tempRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath())) + Path.DirectorySeparatorChar;
+        Assert.StartsWith(tempRoot, path, StringComparison.OrdinalIgnoreCase);
+        Assert.True(FlowNodeRecordDataBaseHelper.FlushPendingWrites(TimeSpan.FromSeconds(5)));
+
+        var query = new FlowIncidentQuery { State = FlowIncidentStates.All };
+        using var prepared = new FlowIncidentService();
+        int committed = prepared.Query(query).TotalCount;
+
+        using var writer = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
+        writer.Open();
+        using var transaction = writer.BeginTransaction(deferred: false);
+        using var command = writer.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            INSERT INTO FlowIncident(run_record_id, kind, severity, state, summary, detected_time_utc)
+            VALUES(1, 'NodeFailure', 'Error', 'Open', 'Uncommitted fixture', '2026-11-27 00:00:00');
+            """;
+        command.ExecuteNonQuery();
+
+        Task<int> reader = Task.Run(() =>
+        {
+            using var journal = new FlowExecutionJournal();
+            using var incidents = new FlowIncidentService();
+            return incidents.Query(query).TotalCount;
+        });
+        Task completed = await Task.WhenAny(reader, Task.Delay(TimeSpan.FromSeconds(3)));
+        transaction.Rollback();
+        int actual = await reader;
+        Assert.Same(reader, completed);
+        Assert.Equal(committed, actual);
     }
 
     [Fact]

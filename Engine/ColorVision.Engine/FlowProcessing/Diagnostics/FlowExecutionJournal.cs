@@ -59,10 +59,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             this.processProbe =
                 processProbe ?? throw new ArgumentNullException(nameof(processProbe));
 
-            lock (WriteLock)
-            {
-                FlowDiagnosticsSchemaMigrator.EnsureSchema(db);
-            }
+            FlowDiagnosticsSchemaMigrator.PrepareServiceConnection(db, ownsDb);
         }
 
         public FlowRunRecord BeginRun(FlowTemplateSnapshot snapshot, FlowRunRecord run)

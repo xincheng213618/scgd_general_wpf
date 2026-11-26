@@ -5,6 +5,26 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 {
     internal static class FlowDiagnosticsSchemaMigrator
     {
+        private const string ConfigureBusyTimeout = "PRAGMA busy_timeout = 5000;";
+
+        internal static void PrepareServiceConnection(SqlSugarClient db, bool useLocalWriterSchema)
+        {
+            // The node writer keeps this SQLite database open for the process lifetime.
+            // Its schema version lets readers avoid CodeFirst and its writer transaction.
+            if (useLocalWriterSchema && FlowNodeRecordDataBaseHelper.HasPreparedSchema(db))
+            {
+                db.Ado.ExecuteCommand(ConfigureBusyTimeout);
+                return;
+            }
+
+            FlowDiagnosticsMaintenanceGate.RunExclusive(() =>
+            {
+                EnsureSchema(db);
+                if (useLocalWriterSchema)
+                    FlowNodeRecordDataBaseHelper.RefreshPreparedSchema(db);
+            });
+        }
+
         public static void EnsureSchema(SqlSugarClient db)
         {
             ArgumentNullException.ThrowIfNull(db);
@@ -15,7 +35,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 // connections to the same local database. WAL plus a bounded
                 // busy timeout prevents short write bursts from failing
                 // immediately with SQLITE_BUSY.
-                db.Ado.ExecuteCommand("PRAGMA busy_timeout = 5000;");
+                db.Ado.ExecuteCommand(ConfigureBusyTimeout);
                 db.Ado.ExecuteCommand("PRAGMA journal_mode = WAL;");
             }
 
