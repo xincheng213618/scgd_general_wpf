@@ -694,30 +694,37 @@ public sealed class ResultStatisticsTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void RecordPageKeepsExecutionNumberAndBoundaryFromTrimmedHistoryOutsideFilters(bool readOnly)
+    public void RecordPageAndDashboardUseTheSameBoundaryFromHistoryOutsideFilters(bool readOnly)
     {
         using var database = new TemporaryResultDatabase();
         new ResultStatisticsDataStore(database.Path).InitializeSchema();
         var store = new ResultStatisticsDataStore(database.Path, readOnly);
         DateTime day = new(2026, 9, 19);
         var previous = CreateRecord("  SN-A", true, day.AddDays(-1), 1_000, "previous", true);
-        previous.ResultId = 10;
+        previous.ResultId = InsertFlow(previous, 10_000);
         var failed = CreateRecord("SN-A  ", false, day.AddHours(8), 1_000, "filtered", true);
-        failed.ResultId = 20;
+        failed.ResultId = InsertFlow(failed, 20_000);
         var interrupted = CreateRecord("SN-A", false, day.AddHours(9), 1_000, "unfinished", false);
-        interrupted.ResultId = 30;
+        interrupted.ResultId = InsertFlow(interrupted, 30_000);
         var selected = CreateRecord("SN-A", true, day.AddHours(10), 1_000, "selected", true);
-        selected.ResultId = 40;
+        selected.ResultId = InsertFlow(selected, 4_000);
         database.Insert(previous, failed, interrupted, selected, CreateRecord("OTHER", true, day.AddHours(11), 1_000, "other", true));
 
-        ResultStatisticsRecordRow row = Assert.Single(store.QueryRecords(new ResultStatisticsQuery
+        var query = new ResultStatisticsQuery
         {
             From = day, ToExclusive = day.AddDays(1), SN = "SN-A", Result = true, PageSize = 1,
-        }));
+        };
+        ResultStatisticsRecordRow row = Assert.Single(store.QueryRecords(query));
 
         Assert.Equal("selected", row.LastModel);
         Assert.Equal(3, row.ExecutionIndex);
         Assert.Equal(interrupted.ResultId, row.PreviousResultId);
+        var summary = store.QueryDashboard(query, ResultStatisticsPeriodMode.Day, day).Summary;
+        Assert.Equal(1, summary.FlowRunTimeSampleCount);
+        Assert.Equal(4_000, summary.AverageFlowRunTimeMilliseconds);
+
+        int InsertFlow(ObjectiveTestResultRecord record, long runTime) =>
+            database.InsertFlow(new() { SN = "SN-A", CreateTime = record.CreateTime, RunTime = runTime }).Id;
     }
 
     [Theory]

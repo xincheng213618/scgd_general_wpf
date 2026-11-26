@@ -722,7 +722,9 @@ namespace ProjectARVRPro
                 // Wider periods can select most of the database, making a separate SN set more expensive.
                 bool restrictHistory = query.ToExclusive - query.From <= TimeSpan.FromDays(1)
                     && (optionalFilter.Length > 0 || HasRecordsOutsideRange(db, query));
-                string selectedSerialNumbers = restrictHistory ? $$"""
+                // Local schema preparation guarantees the TRIM(SN), Id index.
+                bool seekHistory = restrictHistory && _readOnlyDatabase == null;
+                string selectedSerialNumbers = restrictHistory && !seekHistory ? $$"""
                     SelectedSerialNumbers AS
                     (
                         SELECT DISTINCT TRIM("SN") AS "NormalizedSerialNumber"
@@ -737,14 +739,25 @@ namespace ProjectARVRPro
                 var (flowSource, flowCte) = GetStatisticsFlowSource(db, $$"""
                     SELECT DISTINCT "SN" FROM "ObjectiveTestResultRecord" WHERE {{resultFilter}}
                     """);
+                string flowBoundaries = seekHistory ? $$"""
+                    SELECT O."SN", O."ResultId", O."CreateTime", O."UpdateTime", O."TotalResult", O."IsFinalized",
+                           COALESCE((SELECT P."ResultId"
+                                     FROM "ObjectiveTestResultRecord" AS P
+                                     WHERE TRIM(P."SN") IS TRIM(O."SN") AND P."Id" < O."Id"
+                                     ORDER BY P."Id" DESC LIMIT 1), 0) AS "PreviousResultId"
+                    FROM "ObjectiveTestResultRecord" AS O
+                    WHERE {{resultFilter}}
+                    """ : $$"""
+                    SELECT "SN", "ResultId", "CreateTime", "UpdateTime", "TotalResult", "IsFinalized",
+                           COALESCE(LAG("ResultId") OVER (PARTITION BY TRIM("SN") ORDER BY "Id"), 0) AS "PreviousResultId"
+                    FROM "ObjectiveTestResultRecord"
+                    {{(restrictHistory ? selectedHistoryFilter : string.Empty)}}
+                    """;
                 string summarySql = $$"""
                     WITH {{selectedSerialNumbers}}{{flowCte}}
                     RecordFlowBoundaries AS
                     (
-                        SELECT "SN", "ResultId", "CreateTime", "UpdateTime", "TotalResult", "IsFinalized",
-                               COALESCE(LAG("ResultId") OVER (PARTITION BY TRIM("SN") ORDER BY "Id"), 0) AS "PreviousResultId"
-                        FROM "ObjectiveTestResultRecord"
-                        {{(restrictHistory ? selectedHistoryFilter : string.Empty)}}
+                        {{flowBoundaries}}
                     ),
                     TimedRecords AS
                     (
