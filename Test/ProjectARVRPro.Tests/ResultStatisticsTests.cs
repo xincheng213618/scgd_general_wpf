@@ -965,6 +965,17 @@ public sealed class ResultStatisticsTests
         Assert.Equal(1, missing.TotalCount);
         Assert.Equal("-", missing.AverageFlowRunTimeText);
 
+        var page = store.QueryCombinedRecords(new()
+        {
+            From = day, ToExclusive = day.AddDays(1), SN = "BODY", Result = false, PageSize = 1,
+        });
+        var failedPair = Assert.Single(page.Rows);
+        Assert.Equal(2, failedPair.Left.FlowCount);
+        Assert.Equal(1, failedPair.Right.FlowCount);
+        Assert.Equal(1, failedPair.Left.ExecutionIndex);
+        Assert.Equal(1, failedPair.Right.ExecutionIndex);
+        Assert.Equal("flow", failedPair.Right.LastModel);
+
         void InsertSide(string sn, DateTime start, bool pass, long[] runtimes)
         {
             int resultId = 0;

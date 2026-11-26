@@ -916,7 +916,7 @@ namespace ProjectARVRPro
             ArgumentNullException.ThrowIfNull(query);
             ResultStatisticsCalculator.ValidateRange(query.From, query.ToExclusive);
 
-            List<ResultStatisticsCombinedRecordRow> pairs = QueryCombinedRows(query);
+            List<ResultStatisticsCombinedRecordRow> pairs = QueryCombinedRows(query, includeRecordDetails: false);
             List<ResultStatisticsSample> samples = pairs.Select(item => new ResultStatisticsSample
             {
                 Id = item.Id,
@@ -947,7 +947,7 @@ namespace ProjectARVRPro
             if (query.PageSize <= 0)
                 throw new ArgumentOutOfRangeException(nameof(query), query.PageSize, "每页数量必须大于零。");
 
-            List<ResultStatisticsCombinedRecordRow> rows = QueryCombinedRows(query)
+            List<ResultStatisticsCombinedRecordRow> rows = QueryCombinedRows(query, includeRecordDetails: true)
                 .OrderByDescending(item => item.Id)
                 .ToList();
             int skip = checked((query.PageNumber - 1) * query.PageSize);
@@ -1001,7 +1001,7 @@ namespace ProjectARVRPro
             return query.OrderBy(item => item.Id, OrderByType.Asc).ToList();
         }
 
-        private List<ResultStatisticsCombinedRecordRow> QueryCombinedRows(ResultStatisticsQuery query)
+        private List<ResultStatisticsCombinedRecordRow> QueryCombinedRows(ResultStatisticsQuery query, bool includeRecordDetails)
         {
             InitializeSchema();
             using SqlSugarClient db = CreateClient();
@@ -1041,32 +1041,37 @@ namespace ProjectARVRPro
                                     WHERE instr(upper("SN"), '_L_') > 0 OR instr(upper("SN"), '_R_') > 0)
                 """;
             var (flowSource, flowCte) = GetStatisticsFlowSource(db, """SELECT DISTINCT "SN" FROM CandidateRecords""");
+            string flowRange = $$"""
+                FROM {{flowSource}} AS F
+                WHERE F."SN" = R."SN" AND F."Id" > R."PreviousResultId" AND F."Id" <= R."ResultId"
+                """;
+            // The dashboard only tests whether each side has at least one flow record.
+            string flowCount = includeRecordDetails
+                ? $"(SELECT COUNT(*) {flowRange})"
+                : $"EXISTS (SELECT 1 {flowRange})";
             string flowColumns = $$"""
                     CASE WHEN R."ResultId" > R."PreviousResultId" THEN
-                        (SELECT COUNT(*)
-                         FROM {{flowSource}} AS F
-                         WHERE F."SN" = R."SN"
-                           AND F."Id" > R."PreviousResultId"
-                           AND F."Id" <= R."ResultId")
+                        {{flowCount}}
                         ELSE 0 END AS "FlowCount",
                     CASE WHEN R."ResultId" > R."PreviousResultId" THEN
-                        COALESCE((SELECT SUM(F."RunTime")
-                                  FROM {{flowSource}} AS F
-                                  WHERE F."SN" = R."SN"
-                                    AND F."Id" > R."PreviousResultId"
-                                    AND F."Id" <= R."ResultId"), 0)
+                        COALESCE((SELECT SUM(F."RunTime") {{flowRange}}), 0)
                         ELSE 0 END AS "FlowRunTimeMilliseconds"
                     """;
             // Unfinished batches delimit flow ownership, while only completed batches advance the execution index.
+            string executionIndex = includeRecordDetails ? """
+                , COUNT(CASE WHEN "IsFinalized" = 1 OR "IsFinalized" IS NULL THEN 1 END)
+                    OVER SerialNumberHistory AS "ExecutionIndex"
+                """ : string.Empty;
+            string historyDetails = includeRecordDetails ? "\"LastModel\", \"BatchId\", \"Msg\"," : string.Empty;
+            string rankedDetails = includeRecordDetails ? "\"LastModel\", \"BatchId\", \"Msg\", \"ExecutionIndex\"," : string.Empty;
+            string rowDetails = includeRecordDetails ? """R."LastModel", R."BatchId", R."Msg", R."ExecutionIndex",""" : string.Empty;
             string sql = $$"""
                 WITH {{candidateRecordsSql}}{{flowCte}}
                 RecordFlowBoundaries AS
                 (
                     SELECT "Id", "SN", "ResultId", "CreateTime", "UpdateTime", "TotalResult",
-                           "LastModel", "BatchId", "Msg", "IsFinalized",
-                           COALESCE(LAG("ResultId") OVER SerialNumberHistory, 0) AS "PreviousResultId",
-                           COUNT(CASE WHEN "IsFinalized" = 1 OR "IsFinalized" IS NULL THEN 1 END)
-                               OVER SerialNumberHistory AS "ExecutionIndex"
+                           {{historyDetails}} "IsFinalized",
+                           COALESCE(LAG("ResultId") OVER SerialNumberHistory, 0) AS "PreviousResultId" {{executionIndex}}
                     FROM "ObjectiveTestResultRecord"
                     {{(restrictHistory ? candidateHistoryFilter : string.Empty)}}
                     WINDOW SerialNumberHistory AS (PARTITION BY TRIM("SN") ORDER BY "Id" ROWS UNBOUNDED PRECEDING)
@@ -1078,12 +1083,9 @@ namespace ProjectARVRPro
                            "CreateTime" AS "StartTime",
                            "UpdateTime" AS "EndTime",
                            "TotalResult" AS "Result",
-                           "LastModel",
-                           "BatchId",
+                           {{rankedDetails}}
                            "ResultId",
-                           "Msg",
                            "PreviousResultId",
-                           "ExecutionIndex",
                            COALESCE((SELECT P."Id"
                                      FROM "ObjectiveTestResultRecord" AS P
                                      WHERE P."Id" < B."Id"
@@ -1092,8 +1094,8 @@ namespace ProjectARVRPro
                     FROM RecordFlowBoundaries AS B
                     WHERE "IsFinalized" = 1 OR "IsFinalized" IS NULL
                 )
-                SELECT R."Id", R."ExecutionIndex", R."SN", R."StartTime", R."EndTime", R."Result",
-                       R."LastModel", R."BatchId", R."ResultId", R."Msg", R."PreviousResultId", R."PreviousObjectiveId",
+                SELECT R."Id", R."SN", R."StartTime", R."EndTime", R."Result",
+                       {{rowDetails}} R."ResultId", R."PreviousResultId", R."PreviousObjectiveId",
                        {{flowColumns}}
                 FROM RankedRecords AS R
                 WHERE R."Id" IN (SELECT "Id" FROM CandidateRecords)
