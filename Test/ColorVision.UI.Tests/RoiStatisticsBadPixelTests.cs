@@ -129,6 +129,39 @@ public sealed class RoiStatisticsBadPixelTests
         static string Serialize(AlgorithmArtifact artifact) => JsonSerializer.Serialize(artifact, artifact.GetType(), AlgorithmJson.Options);
     }
 
+    [Fact]
+    public async Task ClippedPhysicalCircleKeepsTheIncludedTangentPixelAndItsNeighbors()
+    {
+        const int width = 70, height = 55, stride = width * 2 + 3;
+        const double dpiX = 120, dpiY = 180;
+        byte[] data = new byte[stride * height];
+        for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+            {
+                bool bright = (x, y) is (10, 26) or (10, 25) or (50, 26);
+                BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(y * stride + x * 2), bright ? ushort.MaxValue : (ushort)12000);
+            }
+
+        using AlgorithmImageBuffer image = new(width, height, stride, AlgorithmImageFormat.Gray16, data, dpiX, dpiY);
+        var roi = new CircleAlgorithmRoi(new(30 * 25.4 / dpiX, 26 * 25.4 / dpiY), (20 - 4e-9) * 25.4 / dpiX)
+            { CoordinateSpace = AlgorithmCoordinateSpace.Physical };
+        using AlgorithmResult result = await ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
+        {
+            Invocation = AlgorithmInvocation.Create(StandardAlgorithmIds.RoiStatistics, new RoiStatisticsParameters(), roi),
+            Inputs = [new AlgorithmInput { Name = "source", Image = image }],
+            RequiredCapabilities = AlgorithmHostCapabilities.Headless | AlgorithmHostCapabilities.Local | AlgorithmHostCapabilities.Roi,
+        });
+
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        Assert.Contains(result.Diagnostics.Messages, message => message.Code == "roi_clipped");
+        var metrics = result.GetArtifact<AlgorithmMeasurementArtifact>("roi-statistics")!.Measurements;
+        Assert.Equal(1824, metrics.Single(value => value.Name == "roi.pixel_count").Value);
+        Assert.Equal(1, metrics.Single(value => value.Name == "channel.high_saturated_count").Value);
+        var candidate = Assert.Single(result.GetArtifact<AlgorithmTableArtifact>("bad-pixel-candidates")!.Rows);
+        Assert.Equal(10, candidate["X"].GetInt32());
+        Assert.Equal(26, candidate["Y"].GetInt32());
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
