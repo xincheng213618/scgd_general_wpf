@@ -95,6 +95,49 @@ public sealed class RoiStatisticsBadPixelTests
         static string Serialize(AlgorithmArtifact artifact) => JsonSerializer.Serialize(artifact, artifact.GetType(), AlgorithmJson.Options);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task IntegerInteriorChecksBothMiddleNeighborsAtMinimumDeviation(bool gray16)
+    {
+        const int width = 8, height = 3;
+        int bytesPerPixel = gray16 ? 2 : 1;
+        int stride = width * bytesPerPixel + 3;
+        int scale = gray16 ? 257 : 1;
+        byte[] pixels = new byte[stride * height];
+        for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+        {
+            int sample = (x, y) switch
+            {
+                (2, 1) => 30,
+                (4 or 5 or 6, 0) or (4 or 5, 1) => 60,
+                _ => 20,
+            };
+            int offset = y * stride + x * bytesPerPixel;
+            if (gray16) BinaryPrimitives.WriteUInt16LittleEndian(pixels.AsSpan(offset, 2), (ushort)(sample * scale));
+            else pixels[offset] = (byte)sample;
+        }
+
+        using AlgorithmImageBuffer image = new(width, height, stride,
+            gray16 ? AlgorithmImageFormat.Gray16 : AlgorithmImageFormat.Gray8, pixels);
+        using AlgorithmResult result = await ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
+        {
+            Invocation = AlgorithmInvocation.Create(StandardAlgorithmIds.RoiStatistics,
+                new RoiStatisticsParameters { BadPixelMinimumDeviationFraction = 10d / byte.MaxValue, BadPixelSigmaThreshold = 0.1 },
+                new RectangleAlgorithmRoi(0, 0, width, height)),
+            Inputs = [new AlgorithmInput { Name = "source", Image = image }],
+            RequiredCapabilities = AlgorithmHostCapabilities.Headless | AlgorithmHostCapabilities.Local,
+        });
+
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        var candidates = result.GetArtifact<AlgorithmTableArtifact>("bad-pixel-candidates")!.Rows;
+        Assert.DoesNotContain(candidates, row => row["X"].GetInt32() == 2 && row["Y"].GetInt32() == 1);
+        var candidate = Assert.Single(candidates, row => row["X"].GetInt32() == 5 && row["Y"].GetInt32() == 1);
+        Assert.Equal(40 * scale, candidate["LocalMedian"].GetDouble());
+        Assert.Equal(20 * scale, candidate["Deviation"].GetDouble());
+    }
+
     [Fact]
     public async Task MinimumDeviationIsExclusiveAndKeepsStrongerOutliersWithPaddedFloatRows()
     {

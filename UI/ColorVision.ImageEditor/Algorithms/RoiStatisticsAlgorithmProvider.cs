@@ -263,6 +263,7 @@ namespace ColorVision.ImageEditor.Algorithms
             int pixelBytes = image.Format.BytesPerPixel();
             int channelBytes = pixelBytes / channels.Length;
             double minimumDeviation = parameters.BadPixelMinimumDeviationFraction * channels[0].NominalMaximum;
+            bool useInteriorNeighborhood = typeof(TMembership) == typeof(FullBounds) && radius == 1 && channelBytes is 1 or 2;
             int height = Math.Max(1, roi.MaximumYExclusive - roi.MinimumY);
             for (int y = roi.MinimumY; y < roi.MaximumYExclusive; y++)
             {
@@ -271,38 +272,51 @@ namespace ColorVision.ImageEditor.Algorithms
                     cancellationToken.ThrowIfCancellationRequested();
                     progress?.Report(new AlgorithmProgress(0.55 + 0.22 * (y - roi.MinimumY) / height, "roi.bad-pixels"));
                 }
+                bool interiorRow = useInteriorNeighborhood && y > roi.MinimumY && y < roi.MaximumYExclusive - 1;
                 for (int x = roi.MinimumX; x < roi.MaximumXExclusive; x++)
                 {
                     if (((x - roi.MinimumX) & 255) == 0) cancellationToken.ThrowIfCancellationRequested();
                     if (!TMembership.Contains(roi, x, y)) continue;
                     bool pixelIsCandidate = false;
                     int pixelOffset = (y - originY) * stride + (x - originX) * pixelBytes;
+                    bool interior = interiorRow && x > roi.MinimumX && x < roi.MaximumXExclusive - 1;
                     for (int channelIndex = 0; channelIndex < channels.Length; channelIndex++)
                     {
                         int channelOffset = channelIndex * channelBytes;
-                        double value = ReadValue(data, pixelOffset + channelOffset, channelBytes);
+                        int center = pixelOffset + channelOffset;
+                        double value = ReadValue(data, center, channelBytes);
                         if (!double.IsFinite(value)) continue;
-                        int count = 0;
-                        int distantNeighbors = 0;
-                        for (int offsetY = -radius; offsetY <= radius; offsetY++)
+                        int count;
+                        if (interior)
                         {
-                            int neighborY = y + offsetY;
-                            if (neighborY < roi.MinimumY || neighborY >= roi.MaximumYExclusive) continue;
-                            int neighborRowOffset = (neighborY - originY) * stride + channelOffset;
-                            for (int offsetX = -radius; offsetX <= radius; offsetX++)
-                            {
-                                if (offsetX == 0 && offsetY == 0) continue;
-                                int neighborX = x + offsetX;
-                                if (neighborX < roi.MinimumX || neighborX >= roi.MaximumXExclusive
-                                    || !TMembership.Contains(roi, neighborX, neighborY)) continue;
-                                double neighbor = ReadValue(data, neighborRowOffset + (neighborX - originX) * pixelBytes, channelBytes);
-                                if (!double.IsFinite(neighbor)) continue;
-                                neighbors[count++] = neighbor;
-                                distantNeighbors += Math.Abs(value - neighbor) > minimumDeviation ? 1 : 0;
-                            }
+                            if (!TryCollectInteriorNeighborhood(data, center, stride, pixelBytes, channelBytes,
+                                value, minimumDeviation, neighbors)) continue;
+                            count = maximumNeighbors;
                         }
-                        // Fewer than half the neighbors outside the limit keeps both middle ranks within it.
-                        if (count < 3 || distantNeighbors * 2 < count) continue;
+                        else
+                        {
+                            count = 0;
+                            int distantNeighbors = 0;
+                            for (int offsetY = -radius; offsetY <= radius; offsetY++)
+                            {
+                                int neighborY = y + offsetY;
+                                if (neighborY < roi.MinimumY || neighborY >= roi.MaximumYExclusive) continue;
+                                int neighborRowOffset = (neighborY - originY) * stride + channelOffset;
+                                for (int offsetX = -radius; offsetX <= radius; offsetX++)
+                                {
+                                    if (offsetX == 0 && offsetY == 0) continue;
+                                    int neighborX = x + offsetX;
+                                    if (neighborX < roi.MinimumX || neighborX >= roi.MaximumXExclusive
+                                        || !TMembership.Contains(roi, neighborX, neighborY)) continue;
+                                    double neighbor = ReadValue(data, neighborRowOffset + (neighborX - originX) * pixelBytes, channelBytes);
+                                    if (!double.IsFinite(neighbor)) continue;
+                                    neighbors[count++] = neighbor;
+                                    distantNeighbors += Math.Abs(value - neighbor) > minimumDeviation ? 1 : 0;
+                                }
+                            }
+                            // Fewer than half the neighbors outside the limit keeps both middle ranks within it.
+                            if (count < 3 || distantNeighbors * 2 < count) continue;
+                        }
 
                         Array.Sort(neighbors, 0, count);
                         double median = Median(neighbors, count);
@@ -348,6 +362,43 @@ namespace ColorVision.ImageEditor.Algorithms
                 .ToArray();
             Array.Sort(candidates, (left, right) => BadPixelCandidateComparer.Instance.Compare(right, left));
             return new BadPixelDetectionResult(candidates, uniquePixelCount);
+        }
+
+        private static bool TryCollectInteriorNeighborhood(ReadOnlySpan<byte> data, int center, int stride, int pixelBytes,
+            int channelBytes, double value, double minimumDeviation, double[] neighbors)
+        {
+            int above = center - stride;
+            double topLeft = ReadValue(data, above - pixelBytes, channelBytes);
+            double top = ReadValue(data, above, channelBytes);
+            double topRight = ReadValue(data, above + pixelBytes, channelBytes);
+            double left = ReadValue(data, center - pixelBytes, channelBytes);
+            double right = ReadValue(data, center + pixelBytes, channelBytes);
+            int distant = (Math.Abs(value - topLeft) > minimumDeviation ? 1 : 0)
+                + (Math.Abs(value - top) > minimumDeviation ? 1 : 0)
+                + (Math.Abs(value - topRight) > minimumDeviation ? 1 : 0)
+                + (Math.Abs(value - left) > minimumDeviation ? 1 : 0)
+                + (Math.Abs(value - right) > minimumDeviation ? 1 : 0);
+            // Five close neighbors leave both middle ranks within the limit, regardless of the last three.
+            if (distant == 0) return false;
+
+            int below = center + stride;
+            double bottomLeft = ReadValue(data, below - pixelBytes, channelBytes);
+            double bottom = ReadValue(data, below, channelBytes);
+            double bottomRight = ReadValue(data, below + pixelBytes, channelBytes);
+            distant += (Math.Abs(value - bottomLeft) > minimumDeviation ? 1 : 0)
+                + (Math.Abs(value - bottom) > minimumDeviation ? 1 : 0)
+                + (Math.Abs(value - bottomRight) > minimumDeviation ? 1 : 0);
+            if (distant < 4) return false;
+
+            neighbors[0] = topLeft;
+            neighbors[1] = top;
+            neighbors[2] = topRight;
+            neighbors[3] = left;
+            neighbors[4] = right;
+            neighbors[5] = bottomLeft;
+            neighbors[6] = bottom;
+            neighbors[7] = bottomRight;
+            return true;
         }
 
         // Specialize the scan loops once per ROI so shape checks need no per-pixel mode branch.
