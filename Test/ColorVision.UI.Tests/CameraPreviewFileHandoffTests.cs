@@ -713,22 +713,25 @@ public sealed class CameraPreviewFileHandoffTests : IDisposable
     }
 
     [Theory]
-    [InlineData(1, 8, false, false)]
-    [InlineData(1, 16, true, false)]
-    [InlineData(3, 8, true, false)]
-    [InlineData(3, 16, true, false)]
-    [InlineData(3, 8, true, true)]
-    public async Task LargeFrameDisplayCopyDrawsTheSamePixelsWithoutReplacingTheSource(int channels, int depth, bool expectsProxy, bool rgb24)
+    [InlineData(1, 8, false, false, false)]
+    [InlineData(1, 16, true, false, false)]
+    [InlineData(3, 8, true, false, false)]
+    [InlineData(3, 16, true, false, false)]
+    [InlineData(3, 8, true, true, false)]
+    [InlineData(3, 16, true, false, true)]
+    public async Task LargeFrameDisplayCopyDrawsTheSamePixelsWithoutReplacingTheSource(int channels, int depth, bool expectsProxy, bool rgb24, bool large)
     {
         PixelFormat format = rgb24 ? PixelFormats.Rgb24 : RealtimeFramePresenter.GetPixelFormat(channels, depth);
         // Exercise full vector groups and a tail on odd-width color inputs, and WIC gray quantization.
-        int width = channels == 3 || depth == 16 ? 19 : 3;
+        int width = large ? 2049 : channels == 3 || depth == 16 ? 19 : 3;
+        int height = large ? 513 : 2;
         int stride = RealtimeFramePresenter.GetDefaultStride(width, format) + 5;
-        byte[] samples = Enumerable.Range(0, stride * 2).Select(i => (byte)(i * 11 + 1)).ToArray();
+        byte[] samples = new byte[stride * height];
+        for (int index = 0; index < samples.Length; index++) samples[index] = (byte)(index * 11 + 1);
         WpfTestHost.Invoke(() =>
         {
             pipeline.Start(view, showOverlayRoi: false, showOverlayMetrics: false);
-            Assert.True(view.Realtime.SubmitFrame(samples, width, 2, format, stride, samples.Length, RealtimeFramePresenter.TransformFlipY));
+            Assert.True(view.Realtime.SubmitFrame(samples, width, height, format, stride, samples.Length, RealtimeFramePresenter.TransformFlipY));
         });
         await view.Realtime.Completion.WaitAsync(TimeSpan.FromSeconds(10));
         WpfTestHost.Invoke(() =>

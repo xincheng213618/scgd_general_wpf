@@ -108,9 +108,22 @@ internal static class ImageRenderProxy
 
     private static unsafe void CopyRgb48(WriteableBitmap source, WriteableBitmap target)
     {
-        CopyRgb48Rows(source.BackBuffer, source.BackBufferStride,
-            target.BackBuffer, target.BackBufferStride, source.PixelWidth, 0, source.PixelHeight);
+        int width = source.PixelWidth;
+        int height = source.PixelHeight;
+        if ((long)width * height >= 1024 * 1024 && height > 1 && Environment.ProcessorCount > 1)
+            CopyRgb48InTwoBands(source.BackBuffer, source.BackBufferStride, target.BackBuffer, target.BackBufferStride, width, height);
+        else
+            CopyRgb48Rows(source.BackBuffer, source.BackBufferStride, target.BackBuffer, target.BackBufferStride, width, 0, height);
         GC.KeepAlive(source);
+    }
+
+    // The caller retains the source and keeps the target locked until both bands finish.
+    internal static void CopyRgb48InTwoBands(nint source, int sourceStride, nint target, int targetStride, int width, int height)
+    {
+        int middle = height / 2;
+        Parallel.Invoke(new ParallelOptions { MaxDegreeOfParallelism = 2, TaskScheduler = TaskScheduler.Default },
+            () => CopyRgb48Rows(source, sourceStride, target, targetStride, width, 0, middle),
+            () => CopyRgb48Rows(source, sourceStride, target, targetStride, width, middle, height));
     }
 
     internal static unsafe void CopyRgb48Rows(nint source, int sourceStride, nint target, int targetStride,
