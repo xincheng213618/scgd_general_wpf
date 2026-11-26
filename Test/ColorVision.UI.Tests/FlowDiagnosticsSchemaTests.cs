@@ -314,6 +314,54 @@ public class FlowDiagnosticsSchemaTests
     }
 
     [Fact]
+    public void LatestFlowDurationUsesBothIdentityBranchesAndKeepsTies()
+    {
+        using var db = new SqlSugarClient(new ConnectionConfig { ConnectionString = "Data Source=:memory:", DbType = DbType.Sqlite });
+        FlowDiagnosticsSchemaMigrator.EnsureSchema(db);
+        var identity = new FlowIdentity(42, "plan'甲", "Flow");
+        var time = new DateTime(2026, 11, 27, 10, 0, 0).AddTicks(1234567);
+
+        void Add(int template, string? key, long elapsed, int seconds, FlowStatus status = FlowStatus.Completed)
+        {
+            db.Insertable(new FlowRunRecord
+            {
+                TemplateId = template, FlowKey = key, ElapsedMs = elapsed,
+                CompletedTime = time.AddSeconds(seconds), Status = status,
+            }).ExecuteCommand();
+        }
+
+        long ReadDuration() => FlowNodeRecordDataBaseHelper.ReadLastCompletedFlowElapsed(db, identity);
+        long ReadWithOriginalOrdering() => FlowNodeRecordDataBaseHelper.ApplyFlowIdentityFilter(
+                db.Queryable<FlowRunRecord>().Where(row => row.Status == FlowStatus.Completed && row.ElapsedMs > 0), identity)
+            .OrderByDescending(row => row.CompletedTime).First().ElapsedMs;
+
+        Add(42, "different", 600, 6);
+        int reads = 0;
+        db.Aop.OnLogExecuting = (_, _) => reads++;
+        Assert.Equal(0, ReadDuration());
+        db.Aop.OnLogExecuting = null;
+        Assert.Equal(1, reads);
+
+        Add(42, null, 100, 1);
+        Add(42, "", 200, 2);
+        Assert.Equal(200, ReadDuration());
+
+        Add(43, identity.FlowKey, 3_000_000_000, 3);
+        Add(42, " ", 500, 5);
+        Add(42, identity.FlowKey, 700, 7, FlowStatus.Failed);
+        Add(42, identity.FlowKey, 0, 8);
+        Assert.Equal(3_000_000_000, ReadDuration());
+
+        Add(42, null, 400, 4);
+        Assert.Equal(400, ReadDuration());
+        Add(42, identity.FlowKey, 405, 4);
+        Assert.Equal(ReadWithOriginalOrdering(), ReadDuration());
+        Add(42, identity.FlowKey, 901, 9);
+        Add(43, identity.FlowKey, 902, 9);
+        Assert.Equal(ReadWithOriginalOrdering(), ReadDuration());
+    }
+
+    [Fact]
     public void SchemaMigrationAddsIncidentAcknowledgementColumnsToLegacyTable()
     {
         string dbPath = Path.Combine(

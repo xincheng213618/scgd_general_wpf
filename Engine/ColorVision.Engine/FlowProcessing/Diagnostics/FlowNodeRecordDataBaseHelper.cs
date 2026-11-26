@@ -681,16 +681,63 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             }
         }
 
-        private static long ReadLastCompletedFlowElapsed(SqlSugarClient db, FlowIdentity identity)
+        internal static long ReadLastCompletedFlowElapsed(SqlSugarClient db, FlowIdentity identity)
         {
             if (identity.IsEmpty)
                 return 0;
+
+            if (db.CurrentConnectionConfig.DbType == DbType.Sqlite
+                && identity.FlowKey is string flowKey && identity.TemplateId > 0)
+            {
+                FlowRunRecord? latest = ReadLatestCompletedFlowCandidate(db, flowKey, identity.TemplateId);
+                if (latest == null)
+                    return 0;
+                // The left join returns an empty entity when the original ordering is needed.
+                if (latest.Id != 0)
+                    return latest.ElapsedMs;
+            }
 
             var query = db.Queryable<FlowRunRecord>()
                 .Where(item => item.Status == FlowStatus.Completed && item.ElapsedMs > 0);
             return ApplyFlowIdentityFilter(query, identity)
                 .OrderByDescending(item => item.CompletedTime)
                 .First()?.ElapsedMs ?? 0;
+        }
+
+        private static FlowRunRecord? ReadLatestCompletedFlowCandidate(SqlSugarClient db, string flowKey, int templateId)
+        {
+            // Each branch can seek using its own completion index. Two rows are enough to detect ties,
+            // which the original query continues to resolve. An older legacy run cannot beat the keyed leader.
+            return db.SqlQueryable<FlowRunRecord>("""
+                WITH keyed AS (
+                    SELECT id, completed_time FROM FlowRunRecord
+                    WHERE flow_key = @flowKey AND status = @completed AND elapsed_ms > 0
+                    ORDER BY completed_time DESC LIMIT 2
+                ), candidates AS MATERIALIZED (
+                    SELECT id, completed_time FROM keyed
+                    UNION ALL
+                    SELECT id, completed_time FROM (
+                        SELECT id, completed_time FROM FlowRunRecord
+                        WHERE template_id = @templateId AND (flow_key IS NULL OR flow_key = '')
+                            AND status = @completed AND elapsed_ms > 0
+                            AND completed_time >= COALESCE(
+                                (SELECT MAX(completed_time) FROM keyed),
+                                (SELECT MIN(completed_time) FROM FlowRunRecord WHERE template_id = @templateId))
+                        ORDER BY completed_time DESC LIMIT 2
+                    )
+                ), leaders AS (
+                    SELECT MIN(id) AS id, COUNT(*) AS frequency FROM candidates
+                    WHERE completed_time = (SELECT MAX(completed_time) FROM candidates)
+                )
+                SELECT run.* FROM leaders LEFT JOIN FlowRunRecord AS run ON leaders.frequency = 1 AND run.id = leaders.id
+                WHERE leaders.frequency > 0
+                    OR EXISTS (SELECT 1 FROM keyed WHERE completed_time IS NULL)
+                    OR EXISTS (
+                        SELECT 1 FROM FlowRunRecord
+                        WHERE template_id = @templateId AND (flow_key IS NULL OR flow_key = '')
+                            AND status = @completed AND elapsed_ms > 0 AND completed_time IS NULL
+                    )
+                """).AddParameters(new { flowKey, templateId, completed = (int)FlowStatus.Completed }).First();
         }
 
         internal static (long? FlowElapsedMs, Dictionary<string, long> NodeDurations)? ReadProgressHistory(
