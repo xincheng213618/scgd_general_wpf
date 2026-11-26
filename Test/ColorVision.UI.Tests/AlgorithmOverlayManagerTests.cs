@@ -86,6 +86,42 @@ public sealed class AlgorithmOverlayManagerTests
     }
 
     [Fact]
+    public void SparseOverlayUsesTheLastGeometryForItsIdAndSkipsMissingIds()
+    {
+        using TestImageView host = new();
+        WpfTestHost.Invoke(() =>
+        {
+            ImageProcessingContext context = host.View.EditorContext.ProcessingContext;
+            AlgorithmOverlayArtifact overlay = new("sparse", AlgorithmOverlayLifetime.Transient,
+                [new("point", new()), new("missing", new())]);
+            using AlgorithmResult result = new()
+            {
+                Artifacts =
+                [
+                    new AlgorithmGeometryArtifact("pixels", AlgorithmCoordinateSpace.Pixel,
+                    [
+                        new("point", AlgorithmGeometryKind.Point, [new(1, 2)]),
+                        new("hidden-1", AlgorithmGeometryKind.Point, [new(3, 4)]),
+                        new("hidden-2", AlgorithmGeometryKind.Point, [new(5, 6)]),
+                        new("hidden-3", AlgorithmGeometryKind.Point, [new(7, 8)]),
+                    ]),
+                    new AlgorithmGeometryArtifact("physical", AlgorithmCoordinateSpace.Physical,
+                        [new("point", AlgorithmGeometryKind.Point, [new(12.7, 25.4)])]),
+                    overlay,
+                ],
+            };
+
+            using IDisposable session = AlgorithmOverlayRenderer.Apply(context, host.View.EditorContext.DrawEditorContext, result);
+
+            var visual = Assert.IsType<DrawingVisual>(Assert.Single(context.SnapshotAlgorithmOverlayRegistrations()).Visual);
+            var drawing = Assert.IsType<GeometryDrawing>(Assert.Single(visual.Drawing.Children));
+            var ellipse = Assert.IsType<EllipseGeometry>(drawing.Geometry);
+            Assert.Equal(new Point(48, 96), ellipse.Center);
+            Assert.Same(overlay, Assert.Single(context.AlgorithmOverlays.Snapshot()));
+        });
+    }
+
+    [Fact]
     public void PersistentOverlaySurvivesWindowCloseAndCommitThenReplacementClearsIt()
     {
         using TestImageView host = new();
