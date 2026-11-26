@@ -32,7 +32,8 @@ public sealed partial class DisplayMetrologyProvider
         var rows = new List<IReadOnlyDictionary<string, JsonElement>>();
         var accepted = new bool[context.Inputs.Count];
         var map = new byte[context.Inputs.Count];
-        float[]? decoder = CreateEyeboxIntegerDecoder(reference.Format, baseline.Length, p.DecodeExponent, (long)validPixels * (context.Inputs.Count - 1));
+        int decoderBudget = (int)Math.Min(baseline.Length, (long)validPixels * (context.Inputs.Count - 1));
+        float[]? decoder = CreateIntegerSignalDecoder(reference.Format, p.DecodeExponent, decoderBudget);
         float[]? movingSignal = null;
         for (int index = 0; index < context.Inputs.Count; index++)
         {
@@ -72,25 +73,6 @@ public sealed partial class DisplayMetrologyProvider
             ("sampled_span_x", (p.Columns - 1) * p.StepXMillimeters, "mm"), ("sampled_span_y", (p.Rows - 1) * p.StepYMillimeters, "mm"));
         artifacts.Add(new AlgorithmImageArtifact("eyebox-sample-grid", "visualization", new AlgorithmImageBuffer(p.Columns, p.Rows, p.Columns, AlgorithmImageFormat.Gray8, map),
             new Dictionary<string, string> { ["coordinates"] = "scan-grid, not image pixels", ["area"] = "mesh cells with four accepted sampled corners; unsampled interior is not verified" }));
-    }
-
-    private static float[]? CreateEyeboxIntegerDecoder(AlgorithmImageFormat format, int framePixels, double exponent, long comparisons)
-    {
-        // Alpha and floating-point samples require validation even at excluded reference positions.
-        if (format.IsFloatingPoint() || format.Channels() == 4) return null;
-        int codes = 1 << format.BitsPerChannel();
-        // Build the table only when it fits in the former frame buffer and comparisons will amortize it.
-        if (framePixels < codes || comparisons < codes) return null;
-
-        var decoder = new float[codes];
-        double peak = codes - 1;
-        bool identity = codes > 256 && exponent == 1;
-        for (int code = 0; code < codes; code++)
-        {
-            double sample = code / peak;
-            decoder[code] = (float)(identity ? sample : Math.Pow(sample, exponent));
-        }
-        return decoder;
     }
 
     private static (double Sum, int Covered) MeasureEyeboxIntegerFrame(AlgorithmImageBuffer image, float[] baseline,

@@ -112,6 +112,25 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
         public string Code { get; } = code;
     }
 
+    private static float[]? CreateIntegerSignalDecoder(AlgorithmImageFormat format, double exponent, int entryBudget)
+    {
+        // Alpha and floating-point samples require validation even at excluded reference positions.
+        if (format.IsFloatingPoint() || format.Channels() == 4) return null;
+        int codes = 1 << format.BitsPerChannel();
+        // Callers limit the table by both the available scratch space and the number of samples to decode.
+        if (entryBudget < codes) return null;
+
+        var decoder = new float[codes];
+        double peak = codes - 1;
+        bool identity = codes > 256 && exponent == 1;
+        for (int code = 0; code < codes; code++)
+        {
+            double sample = code / peak;
+            decoder[code] = (float)(identity ? sample : Math.Pow(sample, exponent));
+        }
+        return decoder;
+    }
+
     private static float[] ReadSignal(AlgorithmImageBuffer image, int channel, double exponent, CancellationToken token, float[]? destination = null)
     {
         int channels = image.Format.Channels();

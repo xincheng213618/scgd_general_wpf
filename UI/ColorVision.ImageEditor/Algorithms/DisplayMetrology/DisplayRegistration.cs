@@ -1,6 +1,7 @@
 using ColorVision.Algorithms;
 using OpenCvSharp;
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
@@ -93,13 +94,70 @@ public sealed partial class DisplayMetrologyProvider
         return sum / ((long)tile.Width * tile.Height);
     }
 
+    private static (double Blue, double Green, double Red) IntegerColorTileMeans(AlgorithmImageBuffer image,
+        Rect tile, float[] decoder, CancellationToken token)
+    {
+        double blue = 0, green = 0, red = 0;
+        // Each channel follows the original decoded float summation order.
+        bool byteSamples = decoder.Length == 256;
+        int pixelBytes = byteSamples ? 3 : 6;
+        ReadOnlySpan<byte> data = image.Data.Span;
+        int rowBytes = tile.Width * pixelBytes;
+        for (int y = tile.Y; y < tile.Bottom; y++)
+        {
+            token.ThrowIfCancellationRequested();
+            var row = data.Slice(y * image.Stride + tile.X * pixelBytes, rowBytes);
+            if (byteSamples)
+            {
+                for (int x = 0; x < row.Length; x += 3)
+                {
+                    blue += decoder[row[x]];
+                    green += decoder[row[x + 1]];
+                    red += decoder[row[x + 2]];
+                }
+            }
+            else
+            {
+                for (int x = 0; x < row.Length; x += 6)
+                {
+                    blue += decoder[BinaryPrimitives.ReadUInt16LittleEndian(row[x..])];
+                    green += decoder[BinaryPrimitives.ReadUInt16LittleEndian(row[(x + 2)..])];
+                    red += decoder[BinaryPrimitives.ReadUInt16LittleEndian(row[(x + 4)..])];
+                }
+            }
+        }
+        long area = (long)tile.Width * tile.Height;
+        return (blue / area, green / area, red / area);
+    }
+
+    private static (double Left, double Right)[,]? BinocularIntegerColorMeans(AlgorithmImageBuffer left,
+        AlgorithmImageBuffer right, BinocularQualityParameters p, CancellationToken token)
+    {
+        float[]? decoder = CreateIntegerSignalDecoder(left.Format, p.DecodeExponent, left.Width * left.Height);
+        if (decoder == null) return null;
+
+        var means = new (double Left, double Right)[p.Rows * p.Columns, 3];
+        foreach (var (index, bounds) in Grid(left.Width, left.Height, p))
+        {
+            var l = IntegerColorTileMeans(left, bounds, decoder, token);
+            var r = IntegerColorTileMeans(right, bounds, decoder, token);
+            means[index, 0] = (l.Blue, r.Blue);
+            means[index, 1] = (l.Green, r.Green);
+            means[index, 2] = (l.Red, r.Red);
+        }
+        return means;
+    }
+
     private static void MeasureBinocular(AlgorithmExecutionContext context, BinocularQualityParameters p, List<AlgorithmArtifact> artifacts, CancellationToken token)
     {
         if (context.Inputs[0].Name != "left" || context.Inputs[1].Name != "right")
             throw new MeasurementException("invalid_input_names", "按 left、right 顺序提供左右眼图像。");
         var leftInput = context.Inputs[0].Image;
-        float[] left = ReadSignal(leftInput, p.Channel, p.DecodeExponent, token);
-        float[] right = ReadSignal(context.Inputs[1].Image, p.Channel, p.DecodeExponent, token);
+        var rightInput = context.Inputs[1].Image;
+        bool color = leftInput.Format.Channels() >= 3;
+        var channelMeans = color && !p.MeasureAlignment ? BinocularIntegerColorMeans(leftInput, rightInput, p, token) : null;
+        float[]? left = channelMeans == null ? ReadSignal(leftInput, p.Channel, p.DecodeExponent, token) : null;
+        float[]? right = channelMeans == null ? ReadSignal(rightInput, p.Channel, p.DecodeExponent, token) : null;
         var rows = new List<IReadOnlyDictionary<string, JsonElement>>();
         var pairs = new List<(Target Left, Target Right)>();
         var shapes = new List<AlgorithmGeometry>();
@@ -108,10 +166,12 @@ public sealed partial class DisplayMetrologyProvider
         foreach (var (index, bounds) in Grid(leftInput.Width, leftInput.Height, p))
         {
             token.ThrowIfCancellationRequested();
-            var a = p.MeasureAlignment ? LocateTarget(left, leftInput.Width, bounds, p.MinimumContrast, 0.5, token, ref scratch) : new Target(false, "alignment_disabled");
-            var b = p.MeasureAlignment ? LocateTarget(right, leftInput.Width, bounds, p.MinimumContrast, 0.5, token, ref scratch) : new Target(false, "alignment_disabled");
+            var a = p.MeasureAlignment ? LocateTarget(left!, leftInput.Width, bounds, p.MinimumContrast, 0.5, token, ref scratch) : new Target(false, "alignment_disabled");
+            var b = p.MeasureAlignment ? LocateTarget(right!, leftInput.Width, bounds, p.MinimumContrast, 0.5, token, ref scratch) : new Target(false, "alignment_disabled");
             bool valid = a.Valid && b.Valid;
-            double meanLeft = TileMean(left, leftInput.Width, bounds), meanRight = TileMean(right, leftInput.Width, bounds);
+            (double meanLeft, double meanRight) = channelMeans != null
+                ? channelMeans[index, p.Channel]
+                : (TileMean(left!, leftInput.Width, bounds), TileMean(right!, leftInput.Width, bounds));
             double? ratio = meanLeft > 1e-8 ? meanRight / meanLeft : null;
             if (ratio.HasValue) ratios.Add(ratio.Value);
             rows.Add(Row(("cell", index), ("alignmentValid", valid), ("reason", !a.Valid ? a.Reason : b.Reason),
@@ -149,24 +209,27 @@ public sealed partial class DisplayMetrologyProvider
         if (ratios.Count == 0) throw new MeasurementException("zero_reference_signal", "左眼所有分区信号为零，不能计算比值。");
         Metrics(artifacts, ("mean_right_over_left_signal", ratios.Average(), "ratio"), ("valid_signal_cells", ratios.Count, "count"));
         Table(artifacts, "binocular-field", ["cell", "alignmentValid", "reason", "dx_px", "dy_px", "leftSignal", "rightSignal", "rightOverLeft"], rows);
-        if (leftInput.Format.Channels() >= 3)
+        if (color)
         {
+            if (p.MeasureAlignment) channelMeans = BinocularIntegerColorMeans(leftInput, rightInput, p, token);
             var channelRows = new List<IReadOnlyDictionary<string, JsonElement>>();
             float[]? extraLeft = null, extraRight = null;
             for (int channel = 0; channel < 3; channel++)
             {
-                float[] l = left, r = right;
-                if (channel != p.Channel)
+                float[]? l = left, r = right;
+                if (channelMeans == null && channel != p.Channel)
                 {
                     extraLeft = ReadSignal(leftInput, channel, p.DecodeExponent, token, extraLeft);
-                    extraRight = ReadSignal(context.Inputs[1].Image, channel, p.DecodeExponent, token, extraRight);
+                    extraRight = ReadSignal(rightInput, channel, p.DecodeExponent, token, extraRight);
                     l = extraLeft;
                     r = extraRight;
                 }
                 foreach (var (index, bounds) in Grid(leftInput.Width, leftInput.Height, p))
                 {
                     token.ThrowIfCancellationRequested();
-                    double a = TileMean(l, leftInput.Width, bounds), b = TileMean(r, leftInput.Width, bounds);
+                    (double a, double b) = channelMeans != null
+                        ? channelMeans[index, channel]
+                        : (TileMean(l!, leftInput.Width, bounds), TileMean(r!, leftInput.Width, bounds));
                     channelRows.Add(Row(("cell", index), ("channel", channel == 0 ? "B" : channel == 1 ? "G" : "R"),
                         ("leftSignal", a), ("rightSignal", b), ("rightOverLeft", a > 1e-8 ? b / a : null)));
                 }
