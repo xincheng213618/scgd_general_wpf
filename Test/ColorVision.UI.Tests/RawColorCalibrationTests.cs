@@ -57,6 +57,8 @@ public sealed class RawColorCalibrationTests
             using PoiMeasurementBuffer full = new(expected, width, height, 32, channels);
             for (int channel = 0; channel < channels; channel++)
                 Assert.Equal(expected.AsSpan(channel * width * height * 4, width * height * 4).ToArray(), demand.RawSource!.CreateChannel(channel));
+            float[] reusableChannel = new float[width * height];
+            AssertAllChannelsMatchExpected();
             PoiMeasurementPoint[] points = [new(13, 11, 1, 1, PoiMeasurementShape.Point),
                 new(0, 0, 7, 7, PoiMeasurementShape.Circle), new(95, 71, 5, 4, PoiMeasurementShape.Rect),
                 new(20, 10, 7, 3, PoiMeasurementShape.Ellipse)];
@@ -72,6 +74,7 @@ public sealed class RawColorCalibrationTests
             Assert.Equal(PoiMeasurementService.CalculateRaw(full, [large]), PoiMeasurementService.CalculateRaw(demand, [large]));
             Assert.Equal(expected.Length, demand.RawSource.CachedXyzBytes);
             AssertXyzChunkMatchesExpected();
+            AssertAllChannelsMatchExpected();
             int lastChannel = channels - 1;
             Assert.True(demand.RawSource.TryGetCachedChannel(lastChannel, out var preview));
             Array.Fill(demand.RawSource.CreateChannel(lastChannel), (byte)0);
@@ -79,6 +82,16 @@ public sealed class RawColorCalibrationTests
             Assert.True(preview.Span.SequenceEqual(expected.AsSpan(lastChannel * width * height * sizeof(float))));
             Assert.Throws<ObjectDisposedException>(() => demand.RawSource.CreateChannel(0));
             Assert.Throws<ObjectDisposedException>(() => demand.RawSource.TryGetCachedChannel(0, out _));
+
+            void AssertAllChannelsMatchExpected()
+            {
+                Span<byte> bytes = MemoryMarshal.AsBytes(reusableChannel.AsSpan());
+                for (int channel = 0; channel < channels; channel++)
+                {
+                    demand.RawSource!.CopyChannelTo(channel, reusableChannel);
+                    Assert.True(bytes.SequenceEqual(expected.AsSpan(channel * bytes.Length, bytes.Length)));
+                }
+            }
 
             void AssertXyzChunkMatchesExpected()
             {

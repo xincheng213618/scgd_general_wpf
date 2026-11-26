@@ -81,7 +81,7 @@ namespace ColorVision.Engine.Services.POI
             }
         }
 
-        internal unsafe byte[] CreateChannel(int channel, CancellationToken cancellationToken = default)
+        internal byte[] CreateChannel(int channel, CancellationToken cancellationToken = default)
         {
             lock (sync)
             {
@@ -89,11 +89,30 @@ namespace ColorVision.Engine.Services.POI
                 cancellationToken.ThrowIfCancellationRequested();
                 if (channel < 0 || channel >= Channels) throw new ArgumentOutOfRangeException(nameof(channel));
                 byte[] output = GC.AllocateUninitializedArray<byte>(checked(Width * Height * sizeof(float)));
-                if (xyz != null) Buffer.BlockCopy(xyz, checked(channel * output.Length), output, 0, output.Length);
-                else TransformInto(output, channel);
+                FillChannel(channel, output);
                 cancellationToken.ThrowIfCancellationRequested();
                 return output;
             }
+        }
+
+        internal void CopyChannelTo(int channel, Span<float> destination)
+        {
+            lock (sync)
+            {
+                ThrowIfDisposed();
+                if (channel < 0 || channel >= Channels) throw new ArgumentOutOfRangeException(nameof(channel));
+                if (destination.Length != checked(Width * Height))
+                    throw new ArgumentException("XYZ 通道缓冲区尺寸与 RAW 图像不匹配。", nameof(destination));
+                FillChannel(channel, MemoryMarshal.AsBytes(destination));
+            }
+        }
+
+        private void FillChannel(int channel, Span<byte> output)
+        {
+            if (xyz != null)
+                xyz.AsSpan(checked(channel * output.Length), output.Length).CopyTo(output);
+            else
+                TransformInto(Width, Height, raw, channel, MemoryMarshal.Cast<byte, float>(output));
         }
 
         internal void ReadXyzChunk(int start, Span<float> destination, CancellationToken token)
