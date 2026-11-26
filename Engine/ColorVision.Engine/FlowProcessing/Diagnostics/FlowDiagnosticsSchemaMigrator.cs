@@ -44,6 +44,11 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                     CREATE INDEX IF NOT EXISTS idx_flow_node_attempt_run_node_number
                     ON FlowNodeAttempt (run_record_id, node_id, attempt_no DESC);
                     """);
+                // Match incident page order and check state before loading the full row.
+                db.Ado.ExecuteCommand("""
+                    CREATE INDEX IF NOT EXISTS idx_flow_incident_detected_id_state
+                    ON FlowIncident (detected_time_utc DESC, id DESC, state);
+                    """);
 
                 // FlowParam.Id is reorderable, so the old TemplateId+hash
                 // uniqueness rule cannot remain authoritative once FlowKey is
