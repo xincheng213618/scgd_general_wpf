@@ -4,6 +4,7 @@ using ColorVision.ImageEditor.Algorithms;
 using ColorVision.ImageEditor.Presentation;
 using log4net;
 using System;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -295,6 +296,9 @@ namespace ColorVision.ImageEditor.Realtime
                     }
                     else
                     {
+                        // Reversing BGR48's 16-bit samples mirrors the pixels and orders them as RGB.
+                        int mirrorUnitCount = frame.SourceIsBgr48 ? frame.Width * 3 : frame.Width;
+                        int mirrorUnitBytes = frame.SourceIsBgr48 ? sizeof(ushort) : pixelBytes;
                         for (int y = 0; y < frame.Height; y++)
                         {
                             int sourceY = flipX ? frame.Height - 1 - y : y;
@@ -307,27 +311,7 @@ namespace ColorVision.ImageEditor.Realtime
                                 continue;
                             }
 
-                            if (!frame.SourceIsBgr48 && pixelBytes is 1 or 3 or 4)
-                            {
-                                CopyMirroredRow(sourceRow, targetRow, frame.Width, pixelBytes);
-                                continue;
-                            }
-
-                            for (int x = 0; x < frame.Width; x++)
-                            {
-                                byte* source = sourceRow + (frame.Width - 1 - x) * pixelBytes;
-                                byte* target = targetRow + x * pixelBytes;
-                                if (frame.SourceIsBgr48)
-                                {
-                                    target[0] = source[4];
-                                    target[1] = source[5];
-                                    target[2] = source[2];
-                                    target[3] = source[3];
-                                    target[4] = source[0];
-                                    target[5] = source[1];
-                                }
-                                else Buffer.MemoryCopy(source, target, pixelBytes, pixelBytes);
-                            }
+                            CopyMirroredRow(sourceRow, targetRow, mirrorUnitCount, mirrorUnitBytes);
                         }
                     }
 
@@ -356,10 +340,34 @@ namespace ColorVision.ImageEditor.Realtime
                 return;
             }
 
+            if (pixelBytes == 6)
+            {
+                byte* source = sourceRow + width * pixelBytes;
+                byte* target = targetRow;
+                for (int x = 0; x < width; x++)
+                {
+                    source -= pixelBytes;
+                    // Preserve each packed RGB48 pixel's channel and byte order on unaligned rows.
+                    Unsafe.WriteUnaligned(target, Unsafe.ReadUnaligned<uint>(source));
+                    Unsafe.WriteUnaligned(target + 4, Unsafe.ReadUnaligned<ushort>(source + 4));
+                    target += pixelBytes;
+                }
+                return;
+            }
+
+            if (pixelBytes is not (1 or 2 or 4))
+            {
+                for (int x = 0; x < width; x++)
+                    Buffer.MemoryCopy(sourceRow + (width - 1 - x) * pixelBytes, targetRow + x * pixelBytes, pixelBytes, pixelBytes);
+                return;
+            }
+
             int rowBytes = width * pixelBytes;
             Buffer.MemoryCopy(sourceRow, targetRow, rowBytes, rowBytes);
             if (pixelBytes == 1)
                 new Span<byte>(targetRow, width).Reverse();
+            else if (pixelBytes == 2)
+                new Span<ushort>(targetRow, width).Reverse();
             else
                 new Span<uint>(targetRow, width).Reverse();
         }
