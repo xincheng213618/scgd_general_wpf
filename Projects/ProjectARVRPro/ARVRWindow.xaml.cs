@@ -1963,6 +1963,12 @@ namespace ProjectARVRPro
             };
             string serialNumber = SNtextBox.Text;
             DateTime exportTime = DateTime.Now;
+            int objectiveRecordId = ObjectiveTestResultRecordId;
+            bool usesLuxReport = customerOutput.Enabled && CustomTestResultExportService.IsLuxProfile(customerOutput.Profile);
+            IReadOnlyList<ProjectARVRReuslt>? exportFlowResults = null;
+            IReadOnlyList<ProjectARVRReuslt> ReadFlowResults() =>
+                exportFlowResults ??= ViewResultManager.GetObjectiveTestFlowResults(objectiveRecordId);
+
             string csvOutputDirectory = outputConfig.CsvSavePath;
             if (outputConfig.SaveByDate)
             {
@@ -1989,8 +1995,10 @@ namespace ProjectARVRPro
                     }
                     else
                     {
-                        IReadOnlyList<ProjectARVRReuslt> flowResults = ViewResultManager.GetObjectiveTestFlowResults(ObjectiveTestResultRecordId);
-                        IReadOnlyList<ObjectiveTestCsvRow> rows = ProjectARVRResultCsvExporter.CollectRows(flowResults);
+                        IReadOnlyList<ProjectARVRReuslt> flowResults = ReadFlowResults();
+                        // An extension's CSV extractor can modify its input. Preserve the saved rows for the LUX report.
+                        IReadOnlyList<ObjectiveTestCsvRow> rows = ProjectARVRResultCsvExporter.CollectRows(
+                            usesLuxReport ? flowResults.Select(static result => result.CopyForCsvExport()) : flowResults);
                         if (rows.Count > 0)
                             ProjectARVRResultCsvExporter.ExportRows(rows, filePath);
                         else
@@ -2007,7 +2015,7 @@ namespace ProjectARVRPro
             {
                 try
                 {
-                    await ExportCustomerReportAsync(customerOutput, serialNumber, exportTime);
+                    await ExportCustomerReportAsync(customerOutput, serialNumber, exportTime, readFlowResults: ReadFlowResults);
                 }
                 catch (Exception ex)
                 {
