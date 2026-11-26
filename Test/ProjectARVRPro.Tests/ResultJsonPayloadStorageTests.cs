@@ -1,5 +1,10 @@
 using ColorVision.Engine;
+using ColorVision.Engine.FlowProcessing;
 using Microsoft.Data.Sqlite;
+using ProjectARVRPro.Exports.Lux;
+using ProjectARVRPro.Process.Chessboard;
+using ProjectARVRPro.Process.MTF.MTFHV048;
+using ProjectARVRPro.Process.MTF.MTFHV058;
 using SqlSugar;
 using System.IO;
 using System.IO.Compression;
@@ -170,6 +175,45 @@ public sealed class ResultJsonPayloadStorageTests
         Assert.Equal("updated", committed[0].Model);
         Assert.Equal(updatedJson, committed[0].ViewResultJson);
         Assert.Equal(originalJson, committed[1].ViewResultJson);
+    }
+
+    [Fact]
+    public void LuxExportLoadsOnlyCompletedMtfAndChessboardPayloads()
+    {
+        using var database = new TemporaryPayloadDatabase();
+        using var manager = new ViewResultManager(database.Path, new ViewResultManagerConfig());
+        const string mtfJson = """{"MTFDetailViewReslut":{"MTFResult":{"resultChild":[{"name":"Center_0F","childRects":[{"mtfValue":0.1},{"mtfValue":0.2}]}]}}}""";
+        const string chessboardJson = """{"PoixyuvDatas":[{"Name":"P1","Y":5}]}""";
+        ProjectARVRReuslt SaveStep(string type, string json, FlowStatus status = FlowStatus.Completed)
+        {
+            var step = new ProjectARVRReuslt { SN = "batch", ProcessTypeFullName = type, FlowStatus = status, ViewResultJson = json };
+            manager.Save(step);
+            return step;
+        }
+
+        var mtf048 = SaveStep(typeof(MTFHV048Process).FullName!, mtfJson);
+        var mtf058 = SaveStep(typeof(MTFHV058Process).FullName!, mtfJson);
+        var chessboard = SaveStep(typeof(ChessboardDynamicProcess).FullName!, chessboardJson);
+        var other = SaveStep("other-process", "{}");
+        var failed = SaveStep(typeof(MTFHV058Process).FullName!, mtfJson, FlowStatus.Failed);
+        var result = new ObjectiveTestResult { MTFHV048TestResults = [new()], MTFHV058TestResults = [new()] };
+        int objectiveId = manager.SaveObjectiveTestResult(0, failed, result);
+
+        var full = manager.GetObjectiveTestFlowResults(objectiveId);
+        Assert.All(full, row => Assert.NotNull(row.ViewResultJson));
+        using var db = database.CreateClient();
+        db.Ado.ExecuteCommand(
+            $"UPDATE \"ARVRReuslt\" SET \"{ResultJsonPayloadStorage.ViewResultColumnName}\" = X'00010203' WHERE \"Id\" = @id;",
+            new SugarParameter("@id", other.Id));
+        Assert.Throws<InvalidDataException>(() => manager.GetObjectiveTestFlowResults(objectiveId));
+
+        var selected = manager.ReadObjectiveTestFlowResults(objectiveId, LuxCsvProjector.RequiresFlowPayload);
+        Assert.Equal(full.Select(row => row.Id), selected.Select(row => row.Id));
+        Assert.Equal([mtf048.Id, mtf058.Id, chessboard.Id], selected.Where(row => row.ViewResultJson != null).Select(row => row.Id));
+        var expected = LuxCsvProjector.CollectRows(result, LuxCsvFormat.Current, full);
+        Assert.Equal(2, expected.Count(row => row.TestItem == "P1_H1" && row.TestValue == "0.2"));
+        Assert.Contains(expected, row => row.TestScreen == "Chessboard" && row.TestItem == "P1(Lv)" && row.TestValue == "5");
+        Assert.Equal(expected, LuxCsvProjector.CollectRows(result, LuxCsvFormat.Current, selected));
     }
 
     [Fact]

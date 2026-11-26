@@ -13,6 +13,9 @@ internal sealed record LuxMtfCsvSnapshot(object Config, JArray Points);
 
 internal static class LuxMtfCsvProjection
 {
+    internal static bool IsSnapshotSource(ProjectARVRReuslt result) => result.FlowStatus == FlowStatus.Completed
+        && (result.ProcessTypeFullName == typeof(MTFHV058Process).FullName || result.ProcessTypeFullName == typeof(MTFHV048Process).FullName);
+
     internal static Dictionary<(Type ResultType, string? OutputKey, int Position), LuxMtfCsvSnapshot> ReadSnapshots(IReadOnlyList<ProjectARVRReuslt>? results)
     {
         var snapshots = new Dictionary<(Type, string?, int), LuxMtfCsvSnapshot>();
@@ -20,15 +23,13 @@ internal static class LuxMtfCsvProjection
         int unnamed058Index = 0, index048 = 0;
         foreach (var result in results.OrderBy(result => result.Id))
         {
-            bool is058 = result.ProcessTypeFullName == typeof(MTFHV058Process).FullName;
-            bool is048 = result.ProcessTypeFullName == typeof(MTFHV048Process).FullName;
-            if (result.FlowStatus != FlowStatus.Completed || (!is058 && !is048))
+            if (!IsSnapshotSource(result))
                 continue;
             try
             {
                 object config;
                 (Type, string?, int) key;
-                if (is058)
+                if (result.ProcessTypeFullName == typeof(MTFHV058Process).FullName)
                 {
                     var typedConfig = string.IsNullOrWhiteSpace(result.ProcessConfigJson) ? new MTFHV058ProcessConfig()
                         : JsonConvert.DeserializeObject<MTFHV058ProcessConfig>(result.ProcessConfigJson) ?? new();

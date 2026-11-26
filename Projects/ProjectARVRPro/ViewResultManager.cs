@@ -736,7 +736,10 @@ namespace ProjectARVRPro
             }
         }
 
-        public IReadOnlyList<ProjectARVRReuslt> GetObjectiveTestFlowResults(int objectiveRecordId)
+        public IReadOnlyList<ProjectARVRReuslt> GetObjectiveTestFlowResults(int objectiveRecordId) =>
+            ReadObjectiveTestFlowResults(objectiveRecordId, null);
+
+        internal IReadOnlyList<ProjectARVRReuslt> ReadObjectiveTestFlowResults(int objectiveRecordId, Func<ProjectARVRReuslt, bool>? requiresPayload)
         {
             if (objectiveRecordId <= 0)
                 return Array.Empty<ProjectARVRReuslt>();
@@ -762,7 +765,7 @@ namespace ProjectARVRPro
                         .Where(item => item.SN == record.SN && item.Id > previousResultId && item.Id <= record.ResultId)
                         .OrderBy(item => item.Id, OrderByType.Asc)
                         .ToList();
-                    ResultJsonPayloadStorage.LoadViewResultJsons(db, results);
+                    ResultJsonPayloadStorage.LoadViewResultJsons(db, requiresPayload == null ? results : results.Where(requiresPayload));
                 }
                 db.Ado.CommitTran();
                 return results;

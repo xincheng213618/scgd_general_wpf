@@ -1966,8 +1966,6 @@ namespace ProjectARVRPro
             int objectiveRecordId = ObjectiveTestResultRecordId;
             bool usesLuxReport = customerOutput.Enabled && CustomTestResultExportService.IsLuxProfile(customerOutput.Profile);
             IReadOnlyList<ProjectARVRReuslt>? exportFlowResults = null;
-            IReadOnlyList<ProjectARVRReuslt> ReadFlowResults() =>
-                exportFlowResults ??= ViewResultManager.GetObjectiveTestFlowResults(objectiveRecordId);
 
             string csvOutputDirectory = outputConfig.CsvSavePath;
             if (outputConfig.SaveByDate)
@@ -1995,7 +1993,7 @@ namespace ProjectARVRPro
                     }
                     else
                     {
-                        IReadOnlyList<ProjectARVRReuslt> flowResults = ReadFlowResults();
+                        IReadOnlyList<ProjectARVRReuslt> flowResults = exportFlowResults = ViewResultManager.GetObjectiveTestFlowResults(objectiveRecordId);
                         // An extension's CSV extractor can modify its input. Preserve the saved rows for the LUX report.
                         IReadOnlyList<ObjectiveTestCsvRow> rows = ProjectARVRResultCsvExporter.CollectRows(
                             usesLuxReport ? flowResults.Select(static result => result.CopyForCsvExport()) : flowResults);
@@ -2015,7 +2013,7 @@ namespace ProjectARVRPro
             {
                 try
                 {
-                    await ExportCustomerReportAsync(customerOutput, serialNumber, exportTime, readFlowResults: ReadFlowResults);
+                    await ExportCustomerReportAsync(customerOutput, serialNumber, exportTime, objectiveRecordId, flowResults: exportFlowResults);
                 }
                 catch (Exception ex)
                 {
