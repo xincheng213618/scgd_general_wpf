@@ -120,6 +120,12 @@ public class FlowDiagnosticsSchemaTests
                 WHERE type = 'index' AND tbl_name = 'FlowIncident' AND name = 'idx_flow_incident_detected_id_state'
                 """);
             Assert.Contains("(detected_time_utc DESC, id DESC, state)", incidentIndex, StringComparison.OrdinalIgnoreCase);
+            string messageIndex = db.Ado.GetString("""
+                SELECT sql FROM sqlite_master
+                WHERE type = 'index' AND tbl_name = 'FlowNodeMessage' AND name = 'idx_flow_node_message_batch_node'
+                """);
+            Assert.Contains("(batch_id, node_id)", messageIndex, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("WHERE batch_id IS NOT NULL AND node_id IS NOT NULL", messageIndex, StringComparison.OrdinalIgnoreCase);
 
             HashSet<string> columns = db.DbMaintenance
                 .GetColumnInfosByTableName("FlowRunRecord")

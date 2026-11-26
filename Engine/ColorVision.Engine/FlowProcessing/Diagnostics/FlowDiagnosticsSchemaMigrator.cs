@@ -69,6 +69,12 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                     CREATE INDEX IF NOT EXISTS idx_flow_incident_detected_id_state
                     ON FlowIncident (detected_time_utc DESC, id DESC, state);
                     """);
+                // Histories pick a node across multiple batches. Leave time-only reads on their original indexes.
+                db.Ado.ExecuteCommand("""
+                    CREATE INDEX IF NOT EXISTS idx_flow_node_message_batch_node
+                    ON FlowNodeMessage (batch_id, node_id)
+                    WHERE batch_id IS NOT NULL AND node_id IS NOT NULL;
+                    """);
 
                 // FlowParam.Id is reorderable, so the old TemplateId+hash
                 // uniqueness rule cannot remain authoritative once FlowKey is

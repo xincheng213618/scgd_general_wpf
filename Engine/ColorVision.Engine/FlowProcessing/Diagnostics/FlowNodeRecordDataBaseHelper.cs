@@ -1091,7 +1091,12 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             try
             {
                 using var db = CreateReadDb();
-                return db.Queryable<FlowNodeMessage>().Where(x => x.BatchId == batchId && x.NodeId == nodeId).OrderBy(x => x.SendTime).ToList();
+                // Equal send times follow the existing batch/time index's reverse scan.
+                return db.Queryable<FlowNodeMessage>()
+                    .Where(x => x.BatchId == batchId && x.NodeId == nodeId)
+                    .OrderBy(x => x.SendTime)
+                    .OrderByDescending(x => x.Id)
+                    .ToList();
             }
             catch (Exception ex)
             {
