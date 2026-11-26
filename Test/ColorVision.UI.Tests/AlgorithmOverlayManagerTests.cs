@@ -1,6 +1,7 @@
 using ColorVision.Algorithms;
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Algorithms;
+using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.RoiStatistics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -10,6 +11,52 @@ namespace ColorVision.UI.Tests;
 
 public sealed class AlgorithmOverlayManagerTests
 {
+    [Fact]
+    public async Task RoiResultKeepsItsOverlayWhileBuildingDetailTabsOnFirstSelection()
+    {
+        using var input = new AlgorithmImageBuffer(2, 2, 2, AlgorithmImageFormat.Gray8, [8, 16, 32, 64]);
+        using AlgorithmResult result = await ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
+        {
+            Invocation = AlgorithmInvocation.Create(StandardAlgorithmIds.RoiStatistics,
+                new RoiStatisticsParameters { HistogramBins = 8, DetectBadPixelCandidates = false },
+                new RectangleAlgorithmRoi(0, 0, 2, 2)),
+            Inputs = [new AlgorithmInput { Name = "source", Image = input }],
+            RequiredCapabilities = AlgorithmHostCapabilities.Headless | AlgorithmHostCapabilities.Local | AlgorithmHostCapabilities.Roi,
+        });
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+
+        using TestImageView host = new();
+        WpfTestHost.Invoke(() =>
+        {
+            var context = host.View.EditorContext.ProcessingContext;
+            using var window = new RoiStatisticsResultWindow(result, context, host.View.EditorContext.DrawEditorContext);
+            var tabs = Assert.Single(Assert.IsType<Grid>(window.Content).Children.OfType<TabControl>());
+            var summaryTab = Assert.IsType<TabItem>(tabs.Items[0]);
+            var histogramTab = Assert.IsType<TabItem>(tabs.Items[1]);
+            var candidatesTab = Assert.IsType<TabItem>(tabs.Items[2]);
+            var candidates = Assert.IsType<DataGrid>(candidatesTab.Content);
+
+            Assert.Single(Assert.IsType<DataGrid>(summaryTab.Content).Items);
+            Assert.Null(histogramTab.Content);
+            Assert.Null(candidates.ItemsSource);
+            var overlay = Assert.Single(context.SnapshotAlgorithmOverlayRegistrations());
+
+            tabs.SelectedIndex = 1;
+            var histogram = Assert.IsType<Grid>(histogramTab.Content);
+            Assert.Equal(8, Assert.Single(histogram.Children.OfType<DataGrid>()).Items.Count);
+            tabs.SelectedIndex = 2;
+            Assert.NotNull(candidates.ItemsSource);
+            Assert.Empty(candidates.Items);
+            tabs.SelectedIndex = 1;
+            Assert.Same(histogram, histogramTab.Content);
+            Assert.Same(overlay.Visual, Assert.Single(context.SnapshotAlgorithmOverlayRegistrations()).Visual);
+
+            window.Dispose();
+            Assert.True(result.IsDisposed);
+            Assert.Empty(context.SnapshotAlgorithmOverlayRegistrations());
+        });
+    }
+
     [Fact]
     public void ApplicationVisualUsesManagedReplacementAndSourceLifetime()
     {

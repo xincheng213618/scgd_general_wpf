@@ -5,6 +5,18 @@
         xmlns:ScottPlot="clr-namespace:ScottPlot.WPF;assembly=ScottPlot.WPF"
         Title="{display:DisplayText Key='ROI 统计结果'}" Width="980" Height="700" MinWidth="760" MinHeight="520"
         WindowStartupLocation="CenterOwner" Background="{DynamicResource GlobalBackground}">
+    <Window.Resources>
+        <DataTemplate x:Key="HistogramContent">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="2*"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <ScottPlot:WpfPlot x:Name="HistogramPlot"/>
+                <DataGrid Grid.Row="1" x:Name="HistogramGrid" IsReadOnly="True" AutoGenerateColumns="True" CanUserAddRows="False"/>
+            </Grid>
+        </DataTemplate>
+    </Window.Resources>
     <Grid Margin="10">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -12,21 +24,12 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
         <TextBlock x:Name="SummaryText" Margin="4,0,4,8" TextWrapping="Wrap"/>
-        <TabControl Grid.Row="1">
+        <TabControl Grid.Row="1" SelectionChanged="Tabs_SelectionChanged">
             <TabItem Header="{display:DisplayText Key='统计摘要'}">
                 <DataGrid x:Name="SummaryGrid" IsReadOnly="True" AutoGenerateColumns="True" CanUserAddRows="False"/>
             </TabItem>
-            <TabItem Header="{display:DisplayText Key='直方图'}">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="2*"/>
-                        <RowDefinition Height="*"/>
-                    </Grid.RowDefinitions>
-                    <ScottPlot:WpfPlot x:Name="HistogramPlot"/>
-                    <DataGrid Grid.Row="1" x:Name="HistogramGrid" IsReadOnly="True" AutoGenerateColumns="True" CanUserAddRows="False"/>
-                </Grid>
-            </TabItem>
-            <TabItem Header="{display:DisplayText Key='坏点候选'}">
+            <TabItem x:Name="HistogramTab" Header="{display:DisplayText Key='直方图'}"/>
+            <TabItem x:Name="CandidatesTab" Header="{display:DisplayText Key='坏点候选'}">
                 <DataGrid x:Name="CandidatesGrid" IsReadOnly="True" AutoGenerateColumns="True" CanUserAddRows="False"/>
             </TabItem>
         </TabControl>
