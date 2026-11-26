@@ -81,6 +81,54 @@ public sealed class FlowAnalysisLoadingTests : IDisposable
     }
 
     [Fact]
+    public async Task ConcurrentOfflineBatchDetailsKeepMessageAndEventOrderWithoutLoadingPayloads()
+    {
+        string path = CreateDatabase();
+        using (var db = new SqlSugarClient(new ConnectionConfig
+        {
+            ConnectionString = $"Data Source={path};Pooling=False",
+            DbType = DbType.Sqlite,
+        }))
+        {
+            FlowRunRecord run = db.Queryable<FlowRunRecord>().Where(item => item.BatchId == 101).First();
+            DateTime time = new(2026, 10, 3, 8, 1, 0);
+            foreach (int sequence in new[] { 2, 1 })
+            {
+                int messageId = db.Insertable(new FlowNodeMessage
+                {
+                    BatchId = 101, SerialNumber = "second", MsgId = $"message-{sequence}", SendTime = time.AddSeconds(sequence),
+                }).ExecuteReturnIdentity();
+                FlowNodeMessagePayloadStorage.SaveSendPayload(db, messageId, $"payload-{sequence}");
+                db.Insertable(new FlowExecutionEvent
+                {
+                    RunRecordId = run.Id, SequenceNo = sequence, EventKey = $"event-{sequence}",
+                    EventType = "NodeExecuted", OccurredTimeUtc = time.AddSeconds(sequence),
+                }).ExecuteCommand();
+            }
+        }
+        byte[] before = File.ReadAllBytes(path);
+        var source = new FlowAnalysisDataSource(path);
+
+        var requests = await Task.WhenAll(
+            Task.Run(() => source.GetRunDetails(101, "second")),
+            Task.Run(() => source.GetRunDetails(100, "first")));
+        var current = requests[0];
+        var previous = requests[1];
+
+        Assert.Equal("second", Assert.Single(current.Records).SerialNumber);
+        Assert.Equal("second", current.Run?.SerialNumber);
+        Assert.Equal(new[] { "message-1", "message-2" }, current.Messages.Select(item => item.MsgId));
+        Assert.Equal(new long[] { 1, 2 }, current.Events.Select(item => item.SequenceNo));
+        Assert.All(current.Messages, item => Assert.Null(item.SendPayload));
+        Assert.Equal("payload-1", source.GetMessagePayloads(current.Messages[0].Id).SendPayload);
+        Assert.Equal("first", Assert.Single(previous.Records).SerialNumber);
+        Assert.Null(previous.Run);
+        Assert.Empty(previous.Messages);
+        Assert.Empty(previous.Events);
+        Assert.Equal(before, File.ReadAllBytes(path));
+    }
+
+    [Fact]
     public void SameFlowNavigationKeepsDistinctBatchesThatReuseTheSameSerial()
     {
         DateTime first = new(2026, 10, 3, 8, 0, 0);

@@ -257,15 +257,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                     WriteFlushResult flush = initialFlush ?? FlushWrites();
                     cancellationToken.ThrowIfCancellationRequested();
                     var queryTimer = Stopwatch.StartNew();
-                    List<FlowNodeRecord> records =
-                        _dataSource.GetByRun(batchId, serialNumber);
-                    List<FlowNodeMessage> messages =
-                        _dataSource.GetMessagesByRun(batchId, serialNumber);
-                    FlowRunRecord? run =
-                        _dataSource.GetFlowRun(batchId, serialNumber);
-                    List<FlowExecutionEvent> events = run == null
-                        ? new List<FlowExecutionEvent>()
-                        : _dataSource.GetExecutionEvents(run.Id);
+                    var (records, messages, run, events) = _dataSource.GetRunDetails(batchId, serialNumber);
                     if (string.IsNullOrWhiteSpace(serialNumber))
                     {
                         records = records

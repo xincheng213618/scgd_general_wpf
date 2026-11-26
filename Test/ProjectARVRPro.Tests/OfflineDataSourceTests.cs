@@ -579,14 +579,17 @@ public sealed class OfflineDataSourceTests
         var flowA = new FlowAnalysisDataSource(a.FlowDatabasePath, "a");
         var flowB = new FlowAnalysisDataSource(b.FlowDatabasePath, "b");
         Assert.True(flowA.FlushPendingWrites(TimeSpan.Zero));
-        Assert.Equal("first-node", Assert.Single(flowA.GetByRun(20, "sameSN_20260916T120000")).NodeName);
+        var legacyDetails = flowA.GetRunDetails(20, "sameSN_20260916T120000");
+        Assert.Equal("first-node", Assert.Single(legacyDetails.Records).NodeName);
+        Assert.Single(legacyDetails.Messages);
+        Assert.Null(legacyDetails.Run);
+        Assert.Empty(legacyDetails.Events);
         Assert.Equal("second-node", flowB.GetLatestRecord()!.NodeName);
         Assert.Equal("first-node", flowA.GetLastByNodeId("node")!.NodeName);
         Assert.Equal("first-node", flowA.GetMessagePayloads(1).SendPayload);
         Assert.Equal("second-node", flowB.GetMessagePayloads(1).SendPayload);
         Assert.Equal(20, Assert.Single(flowA.GetRecentRunSummaries(5, default)).BatchId);
-        Assert.Single(flowA.GetRunSummariesBySerialNumbers(["sameSN_20260916T120000"], default));
-        Assert.Single(flowA.GetMessagesByRun(20, "sameSN_20260916T120000"));
+        Assert.Single(flowA.GetRunSummariesForFlowRuns([new FlowRunRecord { SerialNumber = "sameSN_20260916T120000" }], default));
         Assert.Single(flowA.GetHistoryMessagesByNodeId("node", [20]));
         var session = new FlowExecutionAnalysisSession(20, "sameSN_20260916T120000", null, null, [], [], [], Day, 0, flowA);
         Assert.Empty(flowA.GetSameFlowRuns(session));
@@ -720,16 +723,13 @@ public sealed class OfflineDataSourceTests
         foreach (var detail in details)
         {
             string serial = source.ResolveFlowSerialNumber(detail);
-            var nodes = flow.GetByRun(detail.BatchId, serial);
+            var (nodes, messages, run, events) = flow.GetRunDetails(detail.BatchId, serial);
             Assert.NotEmpty(nodes);
             Assert.NotEmpty(flow.GetByNodeId(nodes[0].NodeId, 20));
-            var messages = flow.GetMessagesByRun(detail.BatchId, serial);
             foreach (var message in messages.Take(1)) Assert.NotNull(flow.GetMessagePayloads(message.Id).SendPayload);
-            var run = flow.GetFlowRun(detail.BatchId, serial);
             if (run != null)
             {
                 Assert.Equal(serial, run.SerialNumber);
-                var events = flow.GetExecutionEvents(run.Id);
                 var session = new FlowExecutionAnalysisSession(detail.BatchId, serial, null, run, nodes, messages, events, record.StartTime, 0, flow);
                 Assert.NotEmpty(flow.GetSameFlowRuns(session));
             }

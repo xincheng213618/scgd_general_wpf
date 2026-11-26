@@ -24,19 +24,32 @@ internal sealed class FlowAnalysisDataSource
         }
     }
 
-    private List<T> Read<T>(Func<ISugarQueryable<T>, ISugarQueryable<T>> filter, Func<List<T>> live) where T : class, new()
+    private List<T> Read<T>(Func<ISugarQueryable<T>, ISugarQueryable<T>> filter, Func<List<T>> live,
+        SqlSugarClient? readClient = null) where T : class, new()
     {
         if (_database == null) return live();
         string table = typeof(T).Name;
         if (!_database.HasTable(table)) return [];
-        using var db = _database.OpenClient();
-        return filter(_database.Query<T>(db)).ToList();
+        using var ownedClient = readClient == null ? _database.OpenClient() : null;
+        return filter(_database.Query<T>(readClient ?? ownedClient!)).ToList();
+    }
+
+    internal (List<FlowNodeRecord> Records, List<FlowNodeMessage> Messages, FlowRunRecord? Run, List<FlowExecutionEvent> Events)
+        GetRunDetails(int batchId, string? serialNumber)
+    {
+        // Share the offline connection for this page load while retaining each query's existing scope.
+        using var readClient = _database?.OpenClient();
+        List<FlowNodeRecord> records = GetByRun(batchId, serialNumber, readClient);
+        List<FlowNodeMessage> messages = GetMessagesByRun(batchId, serialNumber, readClient);
+        FlowRunRecord? run = GetFlowRun(batchId, serialNumber, readClient);
+        List<FlowExecutionEvent> events = run == null ? [] : GetExecutionEvents(run.Id, readClient);
+        return (records, messages, run, events);
     }
 
     internal bool FlushPendingWrites(TimeSpan timeout) => IsReadOnly || FlowNodeRecordDataBaseHelper.FlushPendingWrites(timeout);
-    internal List<FlowNodeRecord> GetByRun(int batchId, string? serialNumber) => Read<FlowNodeRecord>(
+    internal List<FlowNodeRecord> GetByRun(int batchId, string? serialNumber, SqlSugarClient? readClient = null) => Read<FlowNodeRecord>(
         q => q.Where(x => x.BatchId == batchId).WhereIF(!string.IsNullOrWhiteSpace(serialNumber), x => x.SerialNumber == serialNumber).OrderBy(x => x.StartTime),
-        () => FlowNodeRecordDataBaseHelper.GetByRun(batchId, serialNumber));
+        () => FlowNodeRecordDataBaseHelper.GetByRun(batchId, serialNumber), readClient);
     internal FlowNodeRecord? GetLatestRecord() => Read<FlowNodeRecord>(
         q => q.OrderByDescending(x => x.StartTime).Take(1), () => One(FlowNodeRecordDataBaseHelper.GetLatestRecord())).FirstOrDefault();
     internal FlowNodeRecord? GetLastByNodeId(string nodeId) => _database == null
@@ -68,9 +81,9 @@ internal sealed class FlowAnalysisDataSource
         return read(db);
     }
 
-    internal List<FlowNodeMessage> GetMessagesByRun(int batchId, string? serialNumber) => Read<FlowNodeMessage>(
+    internal List<FlowNodeMessage> GetMessagesByRun(int batchId, string? serialNumber, SqlSugarClient? readClient = null) => Read<FlowNodeMessage>(
         q => q.Where(x => x.BatchId == batchId).WhereIF(!string.IsNullOrWhiteSpace(serialNumber), x => x.SerialNumber == serialNumber).OrderBy(x => x.SendTime),
-        () => FlowNodeRecordDataBaseHelper.GetMessagesByRun(batchId, serialNumber));
+        () => FlowNodeRecordDataBaseHelper.GetMessagesByRun(batchId, serialNumber), readClient);
     internal List<FlowNodeMessage> GetHistoryMessagesByNodeId(string nodeId, IEnumerable<int> batchIds)
     {
         int[] ids = batchIds.Distinct().ToArray();
@@ -114,11 +127,12 @@ internal sealed class FlowAnalysisDataSource
         messages.AddRange(session.Messages.Where(item => item.NodeId == record.NodeId));
         return FlowNodeComparisonHistory.ForRuns(record.NodeId, runs, records, messages);
     }
-    internal FlowRunRecord? GetFlowRun(int batchId, string? serialNumber) => Read<FlowRunRecord>(
+    internal FlowRunRecord? GetFlowRun(int batchId, string? serialNumber, SqlSugarClient? readClient = null) => Read<FlowRunRecord>(
         q => FlowNodeRecordDataBaseHelper.SelectFlowRun(q, batchId, serialNumber),
-        () => One(FlowNodeRecordDataBaseHelper.GetFlowRun(batchId, serialNumber))).FirstOrDefault();
-    internal List<FlowExecutionEvent> GetExecutionEvents(int runId) => Read<FlowExecutionEvent>(
-        q => q.Where(x => x.RunRecordId == runId).OrderBy(x => x.SequenceNo), () => FlowNodeRecordDataBaseHelper.GetExecutionEvents(runId));
+        () => One(FlowNodeRecordDataBaseHelper.GetFlowRun(batchId, serialNumber)), readClient).FirstOrDefault();
+    internal List<FlowExecutionEvent> GetExecutionEvents(int runId, SqlSugarClient? readClient = null) => Read<FlowExecutionEvent>(
+        q => q.Where(x => x.RunRecordId == runId).OrderBy(x => x.SequenceNo),
+        () => FlowNodeRecordDataBaseHelper.GetExecutionEvents(runId), readClient);
     internal List<FlowRunRecord> GetSameFlowRuns(FlowExecutionAnalysisSession session)
     {
         FlowRunRecord? run = session.Run ?? GetUniqueLegacyFlowRun(session.SerialNumber);
