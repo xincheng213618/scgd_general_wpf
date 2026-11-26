@@ -656,6 +656,11 @@ namespace ProjectARVRPro
     public sealed class ResultStatisticsDataStore
     {
         private const string SerialNumberFilterSql = "\"SN\" LIKE @SN ESCAPE '\\'";
+        private const string AllCompletionTimesInRangeSql = """
+            NOT EXISTS (SELECT 1 FROM "ObjectiveTestResultRecord" WHERE "UpdateTime" < @From)
+            AND NOT EXISTS (SELECT 1 FROM "ObjectiveTestResultRecord" WHERE "UpdateTime" >= @ToExclusive)
+            AND NOT EXISTS (SELECT 1 FROM "ObjectiveTestResultRecord" WHERE "UpdateTime" IS NULL)
+            """;
         private const string PreviousResultIdBySerialSql = """
             COALESCE((SELECT P."ResultId"
                       FROM "ObjectiveTestResultRecord" AS P
@@ -879,13 +884,15 @@ namespace ProjectARVRPro
             InitializeSchema();
             using SqlSugarClient db = CreateClient();
             int skip = checked((query.PageNumber - 1) * query.PageSize);
+            // An unfiltered full-history page can stop in ID order as soon as the page is full.
+            string pageScan = IsUnfilteredLocalHistory(query) ? "NOT INDEXED" : string.Empty;
             var (flowSource, flowCte) = GetStatisticsFlowSource(db, """SELECT DISTINCT "SN" FROM PageRecords""");
             string sql = $$"""
                 WITH PageRecords AS
                 (
                     SELECT "Id", "SN", "CreateTime" AS "StartTime", "UpdateTime" AS "EndTime", "TotalResult" AS "Result",
                            "LastModel", "BatchId", "ResultId", "Msg"
-                    FROM "ObjectiveTestResultRecord"
+                    FROM "ObjectiveTestResultRecord" {{pageScan}}
                     WHERE "UpdateTime" >= @From
                       AND "UpdateTime" < @ToExclusive
                       AND ("IsFinalized" = 1 OR "IsFinalized" IS NULL)
@@ -941,8 +948,29 @@ namespace ProjectARVRPro
             InitializeSchema();
 
             using SqlSugarClient db = CreateClient();
+            if (IsUnfilteredLocalHistory(query))
+            {
+                // Count the smallest index and subtract the two disjoint ranges of unfinished statuses.
+                const string table = "\"ObjectiveTestResultRecord\"";
+                string sql = $$"""
+                    SELECT CASE WHEN {{AllCompletionTimesInRangeSql}}
+                        THEN (SELECT COUNT(*) FROM {{table}})
+                           - (SELECT COUNT(*) FROM {{table}} WHERE "IsFinalized" < 1)
+                           - (SELECT COUNT(*) FROM {{table}} WHERE "IsFinalized" > 1)
+                        ELSE (SELECT COUNT(*) FROM {{table}}
+                              WHERE "UpdateTime" >= @From AND "UpdateTime" < @ToExclusive
+                                AND ("IsFinalized" = 1 OR "IsFinalized" IS NULL))
+                    END;
+                    """;
+                return db.Ado.GetInt(sql, new SugarParameter("@From", query.From), new SugarParameter("@ToExclusive", query.ToExclusive));
+            }
+
             return ApplyFilters(Query<ObjectiveTestResultRecord>(db), query).Count();
         }
+
+        private bool IsUnfilteredLocalHistory(ResultStatisticsQuery query) =>
+            _readOnlyDatabase == null && query.From == DateTime.MinValue && query.ToExclusive == DateTime.MaxValue
+            && string.IsNullOrWhiteSpace(query.SN) && !query.Result.HasValue;
 
         public ResultStatisticsCombinedDashboard QueryCombinedDashboard(
             ResultStatisticsQuery query,
@@ -1195,12 +1223,8 @@ namespace ProjectARVRPro
             {
                 // With every completion time in range, all finalized rows are already candidates.
                 // Check within this read so the shortcut and its fallback share one snapshot.
-                candidateFilter = """
-                    WHERE (
-                        NOT EXISTS (SELECT 1 FROM "ObjectiveTestResultRecord" WHERE "UpdateTime" < @From)
-                        AND NOT EXISTS (SELECT 1 FROM "ObjectiveTestResultRecord" WHERE "UpdateTime" >= @ToExclusive)
-                        AND NOT EXISTS (SELECT 1 FROM "ObjectiveTestResultRecord" WHERE "UpdateTime" IS NULL)
-                    ) OR R."Id" IN (SELECT "Id" FROM CandidateRecords)
+                candidateFilter = $$"""
+                    WHERE ({{AllCompletionTimesInRangeSql}}) OR R."Id" IN (SELECT "Id" FROM CandidateRecords)
                     """;
             }
             string sql = $$"""

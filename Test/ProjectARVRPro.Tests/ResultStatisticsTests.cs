@@ -1237,9 +1237,9 @@ public sealed class ResultStatisticsTests
         ResultStatisticsDataStore store = new(database.Path);
         store.InitializeSchema();
         database.Insert(
+            CreateRecord("SN-C", true, new DateTime(2026, 3, 1, 8, 0, 0), 2_000, "third", null),
             CreateRecord("SN-A", true, new DateTime(2026, 1, 3, 8, 0, 0), 1_000, "first", true),
             CreateRecord("SN-B", false, new DateTime(2026, 1, 4, 8, 0, 0), 3_000, "second", true),
-            CreateRecord("SN-C", true, new DateTime(2026, 3, 1, 8, 0, 0), 2_000, "third", null),
             CreateRecord("SN-D", true, new DateTime(2026, 4, 1, 8, 0, 0), 9_000, "unfinished", false));
         database.InsertFlow(new ProjectARVRReuslt
         {
@@ -1283,7 +1283,14 @@ public sealed class ResultStatisticsTests
             [new DateTime(2026, 1, 3, 8, 0, 1), new DateTime(2026, 1, 4, 8, 0, 3)],
             januaryDashboard.Trend.Select(item => item.Time));
         Assert.Equal(3, store.QueryRecordCount(query));
-        Assert.Equal(3, store.QueryRecords(query).Count);
+        Assert.Equal(["SN-B", "SN-A", "SN-C"], store.QueryRecords(query).Select(row => row.SN));
+        Assert.Equal("SN-C", Assert.Single(store.QueryRecords(new ResultStatisticsQuery
+        {
+            From = range.From,
+            ToExclusive = range.ToExclusive,
+            PageNumber = 2,
+            PageSize = 2,
+        })).SN);
         ResultStatisticsDashboard filteredDashboard = store.QueryDashboard(new ResultStatisticsQuery
         {
             From = range.From,
@@ -1295,6 +1302,10 @@ public sealed class ResultStatisticsTests
         var flowQuery = new FlowExecutionQuery { From = range.From, ToExclusive = range.ToExclusive };
         Assert.Equal(2, store.QueryFlowExecutionCount(flowQuery));
         Assert.Equal(2, store.QueryFlowExecutions(flowQuery).Count);
+
+        database.Insert(CreateRecord("END-BOUNDARY", true, DateTime.MaxValue.AddSeconds(-1), 1_000, "excluded", true));
+        Assert.Equal(3, store.QueryRecordCount(query));
+        Assert.Equal(["SN-B", "SN-A", "SN-C"], store.QueryRecords(query).Select(row => row.SN));
     }
 
     [Fact]
