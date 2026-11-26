@@ -30,30 +30,52 @@ public sealed partial class DisplayMetrologyProvider
         var rows = new List<IReadOnlyDictionary<string, JsonElement>>();
         var shapes = new List<AlgorithmGeometry>();
         var classification = new byte[signal.Length];
-        // Both filters have consumed the private decoded signal. Reuse it for
-        // the narrow residual, and then overwrite it with the wide residual.
-        float[] residual = signal;
-        var mask = new byte[signal.Length];
-        var componentQueue = new int[signal.Length];
+        byte[]? brightMask = null, darkMask = null;
+        int[]? componentQueue = null;
         int brightPoints = 0, darkPoints = 0, lines = 0, mura = 0;
+        double absoluteThreshold = p.AbsoluteThreshold;
+        double relativeThreshold = p.RelativeThreshold;
         // Two scales: narrow residual for points/lines, smoothed residual for low-frequency mura.
         foreach (bool lowFrequency in new[] { false, true })
         {
-            for (int i = 0; i < signal.Length; i++) residual[i] = lowFrequency ? smoothed[i] - background[i] : signal[i] - smoothed[i];
-            foreach (int sign in new[] { 1, -1 })
+            float[] upper = lowFrequency ? smoothed : signal;
+            float[] lower = lowFrequency ? background : smoothed;
+            // Both filters have consumed the decoded image. Keep candidate residuals in that private buffer.
+            int brightPixels = 0, darkPixels = 0;
+            for (int y = margin; y < height - margin; y++)
             {
-                for (int y = margin; y < height - margin; y++)
+                token.ThrowIfCancellationRequested();
+                int row = y * width;
+                for (int i = row + margin; i < row + width - margin; i++)
                 {
-                    token.ThrowIfCancellationRequested();
-                    for (int x = margin; x < width - margin; x++)
+                    float residual = upper[i] - lower[i];
+                    if (Math.Abs(residual) <= absoluteThreshold) continue;
+                    double threshold = Math.Max(absoluteThreshold, relativeThreshold * Math.Max(background[i], absoluteThreshold));
+                    if (residual > threshold)
                     {
-                        int i = y * width + x;
-                        double threshold = Math.Max(p.AbsoluteThreshold, p.RelativeThreshold * Math.Max(background[i], p.AbsoluteThreshold));
-                        if (sign * residual[i] > threshold) mask[i] = 255;
+                        (brightMask ??= new byte[signal.Length])[i] = byte.MaxValue;
+                        signal[i] = residual;
+                        brightPixels++;
+                    }
+                    else if (-residual > threshold)
+                    {
+                        (darkMask ??= new byte[signal.Length])[i] = byte.MaxValue;
+                        signal[i] = residual;
+                        darkPixels++;
                     }
                 }
-                // Components clears the candidate mask before the next pass.
-                foreach (var region in Components(mask, residual, width, height, token, componentQueue))
+            }
+            int foregroundPixels = Math.Max(brightPixels, darkPixels);
+            if (foregroundPixels == 0) continue;
+            if (componentQueue == null || componentQueue.Length < foregroundPixels)
+                componentQueue = new int[foregroundPixels];
+
+            // Keep the original bright-before-dark order. Components clears each mask for the next scale.
+            foreach (int sign in new[] { 1, -1 })
+            {
+                if ((sign > 0 ? brightPixels : darkPixels) == 0) continue;
+                byte[] mask = (sign > 0 ? brightMask : darkMask)!;
+                foreach (var region in Components(mask, signal, width, height, token, componentQueue))
                 {
                     double aspect = (double)Math.Max(region.Bounds.Width, region.Bounds.Height) / Math.Min(region.Bounds.Width, region.Bounds.Height);
                     string kind;
