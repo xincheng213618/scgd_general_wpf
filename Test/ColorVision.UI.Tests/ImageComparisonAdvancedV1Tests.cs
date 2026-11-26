@@ -157,6 +157,7 @@ public sealed class ImageComparisonAdvancedV1Tests
     public static TheoryData<AlgorithmRoi, double> RoiCases => new()
     {
         { new RectangleAlgorithmRoi(1, 1, 2, 2), 4 },
+        { new RectangleAlgorithmRoi(1.25, 1.25, 2, 2), 4 },
         { new CircleAlgorithmRoi(new AlgorithmPoint(2, 2), 1), 5 },
         { new PolygonAlgorithmRoi([new(0, 0), new(2, 0), new(0, 2)]), 6 },
         { new RectangleAlgorithmRoi(0.1, 0.1, 0.2, 0.2) { CoordinateSpace = AlgorithmCoordinateSpace.Physical }, 4 },
