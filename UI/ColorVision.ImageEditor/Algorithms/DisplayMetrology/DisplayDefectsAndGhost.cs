@@ -98,31 +98,42 @@ public sealed partial class DisplayMetrologyProvider
             (int)Math.Floor(p.PrimaryWidth * width), (int)Math.Floor(p.PrimaryHeight * height));
         if (primary.Width < 3 || primary.Height < 3) throw new MeasurementException("primary_too_small", "主像区域至少需要 3×3 像素。");
         if ((long)primary.Width * primary.Height >= signal.Length) throw new MeasurementException("outside_region_missing", "主像区域必须留出外部杂散光测量区。");
-        var residual = new float[signal.Length];
-        double primarySum = 0, primaryPeak = 0, outsideSum = 0;
-        for (int y = 0; y < height; y++)
+        double background = p.Background;
+        double primarySum = 0, primaryPeak = 0;
+        for (int y = primary.Y; y < primary.Bottom; y++)
         {
             token.ThrowIfCancellationRequested();
-            for (int x = 0; x < width; x++)
+            int row = y * width;
+            for (int i = row + primary.X; i < row + primary.Right; i++)
             {
-                int i = y * width + x;
-                residual[i] = (float)Math.Max(0, signal[i] - p.Background);
-                if (primary.Contains(x, y))
-                {
-                    if (signal[i] >= 1) throw new MeasurementException("saturated_primary", "主像包含满量程像素，强度比不可可靠测量。");
-                    primarySum += residual[i]; primaryPeak = Math.Max(primaryPeak, residual[i]);
-                }
-                else outsideSum += residual[i];
+                if (signal[i] >= 1) throw new MeasurementException("saturated_primary", "主像包含满量程像素，强度比不可可靠测量。");
+                float value = (float)Math.Max(0, signal[i] - background);
+                primarySum += value;
+                primaryPeak = Math.Max(primaryPeak, value);
             }
         }
         if (primaryPeak <= 1e-6) throw new MeasurementException("primary_missing", "主像区域没有高于背景的有效信号。");
-        var mask = new byte[signal.Length];
+
+        double threshold = primaryPeak * p.RelativeThreshold;
+        double outsideSum = 0;
+        byte[]? mask = null;
+        int foregroundPixels = 0;
         for (int y = 0; y < height; y++)
-            for (int x = 0; x < width; x++)
-                if (!primary.Contains(x, y) && residual[y * width + x] >= primaryPeak * p.RelativeThreshold) mask[y * width + x] = 255;
+        {
+            token.ThrowIfCancellationRequested();
+            int row = y * width;
+            if (y >= primary.Y && y < primary.Bottom)
+            {
+                MeasureOutside(row, row + primary.X);
+                MeasureOutside(row + primary.Right, row + width);
+            }
+            else MeasureOutside(row, row + width);
+        }
+
         var rows = new List<IReadOnlyDictionary<string, JsonElement>>();
         var shapes = new List<AlgorithmGeometry> { Box("primary", primary) };
-        foreach (var candidate in Components(mask, residual, width, height, token).Where(v => v.Area >= p.MinimumArea))
+        IEnumerable<Component> candidates = mask == null ? [] : Components(mask, signal, width, height, token, new int[foregroundPixels]);
+        foreach (var candidate in candidates.Where(v => v.Area >= p.MinimumArea))
         {
             bool touchesPrimary = candidate.Bounds.IntersectsWith(new Rect(Math.Max(0, primary.X - 1), Math.Max(0, primary.Y - 1), primary.Width + 2, primary.Height + 2));
             double aspect = (double)Math.Max(candidate.Bounds.Width, candidate.Bounds.Height) / Math.Min(candidate.Bounds.Width, candidate.Bounds.Height);
@@ -137,5 +148,21 @@ public sealed partial class DisplayMetrologyProvider
             ("outside_integral_over_primary_region", outsideSum / primarySum, "ratio"),
             ("outside_mean_over_primary_peak", outsideSum / (signal.Length - primary.Width * primary.Height) / primaryPeak, "ratio"));
         Overlay(artifacts, shapes);
+
+        void MeasureOutside(int start, int end)
+        {
+            for (int i = start; i < end; i++)
+            {
+                float value = (float)Math.Max(0, signal[i] - background);
+                outsideSum += value;
+                if (value >= threshold)
+                {
+                    // Components reads only the candidate pixels in this private decoded buffer.
+                    signal[i] = value;
+                    (mask ??= new byte[signal.Length])[i] = byte.MaxValue;
+                    foregroundPixels++;
+                }
+            }
+        }
     }
 }
