@@ -183,6 +183,39 @@ public sealed class FlowNodeComparisonTests : IDisposable
     }
 
     [Fact]
+    public void LegacyMessageOwnershipStaysScopedToTheRecordSnapshot()
+    {
+        var first = new FlowNodeRecord
+        {
+            Id = 1, BatchId = 3, SerialNumber = "one", NodeId = "fov", NodeName = "FOV",
+            StartTime = _time, EndTime = _time.AddSeconds(1),
+        };
+        var second = new FlowNodeRecord
+        {
+            Id = 2, BatchId = 3, SerialNumber = "two", NodeId = "fov", NodeName = "FOV",
+            StartTime = _time.AddMilliseconds(500), EndTime = _time.AddSeconds(1),
+        };
+        var legacy = new FlowNodeMessage
+        {
+            Id = 1, BatchId = 3, NodeName = "FOV",
+            SendTime = _time.AddMilliseconds(550), State = FlowMessageState.Timeout,
+        };
+        var unmatched = new FlowNodeMessage
+        {
+            Id = 2, BatchId = 3, NodeName = "FOV",
+            SendTime = _time.AddSeconds(2), State = FlowMessageState.Timeout,
+        };
+        var lookup = new FlowExecutionAnalysisPresentation.NodeMessageLookup([first], [unmatched, legacy]);
+        var largerLookup = new FlowExecutionAnalysisPresentation.NodeMessageLookup([first, second], [legacy, unmatched]);
+
+        Assert.Same(legacy, Assert.Single(lookup.GetMessages(second)));
+        Assert.Same(legacy, Assert.Single(lookup.GetMessages(first)));
+        Assert.Empty(largerLookup.GetMessages(first));
+        Assert.Same(legacy, Assert.Single(largerLookup.GetMessages(second)));
+        Assert.Same(legacy, Assert.Single(lookup.GetMessages(first)));
+    }
+
+    [Fact]
     public void SelectingAndFilteringBatchesKeepsThePinnedPayload()
     {
         string path = Path.Combine(_directory, "ui.db");

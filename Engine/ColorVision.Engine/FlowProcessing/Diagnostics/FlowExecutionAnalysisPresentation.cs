@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
@@ -154,20 +155,15 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         private static readonly TimeSpan LegacyMessageMatchTolerance = TimeSpan.FromMilliseconds(250);
 
         internal static IReadOnlyList<FlowNodeDurationAnalysis> BuildDurationItems(
-            IEnumerable<FlowNodeRecord> source,
+            IReadOnlyList<FlowNodeRecord> records,
             DateTime now,
             long warningThresholdMs,
             NodeMessageLookup messages)
         {
-            List<FlowNodeRecord> records = source?
-                .OrderBy(item => item.StartTime)
-                .ThenBy(item => item.Id)
-                .ToList() ?? new List<FlowNodeRecord>();
             List<FlowNodeDurationAnalysis> items = records
                 .Select(record =>
                 {
-                    IReadOnlyList<FlowNodeMessage> executionMessages =
-                        messages.GetMessages(record, records);
+                    IReadOnlyList<FlowNodeMessage> executionMessages = messages.GetMessages(record);
                     bool isTimedOut = !record.EndTime.HasValue
                         || executionMessages.Any(message =>
                             message.State == FlowMessageState.Timeout
@@ -210,13 +206,12 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 .OrderByDescending(item => item.StartTime)
                 .ThenByDescending(item => item.Id)
                 .ToList() ?? new List<FlowNodeRecord>();
-            var messageLookup = new NodeMessageLookup(messages);
+            var messageLookup = new NodeMessageLookup(records, messages);
 
             return records
                 .Select(record =>
                 {
-                    IReadOnlyList<FlowNodeMessage> executionMessages =
-                        messageLookup.GetMessages(record, records);
+                    IReadOnlyList<FlowNodeMessage> executionMessages = messageLookup.GetMessages(record);
                     FlowNodeExecutionOutcome outcome =
                         GetNodeExecutionOutcome(record, executionMessages);
                     bool isTimedOut =
@@ -431,15 +426,17 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         internal sealed class NodeMessageLookup
         {
             private readonly ILookup<(int BatchId, int? NodeRecordId), FlowNodeMessage> _byExecution;
+            private readonly Lazy<LegacyMessageOwners> _legacyOwners;
 
-            internal NodeMessageLookup(IEnumerable<FlowNodeMessage>? messages)
+            internal NodeMessageLookup(IReadOnlyList<FlowNodeRecord> records, IEnumerable<FlowNodeMessage>? messages)
             {
                 _byExecution = (messages ?? [])
                     .OrderBy(message => message.SendTime)
                     .ToLookup(message => (message.BatchId, message.NodeRecordId));
+                _legacyOwners = new(() => new LegacyMessageOwners(records));
             }
 
-            internal IReadOnlyList<FlowNodeMessage> GetMessages(FlowNodeRecord record, IEnumerable<FlowNodeRecord> runRecords)
+            internal IReadOnlyList<FlowNodeMessage> GetMessages(FlowNodeRecord record)
             {
                 if (record.Id > 0)
                 {
@@ -454,26 +451,34 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 var legacyKey = (record.BatchId, (int?)null);
                 if (!_byExecution.Contains(legacyKey))
                     return [];
-                List<FlowNodeMessage> legacyMessages = _byExecution[legacyKey]
-                    .Where(message => IsSameRun(record, message) && IsSameNode(record, message))
-                    .ToList();
-                if (legacyMessages.Count == 0)
-                    return legacyMessages;
 
-                // Match against the message's identity so every row considers the same owners.
-                List<FlowNodeRecord> candidateRecords = runRecords
-                    .Where(candidate => candidate.BatchId == record.BatchId)
-                    .ToList();
-                if (!candidateRecords.Any(candidate => IsSameRecord(candidate, record)))
-                    candidateRecords.Add(record);
+                LegacyMessageOwners legacyOwners = _legacyOwners.Value;
+                IEnumerable<FlowNodeRecord> candidates = legacyOwners.RecordsByBatch[record.BatchId];
+                bool inSnapshot = candidates.Any(candidate => IsSameRecord(candidate, record));
+                if (!inSnapshot)
+                    candidates = candidates.Append(record);
 
-                return legacyMessages
-                    .Where(message =>
-                    {
-                        FlowNodeRecord? owner = FindLegacyMessageOwner(message, candidateRecords);
-                        return owner != null && IsSameRecord(owner, record);
-                    })
-                    .ToList();
+                List<FlowNodeMessage>? matches = null;
+                foreach (FlowNodeMessage message in _byExecution[legacyKey])
+                {
+                    if (!IsSameRun(record, message) || !IsSameNode(record, message))
+                        continue;
+
+                    // A legacy message has the same owner across lookups of the same snapshot.
+                    FlowNodeRecord? owner = inSnapshot
+                        ? legacyOwners.ByMessage.GetOrAdd(message, static (item, batch) => FindLegacyMessageOwner(item, batch), candidates)
+                        : FindLegacyMessageOwner(message, candidates);
+                    if (owner != null && IsSameRecord(owner, record))
+                        (matches ??= []).Add(message);
+                }
+                return matches ?? [];
+            }
+
+            private sealed class LegacyMessageOwners(IReadOnlyList<FlowNodeRecord> records)
+            {
+                internal ILookup<int, FlowNodeRecord> RecordsByBatch { get; } = records.ToLookup(record => record.BatchId);
+                internal ConcurrentDictionary<FlowNodeMessage, FlowNodeRecord?> ByMessage { get; } =
+                    new(ReferenceEqualityComparer.Instance);
             }
         }
 
@@ -538,7 +543,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 
         private static FlowNodeRecord? FindLegacyMessageOwner(
             FlowNodeMessage message,
-            List<FlowNodeRecord> candidates)
+            IEnumerable<FlowNodeRecord> candidates)
         {
             FlowNodeRecord? owner = null;
             (long Distance, DateTime Start, int Id) closest = default;

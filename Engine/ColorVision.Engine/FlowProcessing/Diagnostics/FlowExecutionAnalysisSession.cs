@@ -48,7 +48,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 .OrderBy(item => item.SendTime)
                 .ThenBy(item => item.Id)
                 .ToList();
-            _messagesByExecution = new FlowExecutionAnalysisPresentation.NodeMessageLookup(Messages);
+            _messagesByExecution = new FlowExecutionAnalysisPresentation.NodeMessageLookup(Records, Messages);
             Events = events
                 .OrderBy(item => item.OccurredTimeUtc)
                 .ThenBy(item => item.SequenceNo)
@@ -116,7 +116,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 
         public IReadOnlyList<FlowNodeMessage> GetMessages(FlowNodeRecord record)
         {
-            return _messagesByExecution.GetMessages(record, Records);
+            return _messagesByExecution.GetMessages(record);
         }
 
         public FlowNodeRecord? GetAdjacentRecord(FlowNodeRecord record, int offset)

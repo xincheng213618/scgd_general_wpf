@@ -32,10 +32,10 @@ internal sealed record FlowNodeComparisonHistory(
     internal IReadOnlyList<FlowNodeComparisonRow> BuildRows()
     {
         var rows = new List<FlowNodeComparisonRow>();
-        var messageLookup = new FlowExecutionAnalysisPresentation.NodeMessageLookup(Messages);
+        var messageLookup = new FlowExecutionAnalysisPresentation.NodeMessageLookup(Records, Messages);
         foreach (FlowNodeRecord record in Records)
         {
-            IReadOnlyList<FlowNodeMessage> messages = messageLookup.GetMessages(record, Records);
+            IReadOnlyList<FlowNodeMessage> messages = messageLookup.GetMessages(record);
             if (messages.Count == 0)
                 rows.Add(new(record, null));
             else
