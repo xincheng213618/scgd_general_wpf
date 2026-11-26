@@ -152,16 +152,10 @@ internal sealed class FlowAnalysisDataSource
             () => FlowNodeRecordDataBaseHelper.GetLegacyFlowRuns(serialNumber));
         return candidates.Count == 1 ? candidates[0] : null;
     }
-    internal List<FlowRunRecord> GetFlowRuns(FlowIdentity identity)
-    {
-        return Read<FlowRunRecord>(q =>
-        {
-            if (identity.FlowKey is string key)
-                q = q.Where(x => x.FlowKey == key || ((x.FlowKey == null || x.FlowKey == "") && identity.TemplateId > 0 && x.TemplateId == identity.TemplateId));
-            else if (identity.TemplateId > 0) q = q.Where(x => x.TemplateId == identity.TemplateId);
-            else q = q.Where(x => x.TemplateId <= 0 && (x.FlowKey == null || x.FlowKey == "") && x.FlowName == identity.FlowName);
-            return q.OrderByDescending(x => x.CompletedTime).Take(500);
-        }, () => FlowNodeRecordDataBaseHelper.GetFlowRuns(identity));
-    }
+    internal List<FlowRunRecord> GetFlowRuns(FlowIdentity identity) => Read<FlowRunRecord>(
+        q => FlowNodeRecordDataBaseHelper.ApplyFlowIdentityFilter(q, identity)
+            .OrderByDescending(x => x.CompletedTime).Take(500),
+        () => FlowNodeRecordDataBaseHelper.GetFlowRuns(identity));
+
     private static List<T> One<T>(T? value) where T : class => value == null ? [] : [value];
 }

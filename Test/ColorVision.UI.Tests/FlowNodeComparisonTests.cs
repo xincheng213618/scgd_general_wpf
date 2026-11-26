@@ -52,6 +52,44 @@ public sealed class FlowNodeComparisonTests : IDisposable
     }
 
     [Fact]
+    public void OfflineRunHistoryKeepsLocalKeysAndPositiveLegacyFallbackSeparate()
+    {
+        string path = Path.Combine(_directory, "run-identities.db");
+        const string flowKey = "local-flow:known";
+        int local;
+        int sameKey;
+        int missingKey;
+        int emptyKey;
+        using (var db = CreateDatabase(path))
+        {
+            local = AddHistoryRun(db, -7, flowKey, 10);
+            emptyKey = AddHistoryRun(db, 42, "", 15);
+            missingKey = AddHistoryRun(db, 42, null, 20);
+            sameKey = AddHistoryRun(db, 77, flowKey, 30);
+            AddHistoryRun(db, -7, null, 40);
+            AddHistoryRun(db, 42, "LOCAL-FLOW:KNOWN", 45);
+            AddHistoryRun(db, 4, null, 55);
+        }
+        byte[] before = File.ReadAllBytes(path);
+        var source = new FlowAnalysisDataSource(path);
+
+        Assert.Equal(new[] { sameKey, local },
+            source.GetFlowRuns(new FlowIdentity(-7, flowKey, "Shared")).Select(run => run.Id));
+        Assert.Equal(new[] { sameKey, missingKey, emptyKey, local },
+            source.GetFlowRuns(new FlowIdentity(42, flowKey, "Shared")).Select(run => run.Id));
+        Assert.Equal(before, File.ReadAllBytes(path));
+
+        int AddHistoryRun(SqlSugarClient db, int templateId, string? key, int offsetMs) => db.Insertable(new FlowRunRecord
+        {
+            TemplateId = templateId,
+            FlowKey = key,
+            FlowName = "Shared",
+            RunKey = Guid.NewGuid().ToString("N"),
+            CompletedTime = _time.AddMilliseconds(offsetMs),
+        }).ExecuteReturnIdentity();
+    }
+
+    [Fact]
     public void OfflineMessageDetailReadsBothPayloadsFromPartiallyMigratedDatabase()
     {
         string path = Path.Combine(_directory, "partial-payloads.db");

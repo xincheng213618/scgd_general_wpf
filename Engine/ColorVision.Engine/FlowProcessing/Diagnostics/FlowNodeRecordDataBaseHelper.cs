@@ -847,7 +847,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             }
         }
 
-        private static ISugarQueryable<FlowRunRecord>
+        internal static ISugarQueryable<FlowRunRecord>
             ApplyFlowIdentityFilter(
                 ISugarQueryable<FlowRunRecord> query,
                 FlowIdentity identity)
