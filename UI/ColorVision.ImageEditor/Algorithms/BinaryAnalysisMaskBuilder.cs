@@ -1,5 +1,8 @@
 using ColorVision.Algorithms;
 using System;
+using System.Numerics;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using System.Threading;
 
 namespace ColorVision.ImageEditor.Algorithms
@@ -36,6 +39,12 @@ namespace ColorVision.ImageEditor.Algorithms
             bool rectangular = !roi.IsEmpty && roi.Geometry.Kind == AlgorithmGeometryKind.Rectangle
                 && roi.Contains(roi.MinimumX, roi.MinimumY)
                 && roi.Contains(roi.MaximumXExclusive - 1, roi.MaximumYExclusive - 1);
+            bool gray8Rectangle = rectangular && image.Format == AlgorithmImageFormat.Gray8
+                && nominalThreshold is >= 0 and <= byte.MaxValue;
+            // Integer-valued Gray8 samples preserve the inclusive comparison at fractional thresholds.
+            byte gray8Threshold = gray8Rectangle
+                ? (byte)(brightForeground ? Math.Ceiling(nominalThreshold) : Math.Floor(nominalThreshold))
+                : (byte)0;
             for (int y = roi.MinimumY; y < roi.MaximumYExclusive; y++)
             {
                 if (((y - roi.MinimumY) & 15) == 0)
@@ -46,6 +55,14 @@ namespace ColorVision.ImageEditor.Algorithms
                 if (width <= 0) continue;
                 ReadOnlySpan<byte> row = image.Data.Span[(y * image.Stride)..];
                 Span<byte> destination = mask.AsSpan(y * image.Width, image.Width);
+                if (gray8Rectangle)
+                {
+                    roiPixels += width;
+                    foregroundPixels += ThresholdGray8Row(row.Slice(roi.MinimumX, width), destination.Slice(roi.MinimumX, width),
+                        gray8Threshold, brightForeground);
+                    continue;
+                }
+
                 int offset = roi.MinimumX * pixelBytes;
                 for (int x = roi.MinimumX; x < roi.MaximumXExclusive; x++, offset += pixelBytes)
                 {
@@ -68,5 +85,32 @@ namespace ColorVision.ImageEditor.Algorithms
             return new BinaryAnalysisMaskSummary(roiPixels, foregroundPixels, invalidPixels);
         }
 
+        private static int ThresholdGray8Row(ReadOnlySpan<byte> source, Span<byte> destination, byte threshold, bool brightForeground)
+        {
+            int foreground = 0;
+            int x = 0;
+            if (Vector256.IsHardwareAccelerated)
+            {
+                Vector256<byte> limits = Vector256.Create(threshold);
+                ref byte input = ref MemoryMarshal.GetReference(source);
+                ref byte output = ref MemoryMarshal.GetReference(destination);
+                for (; x <= source.Length - Vector256<byte>.Count; x += Vector256<byte>.Count)
+                {
+                    Vector256<byte> pixels = Vector256.LoadUnsafe(ref input, (nuint)x);
+                    Vector256<byte> matches = brightForeground ? Vector256.GreaterThanOrEqual(pixels, limits) : Vector256.LessThanOrEqual(pixels, limits);
+                    // As on the scalar path, leave the destination value alone when the pixel does not match.
+                    (Vector256.LoadUnsafe(ref output, (nuint)x) | matches).StoreUnsafe(ref output, (nuint)x);
+                    foreground += BitOperations.PopCount(matches.ExtractMostSignificantBits());
+                }
+            }
+            for (; x < source.Length; x++)
+            {
+                byte pixel = source[x];
+                if (!(brightForeground ? pixel >= threshold : pixel <= threshold)) continue;
+                destination[x] = byte.MaxValue;
+                foreground++;
+            }
+            return foreground;
+        }
     }
 }
