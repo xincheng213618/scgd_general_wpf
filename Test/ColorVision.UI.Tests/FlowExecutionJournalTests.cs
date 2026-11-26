@@ -65,6 +65,18 @@ public sealed class FlowExecutionJournalTests
                 EventKey = "started",
                 EventType = "RunStarted",
             });
+            Assert.Throws<InvalidOperationException>(() => journal.AppendEvent(new FlowExecutionEvent
+            {
+                RunRecordId = firstRun.Id,
+                EventKey = "started",
+                EventType = "DifferentEvent",
+            }));
+            Assert.Throws<InvalidOperationException>(() => journal.AppendEvent(new FlowExecutionEvent
+            {
+                RunRecordId = int.MaxValue,
+                EventKey = "missing",
+                EventType = "RunStarted",
+            }));
             FlowExecutionEvent second = journal.AppendEvent(new FlowExecutionEvent
             {
                 RunRecordId = firstRun.Id,
@@ -79,10 +91,50 @@ public sealed class FlowExecutionJournalTests
             });
 
             Assert.Equal(first.Id, duplicate.Id);
+            Assert.Equal(first.Id + 1, second.Id);
             Assert.Equal(1, first.SequenceNo);
             Assert.Equal(2, second.SequenceNo);
             Assert.Equal(1, otherRunFirst.SequenceNo);
             Assert.Equal(3, db.Queryable<FlowExecutionEvent>().Count());
+        });
+    }
+
+    [Fact]
+    public void AppendEventKeepsPayloadAndLargeIdsAfterRunCompletes()
+    {
+        WithJournal((db, journal) =>
+        {
+            FlowRunRecord run = BeginRun(
+                journal, FlowTemplateSnapshotFactory.Create(42, [83, 84, 78, 68, 1]), "run-large-id");
+            const int runId = int.MaxValue - 1;
+            db.Ado.ExecuteCommand("UPDATE FlowRunRecord SET id = @large WHERE id = @original",
+                new SugarParameter("@large", runId), new SugarParameter("@original", run.Id));
+            DateTime occurred = new DateTime(2026, 11, 27, 9, 0, 0, DateTimeKind.Utc).AddTicks(1234567);
+            journal.CompleteRun(runId, FlowStatus.Completed, 10, occurred.AddMilliseconds(-1), FlowFinalOutcome.Succeeded);
+
+            FlowExecutionEvent written = journal.AppendEvent(new FlowExecutionEvent
+            {
+                RunRecordId = runId,
+                EventKey = "notice",
+                EventType = "PostRunNotice",
+                OccurredTimeUtc = occurred,
+                NodeId = "中文节点",
+                AttemptId = long.MaxValue - 1,
+                Code = "ok",
+                Message = "已完成",
+                DataJson = """{"detail":"正常"}""",
+            });
+            FlowExecutionEvent persisted = db.Queryable<FlowExecutionEvent>().InSingle(written.Id);
+
+            Assert.Equal(runId, persisted.RunRecordId);
+            Assert.Equal(1, persisted.SequenceNo);
+            Assert.Equal(occurred, persisted.OccurredTimeUtc);
+            Assert.Equal(written.NodeId, persisted.NodeId);
+            Assert.Equal(written.AttemptId, persisted.AttemptId);
+            Assert.Equal(written.Code, persisted.Code);
+            Assert.Equal(written.Message, persisted.Message);
+            Assert.Equal(written.DataJson, persisted.DataJson);
+            Assert.Equal(FlowStatus.Completed, db.Queryable<FlowRunRecord>().InSingle(runId).Status);
         });
     }
 

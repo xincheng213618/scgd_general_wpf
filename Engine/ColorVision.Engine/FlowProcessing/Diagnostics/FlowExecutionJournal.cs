@@ -208,11 +208,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             ThrowIfDisposed();
             PrepareEvent(executionEvent);
 
-            return WriteTransaction(() =>
-            {
-                EnsureRunExists(executionEvent.RunRecordId);
-                return AppendEventCore(executionEvent);
-            });
+            return WriteTransaction(() => AppendEventCore(executionEvent, verifyRunExists: true));
         }
 
         public FlowNodeAttempt BeginAttempt(FlowNodeAttempt attempt)
@@ -467,7 +463,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 DataJson = detailsJson,
             };
             PrepareEvent(recoveredEvent);
-            FlowExecutionEvent persistedEvent = AppendEventCore(recoveredEvent);
+            FlowExecutionEvent persistedEvent = AppendEventCore(recoveredEvent, verifyRunExists: false);
 
             var incident = new FlowIncident
             {
@@ -486,8 +482,14 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             return new FlowRunRecoveryResult(run, persistedEvent, persistedIncident);
         }
 
-        private FlowExecutionEvent AppendEventCore(FlowExecutionEvent executionEvent)
+        private FlowExecutionEvent AppendEventCore(FlowExecutionEvent executionEvent, bool verifyRunExists)
         {
+            if (db.CurrentConnectionConfig.DbType == DbType.Sqlite && TryInsertSqliteEvent(executionEvent))
+                return executionEvent;
+
+            if (verifyRunExists)
+                EnsureRunExists(executionEvent.RunRecordId);
+
             FlowExecutionEvent? existing = db.Queryable<FlowExecutionEvent>()
                 .Where(item =>
                     item.RunRecordId == executionEvent.RunRecordId
@@ -508,6 +510,47 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             executionEvent.SequenceNo = lastSequenceNo + 1;
             executionEvent.Id = db.Insertable(executionEvent).ExecuteReturnBigIdentity();
             return executionEvent;
+        }
+
+        private bool TryInsertSqliteEvent(FlowExecutionEvent executionEvent)
+        {
+            // Emit no row for a duplicate so it cannot advance SQLite's identity counter.
+            // The run key and sequence indexes serve the two event subqueries.
+            using var reader = db.Ado.GetDataReader("""
+                INSERT INTO FlowExecutionEvent (
+                    run_record_id, sequence_no, event_key, event_type, occurred_time_utc,
+                    node_id, attempt_id, code, message, data_json)
+                SELECT @runId,
+                    COALESCE((
+                        SELECT CASE sequence_no
+                            WHEN 9223372036854775807 THEN -9223372036854775808
+                            ELSE sequence_no + 1 END
+                        FROM FlowExecutionEvent
+                        WHERE run_record_id = @runId
+                        ORDER BY sequence_no DESC LIMIT 1
+                    ), 1),
+                    @key, @type, @occurred, @nodeId, @attemptId, @code, @message, @data
+                WHERE EXISTS (SELECT 1 FROM FlowRunRecord WHERE id = @runId)
+                    AND NOT EXISTS (
+                        SELECT 1 FROM FlowExecutionEvent WHERE run_record_id = @runId AND event_key = @key
+                    )
+                RETURNING id, sequence_no
+                """,
+                new SugarParameter("@runId", executionEvent.RunRecordId),
+                new SugarParameter("@key", executionEvent.EventKey),
+                new SugarParameter("@type", executionEvent.EventType),
+                new SugarParameter("@occurred", executionEvent.OccurredTimeUtc),
+                new SugarParameter("@nodeId", executionEvent.NodeId),
+                new SugarParameter("@attemptId", executionEvent.AttemptId),
+                new SugarParameter("@code", executionEvent.Code),
+                new SugarParameter("@message", executionEvent.Message),
+                new SugarParameter("@data", executionEvent.DataJson));
+            if (!reader.Read())
+                return false;
+
+            executionEvent.Id = reader.GetInt64(0);
+            executionEvent.SequenceNo = reader.GetInt64(1);
+            return true;
         }
 
         private FlowIncident CreateIncidentCore(FlowIncident incident)
