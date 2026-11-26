@@ -3106,7 +3106,8 @@ public partial class STNodeEditor : System.Windows.Controls.Control, IDisposable
 
 	public void LoadCanvas(byte[] byData)
 	{
-		using MemoryStream s = new MemoryStream(byData);
+		ArgumentNullException.ThrowIfNull(byData);
+		using MemoryStream s = new MemoryStream(byData, 0, byData.Length, writable: false, publiclyVisible: true);
 		LoadCanvas(s);
 	}
 

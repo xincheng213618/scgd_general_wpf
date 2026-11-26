@@ -1,4 +1,6 @@
 using System;
+using System.Buffers;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
@@ -65,10 +67,7 @@ internal static class STNodeCanvasReader
         if (header[STNodeConstant.NodeFlag.Length] != STNodeConstant.Version)
             throw new InvalidDataException("无法识别的文件版本号");
 
-        byte[] compressed = ReadToEnd(
-            stream,
-            MaximumCompressedGraphLength);
-        ReadOnlySpan<byte> body = DecompressGZip(compressed);
+        ReadOnlySpan<byte> body = DecompressGZip(ReadCompressed(stream)).AsSpan();
         var document = new Document
         {
             CanvasOffsetX = ReadSingle(ref body),
@@ -185,63 +184,83 @@ internal static class STNodeCanvasReader
         return document;
     }
 
-    private static byte[] ReadToEnd(Stream stream, int maximumLength)
+    private static ArraySegment<byte> ReadCompressed(Stream stream)
     {
-        using var output = new MemoryStream();
-        byte[] buffer = new byte[81_920];
-        while (true)
+        if (stream is MemoryStream memory && memory.GetType() == typeof(MemoryStream)
+            && memory.TryGetBuffer(out ArraySegment<byte> buffer))
         {
-            int read = stream.Read(buffer, 0, buffer.Length);
-            if (read <= 0)
-                break;
-            if (output.Length + read > maximumLength)
-                throw new InvalidDataException("压缩流程数据超过限制");
-            output.Write(buffer, 0, read);
+            int position = (int)memory.Position;
+            int remaining = buffer.Count - position;
+            if ((uint)remaining <= MaximumCompressedGraphLength)
+            {
+                memory.Position = memory.Length;
+                return buffer.Slice(position, remaining);
+            }
         }
-        return output.ToArray();
+
+        return ReadBounded(stream, MaximumCompressedGraphLength, "压缩流程数据超过限制");
     }
 
-    private static byte[] DecompressGZip(byte[] compressed)
+    private static ArraySegment<byte> ReadBounded(Stream stream, int maximumLength, string limitMessage)
     {
-        if (compressed.Length < 18)
+        using var output = new MemoryStream();
+        const int bufferLength = 64 * 1024;
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(bufferLength);
+        try
+        {
+            while (true)
+            {
+                int read = stream.Read(buffer, 0, bufferLength);
+                if (read <= 0)
+                    break;
+                if (output.Length + read > maximumLength)
+                    throw new InvalidDataException(limitMessage);
+                output.Write(buffer, 0, read);
+            }
+            return new ArraySegment<byte>(output.GetBuffer(), 0, checked((int)output.Length));
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    private static ArraySegment<byte> DecompressGZip(ArraySegment<byte> compressed)
+    {
+        if (compressed.Count < 18)
             throw new InvalidDataException("压缩流程数据不完整");
 
-        using var input = new MemoryStream(compressed, writable: false);
+        using var input = new MemoryStream(compressed.Array, compressed.Offset, compressed.Count, writable: false);
         using var gzip = new GZipStream(
             input,
             CompressionMode.Decompress,
             leaveOpen: true);
-        using var output = new MemoryStream();
-        byte[] buffer = new byte[81_920];
-        while (true)
-        {
-            int read = gzip.Read(buffer, 0, buffer.Length);
-            if (read <= 0)
-                break;
-            if (output.Length + read > MaximumDecompressedGraphLength)
-                throw new InvalidDataException("解压后的流程数据超过限制");
-            output.Write(buffer, 0, read);
-        }
+        ArraySegment<byte> decompressed = ReadBounded(gzip, MaximumDecompressedGraphLength, "解压后的流程数据超过限制");
 
-        byte[] decompressed = output.ToArray();
-        uint expectedCrc = BitConverter.ToUInt32(
-            compressed,
-            compressed.Length - 8);
-        uint expectedLength = BitConverter.ToUInt32(
-            compressed,
-            compressed.Length - 4);
-        if (expectedLength != unchecked((uint)decompressed.Length)
-            || expectedCrc != ComputeCrc32(decompressed))
+        ReadOnlySpan<byte> trailer = compressed.AsSpan(compressed.Count - 8);
+        uint expectedCrc = BitConverter.ToUInt32(trailer);
+        uint expectedLength = BitConverter.ToUInt32(trailer[4..]);
+        if (expectedLength != unchecked((uint)decompressed.Count)
+            || expectedCrc != ComputeCrc32(decompressed.AsSpan()))
         {
             throw new InvalidDataException("压缩流程数据校验失败");
         }
         return decompressed;
     }
 
-    private static uint ComputeCrc32(byte[] data)
+    private static uint ComputeCrc32(ReadOnlySpan<byte> data)
     {
         uint crc = uint.MaxValue;
-        foreach (byte value in data)
+        int offset = 0;
+        for (; offset <= data.Length - sizeof(ulong); offset += sizeof(ulong))
+        {
+            ulong block = BinaryPrimitives.ReadUInt64LittleEndian(data[offset..]) ^ crc;
+            crc = Crc32Table[7 * 256 + (byte)block] ^ Crc32Table[6 * 256 + (byte)(block >> 8)]
+                ^ Crc32Table[5 * 256 + (byte)(block >> 16)] ^ Crc32Table[4 * 256 + (byte)(block >> 24)]
+                ^ Crc32Table[3 * 256 + (byte)(block >> 32)] ^ Crc32Table[2 * 256 + (byte)(block >> 40)]
+                ^ Crc32Table[256 + (byte)(block >> 48)] ^ Crc32Table[(byte)(block >> 56)];
+        }
+        foreach (byte value in data[offset..])
         {
             crc = Crc32Table[(crc ^ value) & byte.MaxValue]
                 ^ crc >> 8;
@@ -251,8 +270,8 @@ internal static class STNodeCanvasReader
 
     private static uint[] CreateCrc32Table()
     {
-        uint[] table = new uint[256];
-        for (uint i = 0; i < table.Length; i++)
+        uint[] table = new uint[8 * 256];
+        for (uint i = 0; i < 256; i++)
         {
             uint value = i;
             for (int bit = 0; bit < 8; bit++)
@@ -263,6 +282,14 @@ internal static class STNodeCanvasReader
             }
             table[i] = value;
         }
+
+        // Each slice accounts for one additional byte between the input and the final CRC.
+        for (int slice = 1; slice < 8; slice++)
+            for (int i = 0; i < 256; i++)
+            {
+                uint previous = table[(slice - 1) * 256 + i];
+                table[slice * 256 + i] = table[previous & byte.MaxValue] ^ (previous >> 8);
+            }
         return table;
     }
 
