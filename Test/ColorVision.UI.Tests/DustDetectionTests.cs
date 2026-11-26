@@ -6,6 +6,33 @@ namespace ColorVision.UI.Tests;
 public sealed class DustDetectionTests
 {
     [Fact]
+    public async Task FullFrameApertureCountsDistanceFromThePhysicalImageEdges()
+    {
+        const int width = 95, height = 73, stride = width + 5, margin = 11;
+        byte[] pixels = new byte[stride * height];
+        for (int y = 0; y < height; y++)
+            pixels.AsSpan(y * stride, width).Fill(190);
+
+        using var input = new AlgorithmImageBuffer(width, height, stride, AlgorithmImageFormat.Gray8, pixels);
+        using AlgorithmResult result = await ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
+        {
+            Invocation = AlgorithmInvocation.Create(DisplayMetrologyIds.Dust,
+                new DustDetectionParameters { BorderMargin = margin, BackgroundKernel = 121 }),
+            Inputs = [new AlgorithmInput { Name = "source", Image = input }],
+            RequiredCapabilities = AlgorithmHostCapabilities.Headless | AlgorithmHostCapabilities.Local,
+        });
+
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        AlgorithmImageBuffer mask = result.GetArtifact<AlgorithmImageArtifact>("有效成像区域")!.Image;
+        Assert.Equal((width, height), (mask.Width, mask.Height));
+
+        byte[] expected = new byte[width * height];
+        for (int y = margin; y < height - margin; y++)
+            expected.AsSpan(y * width + margin, width - 2 * margin).Fill(byte.MaxValue);
+        Assert.Equal(expected, mask.Data.ToArray());
+    }
+
+    [Fact]
     public async Task BackgroundNearMaskBoundaryUsesTheFullImageNeighborhood()
     {
         const int width = 331, height = 273, stride = width + 3;
