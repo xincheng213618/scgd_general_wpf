@@ -27,6 +27,47 @@ public sealed class OfflineDataSourceTests
     private static readonly DateTime Day = new(2026, 9, 16);
     private static ResultStatisticsQuery All => new() { From = Day, ToExclusive = Day.AddDays(1) };
 
+    [Fact]
+    public void StatisticsFirstShowLoadsOnlyTheSelectedTabAndSkipsTheEmptyPlot()
+    {
+        using var fixture = new Files();
+        fixture.CreateProject("{}");
+        var source = ArvrOfflineDataSource.Open(fixture.Root, fixture.Cache);
+        ArvrDrawingOverlayCompatibilityTests.RunOnStaThread(() =>
+        {
+            var window = new CycleTimeStatisticsWindow(source)
+            {
+                ShowInTaskbar = false,
+                ShowActivated = false,
+                WindowStartupLocation = WindowStartupLocation.Manual,
+                Left = -20000,
+                Top = -20000,
+            };
+            try
+            {
+                var tabs = (TabControl)window.FindName("StatisticsTabs");
+                var records = (DataGrid)window.FindName("RecordDataGrid");
+                var refreshRecords = (Button)window.FindName("RecordRefreshButton");
+                var homeStatus = (TextBlock)window.FindName("HomeStatusText");
+                var plotHost = (Grid)window.FindName("HomeTrendPlotHost");
+                tabs.SelectedIndex = 0;
+                ((DatePicker)window.FindName("HomeAnchorDatePicker")).SelectedDate = source.LatestDate.AddDays(1);
+                window.Show();
+
+                PumpUntil(() => homeStatus.Text.StartsWith("已查询", StringComparison.Ordinal)
+                    && plotHost.Visibility == Visibility.Hidden);
+                Assert.Empty(plotHost.Children);
+                Assert.Empty(records.Items);
+                Assert.True(refreshRecords.IsEnabled);
+
+                tabs.SelectedIndex = 1;
+                PumpUntil(() => records.Items.Count > 0 && refreshRecords.IsEnabled);
+                Assert.IsType<ResultStatisticsRecordRow>(records.Items[0]);
+            }
+            finally { window.Close(); }
+        });
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
