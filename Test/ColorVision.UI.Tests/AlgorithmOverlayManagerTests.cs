@@ -11,14 +11,17 @@ namespace ColorVision.UI.Tests;
 
 public sealed class AlgorithmOverlayManagerTests
 {
-    [Fact]
-    public async Task RoiResultKeepsItsOverlayWhileBuildingDetailTabsOnFirstSelection()
+    [Theory]
+    [InlineData(256, false)]
+    [InlineData(2048, true)]
+    public async Task RoiResultKeepsItsOverlayWhileLoadingDetailTabs(int histogramBins, bool deferDetails)
     {
-        using var input = new AlgorithmImageBuffer(2, 2, 2, AlgorithmImageFormat.Gray8, [8, 16, 32, 64]);
+        using var input = new AlgorithmImageBuffer(2, 2, 6, AlgorithmImageFormat.Bgr24,
+            [8, 16, 32, 64, 32, 16, 32, 64, 128, 128, 64, 32]);
         using AlgorithmResult result = await ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
         {
             Invocation = AlgorithmInvocation.Create(StandardAlgorithmIds.RoiStatistics,
-                new RoiStatisticsParameters { HistogramBins = 8, DetectBadPixelCandidates = false },
+                new RoiStatisticsParameters { HistogramBins = histogramBins, DetectBadPixelCandidates = false },
                 new RectangleAlgorithmRoi(0, 0, 2, 2)),
             Inputs = [new AlgorithmInput { Name = "source", Image = input }],
             RequiredCapabilities = AlgorithmHostCapabilities.Headless | AlgorithmHostCapabilities.Local | AlgorithmHostCapabilities.Roi,
@@ -34,21 +37,22 @@ public sealed class AlgorithmOverlayManagerTests
             var summaryTab = Assert.IsType<TabItem>(tabs.Items[0]);
             var histogramTab = Assert.IsType<TabItem>(tabs.Items[1]);
             var candidatesTab = Assert.IsType<TabItem>(tabs.Items[2]);
+            var histogram = Assert.Single(Assert.IsType<Grid>(histogramTab.Content).Children.OfType<DataGrid>());
             var candidates = Assert.IsType<DataGrid>(candidatesTab.Content);
 
-            Assert.Single(Assert.IsType<DataGrid>(summaryTab.Content).Items);
-            Assert.Null(histogramTab.Content);
-            Assert.Null(candidates.ItemsSource);
+            Assert.Equal(3, Assert.IsType<DataGrid>(summaryTab.Content).Items.Count);
+            Assert.Equal(deferDetails, histogram.ItemsSource == null);
+            Assert.Equal(deferDetails, candidates.ItemsSource == null);
             var overlay = Assert.Single(context.SnapshotAlgorithmOverlayRegistrations());
 
             tabs.SelectedIndex = 1;
-            var histogram = Assert.IsType<Grid>(histogramTab.Content);
-            Assert.Equal(8, Assert.Single(histogram.Children.OfType<DataGrid>()).Items.Count);
+            Assert.Equal(histogramBins * 3, histogram.Items.Count);
+            var histogramRows = histogram.ItemsSource;
             tabs.SelectedIndex = 2;
             Assert.NotNull(candidates.ItemsSource);
             Assert.Empty(candidates.Items);
             tabs.SelectedIndex = 1;
-            Assert.Same(histogram, histogramTab.Content);
+            Assert.Same(histogramRows, histogram.ItemsSource);
             Assert.Same(overlay.Visual, Assert.Single(context.SnapshotAlgorithmOverlayRegistrations()).Visual);
 
             window.Dispose();

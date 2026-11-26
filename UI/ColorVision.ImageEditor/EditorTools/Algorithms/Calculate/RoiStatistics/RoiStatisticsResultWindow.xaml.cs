@@ -5,7 +5,6 @@ using ColorVision.ImageEditor.Draw;
 using ColorVision.Themes;
 using Microsoft.Win32;
 using ScottPlot;
-using ScottPlot.WPF;
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -19,6 +18,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.RoiStatistics
 {
     public partial class RoiStatisticsResultWindow : Window, IDisposable
     {
+        private const int DeferredHistogramRowThreshold = 6_144;
         private readonly AlgorithmResult _result;
         private readonly AlgorithmTableArtifact _histogram;
         private readonly AlgorithmTableArtifact _candidates;
@@ -41,9 +41,17 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.RoiStatistics
                 InitializeComponent();
                 this.ApplyCaption();
                 SummaryGrid.ItemsSource = ToTable(summary).DefaultView;
+                bool loadDetails = _histogram.Rows.Count < DeferredHistogramRowThreshold;
+                if (loadDetails)
+                {
+                    HistogramGrid.ItemsSource = ToTable(_histogram).DefaultView;
+                    CandidatesGrid.ItemsSource = ToTable(_candidates).DefaultView;
+                }
                 double pixelCount = Measurement("roi.pixel_count");
                 double badPixels = Measurement("roi.bad_pixel_candidate_count");
                 SummaryText.Text = LocalizedText.Format($"ROI 像素：{pixelCount:N0}；通道：{summary.Rows.Count}；坏点候选：{badPixels:N0}。统计值排除 NaN/Infinity，StdDev 为总体标准差。");
+                if (loadDetails)
+                    RenderHistogram();
                 _overlaySession = AlgorithmOverlayRenderer.Apply(image, draw, result);
                 Closed += (_, _) => DisposeOwnedState();
             }
@@ -61,14 +69,10 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.RoiStatistics
             if (_disposed || !ReferenceEquals(sender, e.Source) || sender is not TabControl { SelectedItem: TabItem selected })
                 return;
 
-            if (ReferenceEquals(selected, HistogramTab) && selected.Content == null)
+            if (ReferenceEquals(selected, HistogramTab) && HistogramGrid is { ItemsSource: null })
             {
-                var panel = (Grid)((DataTemplate)Resources["HistogramContent"]).LoadContent();
-                var plot = (WpfPlot)panel.FindName("HistogramPlot");
-                var grid = (DataGrid)panel.FindName("HistogramGrid");
-                grid.ItemsSource = ToTable(_histogram).DefaultView;
-                RenderHistogram(plot, _histogram);
-                selected.Content = panel;
+                HistogramGrid.ItemsSource = ToTable(_histogram).DefaultView;
+                RenderHistogram();
             }
             else if (ReferenceEquals(selected, CandidatesTab) && CandidatesGrid is { ItemsSource: null } candidateGrid)
             {
@@ -76,33 +80,33 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.RoiStatistics
             }
         }
 
-        private static void RenderHistogram(WpfPlot histogramPlot, AlgorithmTableArtifact table)
+        private void RenderHistogram()
         {
-            histogramPlot.Plot.Clear();
-            foreach (IGrouping<int, IReadOnlyDictionary<string, JsonElement>> channel in table.Rows.GroupBy(row => row["Channel"].GetInt32()))
+            HistogramPlot.Plot.Clear();
+            foreach (IGrouping<int, IReadOnlyDictionary<string, JsonElement>> channel in _histogram.Rows.GroupBy(row => row["Channel"].GetInt32()))
             {
                 IReadOnlyDictionary<string, JsonElement>[] rows = channel.OrderBy(row => row["BinIndex"].GetInt32()).ToArray();
                 double[] positions = rows.Select(row => (row["LowerInclusive"].GetDouble() + row["Upper"].GetDouble()) / 2).ToArray();
                 double[] counts = rows.Select(row => (double)row["Count"].GetInt64()).ToArray();
                 if (positions.Length == 0) continue;
-                var plot = histogramPlot.Plot.Add.Scatter(positions, counts);
+                var plot = HistogramPlot.Plot.Add.Scatter(positions, counts);
                 plot.MarkerSize = 0;
                 plot.LineWidth = 1.5f;
                 plot.LegendText = rows[0]["ChannelName"].GetString() ?? channel.Key.ToString(CultureInfo.InvariantCulture);
                 plot.Color = channel.Key switch
                 {
-                    0 when table.Rows.Any(row => row["ChannelName"].GetString() == "B") => Colors.Blue,
+                    0 when _histogram.Rows.Any(row => row["ChannelName"].GetString() == "B") => Colors.Blue,
                     1 => Colors.Green,
                     2 => Colors.Red,
                     3 => Colors.Gray,
                     _ => Colors.Black,
                 };
             }
-            histogramPlot.Plot.XLabel("Pixel value");
-            histogramPlot.Plot.YLabel("Count");
-            histogramPlot.Plot.ShowLegend(Alignment.UpperRight);
-            histogramPlot.Plot.Axes.AutoScale();
-            histogramPlot.Refresh();
+            HistogramPlot.Plot.XLabel("Pixel value");
+            HistogramPlot.Plot.YLabel("Count");
+            HistogramPlot.Plot.ShowLegend(Alignment.UpperRight);
+            HistogramPlot.Plot.Axes.AutoScale();
+            HistogramPlot.Refresh();
         }
 
         private double Measurement(string name)
