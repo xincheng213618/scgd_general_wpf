@@ -639,6 +639,22 @@ public sealed class OfflineDataSourceTests
     }
 
     [Fact]
+    public void ZipImportRejectsCompanionEntriesThatMapToTheSameDatabase()
+    {
+        using var fixture = new Files();
+        string project = fixture.CreateProject("{}");
+        string zip = Path.Combine(fixture.Root, "duplicate.zip");
+        using (var archive = ZipFile.Open(zip, ZipArchiveMode.Create))
+        {
+            archive.CreateEntryFromFile(project, "Database/ProjectARVRPro.db");
+            archive.CreateEntry("Database/SocketMessages.db");
+            archive.CreateEntry("Database/socketmessages.db");
+        }
+        var error = Assert.Throws<InvalidDataException>(() => ArvrOfflineDataSource.Open(zip, fixture.Cache));
+        Assert.Contains("重复的 SocketMessages.db", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ImportCapturesCommittedWalAndDoesNotFallBackToAnUnrelatedRun()
     {
         using var fixture = new Files();
