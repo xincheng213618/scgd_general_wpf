@@ -99,6 +99,30 @@ public sealed class SchedulerHistoryQueryTests : IDisposable
     }
 
     [Fact]
+    public void QueryExecutionHistory_CombinesScopedCountsAndLongDurationsBeforePaging()
+    {
+        using var db = CreateDatabase();
+        DateTime now = new(2026, 7, 26, 12, 0, 0);
+        db.Insertable(new[]
+        {
+            new JobExecutionRecord { JobName = "Camera", GroupName = "Acquisition", StartTime = now, EndTime = now, ExecutionTimeMs = 3_000_000_000L, Success = false },
+            new JobExecutionRecord { JobName = "Camera", GroupName = "Acquisition", StartTime = now, EndTime = now, ExecutionTimeMs = 5_000_000_003L, Success = true },
+            new JobExecutionRecord { JobName = "Camera", GroupName = "Other", StartTime = now, EndTime = now, ExecutionTimeMs = 25L, Success = true },
+        }).ExecuteCommand();
+
+        var result = SchedulerDbManager.QueryExecutionHistory(
+            db, new JobExecutionHistoryRequest(JobName: "Camera", GroupName: "Acquisition", PageIndex: int.MaxValue, PageSize: 1));
+
+        Assert.True(result.QuerySucceeded, result.ErrorMessage);
+        Assert.Equal(2, result.TotalCount);
+        Assert.Equal(1, result.SuccessCount);
+        Assert.Equal(1, result.FailureCount);
+        Assert.Equal(4_000_000_001L, result.AverageExecutionTimeMs);
+        Assert.Equal(2, result.PageIndex);
+        Assert.False(Assert.Single(result.Records).Success);
+    }
+
+    [Fact]
     public void QueryExecutionHistory_ReturnsExplicitFailureForDatabaseErrors()
     {
         string databasePath = Path.Combine(_temporaryDirectory, "missing-parent", "history.db");

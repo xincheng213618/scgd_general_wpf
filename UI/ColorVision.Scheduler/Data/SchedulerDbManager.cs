@@ -93,35 +93,22 @@ namespace ColorVision.Scheduler.Data
             {
                 db.Ado.BeginTran();
                 transactionStarted = true;
-                int totalCount = 0;
-                int pageCount = 0;
-                var records = BuildHistoryQuery(db, request)
-                    .OrderBy($"{nameof(JobExecutionRecord.StartTime)} DESC, {nameof(JobExecutionRecord.Id)} DESC")
-                    .ToPageList(pageIndex, pageSize, ref totalCount, ref pageCount);
-                pageCount = totalCount == 0 ? 0 : Math.Max(1, pageCount);
-
-                if (pageCount == 0)
-                {
-                    pageIndex = 1;
-                }
-                else if (pageIndex > pageCount)
-                {
-                    pageIndex = pageCount;
-                    records = BuildHistoryQuery(db, request)
+                var summary = BuildHistoryQuery(db, request)
+                    .Select(record => new ExecutionHistoryAggregate
+                    {
+                        TotalCount = SqlFunc.AggregateCount(record.Id),
+                        SuccessCount = SqlFunc.IsNull(SqlFunc.AggregateSum(record.Success ? 1 : 0), 0),
+                        TotalExecutionTimeMs = SqlFunc.IsNull(SqlFunc.AggregateSum(record.ExecutionTimeMs), 0L),
+                    })
+                    .First();
+                int totalCount = summary.TotalCount;
+                int pageCount = totalCount == 0 ? 0 : (totalCount - 1) / pageSize + 1;
+                pageIndex = pageCount == 0 ? 1 : Math.Min(pageIndex, pageCount);
+                IReadOnlyList<JobExecutionRecord> records = totalCount == 0
+                    ? Array.Empty<JobExecutionRecord>()
+                    : BuildHistoryQuery(db, request)
                         .OrderBy($"{nameof(JobExecutionRecord.StartTime)} DESC, {nameof(JobExecutionRecord.Id)} DESC")
                         .ToPageList(pageIndex, pageSize);
-                }
-
-                int successCount = request.ResultFilter switch
-                {
-                    JobExecutionResultFilter.Succeeded => totalCount,
-                    JobExecutionResultFilter.Failed => 0,
-                    _ => BuildHistoryQuery(db, request).Count(record => record.Success),
-                };
-                int failureCount = totalCount - successCount;
-                long totalExecutionTimeMs = totalCount == 0
-                    ? 0
-                    : BuildHistoryQuery(db, request).Sum(record => record.ExecutionTimeMs);
 
                 var result = new JobExecutionHistoryPage
                 {
@@ -131,9 +118,9 @@ namespace ColorVision.Scheduler.Data
                     PageSize = pageSize,
                     TotalCount = totalCount,
                     PageCount = pageCount,
-                    SuccessCount = successCount,
-                    FailureCount = failureCount,
-                    AverageExecutionTimeMs = totalCount == 0 ? 0 : totalExecutionTimeMs / totalCount,
+                    SuccessCount = summary.SuccessCount,
+                    FailureCount = totalCount - summary.SuccessCount,
+                    AverageExecutionTimeMs = totalCount == 0 ? 0 : summary.TotalExecutionTimeMs / totalCount,
                 };
                 db.Ado.CommitTran();
                 transactionStarted = false;
@@ -161,6 +148,13 @@ namespace ColorVision.Scheduler.Data
                     PageSize = pageSize,
                 };
             }
+        }
+
+        private sealed class ExecutionHistoryAggregate
+        {
+            public int TotalCount { get; set; }
+            public int SuccessCount { get; set; }
+            public long TotalExecutionTimeMs { get; set; }
         }
 
         private static ISugarQueryable<JobExecutionRecord> BuildHistoryQuery(
