@@ -452,9 +452,17 @@ namespace ProjectARVRPro
     public class ViewResultManager : ViewModelBase,IDisposable
     {
         internal const int MaximumLiveResults = 1000;
-        private static ViewResultManager _instance;
+        private static volatile ViewResultManager? _instance;
         private static readonly object _locker = new();
         public static ViewResultManager GetInstance() { lock (_locker) { _instance ??= new ViewResultManager(); return _instance; } }
+        internal static ResultStatisticsDataStore? GetPreparedStatisticsStore()
+        {
+            ViewResultManager? manager = _instance;
+            return manager != null && string.Equals(manager._databasePath, Path.GetFullPath(SqliteDbPath), StringComparison.OrdinalIgnoreCase)
+                ? manager.StatisticsStore
+                : null;
+        }
+
         public static string DirectoryPath { get; set; } = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData) + $"\\ColorVision\\Config\\";
 
         public static string SqliteDbPath { get; set; } = DirectoryPath + "ProjectARVRPro.db";
@@ -466,9 +474,11 @@ namespace ProjectARVRPro
         public RelayCommand QueryCommand { get; set; }
         public RelayCommand GenericQueryCommand { get; set; }
 
+        private readonly string _databasePath;
         private readonly SqlSugarClient _db;
         private readonly string _historyReadConnectionString;
         private readonly SemaphoreSlim _historyReadGate = new(1, 1);
+        internal ResultStatisticsDataStore StatisticsStore { get; }
 
         public ViewResultManager() : this(SqliteDbPath, ConfigService.Instance.GetRequiredService<ViewResultManagerConfig>())
         {
@@ -476,26 +486,28 @@ namespace ProjectARVRPro
 
         internal ViewResultManager(string databasePath, ViewResultManagerConfig config)
         {
+            _databasePath = Path.GetFullPath(databasePath);
             Config = config;
             QueryCommand = new RelayCommand(a => Query());
             GenericQueryCommand = new RelayCommand(a => GenericQuery());
 
             _historyReadConnectionString = new SqliteConnectionStringBuilder
             {
-                DataSource = databasePath,
+                DataSource = _databasePath,
                 Mode = SqliteOpenMode.ReadOnly,
                 DefaultTimeout = 5,
                 Pooling = false
             }.ToString();
             _db = new SqlSugarClient(new ConnectionConfig
             {
-                ConnectionString = $"Data Source={databasePath};Default Timeout=5",
+                ConnectionString = $"Data Source={_databasePath};Default Timeout=5",
                 DbType = DbType.Sqlite,
                 IsAutoCloseConnection = true
             });
             _db.Ado.ExecuteCommand("PRAGMA busy_timeout = 5000;");
             _db.Ado.ExecuteCommand("PRAGMA journal_mode = WAL;");
             ResultSqliteSchema.EnsureCreated(_db);
+            StatisticsStore = ResultStatisticsDataStore.FromPreparedDatabase(_databasePath);
             LoadAll(Config.Count);
         }
         public void Query()

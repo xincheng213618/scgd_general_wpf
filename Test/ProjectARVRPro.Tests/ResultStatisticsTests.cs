@@ -841,6 +841,29 @@ public sealed class ResultStatisticsTests
         Assert.Equal("-", missing.AverageFlowRunTimeText);
     }
 
+    [Fact]
+    public void PreparedLiveStatisticsReadCommittedResultsWhileAWriterHoldsWalTransaction()
+    {
+        using var database = new TemporaryResultDatabase();
+        using var manager = new ViewResultManager(database.Path, new ViewResultManagerConfig());
+        DateTime day = new(2026, 9, 19);
+        database.Insert(CreateRecord("LIVE", true, day.AddHours(1), 20_000, "flow", true));
+
+        using var writer = new SqliteConnection($"Data Source={database.Path};Pooling=False");
+        writer.Open();
+        using var pending = writer.BeginTransaction();
+        using var command = writer.CreateCommand();
+        command.Transaction = pending;
+        command.CommandText = """UPDATE "ObjectiveTestResultRecord" SET "TotalResult" = 0;""";
+        Assert.Equal(1, command.ExecuteNonQuery());
+
+        var query = new ResultStatisticsQuery { From = day, ToExclusive = day.AddDays(1) };
+        var summary = manager.StatisticsStore.QueryDashboard(query, ResultStatisticsPeriodMode.Day, day).Summary;
+        Assert.Equal(1, summary.TotalCount);
+        Assert.Equal(1, summary.PassCount);
+        Assert.True(Assert.Single(manager.StatisticsStore.QueryRecords(query)).Result);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

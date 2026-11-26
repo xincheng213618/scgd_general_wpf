@@ -631,7 +631,11 @@ namespace ProjectARVRPro
         private bool _schemaInitialized;
         private int _readOnlyFlowIndexState;
 
-        public static ResultStatisticsDataStore Instance => LazyInstance.Value;
+        public static ResultStatisticsDataStore Instance => ViewResultManager.GetPreparedStatisticsStore() ?? LazyInstance.Value;
+
+        // The result writer has finished schema preparation for this database.
+        internal static ResultStatisticsDataStore FromPreparedDatabase(string databasePath) =>
+            new(databasePath) { _schemaInitialized = true };
 
         public ResultStatisticsDataStore(string? databasePath = null) : this(databasePath, readOnly: false) { }
 
