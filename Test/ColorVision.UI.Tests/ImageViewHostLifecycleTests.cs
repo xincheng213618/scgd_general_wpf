@@ -674,18 +674,27 @@ public sealed class ImageViewHostLifecycleTests(ITestOutputHelper output)
     {
         using var image = new ImageFile();
         DirectoryInfo folder = Directory.CreateTempSubdirectory("ColorVision-PreviewLimit-");
-        string[] paths = Enumerable.Range(0, 12).Select(index => Path.Combine(folder.FullName, $"image-{index:D2}.png")).ToArray();
+        string folderPath = Path.GetRelativePath(Environment.CurrentDirectory, folder.FullName);
+        string[] paths = Enumerable.Range(0, 12).Select(index => Path.Combine(folder.FullName, $"image-{index:D2}.PNG")).ToArray();
+        string unsupported = Path.Combine(folder.FullName, "image-00.txt");
+        string nested = Path.Combine(folder.FullName, "nested.png");
+        string nestedImage = Path.Combine(nested, "image.png");
         var scope = WpfTestHost.Invoke(() => new MultiImageScope(showThumbnails: false));
         try
         {
             foreach (string path in paths) File.Copy(image.Path, path);
-            string[] enumerated = Directory.GetFiles(folder.FullName, "*.*", SearchOption.TopDirectoryOnly);
+            File.WriteAllText(unsupported, "not an image");
+            Directory.CreateDirectory(nested);
+            File.Copy(image.Path, nestedImage);
+            string[] enumerated = Directory.EnumerateFiles(folderPath, "*.*", SearchOption.TopDirectoryOnly)
+                .Where(path => string.Equals(Path.GetExtension(path), ".png", StringComparison.OrdinalIgnoreCase))
+                .ToArray();
             string preferred = enumerated[^1];
             await WpfTestHost.Invoke(() =>
             {
                 MultiImageViewer.Config.MaxDisplayCount = 10;
                 scope.Viewer.FilePath = preferred;
-                return scope.Viewer.LoadFromFolderAsync(folder.FullName);
+                return scope.Viewer.LoadFromFolderAsync(folderPath);
             }).WaitAsync(TimeSpan.FromSeconds(10));
 
             await WpfTestHost.Invoke(() => scope.View.ImageOpenCompletion).WaitAsync(TimeSpan.FromSeconds(10));
@@ -700,6 +709,12 @@ public sealed class ImageViewHostLifecycleTests(ITestOutputHelper output)
         {
             WpfTestHost.Invoke(scope.Dispose);
             foreach (string path in paths) File.Delete(path);
+            File.Delete(unsupported);
+            if (Directory.Exists(nested))
+            {
+                File.Delete(nestedImage);
+                Directory.Delete(nested);
+            }
             folder.Delete();
         }
     }
