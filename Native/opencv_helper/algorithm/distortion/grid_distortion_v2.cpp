@@ -161,6 +161,32 @@ bool validateGrid(const std::vector<cv::Point2f>& points, const Options& options
     return std::isfinite(residual) && residual <= options.maxResidual;
 }
 
+bool validateRecovered3x3(const std::vector<cv::Point2f>& points)
+{
+    const std::array<cv::Point2f, 9> grid = {{ {0, 0}, {1, 0}, {2, 0}, {0, 1}, {1, 1}, {2, 1}, {0, 2}, {1, 2}, {2, 2} }};
+    std::vector<double> spacings;
+    for (size_t i = 0; i < grid.size(); ++i) {
+        if (grid[i].x < 2) spacings.push_back(cv::norm(points[i + 1] - points[i]));
+        if (grid[i].y < 2) spacings.push_back(cv::norm(points[i + 3] - points[i]));
+    }
+    // A displaced substitute can pull an all-points fit toward itself. Test each
+    // point independently at one tenth of the measured grid pitch on recovery.
+    const double maxDeviation = median(spacings) * 0.10;
+    std::vector<cv::Point2f> reference(8), measured(8), predicted;
+    for (size_t heldOut = 0; heldOut < grid.size(); ++heldOut) {
+        for (size_t j = 0; j < reference.size(); ++j) {
+            const size_t i = j < heldOut ? j : j + 1;
+            reference[j] = grid[i];
+            measured[j] = points[i];
+        }
+        const cv::Mat fit = cv::findHomography(reference, measured, 0);
+        if (fit.empty() || !cv::checkRange(fit)) return false;
+        cv::perspectiveTransform(std::vector<cv::Point2f>{grid[heldOut]}, predicted, fit);
+        if (!(cv::norm(points[heldOut] - predicted.front()) <= maxDeviation)) return false;
+    }
+    return true;
+}
+
 bool orderCandidates(const std::vector<Candidate>& candidates, const Options& options,
     std::vector<cv::Point2f>& ordered, double& residual, bool& ambiguous,
     const std::vector<Candidate>* normalThresholdCandidates)
@@ -239,17 +265,30 @@ bool orderCandidates(const std::vector<Candidate>& candidates, const Options& op
         const cv::Mat inverseHomography = homography.inv();
         auto hasAmbiguity = [&](const std::vector<Candidate>& evidence, const std::vector<cv::Point2f>& centers, bool checkOccupiedCells) {
             if (evidence.empty()) return false;
+            const bool checkFinerGrid = !checkOccupiedCells && options.rows == 3 && options.cols == 3;
             std::vector<cv::Point2f> lattice;
             cv::perspectiveTransform(centers, lattice, inverseHomography);
             std::array<std::vector<bool>, 4> extensions = {
                 std::vector<bool>(options.cols), std::vector<bool>(options.cols),
                 std::vector<bool>(options.rows), std::vector<bool>(options.rows)
             };
+            std::array<unsigned int, 4> intermediateLines{};
             for (size_t i = 0; i < centers.size(); ++i) {
+                const cv::Point2f p = lattice[i];
+                if (checkFinerGrid && evidence[i].area >= typicalArea * 0.05 && evidence[i].area <= typicalArea * 4.0
+                    && p.x >= -0.10 && p.x <= 2.10 && p.y >= -0.10 && p.y <= 2.10) {
+                    // Bright alternate points can hide a finer chart after thresholding.
+                    // Require two complete intermediate lines to reject a coarse subset.
+                    const int x = static_cast<int>(std::round(p.x * 2));
+                    const int y = static_cast<int>(std::round(p.y * 2));
+                    if (std::abs(p.x - x * 0.5) <= 0.10 && std::abs(p.y - y * 0.5) <= 0.10) {
+                        if (x % 2 == 0 && y % 2 != 0) intermediateLines[y / 2] |= 1u << (x / 2);
+                        if (y % 2 == 0 && x % 2 != 0) intermediateLines[2 + x / 2] |= 1u << (y / 2);
+                    }
+                }
                 if (evidence[i].area < typicalArea * 0.125 || evidence[i].area > typicalArea * 4.0) continue;
                 // Only local topology establishes a chart extension. Distant
                 // clutter can also match the infinitely extended lattice.
-                const cv::Point2f p = lattice[i];
                 if (!std::isfinite(p.x) || !std::isfinite(p.y)
                     || p.x < -1.20 || p.x > options.cols + 0.20 || p.y < -1.20 || p.y > options.rows + 0.20
                     || std::abs(p.x - std::round(p.x)) >= 0.20 || std::abs(p.y - std::round(p.y)) >= 0.20) continue;
@@ -267,6 +306,7 @@ bool orderCandidates(const std::vector<Candidate>& candidates, const Options& op
                     if (col == options.cols) extensions[3][row] = true;
                 }
             }
+            if (std::count(intermediateLines.begin(), intermediateLines.end(), 0b111u) >= 2) return true;
             // Require three aligned positions even for an incomplete extension.
             return std::any_of(extensions.begin(), extensions.end(), [](const auto& edge) {
                 return std::count(edge.begin(), edge.end(), true) >= 3;
@@ -486,11 +526,13 @@ json calculateGridDistortionV2(const cv::Mat& image, const json& config, const c
     double residual = 0, candidateMs = 0, gridMs = 0;
     int usedAttempt = -1;
     bool ambiguous = false;
+    bool inconsistentRecovery = false;
+    const bool is3x3 = options.rows == 3 && options.cols == 3;
+    const bool allowHigherThreshold = options.bright && (is3x3 || (options.rows == 7 && options.cols == 7));
     for (int attempt = 0; attempt < static_cast<int>(thresholds.size()); ++attempt) {
-        // A bright 7x7 grid can lose a dot when its dim tail is joined to the
-        // core. Re-segment only after the normal passes fail without ambiguity.
+        // Re-segment joined bright cores and dim tails after the normal passes fail without ambiguity.
         const bool higherThreshold = attempt >= firstHigherThresholdAttempt;
-        if (higherThreshold && (!options.bright || options.rows != 7 || options.cols != 7 || ambiguous || thresholdHeadroom < 2.0)) break;
+        if (higherThreshold && (!allowHigherThreshold || ambiguous || thresholdHeadroom < 2.0)) break;
         if (attempt == firstHigherThresholdAttempt) normalThresholdCandidates = largestAttempt;
         if (attempt > 0 && std::abs(thresholds[attempt] - thresholds[attempt - 1]) < 0.5) continue;
         stage = Clock::now();
@@ -502,8 +544,10 @@ json calculateGridDistortionV2(const cv::Mat& image, const json& config, const c
         stage = Clock::now();
         const bool found = orderCandidates(candidates, options, ordered, residual, ambiguous,
             higherThreshold ? &normalThresholdCandidates : nullptr);
+        const bool inconsistent = found && higherThreshold && is3x3 && !validateRecovered3x3(ordered);
         gridMs += elapsed(stage);
-        if (found) { usedAttempt = attempt; break; }
+        if (found && !inconsistent) { usedAttempt = attempt; break; }
+        inconsistentRecovery |= inconsistent;
         if (candidates.size() > largestAttempt.size()) largestAttempt.swap(candidates);
     }
     result["timings"]["candidatesMs"] = candidateMs;
@@ -528,6 +572,7 @@ json calculateGridDistortionV2(const cv::Mat& image, const json& config, const c
     };
     if (usedAttempt < 0) {
         if (ambiguous) return failDetection("ambiguous_grid", "Additional candidates fit an extension of the selected grid; verify the configured rows and columns.");
+        if (inconsistentRecovery) return failDetection("grid_residual_too_large", "Recovered 3x3 centers fail the point-by-point geometry check.");
         if (candidates.size() < static_cast<size_t>(options.rows * options.cols)) return failDetection("too_few_candidates", "The complete grid was not detected. Check missing points, contrast and ROI coverage.");
         return failDetection("grid_not_found", "Candidates do not form a complete, consistent grid within the residual limit.");
     }
@@ -549,6 +594,9 @@ json calculateGridDistortionV2(const cv::Mat& image, const json& config, const c
     stage = Clock::now();
     cv::Mat homography;
     if (!validateGrid(refined, options, residual, homography)) return failDetection("grid_residual_too_large", "Refined measured centers fail the grid consistency or residual check.");
+    if (is3x3 && usedAttempt >= firstHigherThresholdAttempt && !validateRecovered3x3(refined)) {
+        return failDetection("grid_residual_too_large", "Refined 3x3 centers fail the point-by-point recovery check.");
+    }
     const int midR = options.rows / 2, midC = options.cols / 2, lastR = options.rows - 1, lastC = options.cols - 1;
     const std::array<int, 9> references = { 0, midC, lastC, midR * options.cols, midR * options.cols + midC, midR * options.cols + lastC, lastR * options.cols, lastR * options.cols + midC, lastR * options.cols + lastC };
     result["metrics"] = metrics(refined, references, options.tvCalcWay);
