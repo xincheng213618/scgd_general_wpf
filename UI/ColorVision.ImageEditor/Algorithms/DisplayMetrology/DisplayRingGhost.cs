@@ -291,9 +291,11 @@ public sealed partial class DisplayMetrologyProvider
             (double)sectors.Count(v => v > minimumContrast) / sectors.Length);
     }
 
-    private static double[] SmoothRingProfile(double[] profile, double sigma)
+    private static int RingSmoothingRadius(double sigma) => (int)Math.Ceiling(sigma * 3);
+
+    private static double[] SmoothRingProfile(double[] profile, double sigma, int start = 0, int? endExclusive = null)
     {
-        int half = (int)Math.Ceiling(sigma * 3);
+        int half = RingSmoothingRadius(sigma);
         Span<double> kernel = stackalloc double[2 * half + 1];
         double weight = 0;
         for (int d = -half; d <= half; d++)
@@ -303,7 +305,8 @@ public sealed partial class DisplayMetrologyProvider
             weight += w;
         }
         var result = new double[profile.Length];
-        for (int i = 0; i < result.Length; i++)
+        int end = endExclusive ?? result.Length;
+        for (int i = start; i < end; i++)
         {
             double sum = 0;
             for (int d = -half; d <= half; d++)
