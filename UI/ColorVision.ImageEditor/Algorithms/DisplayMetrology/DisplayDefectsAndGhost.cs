@@ -13,9 +13,9 @@ public sealed partial class DisplayMetrologyProvider
     private static float[] Smooth(float[] signal, int width, int height, double sigma)
     {
         using Mat source = Mat.FromPixelData(height, width, MatType.CV_32FC1, signal);
-        using Mat result = new();
+        float[] values = GC.AllocateUninitializedArray<float>(signal.Length);
+        using Mat result = Mat.FromPixelData(height, width, MatType.CV_32FC1, values);
         Cv2.GaussianBlur(source, result, new Size(0, 0), sigma, sigma, BorderTypes.Reflect101);
-        result.GetArray(out float[] values);
         return values;
     }
 
@@ -30,7 +30,9 @@ public sealed partial class DisplayMetrologyProvider
         var rows = new List<IReadOnlyDictionary<string, JsonElement>>();
         var shapes = new List<AlgorithmGeometry>();
         var classification = new byte[signal.Length];
-        var residual = new float[signal.Length];
+        // Both filters have consumed the private decoded signal. Reuse it for
+        // the narrow residual, and then overwrite it with the wide residual.
+        float[] residual = signal;
         var mask = new byte[signal.Length];
         var componentQueue = new int[signal.Length];
         int brightPoints = 0, darkPoints = 0, lines = 0, mura = 0;
