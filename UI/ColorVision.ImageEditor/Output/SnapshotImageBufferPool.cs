@@ -69,7 +69,7 @@ namespace ColorVision.ImageEditor.Output
             return bitmap;
         }
 
-        internal BitmapSource? TryCreateOpaqueRgb48Bitmap(int width, int height, double dpiX, double dpiY)
+        internal BitmapSource? TryCreateOpaqueRgb48Bitmap(int width, int height, double dpiX, double dpiY, bool freezeForEncoding)
         {
             HImage buffer = Image;
             if (format != PixelFormats.Rgb48 || !Ssse3.IsSupported || Environment.ProcessorCount < 2
@@ -91,7 +91,7 @@ namespace ColorVision.ImageEditor.Output
                     bitmap.AddDirtyRect(new Int32Rect(0, 0, width, height));
                 }
                 finally { bitmap.Unlock(); }
-                if (scratch == null)
+                if (scratch == null || freezeForEncoding)
                     bitmap.Freeze();
                 return bitmap;
             }
