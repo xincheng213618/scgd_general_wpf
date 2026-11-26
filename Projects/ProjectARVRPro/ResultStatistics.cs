@@ -2,6 +2,7 @@ using Microsoft.Data.Sqlite;
 using SqlSugar;
 using ColorVision.Database;
 using System.Globalization;
+using System.Text.Json;
 
 namespace ProjectARVRPro
 {
@@ -916,7 +917,12 @@ namespace ProjectARVRPro
             ArgumentNullException.ThrowIfNull(query);
             ResultStatisticsCalculator.ValidateRange(query.From, query.ToExclusive);
 
-            List<ResultStatisticsCombinedRecordRow> pairs = QueryCombinedRows(query, includeRecordDetails: false);
+            InitializeSchema();
+            using SqlSugarClient db = CreateClient();
+            bool restrictHistory = query.ToExclusive - query.From <= TimeSpan.FromDays(1) && HasRecordsOutsideRange(db, query);
+            var candidates = ReadCombinedRecords(db, CombinedCandidateRecordsSql, restrictHistory, includeRecordDetails: false,
+                new SugarParameter("@From", query.From), new SugarParameter("@ToExclusive", query.ToExclusive));
+            List<ResultStatisticsCombinedRecordRow> pairs = MatchCombinedRecords(candidates, query);
             List<ResultStatisticsSample> samples = pairs.Select(item => new ResultStatisticsSample
             {
                 Id = item.Id,
@@ -947,15 +953,75 @@ namespace ProjectARVRPro
             if (query.PageSize <= 0)
                 throw new ArgumentOutOfRangeException(nameof(query), query.PageSize, "每页数量必须大于零。");
 
-            List<ResultStatisticsCombinedRecordRow> rows = QueryCombinedRows(query, includeRecordDetails: true)
-                .OrderByDescending(item => item.Id)
-                .ToList();
             int skip = checked((query.PageNumber - 1) * query.PageSize);
-            return new ResultStatisticsCombinedPage
+            InitializeSchema();
+            using SqlSugarClient db = CreateClient();
+            // A short range already uses the bounded serial number lookup.
+            if (query.ToExclusive - query.From <= TimeSpan.FromDays(1))
             {
-                TotalCount = rows.Count,
-                Rows = rows.Skip(skip).Take(query.PageSize).ToList(),
-            };
+                var records = ReadCombinedRecords(db, CombinedCandidateRecordsSql, HasRecordsOutsideRange(db, query), includeRecordDetails: true,
+                    new SugarParameter("@From", query.From), new SugarParameter("@ToExclusive", query.ToExclusive));
+                var matches = MatchCombinedRecords(records, query);
+                return new ResultStatisticsCombinedPage { TotalCount = matches.Count, Rows = SliceCombinedPage(matches, skip, query.PageSize) };
+            }
+
+            db.Ado.Open();
+            // Match and hydrate the page from one snapshot while the test loop writes new results.
+            db.Ado.Transaction = ((SqliteConnection)db.Ado.Connection).BeginTransaction(deferred: true);
+            try
+            {
+                string selectionSql = $$"""
+                    WITH {{CombinedCandidateRecordsSql}}
+                    SELECT O."Id", O."SN", O."TotalResult" AS "Result", O."UpdateTime" AS "EndTime",
+                           COALESCE((SELECT P."Id" FROM "ObjectiveTestResultRecord" AS P
+                                     WHERE P."Id" < O."Id" ORDER BY P."Id" DESC LIMIT 1), 0) AS "PreviousObjectiveId"
+                    FROM "ObjectiveTestResultRecord" AS O
+                    WHERE O."Id" IN (SELECT "Id" FROM CandidateRecords)
+                    """;
+                var candidates = db.Ado.SqlQuery<ResultStatisticsRecordRow>(ReadSql(selectionSql),
+                    new SugarParameter("@From", query.From), new SugarParameter("@ToExclusive", query.ToExclusive));
+                List<ResultStatisticsCombinedRecordRow> pairs = MatchCombinedRecords(candidates, query);
+                var page = SliceCombinedPage(pairs, skip, query.PageSize);
+                if (page.Count > 0)
+                {
+                    const string pageCandidatesSql = """
+                        CandidateRecords AS
+                        (
+                            SELECT "Id", "SN" FROM "ObjectiveTestResultRecord"
+                            WHERE "Id" IN (SELECT value FROM json_each(@PageIds))
+                        )
+                        """;
+                    string pageIds = JsonSerializer.Serialize(page.SelectMany(item => new[] { item.Left.Id, item.Right.Id }));
+                    var details = ReadCombinedRecords(db, pageCandidatesSql, restrictHistory: true, includeRecordDetails: true,
+                        new SugarParameter("@PageIds", pageIds)).ToDictionary(item => item.Id);
+                    for (int i = 0; i < page.Count; i++)
+                    {
+                        var pair = page[i];
+                        page[i] = new ResultStatisticsCombinedRecordRow
+                        {
+                            SN = pair.SN,
+                            Left = details[pair.Left.Id],
+                            Right = details[pair.Right.Id],
+                        };
+                    }
+                }
+                db.Ado.CommitTran();
+                return new ResultStatisticsCombinedPage { TotalCount = pairs.Count, Rows = page };
+            }
+            catch
+            {
+                db.Ado.RollbackTran();
+                throw;
+            }
+        }
+
+        private static List<ResultStatisticsCombinedRecordRow> SliceCombinedPage(List<ResultStatisticsCombinedRecordRow> pairs, int skip, int pageSize)
+        {
+            int end = Math.Max(0, pairs.Count - skip);
+            int start = Math.Max(0, end - pageSize);
+            var page = pairs.GetRange(start, end - start);
+            page.Reverse();
+            return page;
         }
 
         public IReadOnlyList<ProjectARVRReuslt> QueryFlowDetails(ResultStatisticsCombinedRecordRow record)
@@ -1001,40 +1067,39 @@ namespace ProjectARVRPro
             return query.OrderBy(item => item.Id, OrderByType.Asc).ToList();
         }
 
-        private List<ResultStatisticsCombinedRecordRow> QueryCombinedRows(ResultStatisticsQuery query, bool includeRecordDetails)
-        {
-            InitializeSchema();
-            using SqlSugarClient db = CreateClient();
-            bool restrictHistory = query.ToExclusive - query.From <= TimeSpan.FromDays(1) && HasRecordsOutsideRange(db, query);
-            // Completion times can be out of ID order. Check the actual predecessor of each possible right side.
-            const string candidateRecordsSql = """
-                InRangeRecords AS
+        // Completion times can be out of ID order. Check the actual predecessor of each possible right side.
+        private const string CombinedCandidateRecordsSql = """
+            InRangeRecords AS
+            (
+                SELECT "Id", "SN"
+                FROM "ObjectiveTestResultRecord"
+                WHERE "UpdateTime" >= @From AND "UpdateTime" < @ToExclusive
+                  AND ("IsFinalized" = 1 OR "IsFinalized" IS NULL)
+            ),
+            CandidateRecords AS
+            (
+                SELECT "Id", "SN" FROM InRangeRecords
+                UNION ALL
+                SELECT L."Id", L."SN"
+                FROM InRangeRecords AS R
+                CROSS JOIN
                 (
-                    SELECT "Id", "SN"
+                    SELECT "Id", "SN", "IsFinalized", "UpdateTime"
                     FROM "ObjectiveTestResultRecord"
-                    WHERE "UpdateTime" >= @From AND "UpdateTime" < @ToExclusive
-                      AND ("IsFinalized" = 1 OR "IsFinalized" IS NULL)
-                ),
-                CandidateRecords AS
-                (
-                    SELECT "Id", "SN" FROM InRangeRecords
-                    UNION ALL
-                    SELECT L."Id", L."SN"
-                    FROM InRangeRecords AS R
-                    CROSS JOIN
-                    (
-                        SELECT "Id", "SN", "IsFinalized", "UpdateTime"
-                        FROM "ObjectiveTestResultRecord"
-                    ) AS L
-                    WHERE instr(upper(R."SN"), '_R_') > 0
-                      AND L."Id" = (SELECT P."Id"
-                                    FROM "ObjectiveTestResultRecord" AS P
-                                    WHERE P."Id" < R."Id"
-                                    ORDER BY P."Id" DESC LIMIT 1)
-                      AND (L."IsFinalized" = 1 OR L."IsFinalized" IS NULL)
-                      AND (L."UpdateTime" < @From OR L."UpdateTime" >= @ToExclusive OR L."UpdateTime" IS NULL)
-                ),
-                """;
+                ) AS L
+                WHERE instr(upper(R."SN"), '_R_') > 0
+                  AND L."Id" = (SELECT P."Id"
+                                FROM "ObjectiveTestResultRecord" AS P
+                                WHERE P."Id" < R."Id"
+                                ORDER BY P."Id" DESC LIMIT 1)
+                  AND (L."IsFinalized" = 1 OR L."IsFinalized" IS NULL)
+                  AND (L."UpdateTime" < @From OR L."UpdateTime" >= @ToExclusive OR L."UpdateTime" IS NULL)
+            )
+            """;
+
+        private List<ResultStatisticsRecordRow> ReadCombinedRecords(SqlSugarClient db, string candidateRecordsSql,
+            bool restrictHistory, bool includeRecordDetails, params SugarParameter[] parameters)
+        {
             // Keep a superset of possible sides. The matcher still validates the full suffix and global adjacency.
             const string candidateHistoryFilter = """
                 WHERE TRIM("SN") IN (SELECT TRIM("SN") FROM CandidateRecords
@@ -1066,7 +1131,7 @@ namespace ProjectARVRPro
             string rankedDetails = includeRecordDetails ? "\"LastModel\", \"BatchId\", \"Msg\", \"ExecutionIndex\"," : string.Empty;
             string rowDetails = includeRecordDetails ? """R."LastModel", R."BatchId", R."Msg", R."ExecutionIndex",""" : string.Empty;
             string sql = $$"""
-                WITH {{candidateRecordsSql}}{{flowCte}}
+                WITH {{candidateRecordsSql}}, {{flowCte}}
                 RecordFlowBoundaries AS
                 (
                     SELECT "Id", "SN", "ResultId", "CreateTime", "UpdateTime", "TotalResult",
@@ -1101,10 +1166,12 @@ namespace ProjectARVRPro
                 WHERE R."Id" IN (SELECT "Id" FROM CandidateRecords)
                 ORDER BY R."Id";
                 """;
-            List<ResultStatisticsRecordRow> candidates = db.Ado.SqlQuery<ResultStatisticsRecordRow>(
-                ReadSql(sql),
-                new SugarParameter("@From", query.From),
-                new SugarParameter("@ToExclusive", query.ToExclusive));
+            return db.Ado.SqlQuery<ResultStatisticsRecordRow>(ReadSql(sql), parameters);
+        }
+
+        private static List<ResultStatisticsCombinedRecordRow> MatchCombinedRecords(
+            List<ResultStatisticsRecordRow> candidates, ResultStatisticsQuery query)
+        {
             IEnumerable<ResultStatisticsCombinedRecordRow> pairs = ResultStatisticsLrPairMatcher.MatchAdjacent(candidates)
                 .Where(item => item.EndTime >= query.From && item.EndTime < query.ToExclusive);
             string? sn = string.IsNullOrWhiteSpace(query.SN) ? null : query.SN.Trim();

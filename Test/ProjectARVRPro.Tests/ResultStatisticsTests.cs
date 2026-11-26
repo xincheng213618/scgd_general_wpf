@@ -854,7 +854,9 @@ public sealed class ResultStatisticsTests
         using var database = new TemporaryResultDatabase();
         using var manager = new ViewResultManager(database.Path, new ViewResultManagerConfig());
         DateTime day = new(2026, 9, 19);
-        database.Insert(CreateRecord("LIVE", true, day.AddHours(1), 20_000, "flow", true));
+        database.Insert(
+            CreateRecord("LIVE_L_010000", true, day.AddHours(1), 20_000, "left", true),
+            CreateRecord("LIVE_R_010030", true, day.AddHours(1).AddSeconds(30), 20_000, "right", true));
 
         using var writer = new SqliteConnection($"Data Source={database.Path};Pooling=False");
         writer.Open();
@@ -862,13 +864,20 @@ public sealed class ResultStatisticsTests
         using var command = writer.CreateCommand();
         command.Transaction = pending;
         command.CommandText = """UPDATE "ObjectiveTestResultRecord" SET "TotalResult" = 0;""";
-        Assert.Equal(1, command.ExecuteNonQuery());
+        Assert.Equal(2, command.ExecuteNonQuery());
 
         var query = new ResultStatisticsQuery { From = day, ToExclusive = day.AddDays(1) };
         var summary = manager.StatisticsStore.QueryDashboard(query, ResultStatisticsPeriodMode.Day, day).Summary;
-        Assert.Equal(1, summary.TotalCount);
-        Assert.Equal(1, summary.PassCount);
-        Assert.True(Assert.Single(manager.StatisticsStore.QueryRecords(query)).Result);
+        Assert.Equal(2, summary.TotalCount);
+        Assert.Equal(2, summary.PassCount);
+        Assert.All(manager.StatisticsStore.QueryRecords(query), row => Assert.True(row.Result));
+        var combined = Assert.Single(manager.StatisticsStore.QueryCombinedRecords(new()
+        {
+            From = day.AddDays(-6), ToExclusive = day.AddDays(1),
+        }).Rows);
+        Assert.True(combined.Result);
+        Assert.Equal("left", combined.Left.LastModel);
+        Assert.Equal("right", combined.Right.LastModel);
     }
 
     [Theory]
@@ -975,6 +984,20 @@ public sealed class ResultStatisticsTests
         Assert.Equal(1, failedPair.Left.ExecutionIndex);
         Assert.Equal(1, failedPair.Right.ExecutionIndex);
         Assert.Equal("flow", failedPair.Right.LastModel);
+
+        Assert.Equal("MISSING", Assert.Single(ReadPage(1).Rows).SN);
+        var middle = ReadPage(2);
+        Assert.Equal(3, middle.TotalCount);
+        Assert.True(Assert.Single(middle.Rows).Result);
+        Assert.False(Assert.Single(ReadPage(3).Rows).Result);
+        var pastEnd = ReadPage(4);
+        Assert.Equal(3, pastEnd.TotalCount);
+        Assert.Empty(pastEnd.Rows);
+
+        ResultStatisticsCombinedPage ReadPage(int pageNumber) => store.QueryCombinedRecords(new()
+        {
+            From = day, ToExclusive = day.AddDays(7), PageSize = 1, PageNumber = pageNumber,
+        });
 
         void InsertSide(string sn, DateTime start, bool pass, long[] runtimes)
         {
