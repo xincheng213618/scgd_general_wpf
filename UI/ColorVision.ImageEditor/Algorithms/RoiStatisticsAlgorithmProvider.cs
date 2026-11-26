@@ -133,7 +133,7 @@ namespace ColorVision.ImageEditor.Algorithms
 
             context.Progress?.Report(new AlgorithmProgress(0.5, "roi.percentiles", "Ordering finite samples for exact percentiles"));
             cancellationToken.ThrowIfCancellationRequested();
-            foreach (ChannelAccumulator channel in channels) channel.PreparePercentiles(cancellationToken);
+            foreach (ChannelAccumulator channel in channels) channel.PreparePercentiles(parameters.Percentiles, cancellationToken);
             BadPixelDetectionResult badPixels = BadPixelDetectionResult.Empty;
             if (parameters.DetectBadPixelCandidates && parameters.MaximumBadPixelCandidates > 0)
             {
@@ -830,17 +830,78 @@ namespace ColorVision.ImageEditor.Algorithms
                 }
             }
 
-            public void PreparePercentiles(CancellationToken cancellationToken)
+            public void PreparePercentiles(ReadOnlySpan<double> percentiles, CancellationToken cancellationToken)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (_floatValues != null)
                 {
                     Span<float> samples = CollectionsMarshal.AsSpan(_floatValues);
                     bool descending = samples[0] > samples[^1];
-                    if (samples[0] == samples[^1] || !IsOrdered(samples, descending)) _floatValues.Sort();
-                    else if (descending) samples.Reverse();
+                    if (samples[0] != samples[^1] && IsOrdered(samples, descending))
+                    {
+                        if (descending) samples.Reverse();
+                    }
+                    else if (samples.Length < 16_384 || percentiles.Length > MaximumStackPercentiles
+                        || (Minimum == 0 && ContainsNegativeZero(percentiles))) _floatValues.Sort();
+                    else
+                    {
+                        // Histograms do not require sorted samples. Place only the ranks used for interpolation.
+                        Span<int> ranks = stackalloc int[2 * percentiles.Length];
+                        for (int index = 0; index < percentiles.Length; index++)
+                        {
+                            double rank = percentiles[index] / 100 * (ValidCount - 1);
+                            ranks[2 * index] = (int)Math.Floor(rank);
+                            ranks[2 * index + 1] = (int)Math.Ceiling(rank);
+                        }
+                        ranks.Sort();
+                        // Fall back to sorting the unfinished partition if pivots repeatedly split poorly.
+                        int depthLimit = 2 * BitOperations.Log2((uint)samples.Length);
+                        PositionRanks(samples, ranks, 0, depthLimit, cancellationToken);
+                    }
                 }
                 cancellationToken.ThrowIfCancellationRequested();
+            }
+
+            private static bool ContainsNegativeZero(ReadOnlySpan<double> percentiles)
+            {
+                // Interpolation at -0% can expose which signed zero occupies the first rank.
+                foreach (double percentile in percentiles)
+                    if (BitConverter.DoubleToInt64Bits(percentile) == long.MinValue) return true;
+                return false;
+            }
+
+            private static void PositionRanks(Span<float> samples, ReadOnlySpan<int> ranks, int offset,
+                int depthLimit, CancellationToken cancellationToken)
+            {
+                if (ranks.IsEmpty || samples.Length <= 1) return;
+                cancellationToken.ThrowIfCancellationRequested();
+                if (depthLimit == 0 || samples.Length <= 32)
+                {
+                    samples.Sort();
+                    return;
+                }
+
+                float first = samples[0], last = samples[^1];
+                if (first > last) (first, last) = (last, first);
+                float pivot = Math.Clamp(samples[samples.Length / 2], first, last);
+                int left = 0, right = samples.Length - 1;
+                do
+                {
+                    while (samples[left] < pivot) left++;
+                    while (samples[right] > pivot) right--;
+                    if (left > right) break;
+                    (samples[left], samples[right]) = (samples[right], samples[left]);
+                    left++;
+                    right--;
+                } while (left <= right);
+
+                // The two partitions bound the pivot; any index between them already has its final value.
+                int lowerCount = 0;
+                while (lowerCount < ranks.Length && ranks[lowerCount] < offset + right + 1) lowerCount++;
+                int upperStart = lowerCount;
+                while (upperStart < ranks.Length && ranks[upperStart] < offset + left) upperStart++;
+                PositionRanks(samples[..(right + 1)], ranks[..lowerCount], offset, depthLimit - 1, cancellationToken);
+                PositionRanks(samples[left..], ranks[upperStart..], offset + left, depthLimit - 1, cancellationToken);
             }
 
             private static bool IsOrdered(ReadOnlySpan<float> samples, bool descending)
