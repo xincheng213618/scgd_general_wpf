@@ -1126,7 +1126,7 @@ public sealed class ResultStatisticsTests
         DateTime day = new(2026, 9, 19);
         const string leftSn = "BODY_L_120000";
         const string rightSn = "BODY_R_120030";
-        int interruptedId = InsertBatch(leftSn, day.AddHours(11), 9_000, false);
+        int interruptedId = InsertBatch(leftSn, day.AddHours(-1), 9_000, false);
         int leftId = InsertBatch(leftSn, day.AddHours(12), 2_000, true);
         int rightId = InsertBatch(rightSn, day.AddHours(12).AddSeconds(30), 3_000, true);
         var query = new ResultStatisticsQuery { From = day, ToExclusive = day.AddDays(1), PageSize = 10 };
@@ -1149,10 +1149,14 @@ public sealed class ResultStatisticsTests
         Assert.Equal(5_000, combined.FlowRunTimeMilliseconds);
         Assert.Equal([leftId, rightId], store.QueryFlowDetails(combined).Select(row => row.Id));
 
+        ResultStatistics combinedSummary = store.QueryCombinedDashboard(query, ResultStatisticsPeriodMode.Day, day.AddHours(13)).Summary;
+        Assert.Equal(1, combinedSummary.FlowRunTimeSampleCount);
+        Assert.Equal(5_000, combinedSummary.AverageFlowRunTimeMilliseconds);
+
         int InsertBatch(string sn, DateTime start, long runtime, bool isFinalized)
         {
             int resultId = database.InsertFlow(new() { SN = sn, CreateTime = start.AddSeconds(1), RunTime = runtime }).Id;
-            ObjectiveTestResultRecord record = CreateRecord(sn, true, start, 20_000, "flow", isFinalized);
+            ObjectiveTestResultRecord record = CreateRecord(isFinalized ? sn : $" {sn} ", true, start, 20_000, "flow", isFinalized);
             record.ResultId = resultId;
             database.Insert(record);
             return resultId;

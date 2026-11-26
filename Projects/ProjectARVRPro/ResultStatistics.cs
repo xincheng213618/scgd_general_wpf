@@ -624,6 +624,12 @@ namespace ProjectARVRPro
     public sealed class ResultStatisticsDataStore
     {
         private const string SerialNumberFilterSql = "\"SN\" LIKE @SN ESCAPE '\\'";
+        private const string PreviousResultIdBySerialSql = """
+            COALESCE((SELECT P."ResultId"
+                      FROM "ObjectiveTestResultRecord" AS P
+                      WHERE TRIM(P."SN") IS TRIM(O."SN") AND P."Id" < O."Id"
+                      ORDER BY P."Id" DESC LIMIT 1), 0)
+            """;
 
         private static readonly Lazy<ResultStatisticsDataStore> LazyInstance = new(() => new ResultStatisticsDataStore());
         private readonly string? _databasePath;
@@ -742,10 +748,7 @@ namespace ProjectARVRPro
                     """);
                 string flowBoundaries = seekHistory ? $$"""
                     SELECT O."SN", O."ResultId", O."CreateTime", O."UpdateTime", O."TotalResult", O."IsFinalized",
-                           COALESCE((SELECT P."ResultId"
-                                     FROM "ObjectiveTestResultRecord" AS P
-                                     WHERE TRIM(P."SN") IS TRIM(O."SN") AND P."Id" < O."Id"
-                                     ORDER BY P."Id" DESC LIMIT 1), 0) AS "PreviousResultId"
+                           {{PreviousResultIdBySerialSql}} AS "PreviousResultId"
                     FROM "ObjectiveTestResultRecord" AS O
                     WHERE {{resultFilter}}
                     """ : $$"""
@@ -1130,16 +1133,28 @@ namespace ProjectARVRPro
             string historyDetails = includeRecordDetails ? "\"LastModel\", \"BatchId\", \"Msg\"," : string.Empty;
             string rankedDetails = includeRecordDetails ? "\"LastModel\", \"BatchId\", \"Msg\", \"ExecutionIndex\"," : string.Empty;
             string rowDetails = includeRecordDetails ? """R."LastModel", R."BatchId", R."Msg", R."ExecutionIndex",""" : string.Empty;
-            string sql = $$"""
-                WITH {{candidateRecordsSql}}, {{flowCte}}
-                RecordFlowBoundaries AS
-                (
+            // The prepared local index can seek just the preceding execution for each dashboard candidate.
+            // Materialize the boundaries once because both the flow count and runtime use them.
+            bool seekHistory = restrictHistory && !includeRecordDetails && _readOnlyDatabase == null;
+            string flowBoundaries = seekHistory ? $$"""
+                    SELECT O."Id", O."SN", O."ResultId", O."CreateTime", O."UpdateTime", O."TotalResult", O."IsFinalized",
+                           {{PreviousResultIdBySerialSql}} AS "PreviousResultId"
+                    FROM "ObjectiveTestResultRecord" AS O
+                    WHERE O."Id" IN (SELECT "Id" FROM CandidateRecords)
+                """ : $$"""
                     SELECT "Id", "SN", "ResultId", "CreateTime", "UpdateTime", "TotalResult",
                            {{historyDetails}} "IsFinalized",
                            COALESCE(LAG("ResultId") OVER SerialNumberHistory, 0) AS "PreviousResultId" {{executionIndex}}
                     FROM "ObjectiveTestResultRecord"
                     {{(restrictHistory ? candidateHistoryFilter : string.Empty)}}
                     WINDOW SerialNumberHistory AS (PARTITION BY TRIM("SN") ORDER BY "Id" ROWS UNBOUNDED PRECEDING)
+                """;
+            const string candidateFilter = """WHERE R."Id" IN (SELECT "Id" FROM CandidateRecords)""";
+            string sql = $$"""
+                WITH {{candidateRecordsSql}}, {{flowCte}}
+                RecordFlowBoundaries AS {{(seekHistory ? "MATERIALIZED" : string.Empty)}}
+                (
+                    {{flowBoundaries}}
                 ),
                 RankedRecords AS
                 (
@@ -1163,7 +1178,7 @@ namespace ProjectARVRPro
                        {{rowDetails}} R."ResultId", R."PreviousResultId", R."PreviousObjectiveId",
                        {{flowColumns}}
                 FROM RankedRecords AS R
-                WHERE R."Id" IN (SELECT "Id" FROM CandidateRecords)
+                {{(seekHistory ? string.Empty : candidateFilter)}}
                 ORDER BY R."Id";
                 """;
             return db.Ado.SqlQuery<ResultStatisticsRecordRow>(ReadSql(sql), parameters);
