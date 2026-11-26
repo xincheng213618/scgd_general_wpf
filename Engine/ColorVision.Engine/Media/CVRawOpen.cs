@@ -1274,11 +1274,11 @@ namespace ColorVision.Engine.Media
                             if (EditableBitmapCopy.ShouldCopyInBackground(width, height, PixelFormats.Gray8.BitsPerPixel))
                             {
                                 // Initial Y is never put in the layer cache. Fill the editable display directly.
-                                Action<IntPtr, int> writer = MediaHelper.PrepareFloatChannelWriter(source, width, height, plane.Bpp, cancellationToken);
+                                using MediaHelper.PreparedFloatChannelWriter writer = MediaHelper.PrepareFloatChannelWriter(source, width, height, plane.Bpp, cancellationToken);
                                 displayBitmap = await view.Dispatcher.InvokeAsync(() =>
                                 {
                                     VerifyStagingTarget(initialTarget);
-                                    return EditableBitmapCopy.CreateAsync(width, height, 96, 96, PixelFormats.Gray8, null, writer, cancellationToken);
+                                    return EditableBitmapCopy.CreateAsync(width, height, 96, 96, PixelFormats.Gray8, null, writer.Write, cancellationToken);
                                 }, DispatcherPriority.Normal, cancellationToken).Task.Unwrap();
                                 stagedLuminance = true;
                             }
