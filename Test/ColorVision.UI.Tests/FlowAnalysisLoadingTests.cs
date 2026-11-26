@@ -128,6 +128,42 @@ public sealed class FlowAnalysisLoadingTests : IDisposable
         Assert.Equal(before, File.ReadAllBytes(path));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SessionKeepsChronologicalEventSnapshotAndStablePhaseTies(bool disordered)
+    {
+        DateTime start = new(2026, 10, 3, 8, 0, 0, DateTimeKind.Utc);
+        FlowExecutionEvent[] chronological =
+        [
+            MakeEvent(1, 1, 0, "PreProcessStarted"),
+            MakeEvent(2, 2, 100, "PreProcessCompleted", """{"elapsedMs":90}"""),
+            MakeEvent(3, 3, 100, "PreProcessCompleted", """{"elapsedMs":17}"""),
+            MakeEvent(4, 3, 100, "PreProcessCompleted", """{"elapsedMs":29}"""),
+            MakeEvent(5, 5, 200, "PostProcessStarted"),
+            MakeEvent(6, 6, 340, "PostProcessCompleted", "invalid JSON"),
+            MakeEvent(7, 7, 500, "PostProcessStarted"),
+        ];
+        List<FlowExecutionEvent> events = disordered
+            ? [chronological[5], chronological[0], chronological[2], chronological[6], chronological[4], chronological[1], chronological[3]]
+            : [.. chronological];
+
+        var session = new FlowExecutionAnalysisSession(1, "SN", null, null, [], [], events, start, 0);
+        events.Clear();
+
+        Assert.Equal(chronological, session.Events);
+        Assert.Equal(new FlowExecutionPhaseSummary(29, 140), session.PhaseSummary);
+
+        FlowExecutionEvent MakeEvent(long id, long sequence, int offsetMs, string type, string? data = null) => new()
+        {
+            Id = id,
+            SequenceNo = sequence,
+            OccurredTimeUtc = start.AddMilliseconds(offsetMs),
+            EventType = type,
+            DataJson = data,
+        };
+    }
+
     [Fact]
     public void SameFlowNavigationKeepsDistinctBatchesThatReuseTheSameSerial()
     {

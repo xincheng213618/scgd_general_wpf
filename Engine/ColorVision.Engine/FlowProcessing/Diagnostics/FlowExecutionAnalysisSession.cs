@@ -49,10 +49,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 .ThenBy(item => item.Id)
                 .ToList();
             _messagesByExecution = new FlowExecutionAnalysisPresentation.NodeMessageLookup(Records, Messages);
-            Events = events
-                .OrderBy(item => item.OccurredTimeUtc)
-                .ThenBy(item => item.SequenceNo)
-                .ToList();
+            Events = SnapshotEvents(events);
             CapturedAt = capturedAt;
             DurationItems = FlowExecutionAnalysisPresentation.BuildDurationItems(
                 Records,
@@ -64,7 +61,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 DurationItems,
                 capturedAt);
             PhaseSummary =
-                FlowExecutionAnalysisPresentation.BuildPhaseSummary(Events);
+                FlowExecutionAnalysisPresentation.BuildPhaseSummaryFromOrderedEvents(Events);
         }
 
         public int BatchId { get; }
@@ -135,6 +132,21 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 
             int targetIndex = (currentIndex + offset + Records.Count) % Records.Count;
             return Records[targetIndex];
+        }
+
+        private static List<FlowExecutionEvent> SnapshotEvents(IReadOnlyList<FlowExecutionEvent> source)
+        {
+            var events = source.ToList();
+            // The journal already returns events by sequence. Only sort when the timestamps disagree.
+            for (int index = 1; index < events.Count; index++)
+            {
+                FlowExecutionEvent previous = events[index - 1];
+                FlowExecutionEvent current = events[index];
+                if (previous.OccurredTimeUtc > current.OccurredTimeUtc
+                    || (previous.OccurredTimeUtc == current.OccurredTimeUtc && previous.SequenceNo > current.SequenceNo))
+                    return events.OrderBy(item => item.OccurredTimeUtc).ThenBy(item => item.SequenceNo).ToList();
+            }
+            return events;
         }
 
         private static bool IsSameRecord(FlowNodeRecord left, FlowNodeRecord right)

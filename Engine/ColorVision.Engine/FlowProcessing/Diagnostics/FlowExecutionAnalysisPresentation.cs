@@ -262,13 +262,9 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 CalculateP95(failedElapsed));
         }
 
-        internal static FlowExecutionPhaseSummary BuildPhaseSummary(
-            IEnumerable<FlowExecutionEvent>? source)
+        internal static FlowExecutionPhaseSummary BuildPhaseSummaryFromOrderedEvents(
+            IReadOnlyList<FlowExecutionEvent> events)
         {
-            List<FlowExecutionEvent> events = source?
-                .OrderBy(item => item.OccurredTimeUtc)
-                .ThenBy(item => item.SequenceNo)
-                .ToList() ?? new List<FlowExecutionEvent>();
             return new FlowExecutionPhaseSummary(
                 GetPhaseDurationMs(
                     events,
