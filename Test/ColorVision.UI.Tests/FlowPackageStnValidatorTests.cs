@@ -180,6 +180,15 @@ public class FlowPackageStnValidatorTests
                 CompressStndV1(body)));
     }
 
+    [Fact]
+    public void ValidateAndDecompressPreservesHighlyCompressedDataAtTheCallerLimit()
+    {
+        byte[] body = CreateCanvasBody(CreateNodeData(512 * 1024));
+        byte[] stnData = CompressStndV1(body);
+        Assert.Equal(body, FlowPackageStnValidator.ValidateAndDecompress(stnData, body.Length));
+        Assert.Throws<InvalidDataException>(() => FlowPackageStnValidator.ValidateAndDecompress(stnData, body.Length - 1));
+    }
+
     private static byte[] CreateCanvasBody(params byte[][] nodeData)
     {
         using var body = new MemoryStream();
