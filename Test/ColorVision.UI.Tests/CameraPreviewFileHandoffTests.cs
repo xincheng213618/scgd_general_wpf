@@ -721,10 +721,11 @@ public sealed class CameraPreviewFileHandoffTests : IDisposable
     [InlineData(3, 16, true, false, false)]
     [InlineData(3, 8, true, true, false)]
     [InlineData(3, 16, true, false, true)]
+    [InlineData(1, 16, true, false, true)]
     public async Task LargeFrameDisplayCopyDrawsTheSamePixelsWithoutReplacingTheSource(int channels, int depth, bool expectsProxy, bool rgb24, bool large)
     {
         PixelFormat format = rgb24 ? PixelFormats.Rgb24 : RealtimeFramePresenter.GetPixelFormat(channels, depth);
-        // Exercise full vector groups and a tail on odd-width color inputs, and WIC gray quantization.
+        // Exercise odd-width inputs, including tails in color conversion and WIC gray quantization.
         int width = large ? 2049 : channels == 3 || depth == 16 ? 19 : 3;
         int height = large ? 513 : 2;
         int stride = RealtimeFramePresenter.GetDefaultStride(width, format) + 5;
