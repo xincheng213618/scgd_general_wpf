@@ -92,6 +92,17 @@ namespace ColorVision.ImageEditor.Algorithms
         };
 
         internal (int Start, int End)[]? CircleScanlines { get; private set; }
+        internal PolygonScanlines? PreparedPolygon { get; private set; }
+
+        internal AlgorithmPixelRoi WithPolygonScanlines(CancellationToken token)
+        {
+            if (Kind != AlgorithmPixelRoiKind.Polygon || IsEmpty) return this;
+            var scanlines = PolygonScanlines.Create(Points, MinimumX, MinimumY, MaximumXExclusive, MaximumYExclusive, BoundaryTolerance, token);
+            if (scanlines == null) return this;
+            var prepared = (AlgorithmPixelRoi)MemberwiseClone();
+            prepared.PreparedPolygon = scanlines;
+            return prepared;
+        }
 
         internal AlgorithmPixelRoi WithCircleScanlines(CancellationToken token)
         {

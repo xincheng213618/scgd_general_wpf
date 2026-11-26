@@ -130,6 +130,41 @@ public sealed class RoiStatisticsBadPixelTests
     }
 
     [Fact]
+    public async Task ConcavePolygonKeepsItsClippedEdgesAndDisjointRowRuns()
+    {
+        const int width = 80, height = 53, stride = width * 2 + 3;
+        byte[] data = new byte[stride * height];
+        for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+            {
+                bool bright = (x, y) is (0, 6) or (26, 21) or (26, 22) or (53, 47);
+                BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(y * stride + x * 2), bright ? ushort.MaxValue : (ushort)12000);
+            }
+
+        const double top = 6 + 5e-12;
+        var roi = new PolygonAlgorithmRoi([
+            new(-4.25, top), new(70, top), new(70, 47), new(53, 47), new(53, 21),
+            new(25, 21), new(25, 21), new(25, 47), new(-4.25, 47),
+        ]);
+        using AlgorithmImageBuffer image = new(width, height, stride, AlgorithmImageFormat.Gray16, data);
+        using AlgorithmResult result = await ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
+        {
+            Invocation = AlgorithmInvocation.Create(StandardAlgorithmIds.RoiStatistics, new RoiStatisticsParameters(), roi),
+            Inputs = [new AlgorithmInput { Name = "source", Image = image }],
+            RequiredCapabilities = AlgorithmHostCapabilities.Headless | AlgorithmHostCapabilities.Local | AlgorithmHostCapabilities.Roi,
+        });
+
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        Assert.Contains(result.Diagnostics.Messages, message => message.Code == "roi_clipped");
+        var metrics = result.GetArtifact<AlgorithmMeasurementArtifact>("roi-statistics")!.Measurements;
+        Assert.Equal(2280, metrics.Single(value => value.Name == "roi.pixel_count").Value);
+        Assert.Equal(3, metrics.Single(value => value.Name == "channel.high_saturated_count").Value);
+        var candidates = result.GetArtifact<AlgorithmTableArtifact>("bad-pixel-candidates")!.Rows
+            .Select(row => (X: row["X"].GetInt32(), Y: row["Y"].GetInt32())).OrderBy(point => point.X);
+        Assert.Equal(new[] { (0, 6), (26, 21), (53, 47) }, candidates);
+    }
+
+    [Fact]
     public async Task ClippedPhysicalCircleKeepsTheIncludedTangentPixelAndItsNeighbors()
     {
         const int width = 70, height = 55, stride = width * 2 + 3;

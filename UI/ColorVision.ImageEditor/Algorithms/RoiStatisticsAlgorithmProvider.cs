@@ -88,7 +88,7 @@ namespace ColorVision.ImageEditor.Algorithms
             bool boundsCovered = roi.Geometry.Kind == AlgorithmGeometryKind.Rectangle
                 && roi.Contains(roi.MinimumX, roi.MinimumY)
                 && roi.Contains(roi.MaximumXExclusive - 1, roi.MaximumYExclusive - 1);
-            roi = roi.WithCircleScanlines(cancellationToken);
+            roi = roi.WithCircleScanlines(cancellationToken).WithPolygonScanlines(cancellationToken);
             var circleRows = roi.CircleScanlines;
             int channelCount = image.Format.Channels();
             long? preflightPixelCount = null;
@@ -99,7 +99,7 @@ namespace ColorVision.ImageEditor.Algorithms
                 cancellationToken.ThrowIfCancellationRequested();
                 preflightPixelCount = boundsCovered
                     ? (long)(roi.MaximumXExclusive - roi.MinimumX) * (roi.MaximumYExclusive - roi.MinimumY)
-                    : CountIncludedPixels(roi, circleRows, maximumPixels, cancellationToken);
+                    : roi.PreparedPolygon?.PixelCount ?? CountIncludedPixels(roi, circleRows, maximumPixels, cancellationToken);
                 if (ExceedsExactFloatingStatisticsBudget(preflightPixelCount.Value, channelCount, out _))
                 {
                     return ValueTask.FromResult(Failure(
@@ -116,13 +116,15 @@ namespace ColorVision.ImageEditor.Algorithms
                 .Select(index => new ChannelAccumulator(index, ChannelName(image.Format, index), image.Format, floatingCapacity))
                 .ToArray();
             long includedPixels;
-            if (boundsCovered || circleRows != null)
+            if (boundsCovered || circleRows != null || roi.PreparedPolygon != null)
             {
                 includedPixels = image.Format.BitsPerChannel() switch
                 {
                     8 => ScanIntegerRows<byte>(image, roi, circleRows, originX, originY, channels, cancellationToken, context.Progress),
                     16 when BitConverter.IsLittleEndian => ScanIntegerRows<ushort>(image, roi, circleRows, originX, originY, channels, cancellationToken, context.Progress),
-                    _ => Scan<FullBounds>(image, roi, circleRows, originX, originY, channels, cancellationToken, context.Progress),
+                    _ => roi.PreparedPolygon == null
+                        ? Scan<FullBounds>(image, roi, circleRows, originX, originY, channels, cancellationToken, context.Progress)
+                        : Scan<PolygonBounds>(image, roi, null, originX, originY, channels, cancellationToken, context.Progress),
                 };
             }
             else includedPixels = Scan<ShapeBoundary>(image, roi, null, originX, originY, channels, cancellationToken, context.Progress);
@@ -140,7 +142,9 @@ namespace ColorVision.ImageEditor.Algorithms
                     ? DetectBadPixels<FullBounds>(image, roi, originX, originY, channels, parameters, cancellationToken, context.Progress)
                     : circleRows != null
                         ? DetectBadPixels<CircleBounds>(image, roi, originX, originY, channels, parameters, cancellationToken, context.Progress)
-                        : DetectBadPixels<ShapeBoundary>(image, roi, originX, originY, channels, parameters, cancellationToken, context.Progress);
+                        : roi.PreparedPolygon != null
+                            ? DetectBadPixels<PolygonBounds>(image, roi, originX, originY, channels, parameters, cancellationToken, context.Progress)
+                            : DetectBadPixels<ShapeBoundary>(image, roi, originX, originY, channels, parameters, cancellationToken, context.Progress);
             }
 
             context.Progress?.Report(new AlgorithmProgress(0.82, "roi.artifacts", "Building structured result artifacts"));
@@ -241,6 +245,8 @@ namespace ColorVision.ImageEditor.Algorithms
             int pixelBytes = image.Format.BytesPerPixel();
             long included = 0;
             int height = roi.MaximumYExclusive - roi.MinimumY;
+            var polygon = roi.PreparedPolygon;
+            Span<(int Start, int End)> singleRun = stackalloc (int, int)[1];
             for (int row = 0; row < height; row++)
             {
                 if ((row & 31) == 0)
@@ -248,14 +254,25 @@ namespace ColorVision.ImageEditor.Algorithms
                     cancellationToken.ThrowIfCancellationRequested();
                     progress?.Report(new AlgorithmProgress(0.05 + 0.42 * row / height, "roi.scan"));
                 }
-                var (start, end) = circleRows == null ? (roi.MinimumX, roi.MaximumXExclusive) : circleRows[row];
-                if (start == end) continue;
-                int rowBytes = (end - start) * pixelBytes;
-                included += end - start;
-                int offset = (roi.MinimumY + row - originY) * image.Stride + (start - originX) * pixelBytes;
-                ReadOnlySpan<T> samples = MemoryMarshal.Cast<byte, T>(data.Slice(offset, rowBytes));
-                foreach (ChannelAccumulator channel in channels)
-                    channel.AddIntegerRow(samples, channels.Length);
+                int y = roi.MinimumY + row;
+                scoped ReadOnlySpan<(int Start, int End)> runs;
+                if (polygon != null) runs = polygon.GetRuns(y);
+                else
+                {
+                    singleRun[0] = circleRows == null ? (roi.MinimumX, roi.MaximumXExclusive) : circleRows[row];
+                    runs = singleRun;
+                }
+                int rowOffset = (y - originY) * image.Stride;
+                foreach (var (start, end) in runs)
+                {
+                    if (start == end) continue;
+                    int rowBytes = (end - start) * pixelBytes;
+                    included += end - start;
+                    int offset = rowOffset + (start - originX) * pixelBytes;
+                    ReadOnlySpan<T> samples = MemoryMarshal.Cast<byte, T>(data.Slice(offset, rowBytes));
+                    foreach (ChannelAccumulator channel in channels)
+                        channel.AddIntegerRow(samples, channels.Length);
+                }
             }
             foreach (ChannelAccumulator channel in channels) channel.UpdateIntegerSaturationCounts();
             return included;
@@ -477,6 +494,11 @@ namespace ColorVision.ImageEditor.Algorithms
                 var (start, end) = roi.CircleScanlines![y - roi.MinimumY];
                 return x >= start && x < end;
             }
+        }
+
+        private readonly struct PolygonBounds : IRoiMembership
+        {
+            public static bool Contains(AlgorithmPixelRoi roi, int x, int y) => roi.PreparedPolygon!.Contains(x, y);
         }
 
         private readonly struct ShapeBoundary : IRoiMembership
