@@ -59,9 +59,12 @@ namespace ColorVision.Common.Utilities
             Span<int> grayScratch = isGray && chunkBytes >= 4 * pixelBytes
                 ? stackalloc int[HistogramBinCount * 3] : Span<int>.Empty;
             grayScratch.Clear();
-            Span<int> wideRgbScratch = isWideRgb && chunkBytes >= 2 * pixelBytes
+            Span<int> rgbScratch = !isGray && chunkBytes >= 2 * pixelBytes
                 ? stackalloc int[HistogramBinCount * 3] : Span<int>.Empty;
-            wideRgbScratch.Clear();
+            rgbScratch.Clear();
+            bool isBgr = !isRgb24 && !isWideRgb;
+            int[] firstColorBins = isBgr ? channel3 : channel1;
+            int[] lastColorBins = isBgr ? channel1 : channel3;
             byte[] pixelData = ArrayPool<byte>.Shared.Rent(chunkBytes);
             try
             {
@@ -74,24 +77,13 @@ namespace ColorVision.Common.Utilities
                     {
                         CountGrayscale(pixelData.AsSpan(0, length), pixelBytes, channel1, grayScratch);
                     }
-                    else if (pixelBytes == 4)
-                    {
-                        CountBgr32(pixelData.AsSpan(0, length), channel1, channel2, channel3);
-                    }
                     else if (isWideRgb)
                     {
-                        CountWideRgb(pixelData.AsSpan(0, length), pixelBytes, channel1, channel2, channel3, wideRgbScratch);
+                        CountWideRgb(pixelData.AsSpan(0, length), pixelBytes, channel1, channel2, channel3, rgbScratch);
                     }
                     else
                     {
-                        int redOffset = isRgb24 ? 0 : 2;
-                        int blueOffset = isRgb24 ? 2 : 0;
-                        for (int i = 0; i < length; i += 3)
-                        {
-                            channel1[pixelData[i + redOffset]]++;
-                            channel2[pixelData[i + 1]]++;
-                            channel3[pixelData[i + blueOffset]]++;
-                        }
+                        CountRgb8(pixelData.AsSpan(0, length), pixelBytes, firstColorBins, channel2, lastColorBins, rgbScratch);
                     }
                     top += rowCount;
                 }
@@ -106,13 +98,13 @@ namespace ColorVision.Common.Utilities
                 for (int i = 0; i < HistogramBinCount; i++)
                     channel1[i] += grayScratch[i] + grayScratch[HistogramBinCount + i] + grayScratch[2 * HistogramBinCount + i];
             }
-            if (!wideRgbScratch.IsEmpty)
+            if (!rgbScratch.IsEmpty)
             {
                 for (int i = 0; i < HistogramBinCount; i++)
                 {
-                    channel1[i] += wideRgbScratch[i];
-                    channel2[i] += wideRgbScratch[HistogramBinCount + i];
-                    channel3[i] += wideRgbScratch[2 * HistogramBinCount + i];
+                    firstColorBins[i] += rgbScratch[i];
+                    channel2[i] += rgbScratch[HistogramBinCount + i];
+                    lastColorBins[i] += rgbScratch[2 * HistogramBinCount + i];
                 }
             }
 
@@ -124,18 +116,56 @@ namespace ColorVision.Common.Utilities
             return (channel1, channel2, channel3);
         }
 
-        private static void CountBgr32(ReadOnlySpan<byte> pixels, int[] red, int[] green, int[] blue)
+        private static void CountRgb8(ReadOnlySpan<byte> pixels, int pixelBytes, int[] first, int[] green, int[] last, Span<int> scratch)
         {
-            // RenderHistogram supplies 256 bins per channel, and every index is one byte.
-            ref int redBase = ref MemoryMarshal.GetArrayDataReference(red);
+            ref byte data = ref MemoryMarshal.GetReference(pixels);
+            ref int firstBase = ref MemoryMarshal.GetArrayDataReference(first);
             ref int greenBase = ref MemoryMarshal.GetArrayDataReference(green);
-            ref int blueBase = ref MemoryMarshal.GetArrayDataReference(blue);
-            foreach (uint pixel in MemoryMarshal.Cast<byte, uint>(pixels))
+            ref int lastBase = ref MemoryMarshal.GetArrayDataReference(last);
+            int offset = 0;
+            int pairBytes = pixelBytes * 2;
+            if (pixels.Length >= pairBytes)
             {
-                Unsafe.Add(ref redBase, (byte)(pixel >> 16))++;
-                Unsafe.Add(ref greenBase, (byte)(pixel >> 8))++;
-                Unsafe.Add(ref blueBase, (byte)pixel)++;
+                // Alternate bins to keep updates to repeated colors independent.
+                ref int firstScratch = ref MemoryMarshal.GetReference(scratch);
+                ref int greenScratch = ref Unsafe.Add(ref firstScratch, HistogramBinCount);
+                ref int lastScratch = ref Unsafe.Add(ref firstScratch, 2 * HistogramBinCount);
+                if (pixelBytes == 4)
+                {
+                    for (; offset <= pixels.Length - pairBytes; offset += pairBytes)
+                    {
+                        ulong pair = Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref data, offset));
+                        CountRgb8Pixel((uint)pair, ref firstBase, ref greenBase, ref lastBase);
+                        CountRgb8Pixel((uint)(pair >> 32), ref firstScratch, ref greenScratch, ref lastScratch);
+                    }
+                }
+                else
+                {
+                    for (; offset <= pixels.Length - pairBytes; offset += pairBytes)
+                    {
+                        CountRgb8Pixel(ref Unsafe.Add(ref data, offset), ref firstBase, ref greenBase, ref lastBase);
+                        CountRgb8Pixel(ref Unsafe.Add(ref data, offset + 3), ref firstScratch, ref greenScratch, ref lastScratch);
+                    }
+                }
             }
+            if (offset < pixels.Length)
+                CountRgb8Pixel(ref Unsafe.Add(ref data, offset), ref firstBase, ref greenBase, ref lastBase);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static void CountRgb8Pixel(ref byte pixel, ref int first, ref int green, ref int last)
+        {
+            Unsafe.Add(ref first, pixel)++;
+            Unsafe.Add(ref green, Unsafe.Add(ref pixel, 1))++;
+            Unsafe.Add(ref last, Unsafe.Add(ref pixel, 2))++;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static void CountRgb8Pixel(uint pixel, ref int first, ref int green, ref int last)
+        {
+            Unsafe.Add(ref first, (byte)pixel)++;
+            Unsafe.Add(ref green, (byte)(pixel >> 8))++;
+            Unsafe.Add(ref last, (byte)(pixel >> 16))++;
         }
 
         private static void CountWideRgb(ReadOnlySpan<byte> pixels, int pixelBytes, int[] red, int[] green, int[] blue, Span<int> scratch)
