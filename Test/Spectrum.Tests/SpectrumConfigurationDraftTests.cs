@@ -253,11 +253,14 @@ public sealed class SpectrumConfigurationDraftTests
                 wheelChoice.SelectedValue = newWheel;
                 Assert.True(enabled.IsEnabled);
                 Assert.False(rate.IsVisible);
-                enabled.SetCurrentValue(CheckBox.IsCheckedProperty, true);
-                Assert.False(rate.IsVisible);
                 Assert.Equal(3, holes.Items.Count);
                 holes.SelectedIndex = 2;
                 Assert.Equal(5, holes.SelectedValue);
+                Assert.False(window.TrySaveChanges(out string duplicateHoleError));
+                Assert.NotEmpty(duplicateHoleError);
+                holes.SelectedIndex = 0;
+                enabled.SetCurrentValue(CheckBox.IsCheckedProperty, true);
+                Assert.False(rate.IsVisible);
                 holes.SelectedIndex = 1;
                 Assert.Equal(2, holes.SelectedValue);
                 Assert.True(rate.IsVisible);
@@ -274,7 +277,84 @@ public sealed class SpectrumConfigurationDraftTests
     }
 
     [Fact]
-    public void CalibrationOnlySavePreservesExistingDirectWheelSettings()
+    public void AddAndRenameCalibrationGroupsUseValidatedNamesAndKeepChangesInTheDraft()
+    {
+        WithCalibrationEditorTheme(() =>
+        {
+            var config = new ConfigSpectrum();
+            config.EnsureCalibrationGroups();
+            var draft = new SpectrumConfigurationDraft(config);
+            var window = ShowCalibrationEditor(draft.Config);
+            try
+            {
+                var groups = Assert.IsType<ComboBox>(window.FindName("ComboBoxGroups"));
+                EditName(window, "BtnAddGroup", "   ", "  Custom ND  ");
+                Assert.Equal("Custom ND", Assert.IsType<SpectrumCalibrationGroup>(groups.SelectedItem).GroupName);
+                Assert.Single(draft.Config.CalibrationGroups);
+
+                EditName(window, "BtnRenameGroup", "  dEfAuLt  ", "  Renamed ND  ", "Custom ND");
+                Assert.Equal("Renamed ND", Assert.IsType<SpectrumCalibrationGroup>(groups.SelectedItem).GroupName);
+                Assert.Single(draft.Config.CalibrationGroups);
+                Assert.True(window.TrySaveChanges(out string saveError), saveError);
+                Assert.Equal("Renamed ND", draft.Config.ActiveCalibrationGroupName);
+                Assert.Equal("Default", Assert.Single(config.CalibrationGroups).GroupName);
+                Assert.True(draft.TryApply(config, out string applyError), applyError);
+                Assert.Equal(new[] { "Default", "Renamed ND" }, config.CalibrationGroups.Select(group => group.GroupName));
+                Assert.Equal("Renamed ND", config.ActiveCalibrationGroupName);
+            }
+            finally { window.Close(); }
+        });
+
+        static void EditName(Window owner, string buttonName, string invalid, string valid, string? initial = null)
+        {
+            var open = Assert.IsType<Button>(owner.FindName(buttonName));
+            var interaction = owner.Dispatcher.InvokeAsync(() =>
+            {
+                var dialogs = owner.OwnedWindows.Cast<Window>().ToArray();
+                try
+                {
+                    var dialog = Assert.Single(dialogs);
+                    var children = Descendants(dialog).ToArray();
+                    var input = Assert.Single(children.OfType<TextBox>());
+                    var error = Assert.Single(children.OfType<TextBlock>(), text => text.Name == "NameError");
+                    var confirm = Assert.Single(children.OfType<Button>(), button => button.IsDefault);
+                    if (initial != null) Assert.Equal(initial, input.Text);
+
+                    input.Text = invalid;
+                    Click(confirm);
+                    Assert.True(dialog.IsVisible);
+                    Assert.Equal(Visibility.Visible, error.Visibility);
+
+                    input.Text = valid;
+                    Click(confirm);
+                    Assert.False(dialog.IsVisible);
+                }
+                finally
+                {
+                    foreach (var dialog in dialogs.Where(dialog => dialog.IsVisible)) dialog.Close();
+                }
+            }, DispatcherPriority.ApplicationIdle);
+            Click(open);
+            owner.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            interaction.Task.GetAwaiter().GetResult();
+        }
+
+        static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+        static IEnumerable<DependencyObject> Descendants(DependencyObject parent)
+        {
+            foreach (var child in LogicalTreeHelper.GetChildren(parent).OfType<DependencyObject>())
+            {
+                yield return child;
+                foreach (var descendant in Descendants(child)) yield return descendant;
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CalibrationSavePreservesTheLegacyDirectWheel(bool disableAutoSwitch)
     {
         WithCalibrationEditorTheme(() =>
         {
@@ -285,7 +365,7 @@ public sealed class SpectrumConfigurationDraftTests
             config.NDConfig.IsBingNDDevice = false;
             config.NDConfig.SzComName = "COM5";
             config.NDConfig.BaudRate = 19200;
-            config.NDConfig.LocalNDPortCount = 12;
+            config.NDConfig.LocalNDPortCount = disableAutoSwitch ? null : 12;
             config.NDConfig.DarkNDPort = 1;
             config.NDConfig.EnableResetND = true;
             config.NDConfig.LocalNDRates = new Dictionary<int, int> { [8] = 256 };
@@ -298,9 +378,22 @@ public sealed class SpectrumConfigurationDraftTests
                 var group = Assert.IsType<SpectrumCalibrationGroup>(groups.SelectedItem);
                 var holes = Assert.IsType<ComboBox>(window.FindName("ComboBoxNDHole"));
                 Assert.Equal(8, holes.SelectedValue);
+                if (disableAutoSwitch)
+                {
+                    var enabled = Assert.IsType<CheckBox>(window.FindName("LocalNdEnabled"));
+                    enabled.SetCurrentValue(CheckBox.IsCheckedProperty, false);
+                }
                 group.MaguideFile = "new-mag.dat";
                 Assert.True(window.TrySaveChanges(out string error), error);
                 Assert.Equal("new-mag.dat", config.MaguideFile);
+                if (disableAutoSwitch)
+                {
+                    originalNd[nameof(NDConfig.IsNDPort)] = false;
+                    originalNd[nameof(NDConfig.LocalNDPortCount)] = 12;
+                    originalNd.Remove("NDMinExpTime");
+                    originalNd.Remove("NDMaxExpTime");
+                    Assert.True(config.NDConfig.HasConfiguredWheel);
+                }
                 Assert.True(JToken.DeepEquals(originalNd, JObject.FromObject(config.NDConfig)));
             }
             finally { window.Close(); }

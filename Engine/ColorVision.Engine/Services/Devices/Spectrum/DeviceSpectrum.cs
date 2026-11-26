@@ -1381,7 +1381,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             }
             var nd = optics.Configuration.NDConfig;
             var cfwPort = optics.NdDevice;
-            if (nd.IsNDPort && (SpectrumBackend.OpensLocally || cfwPort?.CfwBackend.OpensLocally == true))
+            if (nd.HasConfiguredWheel && (SpectrumBackend.OpensLocally || cfwPort?.CfwBackend.OpensLocally == true))
             {
                 msgRecord = RunLocalNdCommand("SetPort", holeIndex, optics);
                 return true;

@@ -354,7 +354,8 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Configs
 
         [Category("SpectrumDeviceConnection")]
         [DisplayName("SpectrumNdSettings")]
-        public NDConfig NDConfig { get; set; } = new NDConfig();
+        public NDConfig NDConfig { get => _NDConfig; set { _NDConfig = value; OnPropertyChanged(); } }
+        private NDConfig _NDConfig = new();
 
         [Browsable(false)]
         public FileServerCfg FileServerCfg { get; set; } = new FileServerCfg();
@@ -412,19 +413,24 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Configs
 
         [Category("SpectrumDeviceConnection")]
         [DisplayName("SpectrumNdEnabled")]
-        public bool IsNDPort { get => _IsNDPort; set { _IsNDPort = value; OnPropertyChanged(); } }
+        public bool IsNDPort { get => _IsNDPort; set { _IsNDPort = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasConfiguredWheel)); } }
         private bool _IsNDPort;
+
+        internal bool HasBoundWheel => IsBingNDDevice && !string.IsNullOrWhiteSpace(NDBindDeviceCode);
+
+        [Browsable(false), JsonIgnore]
+        public bool HasConfiguredWheel => IsNDPort || HasBoundWheel || (!IsBingNDDevice && LocalNDPortCount.HasValue);
 
         [Category("SpectrumDeviceConnection")]
         [DisplayName("SpectrumNdBind")]
-        public bool IsBingNDDevice { get => _IsBingNDDevice; set { _IsBingNDDevice = value; OnPropertyChanged(); } }
+        public bool IsBingNDDevice { get => _IsBingNDDevice; set { _IsBingNDDevice = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasConfiguredWheel)); } }
         private bool _IsBingNDDevice = true;
 
 
         [PropertyEditorType(typeof(DeviceNameEditor)), DeviceSourceType(typeof(DeviceCfwPort)),PropertyVisibility(nameof(IsBingNDDevice))]
         [Category("SpectrumDeviceConnection")]
         [DisplayName("SpectrumNdDevice")]
-        public string NDBindDeviceCode { get => _NDBindDeviceCode; set { _NDBindDeviceCode = value; OnPropertyChanged(); } }
+        public string NDBindDeviceCode { get => _NDBindDeviceCode; set { _NDBindDeviceCode = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasConfiguredWheel)); } }
         private string _NDBindDeviceCode;
 
         [PropertyEditorType(typeof(TextSerialPortPropertiesEditor)), PropertyVisibility(nameof(IsBingNDDevice),true)]
@@ -464,7 +470,8 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Configs
 
         [PropertyVisibility(nameof(ShowLocalNdSettingsInAdvanced))]
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
-        public int? LocalNDPortCount { get; set; }
+        public int? LocalNDPortCount { get => _LocalNDPortCount; set { _LocalNDPortCount = value; OnPropertyChanged(nameof(HasConfiguredWheel)); } }
+        private int? _LocalNDPortCount;
 
         [Category("SpectrumDeviceConnection")]
         [DisplayName("SpectrumNdGroups")]

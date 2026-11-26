@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 
 namespace ColorVision.Engine.Services.Devices.Spectrum.Calibration
@@ -37,7 +38,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Calibration
             _draftTarget = draftTarget;
             _opensLocally = opensLocally;
             var nd = config.NDConfig;
-            _hasLegacyDirectWheel = opensLocally && !nd.IsBingNDDevice && (nd.IsNDPort || nd.LocalNDPortCount.HasValue);
+            _hasLegacyDirectWheel = opensLocally && !nd.IsBingNDDevice && nd.HasConfiguredWheel;
 
             InitializeComponent();
             ColorVision.Themes.ThemeManagerExtensions.ApplyCaption(this);
@@ -113,6 +114,8 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Calibration
         {
             DetailGrid.DataContext = SelectedGroup;
             NdHoleFields.DataContext = SelectedGroup;
+            BtnRenameGroup.IsEnabled = SelectedGroup != null;
+            BtnRemoveGroup.IsEnabled = SelectedGroup != null && _config.CalibrationGroups.Count > 1;
             ShowAttenuation();
         }
 
@@ -147,14 +150,72 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Calibration
 
         private void BtnAddGroup_Click(object sender, RoutedEventArgs e)
         {
+            string? name = PromptGroupName(Properties.Resources.SpectrumCalibrationGroups_AddGroup, CreateGroupName());
+            if (name == null) return;
             var group = new SpectrumCalibrationGroup
             {
-                GroupName = CreateGroupName(),
+                GroupName = name,
                 WavelengthFile = _config.WavelengthFile,
                 MaguideFile = _config.MaguideFile,
             };
             _config.CalibrationGroups.Add(group);
             ComboBoxGroups.SelectedItem = group;
+        }
+
+        private void BtnRenameGroup_Click(object sender, RoutedEventArgs e)
+        {
+            if (SelectedGroup is not { } group) return;
+            string? name = PromptGroupName(EngineLocalization.Get("SpectrumCalibrationGroups_RenameGroup"), group.GroupName, group);
+            if (name != null) group.GroupName = name;
+        }
+
+        private string? PromptGroupName(string title, string initialName, SpectrumCalibrationGroup? renamedGroup = null)
+        {
+            var dialog = new Window
+            {
+                Owner = this, Title = title, Width = 420, SizeToContent = SizeToContent.Height,
+                ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            };
+            dialog.SetResourceReference(BackgroundProperty, "GlobalBackground");
+            ColorVision.Themes.ThemeManagerExtensions.ApplyCaption(dialog);
+
+            var panel = new StackPanel { Margin = new Thickness(20) };
+            var input = new TextBox { Name = "NameInput", Text = initialName, Margin = new Thickness(0, 6, 0, 0), Style = (Style)FindResource("Input") };
+            ColorVision.Themes.InputKeyboardNavigation.SetEnterMovesFocus(input, false);
+            var label = new TextBlock { Text = Properties.Resources.SpectrumCalibrationGroups_GroupName };
+            label.SetResourceReference(TextBlock.ForegroundProperty, "GlobalTextBrush");
+            AutomationProperties.SetLabeledBy(input, label);
+            panel.Children.Add(label);
+            panel.Children.Add(input);
+            var error = new TextBlock { Name = "NameError", Text = EngineLocalization.Get("SpectrumCalibrationGroups_InvalidNames"),
+                Visibility = Visibility.Collapsed, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
+            error.SetResourceReference(TextBlock.ForegroundProperty, "GlobalTextBrush");
+            panel.Children.Add(error);
+
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
+            var confirm = new Button { Content = EngineLocalization.Get("确定"), IsDefault = true, MinWidth = 80, Margin = new Thickness(0, 0, 8, 0) };
+            var cancel = new Button { Content = EngineLocalization.Get("取消"), IsCancel = true, MinWidth = 80 };
+            confirm.Style = (Style)FindResource("CV.Button.Primary");
+            cancel.Style = (Style)FindResource("CV.Button.Secondary");
+            actions.Children.Add(confirm);
+            actions.Children.Add(cancel);
+            panel.Children.Add(actions);
+            dialog.Content = panel;
+            dialog.Loaded += (_, _) => { input.Focus(); input.SelectAll(); };
+            input.TextChanged += (_, _) => error.Visibility = Visibility.Collapsed;
+            confirm.Click += (_, _) =>
+            {
+                string name = input.Text.Trim();
+                if (name.Length == 0 || _config.CalibrationGroups.Any(group => !ReferenceEquals(group, renamedGroup)
+                    && string.Equals(group.GroupName?.Trim(), name, StringComparison.OrdinalIgnoreCase)))
+                {
+                    error.Visibility = Visibility.Visible;
+                    input.Focus();
+                    return;
+                }
+                dialog.DialogResult = true;
+            };
+            return dialog.ShowDialog() == true ? input.Text.Trim() : null;
         }
 
         private void BtnRemoveGroup_Click(object sender, RoutedEventArgs e)
@@ -207,13 +268,16 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Calibration
                 error = EngineLocalization.Get("SpectrumCalibrationGroups_InvalidNames");
                 return false;
             }
-            if (_opensLocally && _config.NDConfig.IsNDPort && _config.CalibrationGroups
+            if ((_config.NDConfig.HasConfiguredWheel || _hasLegacyDirectWheel) && _config.CalibrationGroups
                 .Where(item => item.NDHoleIndex >= 0).GroupBy(item => item.NDHoleIndex).Any(items => items.Count() > 1))
             {
                 error = EngineLocalization.Get("SpectrumCalibrationGroups_NdInvalidHoles");
                 return false;
             }
             if (!TryApplyEditedRates(out error)) return false;
+            var nd = _config.NDConfig;
+            if (_hasLegacyDirectWheel && !nd.IsBingNDDevice && !nd.IsNDPort && !nd.LocalNDPortCount.HasValue)
+                nd.LocalNDPortCount = LocalSpectrumNd.GetDirectPortCount(nd);
 
             _config.ActiveCalibrationGroupName = group.GroupName;
             _config.WavelengthFile = group.WavelengthFile;

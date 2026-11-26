@@ -1054,6 +1054,61 @@ public sealed class LocalSpectrumTests
     }
 
     // These cases protect the physical ND/calibration and dark-path boundaries, independently of UI routing.
+    [Fact]
+    public void BoundNdUsesTheCurrentHoleCalibrationEvenWithAutomaticSwitchingDisabled()
+    {
+        using var first = new CalibrationFiles();
+        using var second = new CalibrationFiles();
+        var config = first.Config;
+        ConfigureNd(config, second.Config);
+        config.ActiveCalibrationGroupName = "ND0";
+        config.NDConfig.IsBingNDDevice = true;
+        config.NDConfig.NDBindDeviceCode = "BOUND-ND";
+        config.NDConfig.IsNDPort = false;
+        config.NDConfig.EnableResetND = true;
+        var wheel = new FakeNd();
+        var native = new FakeNative { AutoTimes = new([1500, 1500]) };
+        using var session = new LocalSpectrumSession(native, nd: new(_ => wheel));
+        session.Open(config);
+
+        wheel.Port = 1;
+        var linked = session.Capture(new() { IsWithND = true, AutoIntegration = true }, config);
+        Assert.Equal(1, linked.NDPort);
+        Assert.Equal("ND1", linked.NdCalibration?.GroupName);
+        Assert.Equal(Path.GetFullPath(second.Config.WavelengthFile), linked.NdCalibration?.WavelengthFile);
+        Assert.Equal(Path.GetFullPath(second.Config.MaguideFile), native.MagnitudePath);
+        Assert.Equal(1500, linked.IntegralTime);
+
+        wheel.Port = 2;
+        var unlinked = session.Capture(new() { IsWithND = true, AutoIntegration = true }, config);
+        Assert.Equal(2, unlinked.NDPort);
+        Assert.Null(unlinked.NdCalibration);
+        Assert.Equal(Path.GetFullPath(first.Config.MaguideFile), native.MagnitudePath);
+        Assert.Empty(wheel.Moves);
+    }
+
+    [Fact]
+    public void BoundNdWithAutomaticSwitchingDisabledRejectsAnInvalidLinkedFile()
+    {
+        using var first = new CalibrationFiles();
+        using var second = new CalibrationFiles();
+        var config = first.Config;
+        ConfigureNd(config, second.Config);
+        config.NDConfig.IsBingNDDevice = true;
+        config.NDConfig.NDBindDeviceCode = "BOUND-ND";
+        config.NDConfig.IsNDPort = false;
+        File.Delete(second.Config.MaguideFile);
+        var wheel = new FakeNd { Port = 1 };
+        var native = new FakeNative();
+        using var session = new LocalSpectrumSession(native, nd: new(_ => wheel));
+        session.Open(config);
+
+        var error = Assert.Throws<InvalidOperationException>(() => session.Capture(new(), config));
+        Assert.Contains(second.Config.MaguideFile, error.Message);
+        Assert.Empty(wheel.Moves);
+        Assert.Equal(0, native.CaptureCalls);
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
@@ -1221,7 +1276,8 @@ public sealed class LocalSpectrumTests
         Assert.Empty(wheel.Moves);
         Assert.Equal(0, native.CaptureCalls);
         files.Config.NDConfig.NDCaliNameGroups = [files.Config.MaguideFile, files.Config.MaguideFile];
-        Assert.Equal(Path.GetFullPath(files.Config.MaguideFile), LocalSpectrumNd.ResolveCalibration(files.Config, 1).MagnitudeFile);
+        var legacyCalibration = Assert.IsType<LocalSpectrumNd.Calibration>(LocalSpectrumNd.ResolveCalibration(files.Config, 1));
+        Assert.Equal(Path.GetFullPath(files.Config.MaguideFile), legacyCalibration.MagnitudeFile);
     }
 
     [Theory]

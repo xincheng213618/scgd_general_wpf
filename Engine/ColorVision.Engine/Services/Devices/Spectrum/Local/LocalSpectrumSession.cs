@@ -243,7 +243,7 @@ internal sealed class LocalSpectrumSession : IDisposable
                     licenseSource.EnsureCurrent();
                     LocalSpectrumLicense.EnsureNotExpired(licenseExpiry, licenseSource.SkipValidation, DateTime.Now);
                 }
-                if (snapshot.NDConfig.IsNDPort)
+                if (snapshot.NDConfig.HasConfiguredWheel)
                 {
                     using var operation = nd.Acquire(snapshot.NDConfig, opticalScope);
                     operation.GetPort();
@@ -285,9 +285,10 @@ internal sealed class LocalSpectrumSession : IDisposable
             SpectrumSmoothing.Validate(settings.SmoothingMethod, settings.FilterBW);
             var effective = parameters.AutoIntegration ? parameters : parameters.WithSyncFrequencyTiming(settings);
             bool withNd = parameters.IsWithND && config.NDConfig.IsNDPort;
-            using var ndOperation = config.NDConfig.IsNDPort ? nd.Acquire(config.NDConfig, opticalScope) : null;
+            using var ndOperation = config.NDConfig.HasConfiguredWheel ? nd.Acquire(config.NDConfig, opticalScope) : null;
             int? ndPort = ndOperation?.GetPort();
-            LocalSpectrumNd.Calibration? calibration = ndPort.HasValue ? LocalSpectrumNd.ResolveCalibration(config, ndPort.Value, opticalScope) : null;
+            LocalSpectrumNd.Calibration? calibration = ndPort.HasValue ? LocalSpectrumNd.ResolveCalibration(config, ndPort.Value, opticalScope,
+                allowUnassociated: config.NDConfig.HasBoundWheel && !(withNd && parameters.AutoIntegration)) : null;
             string wave = calibration?.WavelengthFile ?? ResolvePath(config.WavelengthFile), magnitude = calibration?.MagnitudeFile ?? ResolvePath(config.MaguideFile);
             string? error = DeviceSpectrum.ValidateMeasurementCalibrationFiles(wave, magnitude);
             if (error != null) throw new InvalidOperationException(error);
@@ -315,7 +316,7 @@ internal sealed class LocalSpectrumSession : IDisposable
                     if (withNd)
                     {
                         ndPort = ndOperation!.GetPort();
-                        calibration = LocalSpectrumNd.ResolveCalibration(config, ndPort.Value, opticalScope);
+                        calibration = LocalSpectrumNd.ResolveCalibration(config, ndPort.Value, opticalScope)!;
                         wave = calibration.WavelengthFile;
                         magnitude = calibration.MagnitudeFile;
                         Check(native.LoadWavelength(handle, wave), "加载 ND 波长校正");
@@ -327,7 +328,8 @@ internal sealed class LocalSpectrumSession : IDisposable
                 }
                 cancellationToken.ThrowIfCancellationRequested();
                 if (parameters.AutoInitDark || parameters.SelfAdaptionInitDark)
-                    DarkCore(effective, config, settings.FilterBW, parameters.SelfAdaptionInitDark, ndOperation, opticalScope);
+                    DarkCore(effective, config, settings.FilterBW, parameters.SelfAdaptionInitDark,
+                        UsesNdDarkPath(config, opticalScope) ? ndOperation : null, opticalScope);
                 cancellationToken.ThrowIfCancellationRequested();
                 opticalScope?.EnsureCurrent();
                 var result = native.Capture(handle, effective, settings, dark);
@@ -369,7 +371,7 @@ internal sealed class LocalSpectrumSession : IDisposable
             var effective = p.WithSyncFrequencyTiming(settings);
             int filterWidth = settings.FilterBW;
             opticalScope?.EnsureCurrent();
-            using var ndOperation = !adaptive && c.NDConfig.IsNDPort ? nd.Acquire(c.NDConfig, opticalScope) : null;
+            using var ndOperation = !adaptive && UsesNdDarkPath(c, opticalScope) ? nd.Acquire(c.NDConfig, opticalScope) : null;
             DarkCore(effective, c, filterWidth, adaptive, ndOperation, opticalScope);
         }
     }
@@ -424,7 +426,7 @@ internal sealed class LocalSpectrumSession : IDisposable
             LocalSpectrumParameters.ValidateIntegralTime(lastTime);
 
             opticalScope?.EnsureCurrent();
-            using var ndOperation = c.NDConfig.IsNDPort ? nd.Acquire(c.NDConfig, opticalScope) : null;
+            using var ndOperation = UsesNdDarkPath(c, opticalScope) ? nd.Acquire(c.NDConfig, opticalScope) : null;
             using var lightPathOperation = c.IsShutterEnable && !SharesNdShutter(c, opticalScope)
                 ? shutter.AcquireOperation(c.ShutterCfg, opticalScope) : null;
             WithDarkPath(c, ndOperation, () =>
@@ -536,9 +538,12 @@ internal sealed class LocalSpectrumSession : IDisposable
     private static int GetDarkNdPort(ConfigSpectrum config, bool sharesNdShutter)
         => config.NDConfig.DarkNDPort >= 0 ? config.NDConfig.DarkNDPort : sharesNdShutter ? config.ShutterCfg.DarkPort : -1;
 
+    private static bool UsesNdDarkPath(ConfigSpectrum config, LocalSpectrumOpticalScope? opticalScope) => config.NDConfig.HasConfiguredWheel
+        && (!config.NDConfig.HasBoundWheel || GetDarkNdPort(config, SharesNdShutter(config, opticalScope)) >= 0);
+
     private static bool SharesNdShutter(ConfigSpectrum config, LocalSpectrumOpticalScope? opticalScope) => opticalScope?.SharesNdShutter
         ?? (config.IsShutterEnable && config.ShutterCfg.UseFilterWheel
-        && config.NDConfig.IsNDPort && config.NDConfig.IsBingNDDevice
+        && config.NDConfig.HasBoundWheel
         && string.Equals(config.ShutterCfg.FilterWheelDeviceCode, config.NDConfig.NDBindDeviceCode, StringComparison.Ordinal));
 
     public void ControlShutter(string eventName, ConfigSpectrum config, LocalSpectrumOpticalScope? opticalScope = null)

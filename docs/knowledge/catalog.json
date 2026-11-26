@@ -7135,14 +7135,18 @@
         "LocalSmuWindow",
         "电阻测量",
         "脉冲",
-        "高阻"
+        "高阻",
+        "IVL",
+        "实时曲线",
+        "LiveIvlWindow"
       ],
       "code_paths": [
         "Engine/ColorVision.Engine/Services/Devices/SMU",
         "Engine/cvColorVision/Devices/PassSx/PassSx.cs",
         "Engine/ColorVision.Engine/FlowProcessing/Nodes/Compatibility/SMU",
         "Engine/FlowEngineLib/SMUBaseNode.cs",
-        "Engine/FlowEngineLib/Node/SMU"
+        "Engine/FlowEngineLib/Node/SMU",
+        "Engine/ColorVision.Engine/FlowProcessing/Monitoring"
       ],
       "related": [
         "engine.devices",
