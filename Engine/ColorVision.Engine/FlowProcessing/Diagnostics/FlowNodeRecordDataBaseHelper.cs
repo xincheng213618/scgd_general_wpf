@@ -248,7 +248,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 {
                     int messageId = 0;
                     WriteNodeExecution(db,
-                        () => recordId = db.Insertable(startRecord).ExecuteReturnIdentity(),
+                        () => recordId = InsertTimingRecord(db, startRecord),
                         startMessage == null ? null : () =>
                         {
                             startMessage.NodeRecordId = recordId;
@@ -302,7 +302,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 try
                 {
                     WriteNodeExecution(db,
-                        () => db.Updateable(record).ExecuteCommand(),
+                        () => UpdateTimingRecord(db, record),
                         message == null ? null : () =>
                         {
                             UpdateMessageMetadata(db, message);
@@ -318,6 +318,42 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 completion.TrySetResult(true);
             });
             return completion.Task;
+        }
+
+        private static int InsertTimingRecord(SqlSugarClient db, FlowNodeRecord record)
+        {
+            return db.Ado.GetInt("""
+                INSERT INTO FlowNodeRecord (
+                    batch_id, serial_number, node_id, node_name, node_type, start_time, end_time, elapsed_ms)
+                VALUES (@batchId, @serialNumber, @nodeId, @nodeName, @nodeType, @startTime, @endTime, @elapsedMs);
+                SELECT last_insert_rowid();
+                """, CreateTimingParameters(record));
+        }
+
+        private static void UpdateTimingRecord(SqlSugarClient db, FlowNodeRecord record)
+        {
+            db.Ado.ExecuteCommand("""
+                UPDATE FlowNodeRecord SET
+                    batch_id = @batchId, serial_number = @serialNumber, node_id = @nodeId, node_name = @nodeName,
+                    node_type = @nodeType, start_time = @startTime, end_time = @endTime, elapsed_ms = @elapsedMs
+                WHERE id = @id;
+                """, CreateTimingParameters(record, includeId: true));
+        }
+
+        private static SugarParameter[] CreateTimingParameters(FlowNodeRecord record, bool includeId = false)
+        {
+            var parameters = new SugarParameter[includeId ? 9 : 8];
+            parameters[0] = new("@batchId", record.BatchId);
+            parameters[1] = new("@serialNumber", record.SerialNumber, ParameterType.String);
+            parameters[2] = new("@nodeId", record.NodeId, ParameterType.String);
+            parameters[3] = new("@nodeName", record.NodeName, ParameterType.String);
+            parameters[4] = new("@nodeType", record.NodeType, ParameterType.String);
+            parameters[5] = new("@startTime", record.StartTime, ParameterType.DateTime);
+            parameters[6] = new("@endTime", record.EndTime, ParameterType.DateTime);
+            parameters[7] = new("@elapsedMs", record.ElapsedMs);
+            if (includeId)
+                parameters[8] = new("@id", record.Id);
+            return parameters;
         }
 
         private static int InsertStartMessage(SqlSugarClient db, FlowNodeMessage message)
@@ -446,7 +482,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 {
                     try
                     {
-                        int id = db.Insertable(item).ExecuteReturnIdentity();
+                        int id = InsertTimingRecord(db, item);
                         item.Id = id;
                         tcs.TrySetResult(id);
                     }
@@ -481,7 +517,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             {
                 try
                 {
-                    db.Updateable(item).ExecuteCommand();
+                    UpdateTimingRecord(db, item);
                 }
                 catch (Exception ex)
                 {

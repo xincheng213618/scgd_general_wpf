@@ -51,7 +51,11 @@ public class FlowDiagnosticsSchemaTests
         string serial = $"writer'校验-{Guid.NewGuid():N}";
         var startedAt = new DateTime(2026, 11, 27, 5, 3, 2).AddTicks(1234567);
         var finishedAt = startedAt.AddSeconds(2);
-        FlowNodeRecord record = new() { BatchId = batch, SerialNumber = serial, StartTime = startedAt };
+        FlowNodeRecord record = new()
+        {
+            BatchId = batch, SerialNumber = serial, NodeId = "node-1", NodeName = "采集'🧭",
+            StartTime = startedAt, EndTime = finishedAt, ElapsedMs = 99,
+        };
         FlowNodeMessage message = new()
         {
             BatchId = batch, SerialNumber = serial, MsgId = "MQTT'🧭", SendTime = startedAt, SendPayload = "",
@@ -61,6 +65,15 @@ public class FlowDiagnosticsSchemaTests
         int recordId = await FlowNodeRecordDataBaseHelper.InsertNodeExecutionAsync(record, message, preserveTiming);
         Assert.True(recordId > 0);
         Assert.Equal(recordId, message.NodeRecordId);
+        var storedRecord = db.Queryable<FlowNodeRecord>().InSingle(recordId);
+        Assert.Equal(batch, storedRecord.BatchId);
+        Assert.Equal(serial, storedRecord.SerialNumber);
+        Assert.Equal(record.NodeId, storedRecord.NodeId);
+        Assert.Equal(record.NodeName, storedRecord.NodeName);
+        Assert.Null(storedRecord.NodeType);
+        Assert.Equal(startedAt, storedRecord.StartTime);
+        Assert.Null(storedRecord.EndTime);
+        Assert.Equal(0, storedRecord.ElapsedMs);
         var stored = db.Queryable<FlowNodeMessage>().InSingle(message.Id);
         Assert.Equal(message.MsgId, stored.MsgId);
         Assert.Equal(serial, stored.SerialNumber);
@@ -70,17 +83,26 @@ public class FlowDiagnosticsSchemaTests
         Assert.Equal(new FlowNodeMessagePayloads("", null), FlowNodeMessagePayloadStorage.LoadPayloads(db, message.Id));
 
         record.EndTime = finishedAt;
-        record.ElapsedMs = 2000;
+        record.ElapsedMs = 3_000_000_000;
         message.RecvPayload = "\ud800"; // Strict UTF-8 rejects an unpaired surrogate after the metadata write.
         await FlowNodeRecordDataBaseHelper.UpdateNodeExecutionAsync(record, message, preserveTiming);
-        Assert.Equal(preserveTiming ? finishedAt : (DateTime?)null, db.Queryable<FlowNodeRecord>().InSingle(recordId).EndTime);
+        storedRecord = db.Queryable<FlowNodeRecord>().InSingle(recordId);
+        Assert.Equal(preserveTiming ? finishedAt : (DateTime?)null, storedRecord.EndTime);
+        Assert.Equal(preserveTiming ? record.ElapsedMs : 0, storedRecord.ElapsedMs);
         stored = db.Queryable<FlowNodeMessage>().InSingle(message.Id);
         Assert.Null(stored.RecvTime);
         Assert.Equal(FlowMessageState.Sent, stored.State);
 
         message.RecvPayload = "接收 🧭";
         message.StatusCode = -1;
+        record.NodeName = null!;
+        record.NodeType = "CameraNode";
         await FlowNodeRecordDataBaseHelper.UpdateNodeExecutionAsync(record, message, preserveTiming);
+        storedRecord = db.Queryable<FlowNodeRecord>().InSingle(recordId);
+        Assert.Null(storedRecord.NodeName);
+        Assert.Equal(record.NodeType, storedRecord.NodeType);
+        Assert.Equal(finishedAt, storedRecord.EndTime);
+        Assert.Equal(record.ElapsedMs, storedRecord.ElapsedMs);
         stored = db.Queryable<FlowNodeMessage>().InSingle(message.Id);
         Assert.Equal(finishedAt, stored.RecvTime);
         Assert.Equal(-1, stored.StatusCode);
