@@ -3377,6 +3377,35 @@ bool RunPoiBatchBaselineComparison(const std::filesystem::path& baselineDll)
         const double baselineLoadMs = millisecondsSince(moduleLoadStart);
         const PoiBatchExports current{ M_CalculatePoiBatchV1, M_CalculatePoiBatchV2 };
 
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+        // Downward rounding puts this chromaticity on the repeated spectral endpoint.
+        // The degenerate intersections raise the masked invalid-operation flag.
+        const std::array<float, 3> spectralEndpoint{
+            -2.1653988824255066e-07F, 0.38976341485977173F, 0.6102368235588074F
+        };
+        const MPoiRequestV1 singlePoint{ 0, 0, 0, 1, 1 };
+        MPoiOptionsV2 endpointOptions{};
+        endpointOptions.structSize = sizeof(endpointOptions);
+        endpointOptions.flags = M_POI_OPTION_PRESERVE_NON_POSITIVE_VALUES;
+        const auto calculateEndpoint = [&](CalculatePoiBatchV2 calculate, MPoiResultV1& result) {
+            const unsigned original = _mm_getcsr();
+            _mm_setcsr(_MM_MASK_MASK | _MM_ROUND_DOWN);
+            const int status = calculate(1, 1, 32, 3, spectralEndpoint.data(), spectralEndpoint.size(),
+                &singlePoint, 1, &endpointOptions, &result);
+            const unsigned state = _mm_getcsr();
+            _mm_setcsr(original);
+            return std::pair{ status, state };
+        };
+        MPoiResultV1 expectedEndpoint{}, actualEndpoint{};
+        const auto expectedStatus = calculateEndpoint(baseline.v2, expectedEndpoint);
+        const auto actualStatus = calculateEndpoint(current.v2, actualEndpoint);
+        if (expectedStatus.first != M_POI_OK || (expectedStatus.second & _MM_EXCEPT_INVALID) == 0
+            || expectedStatus != actualStatus || expectedEndpoint.wave != -99.0F
+            || std::memcmp(&expectedEndpoint, &actualEndpoint, sizeof(actualEndpoint)) != 0) {
+            throw std::runtime_error("POI V2 repeated spectral endpoint differs from baseline");
+        }
+#endif
+
         auto compareV1 = [&](std::string_view label, const std::vector<float>& data, int channels,
                              const std::vector<MPoiRequestV1>& requests) {
             std::vector<MPoiResultV1> expected(requests.size());

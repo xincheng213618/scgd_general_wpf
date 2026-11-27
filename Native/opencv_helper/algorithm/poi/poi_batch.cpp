@@ -186,16 +186,20 @@ double calculateMainWave(double x, double y) noexcept
     const double A = (y - kReferenceY) / (x - kReferenceX);
     const double B = -1;
     const double C = y - x * (y - kReferenceY) / (x - kReferenceX);
+    const double divisor = std::sqrt(A * A + B * B);
+    const auto signedDistance = [&](std::size_t index) {
+        return (A * kWaveX[index] + B * kWaveY[index] + C) / divisor;
+    };
     std::array<double, 80> intersections{};
     std::size_t count = 0;
+    double d1 = signedDistance(0);
     for (std::size_t index = 0; index + 1 < kWaveX.size(); ++index) {
-        const double divisor = std::sqrt(A * A + B * B);
-        const double d1 = (A * kWaveX[index] + B * kWaveY[index] + C) / divisor;
-        const double d2 = (A * kWaveX[index + 1] + B * kWaveY[index + 1] + C) / divisor;
+        const double d2 = signedDistance(index + 1);
         if (d1 * d2 <= 0 && count < intersections.size()) {
             intersections[count++] = 380 + static_cast<double>(index * kWaveStep)
                 + kWaveStep * std::fabs(d1) / (std::fabs(d1) + std::fabs(d2));
         }
+        d1 = d2;
     }
 
     double mainWave = -99;
