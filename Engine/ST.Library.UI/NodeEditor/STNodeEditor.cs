@@ -3023,23 +3023,28 @@ public partial class STNodeEditor : System.Windows.Controls.Control, IDisposable
 
 	public static bool CanFindNodePath(STNode nodeStart, STNode nodeFind)
 	{
-		var visited = new HashSet<STNode> { nodeStart };
-		var pending = new Stack<STNode>();
-		pending.Push(nodeStart);
-		while (pending.Count > 0)
+		HashSet<STNode> visited = null;
+		Stack<STNode> pending = null;
+		STNode current = nodeStart;
+		do
 		{
-			foreach (STNodeOption outputOption in pending.Pop().OutputOptions)
+			STNodeOptionCollection outputs = current.OutputOptions;
+			for (int i = 0; i < outputs.Count; i++)
 			{
-				foreach (STNodeOption inputOption in outputOption.ConnectedOption)
+				foreach (STNodeOption inputOption in outputs[i].ConnectedOption)
 				{
 					STNode next = inputOption.Owner;
 					if (next == nodeFind)
 						return true;
-					if (next != null && visited.Add(next))
-						pending.Push(next);
+					if (next == null)
+						continue;
+
+					visited ??= new HashSet<STNode> { nodeStart };
+					if (visited.Add(next))
+						(pending ??= new Stack<STNode>()).Push(next);
 				}
 			}
-		}
+		} while (pending != null && pending.TryPop(out current));
 		return false;
 	}
 
