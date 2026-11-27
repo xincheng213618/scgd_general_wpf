@@ -1264,7 +1264,7 @@ public partial class STNodeEditor : System.Windows.Controls.Control, IDisposable
 			}
 		}
 		NodeFindInfo nodeFindInfo = FindNodeFromPoint(m_pt_down_in_canvas);
-		if (nodeFindInfo.Node == null && nodeEvent.Button == STMouseButtons.Left && TryBeginNodeGroupInteraction(nodeEvent))
+		if (nodeEvent.Button == STMouseButtons.Left && TryBeginNodeGroupInteraction(nodeEvent, nodeFindInfo))
 		{
 			e.Handled = true;
 			return;
@@ -1448,7 +1448,7 @@ public partial class STNodeEditor : System.Windows.Controls.Control, IDisposable
 			}
 		}
 		NodeFindInfo nodeFindInfo = FindNodeFromPoint(m_pt_in_canvas);
-		Cursor = EnableEdit && FindNodeGroupHeader(m_pt_in_canvas) != null
+		Cursor = EnableEdit && CanHitNodeGroupHeader(nodeFindInfo) && IsNodeGroupHeader(m_pt_in_canvas)
 			? Cursors.SizeAll : null;
 		bool flag = false;
 		if (_HoverNode != nodeFindInfo.Node)
@@ -2720,29 +2720,18 @@ public partial class STNodeEditor : System.Windows.Controls.Control, IDisposable
 		m_find.Mark = null;
 		for (int num = _Nodes.Count - 1; num >= 0; num--)
 		{
-			if (!string.IsNullOrEmpty(_Nodes[num].Mark) && PointInRectangle(_Nodes[num].MarkRectangle, pt.X, pt.Y))
+			STNode node = _Nodes[num];
+			if (!string.IsNullOrEmpty(node.Mark) && PointInRectangle(node.MarkRectangle, pt.X, pt.Y))
 			{
-				m_find.Mark = _Nodes[num].Mark;
-				m_find.MarkLines = _Nodes[num].MarkLines;
+				m_find.Mark = node.Mark;
+				m_find.MarkLines = node.MarkLines;
 				return m_find;
 			}
-			foreach (STNodeOption inputOption in _Nodes[num].InputOptions)
+			// A later port wins, with outputs above inputs when their hit areas overlap.
+			m_find.NodeOption = FindHitOption(node.OutputOptions, pt, dotPadding) ?? FindHitOption(node.InputOptions, pt, dotPadding);
+			if (PointInRectangle(node.Rectangle, pt.X, pt.Y))
 			{
-				if (inputOption != STNodeOption.Empty && PointInRectangle(Rectangle.Inflate(inputOption.DotRectangle, dotPadding, dotPadding), pt.X, pt.Y))
-				{
-					m_find.NodeOption = inputOption;
-				}
-			}
-			foreach (STNodeOption outputOption in _Nodes[num].OutputOptions)
-			{
-				if (outputOption != STNodeOption.Empty && PointInRectangle(Rectangle.Inflate(outputOption.DotRectangle, dotPadding, dotPadding), pt.X, pt.Y))
-				{
-					m_find.NodeOption = outputOption;
-				}
-			}
-			if (PointInRectangle(_Nodes[num].Rectangle, pt.X, pt.Y))
-			{
-				m_find.Node = _Nodes[num];
+				m_find.Node = node;
 			}
 			if (m_find.NodeOption != null || m_find.Node != null)
 			{
@@ -2750,6 +2739,19 @@ public partial class STNodeEditor : System.Windows.Controls.Control, IDisposable
 			}
 		}
 		return m_find;
+	}
+
+	private STNodeOption FindHitOption(STNodeOptionCollection options, PointF pt, int dotPadding)
+	{
+		for (int index = options.Count - 1; index >= 0; index--)
+		{
+			STNodeOption option = options[index];
+			if (option != STNodeOption.Empty && PointInRectangle(Rectangle.Inflate(option.DotRectangle, dotPadding, dotPadding), pt.X, pt.Y))
+			{
+				return option;
+			}
+		}
+		return null;
 	}
 
 	public STNode[] GetSelectedNode()
