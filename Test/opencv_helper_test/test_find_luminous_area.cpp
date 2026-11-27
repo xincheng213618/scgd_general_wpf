@@ -3070,6 +3070,47 @@ bool smokeDrawPoiImageInvalidArgsClearOutput()
     return nullPointsCleared && oddCountCleared && badRadiusCleared;
 }
 
+bool smokeDrawPoiImageWritesOwnedPackedOutput()
+{
+    cv::RNG random(680280);
+    for (int type : {CV_8UC1, CV_8UC3, CV_16UC1, CV_16UC3}) {
+        cv::Mat storage(53, 87, type);
+        random.fill(storage, cv::RNG::UNIFORM, cv::Scalar::all(0),
+            cv::Scalar::all(storage.depth() == CV_8U ? 256 : 65536));
+        cv::Mat source = storage(cv::Rect(9, 3, 67, 43));
+        const cv::Mat original = storage.clone();
+        const HImage input = createHImageFromMat(source);
+        int points[] = {0, 0, 13, 11, 65, 42, -2, 8};
+        const int coordinateCount = static_cast<int>(std::size(points));
+        for (int thickness : {-1, 1, 3}) {
+            cv::Mat expected;
+            if (source.channels() == 1) {
+                cv::cvtColor(source, expected, cv::COLOR_GRAY2BGR);
+            }
+            else {
+                expected = source.clone();
+            }
+            const int red = source.depth() == CV_8U ? 255 : 65535;
+            for (int i = 0; i < coordinateCount; i += 2) {
+                cv::circle(expected, cv::Point(points[i], points[i + 1]), 5, cv::Scalar(0, 0, red), thickness);
+            }
+
+            HImage output{};
+            const int status = M_DrawPoiImage(input, &output, 5, points, coordinateCount, thickness);
+            const bool matches = status == 0 && output.pData != nullptr && output.pData != input.pData
+                && !output.isDispose && output.rows == input.rows && output.cols == input.cols
+                && output.channels == 3 && output.depth == input.depth
+                && output.stride == static_cast<int>(expected.step)
+                && cv::norm(HImageToMatView(output), expected, cv::NORM_INF) == 0.0;
+            M_FreeHImageData(output.pData);
+            if (!matches || cv::norm(storage, original, cv::NORM_INF) != 0.0) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 bool smokeChannelExportsInvalidArgsClearOutput()
 {
     cv::Mat gray(8, 8, CV_8UC1, cv::Scalar(80));
@@ -3718,6 +3759,8 @@ int main(int argc, char* argv[])
         const bool passed = smokeHImageHelpersValidateLayoutAndOwnership()
             && smokeConvertImageHandlesStrideAndOwnedBuffer()
             && smokeConvertImageClearsOutputsOnFailure()
+            && smokeDrawPoiImageInvalidArgsClearOutput()
+            && smokeDrawPoiImageWritesOwnedPackedOutput()
             && smokeCalArtculationLaplacianMatchesFullFrameReduction()
             && smokeRemoveMoireMatchesSeparateWorkBuffers();
         std::cout << "Image helper focused tests: " << (passed ? "PASS" : "FAIL") << std::endl;
@@ -3923,6 +3966,11 @@ int main(int argc, char* argv[])
 
     if (!smokeDrawPoiImageInvalidArgsClearOutput()) {
         std::cerr << "M_DrawPoiImage invalid-args clear test failed" << std::endl;
+        return 1;
+    }
+
+    if (!smokeDrawPoiImageWritesOwnedPackedOutput()) {
+        std::cerr << "M_DrawPoiImage owned packed output test failed" << std::endl;
         return 1;
     }
 

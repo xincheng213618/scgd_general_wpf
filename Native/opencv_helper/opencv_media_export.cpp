@@ -1080,26 +1080,41 @@ COLORVISIONCORE_API int M_DrawPoiImage(HImage img, HImage* outImage,int radius, 
 		if (pointCount > 0 && point == nullptr) {
 			return ExportInvalidArgument;
 		}
-		if (mat.channels() != 3) {
-			if (mat.channels() == 1) {
-				// 将单通道图像转换为三通道
-				cv::cvtColor(mat, mat, cv::COLOR_GRAY2BGR);
-			}
-			else {
-				return ExportInvalidArgument;
-			}
+		if (mat.channels() != 1 && mat.channels() != 3) {
+			return ExportInvalidArgument;
+		}
+		if (mat.channels() == 1 && mat.depth() == CV_64F) {
+			// Preserve OpenCV's unsupported-depth error before attempting output allocation.
+			cv::cvtColor(mat, mat, cv::COLOR_GRAY2BGR);
 		}
 
-		cv::Mat out = mat.clone();
+		constexpr int outputChannels = 3;
+		size_t stride = 0;
+		size_t totalBytes = 0;
+		int outputType = 0;
+		if (!HImageTryGetRowBytes(mat.cols, outputChannels, img.depth, &stride, &outputType)
+			|| stride > static_cast<size_t>((std::numeric_limits<int>::max)())
+			|| !HImageTryMultiplySize(mat.rows, stride, &totalBytes)) {
+			return ExportAllocationFailed;
+		}
+		CoTaskMemBuffer buffer(static_cast<uchar*>(CoTaskMemAlloc(totalBytes)));
+		if (!buffer) {
+			return ExportAllocationFailed;
+		}
+
+		cv::Mat out(mat.rows, mat.cols, outputType, buffer.get(), stride);
+		if (mat.channels() == 1) {
+			cv::cvtColor(mat, out, cv::COLOR_GRAY2BGR);
+		}
+		else {
+			mat.copyTo(out);
+		}
 		const int drawRet = drawPoiImage(out, out, radius, point, pointCount, thickness);
 		if (drawRet != 0) {
 			return ExportAlgorithmFailed;
 		}
 
-		const int convertCode = MatToHImage(out, outImage);
-		if (convertCode != 0) {
-			return ExportAllocationFailed;
-		}
+		*outImage = HImage{ mat.rows, mat.cols, outputChannels, img.depth, static_cast<int>(stride), false, buffer.release() };
 		return 0;
 		});
 }
