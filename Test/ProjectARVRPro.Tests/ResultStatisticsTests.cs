@@ -240,8 +240,8 @@ public sealed class ResultStatisticsTests
         DateTime start = new(2026, 9, 19, 10, 0, 0);
         ResultStatisticsRecordRow[] records =
         [
-            new() { Id = 1, SN = "NZQD03BP1LJ05EX_L_100000", StartTime = start, EndTime = start.AddSeconds(20) },
-            new() { Id = 2, PreviousObjectiveId = 1, SN = "NZQD03BP1LJ05EX_R_100025", StartTime = start.AddSeconds(25), EndTime = start.AddSeconds(45) },
+            new() { Id = 1, SN = "\u2003NZQD03BP1LJ05EX\t_l_100000\u00a0", StartTime = start, EndTime = start.AddSeconds(20) },
+            new() { Id = 2, PreviousObjectiveId = 1, SN = "nzqd03bp1lj05ex_R_100025", StartTime = start.AddSeconds(25), EndTime = start.AddSeconds(45) },
             new() { Id = 3, PreviousObjectiveId = 2, SN = "OTHER_L_100100", StartTime = start.AddMinutes(1), EndTime = start.AddMinutes(1).AddSeconds(20) },
             new() { Id = 4, PreviousObjectiveId = 3, SN = "interleaved", StartTime = start.AddMinutes(2), EndTime = start.AddMinutes(2).AddSeconds(1) },
             new() { Id = 5, PreviousObjectiveId = 4, SN = "OTHER_R_100125", StartTime = start.AddMinutes(2).AddSeconds(5), EndTime = start.AddMinutes(2).AddSeconds(25) },
@@ -249,11 +249,15 @@ public sealed class ResultStatisticsTests
             new() { Id = 7, PreviousObjectiveId = 6, SN = "REVERSED_L_100225", StartTime = start.AddMinutes(3).AddSeconds(25), EndTime = start.AddMinutes(3).AddSeconds(45) },
         ];
 
-        ResultStatisticsCombinedRecordRow pair = Assert.Single(ResultStatisticsLrPairMatcher.MatchAdjacent(records));
+        ResultStatisticsCombinedRecordRow pair = Assert.Single(ResultStatisticsLrPairMatcher.MatchAdjacent(records.Reverse()));
+        ResultStatisticsCombinedRecordRow ordered = Assert.Single(ResultStatisticsLrPairMatcher.MatchInIdOrder(records));
 
         Assert.Equal("NZQD03BP1LJ05EX", pair.SN);
         Assert.Equal(45_000, pair.CycleTimeMilliseconds);
         Assert.Equal(5_000, pair.TransitionMilliseconds);
+        Assert.Equal(pair.SN, ordered.SN);
+        Assert.Same(pair.Left, ordered.Left);
+        Assert.Same(pair.Right, ordered.Right);
         Assert.True(ResultStatisticsLrPairMatcher.TryParse("BODY_L_235959", out string baseSn, out ResultStatisticsSide side));
         Assert.Equal("BODY", baseSn);
         Assert.Equal(ResultStatisticsSide.Left, side);

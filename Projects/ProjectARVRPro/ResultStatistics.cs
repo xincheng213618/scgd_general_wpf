@@ -357,25 +357,29 @@ namespace ProjectARVRPro
         public static IReadOnlyList<ResultStatisticsCombinedRecordRow> MatchAdjacent(IEnumerable<ResultStatisticsRecordRow> source)
         {
             ArgumentNullException.ThrowIfNull(source);
-            List<ResultStatisticsRecordRow> rows = source.OrderBy(item => item.Id).ToList();
+            return MatchInIdOrder(source.OrderBy(item => item.Id).ToList());
+        }
+
+        internal static List<ResultStatisticsCombinedRecordRow> MatchInIdOrder(IReadOnlyList<ResultStatisticsRecordRow> rows)
+        {
             var result = new List<ResultStatisticsCombinedRecordRow>();
             for (int index = 1; index < rows.Count; index++)
             {
                 ResultStatisticsRecordRow left = rows[index - 1];
                 ResultStatisticsRecordRow right = rows[index];
                 if (right.PreviousObjectiveId != left.Id
-                    || !TryParse(left.SN, out string leftBaseSn, out ResultStatisticsSide leftSide)
-                    || !TryParse(right.SN, out string rightBaseSn, out ResultStatisticsSide rightSide)
+                    || !TryParse(left.SN.AsSpan(), out ReadOnlySpan<char> leftBaseSn, out ResultStatisticsSide leftSide)
+                    || !TryParse(right.SN.AsSpan(), out ReadOnlySpan<char> rightBaseSn, out ResultStatisticsSide rightSide)
                     || leftSide != ResultStatisticsSide.Left
                     || rightSide != ResultStatisticsSide.Right
-                    || !string.Equals(leftBaseSn, rightBaseSn, StringComparison.OrdinalIgnoreCase))
+                    || !leftBaseSn.Equals(rightBaseSn, StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
                 }
 
                 result.Add(new ResultStatisticsCombinedRecordRow
                 {
-                    SN = leftBaseSn,
+                    SN = leftBaseSn.ToString(),
                     Left = left,
                     Right = right,
                 });
@@ -386,15 +390,22 @@ namespace ProjectARVRPro
 
         public static bool TryParse(string? sn, out string baseSn, out ResultStatisticsSide side)
         {
-            baseSn = string.Empty;
+            bool parsed = TryParse(sn.AsSpan(), out ReadOnlySpan<char> value, out side);
+            baseSn = parsed ? value.ToString() : string.Empty;
+            return parsed;
+        }
+
+        private static bool TryParse(ReadOnlySpan<char> sn, out ReadOnlySpan<char> baseSn, out ResultStatisticsSide side)
+        {
+            baseSn = default;
             side = default;
-            string value = sn?.Trim() ?? string.Empty;
+            ReadOnlySpan<char> value = sn.Trim();
             int timeSeparator = value.LastIndexOf('_');
             if (timeSeparator <= 0 || value.Length - timeSeparator - 1 != 6)
                 return false;
-            if (!value.AsSpan(timeSeparator + 1).ContainsAnyExceptInRange('0', '9'))
+            if (!value[(timeSeparator + 1)..].ContainsAnyExceptInRange('0', '9'))
             {
-                int sideSeparator = value.LastIndexOf('_', timeSeparator - 1);
+                int sideSeparator = value[..timeSeparator].LastIndexOf('_');
                 if (sideSeparator <= 0 || timeSeparator - sideSeparator != 2)
                     return false;
 
@@ -1063,6 +1074,7 @@ namespace ProjectARVRPro
                                      WHERE P."Id" < O."Id" ORDER BY P."Id" DESC LIMIT 1), 0) AS "PreviousObjectiveId"
                     FROM "ObjectiveTestResultRecord" AS O
                     WHERE O."Id" IN (SELECT "Id" FROM CandidateRecords)
+                    ORDER BY O."Id"
                     """;
                 var candidates = db.Ado.SqlQuery<ResultStatisticsRecordRow>(ReadSql(selectionSql),
                     new SugarParameter("@From", query.From), new SugarParameter("@ToExclusive", query.ToExclusive));
@@ -1286,22 +1298,14 @@ namespace ProjectARVRPro
         private static List<ResultStatisticsCombinedRecordRow> MatchCombinedRecords(
             List<ResultStatisticsRecordRow> candidates, ResultStatisticsQuery query)
         {
-            IEnumerable<ResultStatisticsCombinedRecordRow> pairs = ResultStatisticsLrPairMatcher.MatchAdjacent(candidates)
-                .Where(item => item.EndTime >= query.From && item.EndTime < query.ToExclusive);
+            List<ResultStatisticsCombinedRecordRow> pairs = ResultStatisticsLrPairMatcher.MatchInIdOrder(candidates);
             string? sn = string.IsNullOrWhiteSpace(query.SN) ? null : query.SN.Trim();
-            if (sn != null)
-            {
-                pairs = pairs.Where(item => item.SN.Contains(sn, StringComparison.OrdinalIgnoreCase)
-                    || item.Left.SN.Contains(sn, StringComparison.OrdinalIgnoreCase)
-                    || item.Right.SN.Contains(sn, StringComparison.OrdinalIgnoreCase));
-            }
-            if (query.Result.HasValue)
-            {
-                bool expected = query.Result.Value;
-                pairs = pairs.Where(item => item.Result == expected);
-            }
-
-            return pairs.ToList();
+            pairs.RemoveAll(item => item.EndTime < query.From || item.EndTime >= query.ToExclusive
+                || (query.Result.HasValue && item.Result != query.Result.Value)
+                || (sn != null && !item.SN.Contains(sn, StringComparison.OrdinalIgnoreCase)
+                    && !item.Left.SN.Contains(sn, StringComparison.OrdinalIgnoreCase)
+                    && !item.Right.SN.Contains(sn, StringComparison.OrdinalIgnoreCase)));
+            return pairs;
         }
 
         private (string Source, string Cte) GetStatisticsFlowSource(SqlSugarClient db, string serialNumbersSql)
