@@ -12,6 +12,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 {
     internal sealed class FlowExecutionJournal : IFlowExecutionJournal
     {
+        private const string SnapshotMismatch = "相同内容哈希对应了不同的模板快照。";
         private static readonly ILog log = LogManager.GetLogger(typeof(FlowExecutionJournal));
         private static readonly object WriteLock =
             FlowDiagnosticsMaintenanceGate.SyncRoot;
@@ -102,7 +103,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                     return existingRun;
                 }
 
-                FlowTemplateSnapshot persistedSnapshot = GetOrCreateSnapshot(snapshot);
+                var persistedSnapshot = GetOrCreateSnapshot(snapshot);
                 run.SnapshotId = persistedSnapshot.Id;
                 run.ContentHash = persistedSnapshot.ContentHash;
                 if (run.TemplateRevision == null)
@@ -639,7 +640,40 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             return incident;
         }
 
-        private FlowTemplateSnapshot GetOrCreateSnapshot(FlowTemplateSnapshot snapshot)
+        private (long Id, string ContentHash, int? TemplateRevision) GetOrCreateSnapshot(FlowTemplateSnapshot snapshot)
+        {
+            var existing = db.CurrentConnectionConfig.DbType == DbType.Sqlite && snapshot.FlowKey != null
+                ? FindSqliteSnapshot(snapshot)
+                : FindSnapshot(snapshot);
+            if (existing.HasValue)
+                return existing.Value;
+
+            snapshot.Id = db.Insertable(snapshot).ExecuteReturnBigIdentity();
+            return (snapshot.Id, snapshot.ContentHash, snapshot.TemplateRevision);
+        }
+
+        private (long Id, string ContentHash, int? TemplateRevision)? FindSqliteSnapshot(FlowTemplateSnapshot snapshot)
+        {
+            // The flow-key/hash index identifies one row. Return only metadata after checking its stored bytes.
+            using var reader = db.Ado.GetDataReader("""
+                SELECT id, content_hash, template_revision,
+                    CASE WHEN content_length = @length AND content = @content THEN 1 ELSE 0 END
+                FROM FlowTemplateSnapshot
+                WHERE flow_key = @key AND content_hash = @hash
+                LIMIT 1
+                """,
+                new SugarParameter("@length", snapshot.ContentLength),
+                new SugarParameter("@content", snapshot.Content),
+                new SugarParameter("@key", snapshot.FlowKey),
+                new SugarParameter("@hash", snapshot.ContentHash));
+            if (!reader.Read())
+                return null;
+            if (!reader.GetBoolean(3))
+                throw new InvalidOperationException(SnapshotMismatch);
+            return (reader.GetInt64(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetInt32(2));
+        }
+
+        private (long Id, string ContentHash, int? TemplateRevision)? FindSnapshot(FlowTemplateSnapshot snapshot)
         {
             FlowTemplateSnapshot? existing;
             if (!string.IsNullOrWhiteSpace(snapshot.FlowKey))
@@ -659,18 +693,11 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                         && item.ContentHash == snapshot.ContentHash)
                     .First();
             }
-            if (existing != null)
-            {
-                if (existing.ContentLength != snapshot.ContentLength
-                    || !existing.Content.SequenceEqual(snapshot.Content))
-                {
-                    throw new InvalidOperationException("相同内容哈希对应了不同的模板快照。");
-                }
-                return existing;
-            }
-
-            snapshot.Id = db.Insertable(snapshot).ExecuteReturnBigIdentity();
-            return snapshot;
+            if (existing == null)
+                return null;
+            if (existing.ContentLength != snapshot.ContentLength || !existing.Content.SequenceEqual(snapshot.Content))
+                throw new InvalidOperationException(SnapshotMismatch);
+            return (existing.Id, existing.ContentHash, existing.TemplateRevision);
         }
 
         private void EnsureRunExists(int runRecordId)

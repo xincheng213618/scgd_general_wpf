@@ -40,6 +40,33 @@ public sealed class FlowExecutionJournalTests
     }
 
     [Fact]
+    public void BeginRunReusesKeyedSnapshotAcrossTemplateIdsAndChecksStoredBytes()
+    {
+        WithJournal((db, journal) =>
+        {
+            byte[] content = [83, 84, 78, 68, 0, 128, 255];
+            FlowRunRecord first = BeginRun(journal,
+                FlowTemplateSnapshotFactory.Create(42, content, templateRevision: 7, flowKey: "stable-flow"), "snapshot-first");
+            FlowRunRecord second = BeginRun(journal,
+                FlowTemplateSnapshotFactory.Create(43, content, flowKey: "stable-flow"), "snapshot-second");
+
+            Assert.Equal(43, second.TemplateId);
+            Assert.Equal(7, second.TemplateRevision);
+            Assert.Equal(first.SnapshotId, second.SnapshotId);
+            Assert.Equal(first.ContentHash, second.ContentHash);
+            Assert.Equal(content, Assert.Single(db.Queryable<FlowTemplateSnapshot>().ToList()).Content);
+
+            db.Ado.ExecuteCommand("UPDATE FlowTemplateSnapshot SET content = @content WHERE id = @id",
+                new SugarParameter("@content", new byte[] { 83, 84, 78, 68, 0, 128, 254 }),
+                new SugarParameter("@id", first.SnapshotId));
+
+            Assert.Throws<InvalidOperationException>(() => BeginRun(journal,
+                FlowTemplateSnapshotFactory.Create(44, content, flowKey: "stable-flow"), "snapshot-corrupt"));
+            Assert.Equal(2, db.Queryable<FlowRunRecord>().Count());
+        });
+    }
+
+    [Fact]
     public void AppendEventAllocatesMonotonicSequencePerRunAndDeduplicatesByKey()
     {
         WithJournal((db, journal) =>
