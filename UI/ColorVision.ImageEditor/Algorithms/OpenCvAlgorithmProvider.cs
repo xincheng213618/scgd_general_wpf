@@ -126,13 +126,13 @@ namespace ColorVision.ImageEditor.Algorithms
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     if (data != null) throw new InvalidOperationException("Basic adjustment requested its output more than once.");
-                    data = new byte[length];
+                    data = GC.AllocateUninitializedArray<byte>(length);
                     pin = data.AsMemory().Pin();
                     destination = Mat.FromPixelData(input.Height, input.Width, AlgorithmImageInterop.ToMatType(input.Format),
                         (IntPtr)pin.Pointer, stride);
                     return destination;
                 }, parameters.Exposure, parameters.Brightness,
-                    parameters.Contrast, parameters.Gamma, cancellationToken);
+                    parameters.Contrast, parameters.Gamma, cancellationToken, useDestinationAsWorkingBuffer: true);
                 if (destination == null || data == null)
                     throw new InvalidOperationException("Basic adjustment did not create its output.");
                 if (destination.Data != (IntPtr)pin.Pointer || destination.Step() != stride)

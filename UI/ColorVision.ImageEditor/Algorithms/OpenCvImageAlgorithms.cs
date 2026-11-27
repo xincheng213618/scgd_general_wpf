@@ -30,9 +30,12 @@ namespace ColorVision.ImageEditor.Algorithms
             CancellationToken cancellationToken = default)
             => AdjustBasicTo(source, () => destination, exposure, brightness, contrast, gamma, cancellationToken);
 
-        /// <summary>Requests one caller-owned destination at final writeback, avoiding storage for superseded work.</summary>
+        /// <summary>Requests one caller-owned destination, normally at final writeback.</summary>
+        /// <param name="useDestinationAsWorkingBuffer">
+        /// Allows early writes when the destination is independent of the source and unpublished until success.
+        /// </param>
         public static void AdjustBasicTo(Mat source, Func<Mat> createDestination, double exposure, double brightness, double contrast, double gamma,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default, bool useDestinationAsWorkingBuffer = false)
         {
             ArgumentNullException.ThrowIfNull(createDestination);
             MatType depth = source.Depth();
@@ -65,13 +68,22 @@ namespace ColorVision.ImageEditor.Algorithms
                 }
             }
 
+            bool floating = depth == MatType.CV_32F || depth == MatType.CV_64F;
             if (source.Channels() != 4)
             {
+                if (floating && useDestinationAsWorkingBuffer)
+                {
+                    // Float input is already at the working depth and nominal scale.
+                    Mat destination = RequestDestination(createDestination, cancellationToken);
+                    source.CopyTo(destination);
+                    AdjustNormalizedTone(destination, source.Type(), alpha, beta, gammaValue, cancellationToken);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    return;
+                }
                 ApplyToneAdjustment(source, createDestination, alpha, beta, gammaValue, maximum, cancellationToken);
                 return;
             }
 
-            bool floating = depth == MatType.CV_32F || depth == MatType.CV_64F;
             Mat[] channels = Cv2.Split(source);
             try
             {
