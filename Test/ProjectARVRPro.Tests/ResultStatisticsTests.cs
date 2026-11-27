@@ -152,6 +152,28 @@ public sealed class ResultStatisticsTests
     }
 
     [Fact]
+    public void HourlyTrendWeightsEachPointWithinTheExactRange()
+    {
+        DateTime hour = new(2026, 8, 1, 10, 0, 0);
+        DateTime from = hour.AddMinutes(15);
+        DateTime toExclusive = hour.AddMinutes(45);
+        ResultStatisticsTrendPoint[] details =
+        [
+            new() { Time = toExclusive.AddTicks(-1), TotalCount = 3, AverageCtMilliseconds = 300 },
+            new() { Time = from.AddTicks(-1), TotalCount = 9, AverageCtMilliseconds = 999 },
+            new() { Time = from, TotalCount = 1, AverageCtMilliseconds = 100 },
+            new() { Time = toExclusive, TotalCount = 9, AverageCtMilliseconds = 999 },
+            new() { Time = from.AddMinutes(1), TotalCount = 0, AverageCtMilliseconds = double.NaN },
+        ];
+
+        ResultStatisticsTrendPoint bucket = Assert.Single(ResultStatisticsTrendBuilder.BuildHourly(details, from, toExclusive));
+
+        Assert.Equal(hour, bucket.Time);
+        Assert.Equal(4, bucket.TotalCount);
+        Assert.Equal(250, bucket.AverageCtMilliseconds);
+    }
+
+    [Fact]
     public void TimelineBuilderUsesMeasuredPhaseBoundariesAndLeavesOnlyRealGapsUnknown()
     {
         DateTime start = new(2026, 9, 4, 21, 25, 9);

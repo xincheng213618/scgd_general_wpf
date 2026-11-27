@@ -2,6 +2,7 @@ using Microsoft.Data.Sqlite;
 using SqlSugar;
 using ColorVision.Database;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 
 namespace ProjectARVRPro
@@ -207,25 +208,29 @@ namespace ProjectARVRPro
         {
             ArgumentNullException.ThrowIfNull(details);
             ResultStatisticsCalculator.ValidateRange(from, toExclusive);
-            Dictionary<DateTime, ResultStatisticsTrendPoint> hourly = details
-                .Where(item => item.TotalCount > 0 && item.Time >= from && item.Time < toExclusive)
-                .GroupBy(item => new DateTime(item.Time.Year, item.Time.Month, item.Time.Day, item.Time.Hour, 0, 0))
-                .ToDictionary(group => group.Key, group =>
-                {
-                    int count = group.Sum(item => item.TotalCount);
-                    return new ResultStatisticsTrendPoint
-                    {
-                        Time = group.Key,
-                        TotalCount = count,
-                        AverageCtMilliseconds = group.Sum(item => item.AverageCtMilliseconds * item.TotalCount) / count,
-                    };
-                });
-            List<ResultStatisticsTrendPoint> points = [];
-            for (DateTime hour = new(from.Year, from.Month, from.Day, from.Hour, 0, 0); hour < toExclusive; hour = hour.AddHours(1))
+            var hourly = new Dictionary<long, (int Count, double WeightedCtMilliseconds)>();
+            foreach (ResultStatisticsTrendPoint item in details)
             {
-                points.Add(hourly.TryGetValue(hour, out ResultStatisticsTrendPoint? point)
-                    ? point
-                    : new ResultStatisticsTrendPoint { Time = hour });
+                if (item.TotalCount <= 0 || item.Time < from || item.Time >= toExclusive)
+                    continue;
+
+                long hourIndex = item.Time.Ticks / TimeSpan.TicksPerHour;
+                ref var bucket = ref CollectionsMarshal.GetValueRefOrAddDefault(hourly, hourIndex, out _);
+                bucket.Count = checked(bucket.Count + item.TotalCount);
+                bucket.WeightedCtMilliseconds += item.AverageCtMilliseconds * item.TotalCount;
+            }
+
+            List<ResultStatisticsTrendPoint> points = [];
+            DateTime firstHour = new(from.Ticks - from.Ticks % TimeSpan.TicksPerHour);
+            for (DateTime hour = firstHour; hour < toExclusive; hour = hour.AddHours(1))
+            {
+                hourly.TryGetValue(hour.Ticks / TimeSpan.TicksPerHour, out var bucket);
+                points.Add(new ResultStatisticsTrendPoint
+                {
+                    Time = hour,
+                    TotalCount = bucket.Count,
+                    AverageCtMilliseconds = bucket.Count == 0 ? 0 : bucket.WeightedCtMilliseconds / bucket.Count,
+                });
             }
             return points;
         }
