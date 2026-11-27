@@ -322,7 +322,15 @@ namespace ColorVision.ImageEditor.Algorithms
 
         internal static void ApplyHistogramEqualization(Mat source, Mat destination)
         {
-            using Mat? converted8 = source.Depth() == MatType.CV_8U ? null : ConvertTo8BitRange(source);
+            MatType depth = source.Depth();
+            if (depth == MatType.CV_16U && source.Channels() == 1)
+            {
+                Cv2.Normalize(source, destination, 0, byte.MaxValue, NormTypes.MinMax, MatType.CV_8U);
+                Cv2.EqualizeHist(destination, destination);
+                return;
+            }
+
+            using Mat? converted8 = depth == MatType.CV_8U ? null : ConvertTo8BitRange(source);
             Mat source8 = converted8 ?? source;
             if (source8.Channels() == 1)
             {
@@ -422,11 +430,24 @@ namespace ColorVision.ImageEditor.Algorithms
 
         private static Mat ConvertTo8BitRange(Mat source)
         {
-            using Mat normalized = new();
-            Cv2.Normalize(source, normalized, 0, byte.MaxValue, NormTypes.MinMax);
             Mat result = new();
-            normalized.ConvertTo(result, MatType.MakeType(MatType.CV_8U, source.Channels()));
-            return result;
+            try
+            {
+                if (source.Depth() == MatType.CV_16U)
+                    Cv2.Normalize(source, result, 0, byte.MaxValue, NormTypes.MinMax, MatType.CV_8U);
+                else
+                {
+                    using Mat normalized = new();
+                    Cv2.Normalize(source, normalized, 0, byte.MaxValue, NormTypes.MinMax);
+                    normalized.ConvertTo(result, MatType.MakeType(MatType.CV_8U, source.Channels()));
+                }
+                return result;
+            }
+            catch
+            {
+                result.Dispose();
+                throw;
+            }
         }
 
         private static double GetMaximum(MatType depth)

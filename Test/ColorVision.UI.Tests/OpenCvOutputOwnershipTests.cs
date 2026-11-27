@@ -1,6 +1,7 @@
 using ColorVision.Algorithms;
 using ColorVision.ImageEditor.Algorithms;
 using OpenCvSharp;
+using System.Buffers.Binary;
 
 namespace ColorVision.UI.Tests;
 
@@ -78,6 +79,54 @@ public sealed class OpenCvOutputOwnershipTests
         Assert.True(original.AsSpan().SequenceEqual(input.Data.Span));
         Assert.NotEqual(input.StorageId, output.StorageId);
         input.Dispose();
+        Assert.True(expectedPixels.Data.Span.SequenceEqual(output.Data.Span));
+    }
+
+    [Theory]
+    [InlineData(AlgorithmImageFormat.Gray16)]
+    [InlineData(AlgorithmImageFormat.Bgra64)]
+    public async Task HistogramEqualizationMatchesOriginalDepthNormalization(AlgorithmImageFormat format)
+    {
+        const int width = 257;
+        const int height = 131;
+        int pixelBytes = format.BytesPerPixel();
+        int channels = pixelBytes / sizeof(ushort);
+        int stride = width * pixelBytes + 6;
+        byte[] padded = new byte[stride * height];
+        Array.Fill(padded, byte.MaxValue);
+        for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+        for (int channel = 0; channel < channels; channel++)
+        {
+            ushort value = (ushort)(26_001 + (x * 13 + y * 43 + channel * 19) % 509);
+            BinaryPrimitives.WriteUInt16LittleEndian(padded.AsSpan(y * stride + x * pixelBytes + channel * sizeof(ushort)), value);
+        }
+        // Include half-step rounding and let only alpha set the range endpoints for BGRA.
+        BinaryPrimitives.WriteUInt16LittleEndian(padded.AsSpan(pixelBytes - sizeof(ushort)), 26_000);
+        BinaryPrimitives.WriteUInt16LittleEndian(padded.AsSpan(stride + pixelBytes - sizeof(ushort)), 26_510);
+        using AlgorithmImageBuffer input = new(width, height, stride, format, padded, 144, 192);
+        using AlgorithmImageMatLease source = AlgorithmImageInterop.BorrowReadOnly(input);
+        using Mat normalized = new();
+        Cv2.Normalize(source.Mat, normalized, 0, byte.MaxValue, NormTypes.MinMax);
+        using Mat source8 = new();
+        normalized.ConvertTo(source8, MatType.CV_8U);
+        using Mat expected = new();
+        OpenCvAlgorithmProvider.ApplyHistogramEqualization(source8, expected);
+        using AlgorithmImageBuffer expectedPixels = AlgorithmImageInterop.FromMat(expected);
+
+        using AlgorithmExecutionScheduler scheduler = new(cpuConcurrency: 1);
+        AlgorithmRunner runner = new(StandardAlgorithmCatalog.Create(), [new OpenCvAlgorithmProvider()], scheduler);
+        using AlgorithmResult result = await runner.RunAsync(new AlgorithmRunRequest
+        {
+            Invocation = AlgorithmInvocation.Create(StandardAlgorithmIds.HistogramEqualization, new NoAlgorithmParameters()),
+            Inputs = [new AlgorithmInput { Name = "source", Image = input, Ownership = AlgorithmInputOwnership.Borrowed }],
+            RequiredCapabilities = AlgorithmHostCapabilities.Headless | AlgorithmHostCapabilities.Local,
+        });
+
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        AlgorithmImageBuffer output = Assert.IsType<AlgorithmImageArtifact>(Assert.Single(result.Artifacts)).Image;
+        Assert.Equal((width, height, expectedPixels.Stride, expectedPixels.Format, 144d, 192d),
+            (output.Width, output.Height, output.Stride, output.Format, output.DpiX, output.DpiY));
         Assert.True(expectedPixels.Data.Span.SequenceEqual(output.Data.Span));
     }
 
