@@ -18,26 +18,23 @@
 using namespace cv;
 
 cv::Mat removeMoire(const cv::Mat& image) {
-    // Step 1: Apply Gaussian Blur
-    cv::Mat blurred;
-    cv::GaussianBlur(image, blurred, cv::Size(5, 5), 0);
+    cv::Mat filtered;
+    cv::GaussianBlur(image, filtered, cv::Size(5, 5), 0);
+    {
+        cv::Mat downsampled, smoothed;
+        cv::pyrDown(filtered, downsampled);
+        cv::GaussianBlur(downsampled, smoothed, cv::Size(5, 5), 0);
+        // After downsampling, the same full-frame storage holds the upsampled image.
+        cv::pyrUp(smoothed, filtered, image.size());
+    }
+    if (image.depth() == CV_8U || image.depth() == CV_16U) {
+        cv::addWeighted(image, 1.5, filtered, -0.5, 0, filtered);
+        return filtered;
+    }
 
-    // Step 2: Downsample the image
-    cv::Mat downsampled;
-    cv::pyrDown(blurred, downsampled);
-
-    // Step 3: Apply Gaussian Blur again
-    cv::Mat blurredAgain;
-    cv::GaussianBlur(downsampled, blurredAgain, cv::Size(5, 5), 0);
-
-    // Step 4: Upsample the image
-    cv::Mat upsampled;
-    cv::pyrUp(blurredAgain, upsampled, image.size());
-
-    // Step 5: Sharpen the image
+    // Keep the original sharpening arithmetic for floating-point layouts.
     cv::Mat sharpened;
-    cv::addWeighted(image, 1.5, upsampled, -0.5, 0, sharpened);
-
+    cv::addWeighted(image, 1.5, filtered, -0.5, 0, sharpened);
     return sharpened;
 }
 

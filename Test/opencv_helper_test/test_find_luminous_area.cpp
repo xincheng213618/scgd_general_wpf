@@ -2943,6 +2943,37 @@ bool smokeConvertImageHandlesStrideAndOwnedBuffer()
     return true;
 }
 
+bool smokeRemoveMoireMatchesSeparateWorkBuffers()
+{
+    cv::RNG random(5138);
+    for (int type : { CV_16UC3, CV_32FC1 }) {
+        cv::Mat backing(37, 51, type);
+        if (type == CV_16UC3) random.fill(backing, cv::RNG::UNIFORM, 0, 65536);
+        else random.fill(backing, cv::RNG::UNIFORM, -1000, 1000);
+        const cv::Mat saved = backing.clone();
+        const cv::Mat region = backing(cv::Rect(2, 1, 47, 35));
+        const HImage image = createHImageFromMat(region);
+        const cv::Mat source = HImageToMatView(image);
+
+        cv::Mat blurred, downsampled, smoothed, upsampled, expected;
+        cv::GaussianBlur(source, blurred, cv::Size(5, 5), 0);
+        cv::pyrDown(blurred, downsampled);
+        cv::GaussianBlur(downsampled, smoothed, cv::Size(5, 5), 0);
+        cv::pyrUp(smoothed, upsampled, source.size());
+        cv::addWeighted(source, 1.5, upsampled, -0.5, 0, expected);
+
+        HImage output{};
+        const int status = M_RemoveMoire(image, &output);
+        const cv::Mat actual = HImageToMatView(output);
+        const bool passed = status == 0 && output.pData != image.pData && !output.isDispose
+            && actual.type() == expected.type() && actual.size() == expected.size()
+            && cv::norm(actual, expected, cv::NORM_INF) == 0 && cv::norm(backing, saved, cv::NORM_INF) == 0;
+        M_FreeHImageData(output.pData);
+        if (!passed) return false;
+    }
+    return true;
+}
+
 bool smokeConvertImageClearsOutputsOnFailure()
 {
     unsigned char* output = reinterpret_cast<unsigned char*>(static_cast<uintptr_t>(1));
@@ -3648,7 +3679,8 @@ int main(int argc, char* argv[])
     if (argc == 2 && std::string(argv[1]) == "--image-helpers-only") {
         const bool passed = smokeHImageHelpersValidateLayoutAndOwnership()
             && smokeConvertImageHandlesStrideAndOwnedBuffer()
-            && smokeConvertImageClearsOutputsOnFailure();
+            && smokeConvertImageClearsOutputsOnFailure()
+            && smokeRemoveMoireMatchesSeparateWorkBuffers();
         std::cout << "Image helper focused tests: " << (passed ? "PASS" : "FAIL") << std::endl;
         return passed ? 0 : 1;
     }
@@ -3837,6 +3869,11 @@ int main(int argc, char* argv[])
 
     if (!smokeConvertImageClearsOutputsOnFailure()) {
         std::cerr << "M_ConvertImage failure-clear test failed" << std::endl;
+        return 1;
+    }
+
+    if (!smokeRemoveMoireMatchesSeparateWorkBuffers()) {
+        std::cerr << "M_RemoveMoire output or ownership test failed" << std::endl;
         return 1;
     }
 
