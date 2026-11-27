@@ -15,6 +15,36 @@ namespace ColorVision.UI.Tests;
 public class STNodeGroupInteractionTests
 {
     [Fact]
+    public void CanvasBoundsIncludeCurrentGroupAndMarkExtents()
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            using var editor = new GroupEditor();
+            var nodes = CreateNodes(editor);
+            nodes[0].Mark = "Camera setup";
+            nodes[2].SetRepeatRegion("second-region", 3, 1);
+            nodes[2].Location = new Point(-400, -250);
+            AssertBounds();
+
+            nodes[0].Location = new Point(-500, -340);
+            AssertBounds();
+
+            nodes[2].SetRepeatRegion(string.Empty, 1, 0);
+            nodes[2].Location = new Point(900, 210);
+            AssertBounds();
+
+            void AssertBounds()
+            {
+                Rectangle[] rectangles = nodes.Select(node => node.Rectangle)
+                    .Concat(editor.GetNodeGroups().Select(group => group.Bounds)).ToArray();
+                Assert.Equal(Rectangle.FromLTRB(rectangles.Min(rectangle => rectangle.Left) - 60,
+                    rectangles.Min(rectangle => rectangle.Top) - 60, rectangles.Max(rectangle => rectangle.Right) + 60,
+                    rectangles.Max(rectangle => rectangle.Bottom) + 60), editor.CanvasValidBounds);
+            }
+        });
+    }
+
+    [Fact]
     public void GroupHeaderKeepsNodeCommentsAndExternalPortsAccessible()
     {
         WpfTestHost.Invoke(() =>

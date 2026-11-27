@@ -2424,40 +2424,36 @@ public partial class STNodeEditor : System.Windows.Controls.Control, IDisposable
 			_CanvasValidBounds = ControlToCanvas(ClientRectangle);
 			return;
 		}
-		int num = int.MaxValue;
-		int num2 = int.MaxValue;
-		int num3 = int.MinValue;
-		int num4 = int.MinValue;
+		int left = int.MaxValue, top = int.MaxValue, right = int.MinValue, bottom = int.MinValue;
+		Rectangle? groupedBounds = null;
 		foreach (STNode node in _Nodes)
 		{
-			if (num > node.Left)
+			Extend(node.Rectangle);
+			if (node is ISTNodeGroupMember member && !string.IsNullOrEmpty(member.GroupId))
 			{
-				num = node.Left;
-			}
-			if (num2 > node.Top)
-			{
-				num2 = node.Top;
-			}
-			if (num3 < node.Right)
-			{
-				num3 = node.Right;
-			}
-			if (num4 < node.Bottom)
-			{
-				num4 = node.Bottom;
+				Rectangle bounds = STNodeGroup.GetMemberBounds(node);
+				groupedBounds = groupedBounds is Rectangle combined ? Rectangle.Union(combined, bounds) : bounds;
 			}
 		}
-		foreach (STNodeGroup group in GetNodeGroups())
+		if (groupedBounds is Rectangle members)
 		{
-			num = Math.Min(num, group.Bounds.Left);
-			num2 = Math.Min(num2, group.Bounds.Top);
-			num3 = Math.Max(num3, group.Bounds.Right);
-			num4 = Math.Max(num4, group.Bounds.Bottom);
+			// Each group has the same padding, so pad the union once for canvas limits.
+			if (STNodeGroup.CanExpandBounds(members))
+				Extend(STNodeGroup.ExpandBounds(members));
+			else
+				// At integer limits keep the original per-group wrapping behavior.
+				foreach (STNodeGroup group in GetNodeGroups())
+					Extend(group.Bounds);
 		}
-		_CanvasValidBounds.X = num - 60;
-		_CanvasValidBounds.Y = num2 - 60;
-		_CanvasValidBounds.Width = num3 - num + 120;
-		_CanvasValidBounds.Height = num4 - num2 + 120;
+		_CanvasValidBounds = new Rectangle(left - 60, top - 60, right - left + 120, bottom - top + 120);
+
+		void Extend(Rectangle bounds)
+		{
+			left = Math.Min(left, bounds.Left);
+			top = Math.Min(top, bounds.Top);
+			right = Math.Max(right, bounds.Right);
+			bottom = Math.Max(bottom, bounds.Bottom);
+		}
 	}
 
 	private bool PointInRectangle(Rectangle rect, float x, float y)

@@ -24,6 +24,9 @@ public sealed class STNodeGroupEventArgs : EventArgs
 
 public sealed class STNodeGroup
 {
+    private const int SidePadding = 18;
+    private const int HeaderPadding = 34;
+
     public STNode[] Nodes { get; }
     public Rectangle Bounds { get; }
     public Rectangle HeaderBounds { get; }
@@ -35,15 +38,23 @@ public sealed class STNodeGroup
         Nodes = nodes;
         Rectangle bounds = nodes[0].Rectangle;
         foreach (STNode node in nodes)
-        {
-            bounds = Rectangle.Union(bounds, node.Rectangle);
-            if (!string.IsNullOrEmpty(node.Mark)) bounds = Rectangle.Union(bounds, node.MarkRectangle);
-        }
-        Bounds = Rectangle.FromLTRB(bounds.Left - 18, bounds.Top - 34, bounds.Right + 18, bounds.Bottom + 18);
+            bounds = Rectangle.Union(bounds, GetMemberBounds(node));
+        Bounds = ExpandBounds(bounds);
         HeaderBounds = new Rectangle(Bounds.Left, Bounds.Top, Bounds.Width, 30);
         Title = ((ISTNodeGroupMember)nodes[0]).GroupTitle;
         State = ((ISTNodeGroupMember)nodes[0]).GroupState;
     }
+
+    internal static Rectangle GetMemberBounds(STNode node) => string.IsNullOrEmpty(node.Mark)
+        ? node.Rectangle
+        : Rectangle.Union(node.Rectangle, node.MarkRectangle);
+
+    internal static Rectangle ExpandBounds(Rectangle bounds) => Rectangle.FromLTRB(
+        bounds.Left - SidePadding, bounds.Top - HeaderPadding, bounds.Right + SidePadding, bounds.Bottom + SidePadding);
+
+    internal static bool CanExpandBounds(Rectangle bounds) =>
+        bounds.Left >= int.MinValue + SidePadding && bounds.Top >= int.MinValue + HeaderPadding
+        && bounds.Right <= int.MaxValue - SidePadding && bounds.Bottom <= int.MaxValue - SidePadding;
 }
 
 public partial class STNodeEditor
