@@ -6,6 +6,8 @@ using log4net;
 using System;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -327,31 +329,9 @@ namespace ColorVision.ImageEditor.Realtime
 
         private static unsafe void CopyMirroredRow(byte* sourceRow, byte* targetRow, int width, int pixelBytes)
         {
-            if (pixelBytes == 3)
+            if (pixelBytes is 3 or 6)
             {
-                byte* source = sourceRow + (width - 1) * 3;
-                byte* target = targetRow;
-                for (int x = 0; x < width; x++, source -= 3, target += 3)
-                {
-                    target[0] = source[0];
-                    target[1] = source[1];
-                    target[2] = source[2];
-                }
-                return;
-            }
-
-            if (pixelBytes == 6)
-            {
-                byte* source = sourceRow + width * pixelBytes;
-                byte* target = targetRow;
-                for (int x = 0; x < width; x++)
-                {
-                    source -= pixelBytes;
-                    // Preserve each packed RGB48 pixel's channel and byte order on unaligned rows.
-                    Unsafe.WriteUnaligned(target, Unsafe.ReadUnaligned<uint>(source));
-                    Unsafe.WriteUnaligned(target + 4, Unsafe.ReadUnaligned<ushort>(source + 4));
-                    target += pixelBytes;
-                }
+                CopyMirroredPackedRow(sourceRow, targetRow, width * pixelBytes, pixelBytes);
                 return;
             }
 
@@ -370,6 +350,44 @@ namespace ColorVision.ImageEditor.Realtime
                 new Span<ushort>(targetRow, width).Reverse();
             else
                 new Span<uint>(targetRow, width).Reverse();
+        }
+
+        private static unsafe void CopyMirroredPackedRow(byte* sourceRow, byte* target, int remainingBytes, int pixelBytes)
+        {
+            byte* source = sourceRow + remainingBytes;
+            if (Ssse3.IsSupported)
+            {
+                Vector128<byte> order = pixelBytes == 3
+                    ? Vector128.Create((byte)13, 14, 15, 10, 11, 12, 7, 8, 9, 4, 5, 6, 128, 128, 128, 128)
+                    : Vector128.Create((byte)10, 11, 12, 13, 14, 15, 4, 5, 6, 7, 8, 9, 128, 128, 128, 128);
+                // Read the vector ending at the last remaining pixel and write only its 12 mirrored bytes.
+                // Both accesses stay within the pixel row even when there is no stride padding.
+                for (; remainingBytes >= 16; remainingBytes -= 12, source -= 12, target += 12)
+                {
+                    Vector128<byte> mirrored = Ssse3.Shuffle(Sse2.LoadVector128(source - 16), order);
+                    Unsafe.WriteUnaligned(target, mirrored.AsUInt64().ToScalar());
+                    Unsafe.WriteUnaligned(target + 8, Sse2.ShiftRightLogical128BitLane(mirrored, 8).AsUInt32().ToScalar());
+                }
+            }
+
+            if (pixelBytes == 3)
+            {
+                for (; source != sourceRow; target += 3)
+                {
+                    source -= 3;
+                    Unsafe.WriteUnaligned(target, Unsafe.ReadUnaligned<ushort>(source));
+                    target[2] = source[2];
+                }
+            }
+            else
+            {
+                for (; source != sourceRow; target += 6)
+                {
+                    source -= 6;
+                    Unsafe.WriteUnaligned(target, Unsafe.ReadUnaligned<uint>(source));
+                    Unsafe.WriteUnaligned(target + 4, Unsafe.ReadUnaligned<ushort>(source + 4));
+                }
+            }
         }
 
         private void UpdateImageMetadata(FrameInfo frame)

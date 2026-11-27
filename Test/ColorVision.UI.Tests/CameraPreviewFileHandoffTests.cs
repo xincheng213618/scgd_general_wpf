@@ -676,6 +676,7 @@ public sealed class CameraPreviewFileHandoffTests : IDisposable
     [InlineData(16, 1, RealtimeFramePresenter.TransformFlipX, 3)]
     [InlineData(16, 1, RealtimeFramePresenter.TransformFlipY, 35)]
     [InlineData(8, 3, RealtimeFramePresenter.TransformFlipY, 3)]
+    [InlineData(8, 3, RealtimeFramePresenter.TransformFlipXY, 19)]
     [InlineData(16, 3, RealtimeFramePresenter.TransformFlipXY, 19)]
     public async Task BackgroundVideoCopyPreservesPixelLayoutAndFlipWithPaddedBorrowedRows(int depth, int channels, int transform, int width)
     {
