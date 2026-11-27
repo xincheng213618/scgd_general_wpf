@@ -1,4 +1,5 @@
 using ColorVision.ImageEditor.Cie;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 
@@ -6,6 +7,33 @@ namespace ColorVision.UI.Tests;
 
 public sealed class CieSampleAnalysisViewTests
 {
+    [Fact]
+    public void DenseOverlayKeepsMarkerOrderAndEmphasizesTheSelectedMatchOnce()
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            var point = new CieChromaticity(0.31, 0.32);
+            var selected = new CieMarker("selected", point, Colors.Black);
+            var markers = Enumerable.Range(0, 20)
+                .Select(index => new CieMarker(string.Empty, point, index % 2 == 0 ? Colors.Red : Colors.Blue))
+                .ToArray();
+            var overlay = new CieOverlayVisual();
+            Size size = new(800, 800);
+            overlay.Render(CieDiagramProfiles.Cie1931xy, size, size, 2, [], [selected, .. markers],
+                showCctReference: false, showDaylightReference: false, selected);
+
+            var ellipses = overlay.Drawing.Children.OfType<GeometryDrawing>()
+                .Where(drawing => drawing.Geometry is EllipseGeometry).ToArray();
+            Assert.Equal(2 * (markers.Length + 1), ellipses.Length);
+            Assert.Equal(markers.Select(marker => marker.Color).Append(selected.Color),
+                ellipses.Where(drawing => drawing.Brush != null).Select(drawing => Assert.IsType<SolidColorBrush>(drawing.Brush).Color));
+            Assert.All(ellipses.Take(2 * markers.Length), drawing =>
+                Assert.Equal(9, Assert.IsType<EllipseGeometry>(drawing.Geometry).RadiusX));
+            Assert.All(ellipses.Skip(2 * markers.Length), drawing =>
+                Assert.Equal(12, Assert.IsType<EllipseGeometry>(drawing.Geometry).RadiusX));
+        });
+    }
+
     [Fact]
     public void FilterKeepsSampleColorsAndSessionReloadUsesNewSampleOrder()
     {
