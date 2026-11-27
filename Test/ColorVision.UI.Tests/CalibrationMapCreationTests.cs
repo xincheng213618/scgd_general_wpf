@@ -34,6 +34,39 @@ public sealed class CalibrationMapCreationTests
     }
 
     [Theory]
+    [InlineData(CalibrationType.DSNU, 1)]
+    [InlineData(CalibrationType.DSNU, 3)]
+    [InlineData(CalibrationType.Uniformity, 1)]
+    [InlineData(CalibrationType.Uniformity, 3)]
+    public void MapPayloadRemainsExactAcrossFullAndPartialBlocks(CalibrationType type, int channels)
+    {
+        const int width = 8193;
+        double[] values = Enumerable.Range(0, width * channels).Select(index => 1.5 + (index * 31 % 127)).ToArray();
+        var image = new CalibrationRawAverage(width, 1, 8, channels, values, 2);
+        double[] channelMeans = Enumerable.Range(0, channels).Select(channel => values.Skip(channel * width).Take(width).Average()).ToArray();
+
+        using var output = new MemoryStream();
+        CalibrationMapCreation.WriteMap(output, image, type, centerRadius: width);
+        output.Position = 0;
+        using var reader = new BinaryReader(output);
+        uint[] header = [1, width, type == CalibrationType.DSNU ? 16u : 32u, (uint)channels, 8];
+        Assert.Equal(header, Enumerable.Range(0, header.Length).Select(_ => reader.ReadUInt32()));
+
+        for (int i = 0; i < width; i++)
+        {
+            for (int channel = channels - 1; channel >= 0; channel--)
+            {
+                double value = values[channel * width + i];
+                if (type == CalibrationType.DSNU)
+                    Assert.Equal((ushort)(value + 0.5), reader.ReadUInt16());
+                else
+                    Assert.Equal((float)(channelMeans[channel] / value), reader.ReadSingle());
+            }
+        }
+        Assert.Equal(output.Length, output.Position);
+    }
+
+    [Theory]
     [InlineData(true, 100, 0, 1)]
     [InlineData(false, 1, 1, 0)]
     public void DefectDetectionUnionsChannelsAndWritesUniqueRowColumnPairs(bool bright, double threshold, uint row, uint col)
@@ -59,6 +92,11 @@ public sealed class CalibrationMapCreationTests
             new(2, 1, 8, 1, new double[] { 0, 1 }, 1), CalibrationType.Uniformity));
         Assert.Throws<OperationCanceledException>(() => CalibrationMapCreation.WriteDefects(output,
             new(1, 1, 8, 1, new double[] { 1 }, 1), 2, false, new CancellationToken(true)));
+        output.SetLength(0);
+        Assert.Throws<OperationCanceledException>(() => CalibrationMapCreation.WriteMap(output,
+            new(1, 1, 8, 1, new double[] { 1 }, 1), CalibrationType.DSNU, cancellationToken: new CancellationToken(true)));
+        Assert.Equal(20, output.Length);
+        Assert.True(output.CanWrite);
         Assert.Throws<ArgumentException>(() => CalibrationMapCreation.Average(Array.Empty<string>()));
     }
 
