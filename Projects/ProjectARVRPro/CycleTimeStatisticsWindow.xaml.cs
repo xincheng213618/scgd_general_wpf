@@ -757,17 +757,27 @@ namespace ProjectARVRPro
 
             try
             {
-                Task<int> countTask = Task.Run(() => _statisticsStore.QueryFlowExecutionCount(query));
-                Task<IReadOnlyList<FlowExecutionRecordRow>> recordsTask = Task.Run(() => _statisticsStore.QueryFlowExecutions(query));
-                await Task.WhenAll(countTask, recordsTask);
+                int totalCount;
+                IReadOnlyList<FlowExecutionRecordRow> rows;
+                if (string.IsNullOrWhiteSpace(query.Model))
+                {
+                    Task<int> countTask = Task.Run(() => _statisticsStore.QueryFlowExecutionCount(query));
+                    Task<IReadOnlyList<FlowExecutionRecordRow>> recordsTask = Task.Run(() => _statisticsStore.QueryFlowExecutions(query));
+                    await Task.WhenAll(countTask, recordsTask);
+                    (totalCount, rows) = (await countTask, await recordsTask);
+                }
+                else
+                {
+                    (totalCount, rows) = await Task.Run(() => _statisticsStore.QueryFlowSearchPage(query));
+                }
 
                 if (loadVersion != _flowLoadVersion)
                     return;
 
-                ReplaceItems(_flowRows, await recordsTask);
+                ReplaceItems(_flowRows, rows);
                 if (_flowRows.Count > 0)
                     FlowDataGrid.SelectedIndex = 0;
-                _totalFlowCount = await countTask;
+                _totalFlowCount = totalCount;
                 _flowCurrentPage = Math.Clamp(pageNumber, 1, Math.Max(1, GetFlowPageCount()));
                 UpdateFlowPagination();
                 _flowStatus = _totalFlowCount > FlowPageSize

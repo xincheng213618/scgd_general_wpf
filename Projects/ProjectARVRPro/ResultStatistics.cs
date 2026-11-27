@@ -1548,8 +1548,53 @@ namespace ProjectARVRPro
                     new SugarParameter("@PageSize", query.PageSize), new SugarParameter("@Skip", (query.PageNumber - 1L) * query.PageSize));
             }
 
-            return ApplyFlowFilters(Query<ProjectARVRReuslt>(db), query)
-                .OrderBy(item => item.Id, OrderByType.Desc)
+            return SelectFlowExecutionRows(ApplyFlowFilters(Query<ProjectARVRReuslt>(db), query))
+                .ToPageList(query.PageNumber, query.PageSize);
+        }
+
+        internal (int TotalCount, IReadOnlyList<FlowExecutionRecordRow> Rows) QueryFlowSearchPage(FlowExecutionQuery query)
+        {
+            ValidateFlowExecutionQuery(query);
+            InitializeSchema();
+
+            using SqlSugarClient db = CreateClient();
+            var matches = ApplyFlowFilters(Query<ProjectARVRReuslt>(db), query).Select(item => item.Id).ToSql();
+            // A substring search must read the flow names. Count and page the matching IDs from the same scan.
+            string sql = $$"""
+                WITH MatchingIds AS MATERIALIZED ({{matches.Key}})
+                SELECT (SELECT COUNT(*) FROM MatchingIds) AS "TotalCount",
+                       (SELECT json_group_array("Id") FROM (
+                            SELECT "Id" FROM MatchingIds ORDER BY "Id" DESC LIMIT @SearchPageSize OFFSET @SearchSkip
+                       )) AS "PageIds";
+                """;
+            SugarParameter[] parameters =
+            [
+                .. matches.Value,
+                new SugarParameter("@SearchPageSize", query.PageSize),
+                new SugarParameter("@SearchSkip", (query.PageNumber - 1L) * query.PageSize),
+            ];
+
+            db.Ado.Open();
+            db.Ado.Transaction = ((SqliteConnection)db.Ado.Connection).BeginTransaction(deferred: true);
+            try
+            {
+                FlowSearchSelection selection = db.Ado.SqlQuery<FlowSearchSelection>(sql, parameters).Single();
+                IReadOnlyList<FlowExecutionRecordRow> rows = selection.PageIds == "[]" ? []
+                    : SelectFlowExecutionRows(Query<ProjectARVRReuslt>(db)
+                        .Where("\"Id\" IN (SELECT value FROM json_each(@SearchPageIds))", new { SearchPageIds = selection.PageIds }))
+                        .ToList();
+                db.Ado.CommitTran();
+                return (selection.TotalCount, rows);
+            }
+            catch
+            {
+                db.Ado.RollbackTran();
+                throw;
+            }
+        }
+
+        private static ISugarQueryable<FlowExecutionRecordRow> SelectFlowExecutionRows(ISugarQueryable<ProjectARVRReuslt> query) =>
+            query.OrderBy(item => item.Id, OrderByType.Desc)
                 .Select(item => new FlowExecutionRecordRow
                 {
                     Id = item.Id,
@@ -1558,9 +1603,7 @@ namespace ProjectARVRPro
                     CreateTime = item.CreateTime,
                     RunTimeMilliseconds = item.RunTime,
                     Result = item.Result,
-                })
-                .ToPageList(query.PageNumber, query.PageSize);
-        }
+                });
 
         public int QueryFlowExecutionCount(FlowExecutionQuery query)
         {
@@ -1852,6 +1895,12 @@ namespace ProjectARVRPro
         private string? ReadFlowPayload(SqlSugarClient db, int id) => _readOnlyDatabase == null
             ? ResultJsonPayloadStorage.LoadViewResultJson(db, id)
             : _readOnlyDatabase.ReadPayload("ARVRReuslt", "Id", id, "ViewResultJson", "ViewResultJsonGzip");
+
+        private sealed class FlowSearchSelection
+        {
+            public int TotalCount { get; set; }
+            public string PageIds { get; set; } = "[]";
+        }
 
         private sealed class ResultStatisticsSnAggregate
         {

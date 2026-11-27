@@ -765,6 +765,9 @@ public sealed class ResultStatisticsTests
         Assert.Equal(1, Assert.Single(monthlyDashboard.Trend).TotalCount);
         Assert.Equal(1, store.QueryFlowExecutionCount(flows));
         Assert.Equal(matchingModel, Assert.Single(store.QueryFlowExecutions(flows)).Model);
+        var search = store.QueryFlowSearchPage(flows);
+        Assert.Equal(1, search.TotalCount);
+        Assert.Equal(matchingModel, Assert.Single(search.Rows).Model);
     }
 
     [Fact]
@@ -1466,22 +1469,24 @@ public sealed class ResultStatisticsTests
             PageSize = 1,
         };
         FlowExecutionRecordRow firstPage = Assert.Single(store.QueryFlowExecutions(firstPageQuery));
-        FlowExecutionRecordRow secondPage = Assert.Single(store.QueryFlowExecutions(new FlowExecutionQuery
+        var secondPageQuery = new FlowExecutionQuery
         {
             From = firstPageQuery.From,
             ToExclusive = firstPageQuery.ToExclusive,
             Model = firstPageQuery.Model,
             PageNumber = 2,
             PageSize = 1,
-        }));
-        IReadOnlyList<FlowExecutionRecordRow> failed = store.QueryFlowExecutions(new FlowExecutionQuery
+        };
+        FlowExecutionRecordRow secondPage = Assert.Single(store.QueryFlowExecutions(secondPageQuery));
+        var failedQuery = new FlowExecutionQuery
         {
             From = firstPageQuery.From,
             ToExclusive = firstPageQuery.ToExclusive,
             Model = firstPageQuery.Model,
             Result = false,
             PageSize = 10,
-        });
+        };
+        IReadOnlyList<FlowExecutionRecordRow> failed = store.QueryFlowExecutions(failedQuery);
 
         Assert.Equal(2, store.QueryFlowExecutionCount(firstPageQuery));
         Assert.Equal(second.Id, firstPage.Id);
@@ -1489,6 +1494,17 @@ public sealed class ResultStatisticsTests
         Assert.Equal("FAIL", firstPage.ResultText);
         Assert.Equal(first.Id, secondPage.Id);
         Assert.Equal(second.Id, Assert.Single(failed).Id);
+        Assert.Equal(second.Id, Assert.Single(store.QueryFlowSearchPage(firstPageQuery).Rows).Id);
+        Assert.Equal(first.Id, Assert.Single(store.QueryFlowSearchPage(secondPageQuery).Rows).Id);
+        var failedSearch = store.QueryFlowSearchPage(failedQuery);
+        Assert.Equal(1, failedSearch.TotalCount);
+        Assert.Equal(second.Id, Assert.Single(failedSearch.Rows).Id);
+        var pastEnd = store.QueryFlowSearchPage(new FlowExecutionQuery
+        {
+            From = firstPageQuery.From, ToExclusive = firstPageQuery.ToExclusive, Model = firstPageQuery.Model, PageNumber = 3, PageSize = 1,
+        });
+        Assert.Equal(2, pastEnd.TotalCount);
+        Assert.Empty(pastEnd.Rows);
         Assert.Equal(["Chessboard_Fast_Test", "White255_Fast_Test"], store.QueryFlowNames());
     }
 
