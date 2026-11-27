@@ -754,7 +754,13 @@ namespace ProjectARVRPro
         public ResultStatisticsDashboard QueryDashboard(
             ResultStatisticsQuery query,
             ResultStatisticsPeriodMode mode,
-            DateTime now)
+            DateTime now) => QueryDashboard(query, mode, now, includeTrend: true);
+
+        internal ResultStatisticsDashboard QueryDashboard(
+            ResultStatisticsQuery query,
+            ResultStatisticsPeriodMode mode,
+            DateTime now,
+            bool includeTrend)
         {
             ArgumentNullException.ThrowIfNull(query);
             ResultStatisticsCalculator.ValidateRange(query.From, query.ToExclusive);
@@ -840,8 +846,8 @@ namespace ProjectARVRPro
                     ReadSql(summarySql),
                     CreateDashboardParameters(query, now)).Single();
 
-                IReadOnlyList<ResultStatisticsTrendPoint> trend;
-                if (mode == ResultStatisticsPeriodMode.All)
+                IReadOnlyList<ResultStatisticsTrendPoint> trend = [];
+                if (includeTrend && mode == ResultStatisticsPeriodMode.All)
                 {
                     const string bucketExpression = "strftime('%Y-%m-01 00:00:00', \"UpdateTime\")";
                     string trendSql = $$"""
@@ -860,7 +866,7 @@ namespace ProjectARVRPro
                     ResultStatistics bucketStatistics = CreateBucketStatistics(buckets, mode);
                     trend = ResultStatisticsTrendBuilder.BuildMonthly(bucketStatistics);
                 }
-                else
+                else if (includeTrend)
                 {
                     List<ResultStatisticsSample> samples = ApplyFilters(Query<ObjectiveTestResultRecord>(db), query)
                         .OrderBy(item => item.UpdateTime)

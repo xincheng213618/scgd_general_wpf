@@ -833,7 +833,12 @@ public sealed class ResultStatisticsTests
 
         foreach (ResultStatisticsPeriodMode mode in Enum.GetValues<ResultStatisticsPeriodMode>())
         {
-            ResultStatistics summary = store.QueryDashboard(query, mode, day.AddDays(1)).Summary;
+            ResultStatisticsDashboard full = store.QueryDashboard(query, mode, day.AddDays(1));
+            ResultStatisticsDashboard withoutTrend = store.QueryDashboard(query, mode, day.AddDays(1), includeTrend: false);
+            Assert.NotEmpty(full.Trend);
+            Assert.Empty(withoutTrend.Trend);
+            Assert.Equal(System.Text.Json.JsonSerializer.Serialize(full.Summary), System.Text.Json.JsonSerializer.Serialize(withoutTrend.Summary));
+            ResultStatistics summary = withoutTrend.Summary;
             Assert.Equal(3, summary.TotalCount);
             Assert.Equal(2, summary.FlowRunTimeSampleCount);
             Assert.Equal(6_000, summary.AverageFlowRunTimeMilliseconds);

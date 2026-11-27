@@ -610,8 +610,9 @@ namespace ProjectARVRPro
             try
             {
                 DateTime now = DateTime.Now;
-                Task<ResultStatisticsDashboard> dashboardTask = Task.Run(() => _statisticsStore.QueryDashboard(query, mode, now));
-                Task<ResultStatisticsCombinedDashboard>? combinedTask = IsCombinedStatisticsEnabled
+                bool showCombined = IsCombinedStatisticsEnabled;
+                Task<ResultStatisticsDashboard> dashboardTask = Task.Run(() => _statisticsStore.QueryDashboard(query, mode, now, includeTrend: !showCombined));
+                Task<ResultStatisticsCombinedDashboard>? combinedTask = showCombined
                     ? Task.Run(() => _statisticsStore.QueryCombinedDashboard(query, mode, now))
                     : null;
                 ResultStatisticsDashboard dashboard = await dashboardTask;
