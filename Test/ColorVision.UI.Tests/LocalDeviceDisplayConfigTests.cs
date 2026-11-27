@@ -3,6 +3,7 @@ using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices;
 using ColorVision.Engine.Services.Devices.Calibration;
 using ColorVision.Engine.Services.Devices.Camera;
+using ColorVision.Engine.Services.Devices.Camera.Configs;
 using ColorVision.Engine.Services.Devices.CfwPort;
 using ColorVision.Engine.Services.Devices.PG;
 using ColorVision.Engine.Services.Devices.Sensor;
@@ -34,6 +35,17 @@ public class LocalDeviceDisplayConfigTests
         Assert.True(DeviceServiceFactoryRegistry.TryGetFactory(serviceType, out var factory));
         var config = factory!.CreateConfig(new DeviceServiceCreateContext("new-device", "New device", "cmd", "status"));
         Assert.Equal(false, (bool?)JObject.FromObject(config)[field]);
+    }
+
+    [Theory]
+    [InlineData("{}", false)]
+    [InlineData("{\"IsAutoOpen\":false}", false)]
+    [InlineData("{\"IsAutoOpen\":true}", true)]
+    public void CameraAutoConnectDefaultsOffAndHonorsSavedValue(string json, bool expected)
+    {
+        var config = ServiceObjectBaseExtensions.TryDeserializeConfig<ConfigCamera>(json);
+
+        Assert.Equal(expected, config.IsAutoOpen);
     }
 
     [Fact]
