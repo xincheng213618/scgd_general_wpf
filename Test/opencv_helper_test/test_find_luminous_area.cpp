@@ -1192,6 +1192,44 @@ bool smokeCalArtculationUsesRawPixelScale()
         && nearlyEqual(stddev16, 32767.5, 1e-9);
 }
 
+bool smokeCalArtculationLaplacianMatchesFullFrameReduction()
+{
+    cv::RNG random(680280);
+    for (int type : {CV_8UC1, CV_8UC3}) {
+        cv::Mat storage(633, 826, type);
+        random.fill(storage, cv::RNG::UNIFORM, cv::Scalar::all(0), cv::Scalar::all(256));
+        cv::Mat image = storage(cv::Rect(9, 4, 767, 568));
+        const cv::Mat original = image.clone();
+        const HImage input = createHImageFromMat(image);
+        const cv::Mat view(image.rows, image.cols, type, image.data, image.step);
+        for (const auto& roi : {RoiRect{13, 17, 717, 463}, RoiRect{-14, 35, 720, 502}}) {
+            const cv::Rect bounds = cv::Rect(roi.x, roi.y, roi.width, roi.height)
+                & cv::Rect(0, 0, image.cols, image.rows);
+            const cv::Mat area = view(bounds);
+            cv::Mat gray;
+            if (type == CV_8UC3) {
+                cv::cvtColor(area, gray, cv::COLOR_BGR2GRAY);
+            }
+            else {
+                gray = area;
+            }
+            cv::Mat laplacian;
+            cv::Laplacian(gray, laplacian, CV_32F, 3);
+            cv::Scalar mean;
+            cv::Scalar stddev;
+            cv::meanStdDev(laplacian, mean, stddev);
+            if (M_CalArtculation(input, Laplacian, roi) != cv::mean(cv::abs(laplacian))[0]
+                || M_CalArtculation(input, VarianceOfLaplacian, roi) != stddev[0] * stddev[0]) {
+                return false;
+            }
+        }
+        if (cv::norm(image, original, cv::NORM_INF) != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool smokeCalArtculationGray32FloatDoesNotMutateSource()
 {
     cv::Mat image(2, 3, CV_32FC1);
@@ -3680,6 +3718,7 @@ int main(int argc, char* argv[])
         const bool passed = smokeHImageHelpersValidateLayoutAndOwnership()
             && smokeConvertImageHandlesStrideAndOwnedBuffer()
             && smokeConvertImageClearsOutputsOnFailure()
+            && smokeCalArtculationLaplacianMatchesFullFrameReduction()
             && smokeRemoveMoireMatchesSeparateWorkBuffers();
         std::cout << "Image helper focused tests: " << (passed ? "PASS" : "FAIL") << std::endl;
         return passed ? 0 : 1;
@@ -3794,6 +3833,11 @@ int main(int argc, char* argv[])
 
     if (!smokeCalArtculationUsesRawPixelScale()) {
         std::cerr << "M_CalArtculation raw pixel scale test failed" << std::endl;
+        return 1;
+    }
+
+    if (!smokeCalArtculationLaplacianMatchesFullFrameReduction()) {
+        std::cerr << "M_CalArtculation Laplacian reduction test failed" << std::endl;
         return 1;
     }
 
