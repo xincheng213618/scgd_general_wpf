@@ -1176,38 +1176,37 @@ int findLightBeads(
         }
     }
 
+    // Direct dark candidates need a size cap. Grid inference needs dimensions and bright centers.
+    if (maxSize <= 0 && (rows <= 0 || cols <= 0 || centers.empty())) return 0;
+
     // 计算凸包
     std::vector<cv::Point> hull;
     if (!centers.empty()) {
         cv::convexHull(centers, hull);
     }
 
-    // 创建掩码
-    cv::Mat mask = cv::Mat::zeros(src.size(), CV_8UC1);
-
-    // 在掩码上绘制凸包区域
+    const cv::Rect hullBounds = hull.empty() ? cv::Rect{} : cv::boundingRect(hull);
+    const bool cropMissing = hullBounds.x > 0 && hullBounds.y > 0
+        && hullBounds.br().x < binary.cols && hullBounds.br().y < binary.rows;
+    const cv::Point missingOffset = cropMissing ? hullBounds.tl() : cv::Point{};
+    cv::Mat missing = cropMissing ? binary(hullBounds) : binary;
     if (!hull.empty()) {
-        std::vector<std::vector<cv::Point>> hulls = { hull };
-        cv::fillPoly(mask, hulls, cv::Scalar(255));
-
-        // 遍历图像的所有点，将凸包外的点设为255
-        for (int y = 0; y < binary.rows; ++y) {
-            uchar* maskRow = mask.ptr<uchar>(y);
-            uchar* imgRow = binary.ptr<uchar>(y);
-            for (int x = 0; x < binary.cols; ++x) {
-                if (maskRow[x] == 0) {
-                    imgRow[x] = 255;
-                }
-            }
-        }
+        cv::Mat outside(missing.size(), CV_8UC1, cv::Scalar(255));
+        const std::vector<std::vector<cv::Point>> hulls{ hull };
+        cv::fillPoly(outside, hulls, cv::Scalar(0), cv::LINE_8, 0, -missingOffset);
+        cv::bitwise_or(missing, outside, missing);
     }
 
-    // 查找缺失的灯珠
-    cv::dilate(binary, binary, cv::getStructuringElement(cv::MORPH_RECT, cv::Size(12, 12)));
-    binary = 255 - binary;
+    // An interior crop has white neighbours after masking. Isolate it from the
+    // unmodified parent pixels and use the same white border for dilation.
+    cv::dilate(missing, missing, cv::getStructuringElement(cv::MORPH_RECT, cv::Size(12, 12)),
+        cv::Point(-1, -1), 1,
+        cropMissing ? cv::BORDER_CONSTANT | cv::BORDER_ISOLATED : cv::BORDER_CONSTANT,
+        cropMissing ? cv::Scalar(255) : cv::morphologyDefaultBorderValue());
+    cv::bitwise_not(missing, missing);
 
     std::vector<std::vector<cv::Point>> contourless;
-    cv::findContours(binary, contourless, cv::RETR_EXTERNAL, cv::CHAIN_APPROX_SIMPLE);
+    cv::findContours(missing, contourless, cv::RETR_EXTERNAL, cv::CHAIN_APPROX_SIMPLE, missingOffset);
 
     // 遍历轮廓，找到缺失的灯珠
     for (const auto& contour : contourless) {
@@ -1224,9 +1223,8 @@ int findLightBeads(
         }
         else if (!hull.empty()) {
             // 对于较大的区域，计算单个灯珠的尺寸并填充网格点
-            cv::Rect hullBoundingRect = cv::boundingRect(hull);
-            double width = hullBoundingRect.width;
-            double height = hullBoundingRect.height;
+            double width = hullBounds.width;
+            double height = hullBounds.height;
 
             if (cols > 0 && rows > 0)
             {

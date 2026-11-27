@@ -3026,6 +3026,47 @@ bool smokeConvertImageClearsOutputsOnFailure()
         && scaleFactor == 0;
 }
 
+bool smokeFindLightBeadsKeepsDarkCandidateCoordinates()
+{
+    cv::Mat image(287, 361, CV_8UC1, cv::Scalar(0));
+    for (int row = 0; row < 3; ++row) {
+        for (int column = 0; column < 4; ++column) {
+            if (row == 1 && column == 2) continue;
+            cv::circle(image, cv::Point(101 + column * 21, 92 + row * 22), 4, cv::Scalar(220), -1);
+        }
+    }
+    const cv::Mat original = image.clone();
+    const HImage input = createHImageFromMat(image);
+    const RoiRect roi{39, 53, 279, 198};
+    const auto detect = [&](const char* config) {
+        char* result = nullptr;
+        const int length = M_FindLightBeads(input, roi, config, &result);
+        json output;
+        if (length > 0 && result != nullptr) {
+            output = json::parse(result, result + length - 1, nullptr, false);
+        }
+        FreeResult(result);
+        return output;
+    };
+
+    const json expected = json::parse(R"({
+        "BlackCenterCount": 3, "BlackCenters": [[73,50],[89,65],[105,65]],
+        "CenterCount": 11, "Centers": [[126,84],[105,84],[84,84],[63,84],[126,62],[84,62],[63,62],[126,40],[105,40],[84,40],[63,40]],
+        "ExpectedCount": 12, "MissingCount": 1
+    })");
+    if (detect(R"({"Threshold":30,"MinSize":2,"MaxSize":24,"Rows":3,"Cols":4})") != expected) {
+        return false;
+    }
+
+    json withoutDark = expected;
+    withoutDark["BlackCenterCount"] = 0;
+    withoutDark["BlackCenters"] = json::array();
+    withoutDark["ExpectedCount"] = 0;
+    withoutDark["MissingCount"] = 0;
+    return detect(R"({"Threshold":20,"MinSize":2,"MaxSize":0,"Rows":0,"Cols":0})") == withoutDark
+        && cv::norm(image, original, cv::NORM_INF) == 0.0;
+}
+
 bool smokeDrawPoiImageInvalidArgsClearOutput()
 {
     cv::Mat image(8, 8, CV_8UC3, cv::Scalar(20, 40, 60));
@@ -3759,6 +3800,7 @@ int main(int argc, char* argv[])
         const bool passed = smokeHImageHelpersValidateLayoutAndOwnership()
             && smokeConvertImageHandlesStrideAndOwnedBuffer()
             && smokeConvertImageClearsOutputsOnFailure()
+            && smokeFindLightBeadsKeepsDarkCandidateCoordinates()
             && smokeDrawPoiImageInvalidArgsClearOutput()
             && smokeDrawPoiImageWritesOwnedPackedOutput()
             && smokeCalArtculationLaplacianMatchesFullFrameReduction()
@@ -3961,6 +4003,11 @@ int main(int argc, char* argv[])
 
     if (!smokeRemoveMoireMatchesSeparateWorkBuffers()) {
         std::cerr << "M_RemoveMoire output or ownership test failed" << std::endl;
+        return 1;
+    }
+
+    if (!smokeFindLightBeadsKeepsDarkCandidateCoordinates()) {
+        std::cerr << "M_FindLightBeads dark candidate coordinates test failed" << std::endl;
         return 1;
     }
 
