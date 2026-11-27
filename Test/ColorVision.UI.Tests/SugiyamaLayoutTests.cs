@@ -1,6 +1,8 @@
 using ColorVision.Engine.FlowProcessing.Editor;
 using FlowEngineLib.Base;
+using FlowEngineLib.Start;
 using ST.Library.UI.NodeEditor;
+using System.Drawing;
 
 namespace ColorVision.UI.Tests;
 
@@ -46,6 +48,46 @@ public sealed class SugiyamaLayoutTests
             Assert.Equal((17, 25), (disconnected.Left, disconnected.Top));
         });
     }
+
+    [Fact]
+    public void AttachedAutoLayoutUpdatesCanvasBoundsAndRemainsUndoable()
+    {
+        StaTest.Run(() =>
+        {
+            using var editor = new STNodeEditor { EnableHistory = true, ClientSize = new Size(1200, 800) };
+            using var start = new LayoutStartNode { Location = new Point(800, 600) };
+            var next = new LayoutNode("Capture", 2) { Location = new Point(-450, -300) };
+            var disconnected = new LayoutNode("Disconnected", 1) { Location = new Point(300, 200) };
+            foreach (STNode node in new STNode[] { start, next, disconnected })
+            {
+                node.Create();
+                editor.Nodes.Add(node);
+            }
+            Assert.Equal(ConnectionStatus.Connected, start.m_op_start.ConnectOption(next.Inputs[0]));
+            editor.ClearHistory();
+            Point[] before = editor.Nodes.Cast<STNode>().Select(node => node.Location).ToArray();
+            Rectangle boundsBefore = editor.CanvasValidBounds;
+
+            new FlowGraphLayoutService(editor).Apply(40, 35);
+
+            Point[] after = editor.Nodes.Cast<STNode>().Select(node => node.Location).ToArray();
+            Rectangle expectedBounds = Rectangle.Union(Rectangle.Union(start.Rectangle, next.Rectangle), disconnected.Rectangle);
+            expectedBounds.Inflate(60, 60);
+            Assert.Equal(expectedBounds, editor.CanvasValidBounds);
+            Assert.NotEqual(boundsBefore, editor.CanvasValidBounds);
+            Assert.Equal(before[2], disconnected.Location);
+            Assert.Single(editor.GetConnections());
+
+            editor.Undo();
+            Assert.Equal(before, editor.Nodes.Cast<STNode>().Select(node => node.Location));
+            Assert.Equal(boundsBefore, editor.CanvasValidBounds);
+            editor.Redo();
+            Assert.Equal(after, editor.Nodes.Cast<STNode>().Select(node => node.Location));
+            Assert.Equal(expectedBounds, editor.CanvasValidBounds);
+        });
+    }
+
+    private sealed class LayoutStartNode() : BaseStartNode("Start") { }
 
     private static ConnectionInfo Connect(LayoutNode from, int output, LayoutNode to, int input)
         => new() { Output = from.Outputs[output], Input = to.Inputs[input] };

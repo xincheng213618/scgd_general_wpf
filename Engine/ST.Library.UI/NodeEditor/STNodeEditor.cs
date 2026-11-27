@@ -65,6 +65,8 @@ public partial class STNodeEditor : System.Windows.Controls.Control, IDisposable
 
 	private Rectangle _CanvasValidBounds;
 	private bool _replacingCanvasNodes;
+	private int _canvasBoundsDeferralDepth;
+	private bool _canvasBoundsDirty;
 
 	private float _CanvasScale = 1f;
 
@@ -294,7 +296,14 @@ public partial class STNodeEditor : System.Windows.Controls.Control, IDisposable
 	}
 
 	[Browsable(false)]
-	public Rectangle CanvasValidBounds => _CanvasValidBounds;
+	public Rectangle CanvasValidBounds
+	{
+		get
+		{
+			RefreshDeferredCanvasBounds();
+			return _CanvasValidBounds;
+		}
+	}
 
 	[Browsable(false)]
 	public float CanvasScale => _CanvasScale;
@@ -2041,7 +2050,7 @@ public partial class STNodeEditor : System.Windows.Controls.Control, IDisposable
 		graphics.SmoothingMode = SmoothingMode.None;
 		if (lstPts.Count == _Nodes.Count && _Nodes.Count != 0)
 		{
-			graphics.FillRectangle(solidBrush, CanvasToControl(_CanvasValidBounds));
+			graphics.FillRectangle(solidBrush, CanvasToControl(CanvasValidBounds));
 		}
 		graphics.FillRectangle(solidBrush, 0, 0, 4, sz.Height);
 		graphics.FillRectangle(solidBrush, sz.Width - 4, 0, 4, sz.Height);
@@ -2423,11 +2432,39 @@ public partial class STNodeEditor : System.Windows.Controls.Control, IDisposable
 		Invalidate();
 	}
 
+	/// <summary>Coalesces canvas bounds calculations for a synchronous series of geometry changes.</summary>
+	public IDisposable DeferCanvasBoundsUpdates()
+	{
+		Dispatcher.VerifyAccess();
+		_canvasBoundsDeferralDepth++;
+		return new DelegateDisposable(() =>
+		{
+			if (--_canvasBoundsDeferralDepth == 0)
+				RefreshDeferredCanvasBounds();
+		});
+	}
+
+	private void RefreshDeferredCanvasBounds()
+	{
+		if (_canvasBoundsDirty && !_replacingCanvasNodes)
+			CalculateCanvasBounds();
+	}
+
 	protected internal virtual void BuildBounds()
 	{
 		if (_replacingCanvasNodes)
 			return;
+		if (_canvasBoundsDeferralDepth != 0)
+		{
+			_canvasBoundsDirty = true;
+			return;
+		}
+		CalculateCanvasBounds();
+	}
 
+	private void CalculateCanvasBounds()
+	{
+		_canvasBoundsDirty = false;
 		if (_Nodes.Count == 0)
 		{
 			_CanvasValidBounds = ControlToCanvas(ClientRectangle);
@@ -2844,10 +2881,11 @@ public partial class STNodeEditor : System.Windows.Controls.Control, IDisposable
 		}
 		if (_LimitCanvasToContentBounds)
 		{
-			int num = (int)((float)(_CanvasValidBounds.Left + 50) * _CanvasScale);
-			int num2 = (int)((float)(_CanvasValidBounds.Top + 50) * _CanvasScale);
-			int num3 = (int)((float)(_CanvasValidBounds.Right - 50) * _CanvasScale);
-			int num4 = (int)((float)(_CanvasValidBounds.Bottom - 50) * _CanvasScale);
+			Rectangle bounds = CanvasValidBounds;
+			int num = (int)((float)(bounds.Left + 50) * _CanvasScale);
+			int num2 = (int)((float)(bounds.Top + 50) * _CanvasScale);
+			int num3 = (int)((float)(bounds.Right - 50) * _CanvasScale);
+			int num4 = (int)((float)(bounds.Bottom - 50) * _CanvasScale);
 			if ((float)num3 + x < 0f)
 			{
 				x = -num3;
@@ -2916,18 +2954,20 @@ public partial class STNodeEditor : System.Windows.Controls.Control, IDisposable
 	public void FitCanvasToNodes(float maximumScale = 1f)
 	{
 		BuildBounds();
-		if (_Nodes.Count == 0 || ClientSize.Width <= 0 || ClientSize.Height <= 0 || _CanvasValidBounds.Width <= 0 || _CanvasValidBounds.Height <= 0)
+		Rectangle bounds = CanvasValidBounds;
+		if (_Nodes.Count == 0 || ClientSize.Width <= 0 || ClientSize.Height <= 0 || bounds.Width <= 0 || bounds.Height <= 0)
 		{
 			return;
 		}
-		float scaleX = (float)ClientSize.Width / _CanvasValidBounds.Width;
-		float scaleY = (float)ClientSize.Height / _CanvasValidBounds.Height;
+		float scaleX = (float)ClientSize.Width / bounds.Width;
+		float scaleY = (float)ClientSize.Height / bounds.Height;
 		float scale = Math.Min(Math.Min(scaleX, scaleY), maximumScale);
 		float centerX = ClientSize.Width / 2f;
 		float centerY = ClientSize.Height / 2f;
 		ScaleCanvas(scale, centerX, centerY);
-		float contentCenterX = _CanvasValidBounds.Left + _CanvasValidBounds.Width / 2f;
-		float contentCenterY = _CanvasValidBounds.Top + _CanvasValidBounds.Height / 2f;
+		bounds = CanvasValidBounds;
+		float contentCenterX = bounds.Left + bounds.Width / 2f;
+		float contentCenterY = bounds.Top + bounds.Height / 2f;
 		MoveCanvas(centerX - contentCenterX * _CanvasScale, centerY - contentCenterY * _CanvasScale, bAnimation: false, CanvasMoveArgs.All);
 	}
 
