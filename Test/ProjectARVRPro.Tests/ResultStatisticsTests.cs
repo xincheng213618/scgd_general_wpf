@@ -718,7 +718,9 @@ public sealed class ResultStatisticsTests
         interrupted.ResultId = InsertFlow(interrupted, 30_000);
         var selected = CreateRecord("SN-A", true, day.AddHours(10), 1_000, "selected", true);
         selected.ResultId = InsertFlow(selected, 4_000);
-        database.Insert(previous, failed, interrupted, selected, CreateRecord("OTHER", true, day.AddHours(11), 1_000, "other", true));
+        var later = CreateRecord(" SN-A  ", true, day.AddDays(1), 1_000, "later", true);
+        later.ResultId = InsertFlow(later, 50_000);
+        database.Insert(previous, failed, interrupted, selected, CreateRecord("OTHER", true, day.AddHours(11), 1_000, "other", true), later);
 
         var query = new ResultStatisticsQuery
         {

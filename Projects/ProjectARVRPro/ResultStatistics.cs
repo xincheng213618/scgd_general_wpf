@@ -919,6 +919,21 @@ namespace ProjectARVRPro
             string pageScan = IsUnfilteredLocalHistory(query.From, query.ToExclusive, query.SN, query.Result)
                 ? "NOT INDEXED"
                 : string.Empty;
+            // Only earlier executions can affect the displayed ordinal or the preceding result ID.
+            // The prepared local database can seek each serial's prefix via the TRIM(SN), Id index.
+            string historySource = _readOnlyDatabase == null ? """
+                (
+                    SELECT TRIM("SN") AS "NormalizedSerialNumber", MAX("Id") AS "LastId"
+                    FROM PageRecords GROUP BY TRIM("SN")
+                ) AS S
+                CROSS JOIN "ObjectiveTestResultRecord" AS H
+                    ON TRIM(H."SN") IS S."NormalizedSerialNumber" AND H."Id" <= S."LastId"
+                """ : """
+                "ObjectiveTestResultRecord" AS H
+                WHERE H."Id" <= (SELECT MAX("Id") FROM PageRecords)
+                  AND (TRIM(H."SN") IN (SELECT TRIM("SN") FROM PageRecords)
+                       OR (TRIM(H."SN") IS NULL AND EXISTS (SELECT 1 FROM PageRecords WHERE "SN" IS NULL)))
+                """;
             var (flowSource, flowCte) = GetStatisticsFlowSource(db, """SELECT DISTINCT "SN" FROM PageRecords""");
             string sql = $$"""
                 WITH PageRecords AS
@@ -936,13 +951,11 @@ namespace ProjectARVRPro
                 ),
                 {{flowCte}}RankedRecords AS
                 (
-                    SELECT "Id", COALESCE(LAG("ResultId") OVER SerialNumberHistory, 0) AS "PreviousResultId",
-                           COUNT(CASE WHEN "IsFinalized" = 1 OR "IsFinalized" IS NULL THEN 1 END)
+                    SELECT H."Id", COALESCE(LAG(H."ResultId") OVER SerialNumberHistory, 0) AS "PreviousResultId",
+                           COUNT(CASE WHEN H."IsFinalized" = 1 OR H."IsFinalized" IS NULL THEN 1 END)
                                OVER SerialNumberHistory AS "ExecutionIndex"
-                    FROM "ObjectiveTestResultRecord"
-                    WHERE TRIM("SN") IN (SELECT TRIM("SN") FROM PageRecords)
-                       OR (TRIM("SN") IS NULL AND EXISTS (SELECT 1 FROM PageRecords WHERE "SN" IS NULL))
-                    WINDOW SerialNumberHistory AS (PARTITION BY TRIM("SN") ORDER BY "Id" ROWS UNBOUNDED PRECEDING)
+                    FROM {{historySource}}
+                    WINDOW SerialNumberHistory AS (PARTITION BY TRIM(H."SN") ORDER BY H."Id" ROWS UNBOUNDED PRECEDING)
                 )
                 SELECT P."Id", R."ExecutionIndex", P."SN", P."StartTime", P."EndTime", P."Result",
                        P."LastModel", P."BatchId", P."ResultId", P."Msg", R."PreviousResultId",
