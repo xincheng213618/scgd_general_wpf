@@ -1880,31 +1880,44 @@ public partial class STNodeEditor : System.Windows.Controls.Control, IDisposable
 		Graphics graphics = dt.Graphics;
 		graphics.SmoothingMode = SmoothingMode.HighQuality;
 		m_p_line_hover.Color = Color.FromArgb(10, 0, 0, 0);
-		foreach (STNode node in _Nodes)
+		using GraphicsPath connectionPath = new();
+		for (int nodeIndex = 0; nodeIndex < _Nodes.Count; nodeIndex++)
 		{
-			foreach (STNodeOption outputOption in node.OutputOptions)
+			STNodeOptionCollection outputs = _Nodes[nodeIndex].OutputOptions;
+			for (int portIndex = 0; portIndex < outputs.Count; portIndex++)
 			{
-				if (outputOption == STNodeOption.Empty)
+				STNodeOption outputOption = outputs[portIndex];
+				if (outputOption == STNodeOption.Empty || outputOption.ConnectionCount == 0)
 				{
 					continue;
 				}
 				m_p_line.Color = GetOptionColor(outputOption);
+				float x1 = outputOption.DotLeft + outputOption.DotSize;
+				float y1 = outputOption.DotTop + outputOption.DotSize / 2;
 				foreach (STNodeOption item in outputOption.ConnectedOption)
 				{
-					float x1 = outputOption.DotLeft + outputOption.DotSize;
-					float y1 = outputOption.DotTop + outputOption.DotSize / 2;
 					float x2 = item.DotLeft - 1;
 					float y2 = item.DotTop + item.DotSize / 2;
+					connectionPath.Reset();
+					AddBezier(connectionPath, x1, y1, x2, y2, _Curvature);
 					if (_VisualTheme == null)
-						DrawBezier(graphics, m_p_line_hover, x1, y1, x2, y2, _Curvature);
-					DrawBezier(graphics, m_p_line, x1, y1, x2, y2, _Curvature);
+						graphics.DrawPath(m_p_line_hover, connectionPath);
+					graphics.DrawPath(m_p_line, connectionPath);
 					if (m_is_buildpath)
 					{
-						GraphicsPath key = CreateBezierPath(x1, y1, x2, y2, _Curvature);
-						RectangleF hitBounds = key.GetBounds(null, m_p_line_hover);
+						RectangleF hitBounds = connectionPath.GetBounds(null, m_p_line_hover);
 						// Leave room for rounding at the edge of the stroked path.
 						hitBounds.Inflate(1f, 1f);
-						m_dic_gp_info.Add(key, (new ConnectionInfo { Output = outputOption, Input = item }, hitBounds));
+						var hitPath = (GraphicsPath)connectionPath.Clone();
+						try
+						{
+							m_dic_gp_info.Add(hitPath, (new ConnectionInfo { Output = outputOption, Input = item }, hitBounds));
+						}
+						catch
+						{
+							hitPath.Dispose();
+							throw;
+						}
 					}
 				}
 			}
@@ -2561,6 +2574,20 @@ public partial class STNodeEditor : System.Windows.Controls.Control, IDisposable
 	public static GraphicsPath CreateBezierPath(float x1, float y1, float x2, float y2, float f)
 	{
 		GraphicsPath graphicsPath = new GraphicsPath();
+		try
+		{
+			AddBezier(graphicsPath, x1, y1, x2, y2, f);
+			return graphicsPath;
+		}
+		catch
+		{
+			graphicsPath.Dispose();
+			throw;
+		}
+	}
+
+	private static void AddBezier(GraphicsPath graphicsPath, float x1, float y1, float x2, float y2, float f)
+	{
 		if (x2 < x1 && Math.Abs(y2 - y1) < 60f)
 		{
 			float routeY = Math.Max(y1, y2) + 70f;
@@ -2569,7 +2596,7 @@ public partial class STNodeEditor : System.Windows.Controls.Control, IDisposable
 			float midpointX = (x1 + x2) / 2f;
 			graphicsPath.AddBezier(x1, y1, startGutterX, y1, startGutterX, routeY, midpointX, routeY);
 			graphicsPath.AddBezier(midpointX, routeY, endGutterX, routeY, endGutterX, y2, x2, y2);
-			return graphicsPath;
+			return;
 		}
 
 		float num = Math.Abs(x1 - x2) * f;
@@ -2578,7 +2605,6 @@ public partial class STNodeEditor : System.Windows.Controls.Control, IDisposable
 			num = 30f;
 		}
 		graphicsPath.AddBezier(x1, y1, x1 + num, y1, x2 - num, y2, x2, y2);
-		return graphicsPath;
 	}
 
 	private void RenderBorder(Graphics g, Rectangle rect, Image img)
