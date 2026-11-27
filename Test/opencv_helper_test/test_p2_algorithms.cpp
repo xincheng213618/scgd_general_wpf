@@ -902,6 +902,39 @@ bool TestBinocularFusionExport()
     };
     expectRejectedShape("M_CalBinocularFusion solid squares", false);
     expectRejectedShape("M_CalBinocularFusion solid circles", true);
+
+    // Symmetric alternatives exercise deterministic ranking beyond the retained 32 pairs.
+    constexpr int gridWidth = 16;
+    constexpr int gridHeight = 8;
+    constexpr int spacing = 55;
+    cv::Mat gridStorage = cv::Mat::zeros(gridHeight * spacing + 8, gridWidth * spacing + 16, CV_8UC1);
+    cv::Mat grid = gridStorage(cv::Rect(6, 2, gridWidth * spacing, gridHeight * spacing));
+    for (int row = 0; row < gridHeight; ++row) {
+        for (int column = 0; column < gridWidth; ++column) {
+            DrawCross(grid, cv::Point(column * spacing + spacing / 2, row * spacing + spacing / 2), 13, 5);
+        }
+    }
+    json denseConfig = config;
+    denseConfig["maxCandidates"] = gridWidth * gridHeight;
+    denseConfig["opticalCenter"] = {{"x", 467}, {"y", 247}};
+    const std::string denseConfigText = denseConfig.dump();
+    json denseOutput;
+    if (!InvokeJsonExport("M_CalBinocularFusion dense candidates", [&](char** result) {
+        return M_CalBinocularFusion(MakeImageView(grid), RoiRect{}, denseConfigText.c_str(), result);
+    }, denseOutput)) {
+        return false;
+    }
+    Expect(denseOutput.value("success", false), "Dense binocular candidate selection failed.", success);
+    Expect(denseOutput.contains("candidates") && denseOutput.at("candidates").size() == gridWidth * gridHeight,
+        "Dense binocular fixture did not preserve all candidates.", success);
+    const json densePoints = denseOutput.value("points", json::object());
+    const std::array<std::pair<const char*, int>, 5> expectedRoles = {{
+        {"center", 72}, {"top", 22}, {"bottom", 122}, {"left", 101}, {"right", 43}
+    }};
+    for (const auto& [role, id] : expectedRoles) {
+        Expect(densePoints.contains(role) && densePoints.at(role).value("candidateId", -1) == id,
+            std::string("Dense binocular ranking changed for role: ") + role, success);
+    }
     return success;
 }
 
