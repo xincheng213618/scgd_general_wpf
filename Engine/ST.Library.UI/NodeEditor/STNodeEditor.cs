@@ -2937,7 +2937,9 @@ public partial class STNodeEditor : System.Windows.Controls.Control, IDisposable
 		return GetConnections();
 	}
 
-	public ConnectionInfo[] GetConnections()
+	public ConnectionInfo[] GetConnections() => GetConnections(incidentNode: null);
+
+	private ConnectionInfo[] GetConnections(STNode incidentNode)
 	{
 		List<ConnectionInfo> connections = new List<ConnectionInfo>();
 		foreach (STNode node in _Nodes)
@@ -2946,9 +2948,11 @@ public partial class STNodeEditor : System.Windows.Controls.Control, IDisposable
 			for (int outputIndex = 0; outputIndex < outputs.Count; outputIndex++)
 			{
 				STNodeOption output = outputs[outputIndex];
+				bool includeAllTargets = incidentNode == null || ReferenceEquals(output.Owner, incidentNode);
 				foreach (STNodeOption input in output.ConnectedOption)
 				{
-					if (input != null && input.IsInput && input.Owner != null && input.Owner.Owner == this)
+					if (input != null && input.IsInput && input.Owner != null && input.Owner.Owner == this
+						&& (includeAllTargets || ReferenceEquals(input.Owner, incidentNode)))
 					{
 						connections.Add(new ConnectionInfo { Output = output, Input = input });
 					}
