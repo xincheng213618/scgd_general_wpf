@@ -36,13 +36,13 @@ namespace ThreeAxisControl
         {
             _port.Open();
             _port.DiscardInBuffer();
-            _positions[0] = QueryPosition('X');
-            _positions[1] = QueryPosition('Y');
+            for (int axis = 0; axis < _positions.Length; axis++)
+                _positions[axis] = QueryPosition(GetControllerAxisName(axis));
         }
 
         public AxisState ReadAxis(int axis)
         {
-            char axisName = GetAxisName(axis);
+            char axisName = GetControllerAxisName(axis);
             ReadPendingMoveReply();
 
             // The move and position inquiry use identical reply formats. Keep
@@ -53,34 +53,43 @@ namespace ThreeAxisControl
             return new AxisState(_positions[axis], null);
         }
 
-        public void MoveRelative(int axis, int pulses, int? speed)
+        public void MoveRelative(int axis, int pulses, MotionProfile profile, CancellationToken cancellationToken)
         {
-            char axisName = GetAxisName(axis);
+            char axisName = GetControllerAxisName(axis);
             if (pulses == 0 || pulses == int.MinValue)
                 throw new ArgumentOutOfRangeException(nameof(pulses));
-            if (speed <= 0)
-                throw new ArgumentOutOfRangeException(nameof(speed));
 
+            cancellationToken.ThrowIfCancellationRequested();
             ReadPendingMoveReply();
             if (_stopRequired)
                 throw new InvalidOperationException("上一条 XY 指令未确认，请先停止 XY。");
             if (_pendingMoveAxis.HasValue)
                 throw new InvalidOperationException("上一条 XY 移动指令的位置回复尚未收到，可先停止 XY。");
 
-            if (speed.HasValue)
-            {
-                string speedCommand = FormattableString.Invariant($"#V{axisName} {speed.Value}#");
-                _stopRequired = true;
-                SendAndReadReply(speedCommand, reply => ReplyEquals(reply, $"OK_{axisName}FinalSpeed") ||
-                    ReplyEquals(reply, $"OK_V{axisName}") || ReplyEquals(reply, "OK_VC"));
-                _stopRequired = false;
-            }
+            if (profile.StartSpeed.HasValue)
+                ConfigureMotion(FormattableString.Invariant($"#F{axisName} {profile.StartSpeed.Value}#"), cancellationToken,
+                    $"OK_{axisName}BeginSpeed", "OK_VF", "OK_VC");
+            if (profile.MaxSpeed.HasValue)
+                ConfigureMotion(FormattableString.Invariant($"#V{axisName} {profile.MaxSpeed.Value}#"), cancellationToken,
+                    $"OK_{axisName}FinalSpeed", $"OK_V{axisName}", "OK_VC");
+            if (profile.Acceleration.HasValue)
+                ConfigureMotion(FormattableString.Invariant($"#A{axisName} {profile.Acceleration.Value}#"), cancellationToken,
+                    $"OK_{axisName}AccelerationSpeed", "OK_VA");
 
             char direction = pulses > 0 ? '+' : '-';
-            _pendingMoveAxis = axis;
-            _pendingMoveCommand = FormattableString.Invariant($"#{direction}{axisName} {Math.Abs(pulses)}#");
-            _positions[axis] = null;
-            _port.Write(_pendingMoveCommand);
+            string moveCommand = FormattableString.Invariant($"#{direction}{axisName} {Math.Abs(pulses)}#");
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                _port.Write(moveCommand);
+            }
+            finally
+            {
+                // A write failure can leave a command on the wire with unknown delivery.
+                _pendingMoveAxis = axis;
+                _pendingMoveCommand = moveCommand;
+                _positions[axis] = null;
+            }
         }
 
         public void StopAll()
@@ -105,14 +114,24 @@ namespace ThreeAxisControl
             return position;
         }
 
-        private void SendAndReadReply(string command, Predicate<string> matches)
+        private void ConfigureMotion(string command, CancellationToken cancellationToken, params string[] acknowledgements)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            _stopRequired = true;
+            SendAndReadReply(command, reply => Array.Exists(acknowledgements, expected => ReplyEquals(reply, expected)), cancellationToken);
+            _stopRequired = false;
+        }
+
+        private void SendAndReadReply(string command, Predicate<string> matches, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
             _port.Write(command);
             var elapsed = Stopwatch.StartNew();
             string unexpectedReply = null;
 
             while (elapsed.ElapsedMilliseconds < ReplyTimeoutMs)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (!TryReadLine(out string line))
                 {
                     Thread.Sleep(5);
@@ -127,6 +146,7 @@ namespace ThreeAxisControl
                     unexpectedReply = line;
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
             string reply = unexpectedReply ?? _replyBuffer.Trim();
             if (reply.Length > 0)
                 throw new IOException($"XY 指令 {command} 回复未识别：{DescribeReply(reply)}。");
@@ -157,7 +177,7 @@ namespace ThreeAxisControl
                 return false;
 
             int axis = _pendingMoveAxis.Value;
-            if (!TryParsePosition(line, GetAxisName(axis), out int position))
+            if (!TryParsePosition(line, GetControllerAxisName(axis), out int position))
                 return false;
 
             _positions[axis] = position;
@@ -230,12 +250,12 @@ namespace ThreeAxisControl
             return reply.Length > limit ? reply.Substring(0, limit) + "…" : reply;
         }
 
-        private static char GetAxisName(int axis)
+        private static char GetControllerAxisName(int axis)
         {
             switch (axis)
             {
-                case 0: return 'X';
-                case 1: return 'Y';
+                case 0: return 'Y'; // Panel X (front/back).
+                case 1: return 'X'; // Panel Y (left/right).
                 default: throw new ArgumentOutOfRangeException(nameof(axis));
             }
         }

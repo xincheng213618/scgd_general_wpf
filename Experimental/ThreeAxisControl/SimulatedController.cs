@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Threading;
 
 namespace ThreeAxisControl
 {
@@ -25,12 +26,14 @@ namespace ThreeAxisControl
             return new AxisState(movement.GetPosition(now), movement.EndTime > now, false, false, false);
         }
 
-        public void MoveRelative(int axis, int pulses, int? speed)
+        public void MoveRelative(int axis, int pulses, MotionProfile profile, CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             double now = clock.Elapsed.TotalSeconds;
             int position = axes[axis].GetPosition(now);
             int target = checked(position + pulses);
-            axes[axis] = new SimulatedAxis(position, target, now, now + Math.Abs((double)pulses) / speed.GetValueOrDefault(100));
+            axes[axis] = new SimulatedAxis(position, target, now,
+                now + Math.Abs((double)pulses) / profile.MaxSpeed.GetValueOrDefault(100));
         }
 
         public void StopAll()

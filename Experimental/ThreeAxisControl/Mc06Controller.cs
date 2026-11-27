@@ -5,6 +5,7 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 namespace ThreeAxisControl
 {
@@ -105,14 +106,22 @@ namespace ThreeAxisControl
                 (status & AlarmMask) != 0);
         }
 
-        public void MoveRelative(int axis, int pulses, int? speed)
+        public void MoveRelative(int axis, int pulses, MotionProfile profile, CancellationToken cancellationToken)
         {
             EnsureAxis(axis);
             if (pulses == 0)
                 throw new ArgumentOutOfRangeException(nameof(pulses));
-            if (!speed.HasValue || speed < 1 || speed > MaxPulsesPerSecond)
-                throw new ArgumentOutOfRangeException(nameof(speed), "Z 轴速度必须在 1 至 2000000 脉冲/秒之间。");
 
+            int maxSpeed = profile.MaxSpeed.GetValueOrDefault();
+            int startSpeed = profile.StartSpeed.GetValueOrDefault();
+            if (maxSpeed < 1 || maxSpeed > MaxPulsesPerSecond)
+                throw new ArgumentOutOfRangeException(nameof(profile), "Z 轴最高速度必须在 1 至 2000000 脉冲/秒之间。");
+            if (startSpeed < 0 || startSpeed > maxSpeed)
+                throw new ArgumentOutOfRangeException(nameof(profile), "Z 轴起始速度必须在 0 和最高速度之间。");
+            if (profile.Acceleration.HasValue && profile.Acceleration.Value <= 0)
+                throw new ArgumentOutOfRangeException(nameof(profile), "Z 轴加速度必须大于 0 脉冲/秒²。");
+
+            cancellationToken.ThrowIfCancellationRequested();
             int status = ReadStatus();
             if ((status & AlarmMask) != 0)
                 throw new InvalidOperationException("Z 轴存在报警或停止信号，请先检查控制器。");
@@ -122,28 +131,40 @@ namespace ThreeAxisControl
             if ((status & limitMask) != 0)
                 throw new InvalidOperationException("Z 轴在移动方向上的限位已触发。");
 
+            cancellationToken.ThrowIfCancellationRequested();
             int position = ReadPosition();
             int target = checked(position + pulses);
+            cancellationToken.ThrowIfCancellationRequested();
             if ((status & EnabledMask) == 0)
                 Check(Native.GA_AxisOn(channel), "使能");
 
-            // GAS takes pulses/ms and pulses/ms². Start from zero and use a 250 ms ramp.
-            double velocity = speed.Value / 1000.0;
-            double acceleration = velocity / RampMilliseconds;
+            // GAS uses milliseconds. An unspecified acceleration keeps the 250 ms ramp from zero.
+            double velocity = maxSpeed / 1000.0;
+            double startVelocity = startSpeed / 1000.0;
+            double acceleration = profile.Acceleration.HasValue
+                ? profile.Acceleration.Value / 1000000.0
+                : velocity / RampMilliseconds;
+            cancellationToken.ThrowIfCancellationRequested();
             Check(Native.GA_PrfTrap(channel), "选择点位模式");
-            Check(Native.GA_SetTrapPrmSingle(channel, acceleration, acceleration, 0, 0), "设置加减速");
-            Check(Native.GA_SetVel(channel, velocity), "设置速度");
+            cancellationToken.ThrowIfCancellationRequested();
+            Check(Native.GA_SetTrapPrmSingle(channel, acceleration, acceleration, startVelocity, 0), "设置起始速度和加减速");
+            cancellationToken.ThrowIfCancellationRequested();
+            Check(Native.GA_SetVel(channel, velocity), "设置最高速度");
+            cancellationToken.ThrowIfCancellationRequested();
             Check(Native.GA_SetPos(channel, target), "设置目标位置");
 
+            cancellationToken.ThrowIfCancellationRequested();
             int result = Native.GA_Update(channelMask);
-            if (result != 0)
-            {
-                // A lost acknowledgement can leave the drive moving. Try to stop the same channel.
-                int stopResult = Native.GA_Stop(channelMask, channelMask);
-                if (stopResult != 0)
-                    throw new IOException($"Z 轴移动未确认（{result}），停止也未确认（{stopResult}）。");
-                Check(result, "启动移动");
-            }
+            if (result == 0 && !cancellationToken.IsCancellationRequested)
+                return;
+
+            // A lost acknowledgement or cancellation during the call can leave the drive moving.
+            int stopResult = Native.GA_Stop(channelMask, channelMask);
+            if (result != 0 && stopResult != 0)
+                throw new IOException($"Z 轴移动未确认（{result}），停止也未确认（{stopResult}）。");
+            Check(result, "启动移动");
+            Check(stopResult, "取消移动后停止");
+            cancellationToken.ThrowIfCancellationRequested();
         }
 
         public void StopAll()
@@ -186,11 +207,18 @@ namespace ThreeAxisControl
 
         private static IPAddress ParseIpv4(string text, string field)
         {
-            if (!IPAddress.TryParse(text?.Trim(), out IPAddress ip) ||
-                ip.AddressFamily != AddressFamily.InterNetwork || ip.GetAddressBytes()[0] == 0 ||
-                ip.GetAddressBytes()[0] >= 224)
+            if (!TryParseIpv4(text, out IPAddress ip))
                 throw new ArgumentException($"请输入有效的 Z 轴{field}（IPv4）。");
             return ip;
+        }
+
+        internal static bool TryParseIpv4(string text, out IPAddress ip)
+        {
+            if (!IPAddress.TryParse(text?.Trim(), out ip) || ip.AddressFamily != AddressFamily.InterNetwork)
+                return false;
+
+            byte firstByte = ip.GetAddressBytes()[0];
+            return firstByte > 0 && firstByte < 224;
         }
 
         private static void Check(int code, string operation)
