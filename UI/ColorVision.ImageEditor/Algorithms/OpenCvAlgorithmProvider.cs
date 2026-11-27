@@ -216,7 +216,7 @@ namespace ColorVision.ImageEditor.Algorithms
         {
             if (id == StandardAlgorithmIds.Invert) Cv2.BitwiseNot(source, destination);
             else if (id == StandardAlgorithmIds.Canny) ApplyCanny(source, destination, (CannyParameters)parameters);
-            else if (id == StandardAlgorithmIds.HistogramEqualization) ApplyHistogramEqualization(source, destination);
+            else if (id == StandardAlgorithmIds.HistogramEqualization) ApplyHistogramEqualization(source, destination, cancellationToken);
             else if (id == StandardAlgorithmIds.Threshold)
             {
                 ThresholdParameters value = (ThresholdParameters)parameters;
@@ -336,7 +336,7 @@ namespace ColorVision.ImageEditor.Algorithms
             }
         }
 
-        internal static void ApplyHistogramEqualization(Mat source, Mat destination)
+        internal static void ApplyHistogramEqualization(Mat source, Mat destination, CancellationToken cancellationToken = default)
         {
             MatType depth = source.Depth();
             if (depth == MatType.CV_16U && source.Channels() == 1)
@@ -346,22 +346,46 @@ namespace ColorVision.ImageEditor.Algorithms
                 return;
             }
 
-            using Mat? converted8 = depth == MatType.CV_8U ? null : ConvertTo8BitRange(source);
-            Mat source8 = converted8 ?? source;
-            if (source8.Channels() == 1)
+            if (source.Channels() == 1)
             {
-                Cv2.EqualizeHist(source8, destination);
+                using Mat? converted = depth == MatType.CV_8U ? null : ConvertTo8BitRange(source);
+                Cv2.EqualizeHist(converted ?? source, destination);
                 return;
             }
 
-            using Mat? convertedBgr = source8.Channels() == 3 ? null : ConvertToBgr(source8);
-            using Mat yCrCb = new();
-            Cv2.CvtColor(convertedBgr ?? source8, yCrCb, ColorConversionCodes.BGR2YCrCb);
-            using Mat luminance = new();
-            Cv2.ExtractChannel(yCrCb, luminance, 0);
-            Cv2.EqualizeHist(luminance, luminance);
-            Cv2.InsertChannel(luminance, yCrCb, 0);
-            Cv2.CvtColor(yCrCb, destination, ColorConversionCodes.YCrCb2BGR);
+            const int bandBytes = 2 * 1024 * 1024;
+            bool reuseDestination = (long)source.Rows * source.Cols * 3 > bandBytes
+                && source.Data != destination.Data && !OpenCvImageAlgorithms.OverlapsAtDifferentOffsets(source, destination);
+            using Mat? workspace = reuseDestination ? null : new Mat();
+            Mat yCrCb = workspace ?? destination;
+            using (Mat? converted8 = depth == MatType.CV_8U ? null : ConvertTo8BitRange(source))
+            {
+                Cv2.CvtColor(converted8 ?? source, yCrCb, ColorConversionCodes.BGR2YCrCb);
+            }
+            using (Mat luminance = new())
+            {
+                Cv2.ExtractChannel(yCrCb, luminance, 0);
+                Cv2.EqualizeHist(luminance, luminance);
+                Cv2.InsertChannel(luminance, yCrCb, 0);
+            }
+            if (!reuseDestination)
+            {
+                Cv2.CvtColor(yCrCb, destination, ColorConversionCodes.YCrCb2BGR);
+                return;
+            }
+
+            // OpenCV copies aliased color input. Use one row band of scratch instead of a full-frame copy.
+            int bandRows = Math.Max(1, bandBytes / (destination.Cols * 3));
+            using Mat scratch = new();
+            for (int top = 0; top < destination.Rows;)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                int end = top + Math.Min(bandRows, destination.Rows - top);
+                using Mat band = destination.RowRange(top, end);
+                band.CopyTo(scratch);
+                Cv2.CvtColor(scratch, band, ColorConversionCodes.YCrCb2BGR);
+                top = end;
+            }
         }
 
         internal static Mat ConvertPseudoColorSource(Mat source, PseudoColorParameters parameters, out double minimum, out double maximum)
@@ -420,14 +444,6 @@ namespace ColorVision.ImageEditor.Algorithms
             if (source.Channels() == 1) return source.Clone();
             Mat result = new();
             Cv2.CvtColor(source, result, source.Channels() == 4 ? ColorConversionCodes.BGRA2GRAY : ColorConversionCodes.BGR2GRAY);
-            return result;
-        }
-
-        internal static Mat ConvertToBgr(Mat source)
-        {
-            if (source.Channels() == 3) return source.Clone();
-            Mat result = new();
-            Cv2.CvtColor(source, result, source.Channels() == 4 ? ColorConversionCodes.BGRA2BGR : ColorConversionCodes.GRAY2BGR);
             return result;
         }
 

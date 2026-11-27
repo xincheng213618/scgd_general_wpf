@@ -264,7 +264,7 @@ namespace ColorVision.ImageEditor.Algorithms
             cancellationToken.ThrowIfCancellationRequested();
         }
 
-        private static bool OverlapsAtDifferentOffsets(Mat source, Mat destination)
+        internal static bool OverlapsAtDifferentOffsets(Mat source, Mat destination)
         {
             if (ReferenceEquals(source, destination)) return false;
             nuint sourceStart = (nuint)source.Data;
