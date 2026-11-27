@@ -81,6 +81,7 @@ namespace ColorVision.UI.LogImp.Controls
         private string _plainText = string.Empty;
         private string _searchText = string.Empty;
         private int _selectionAnchorIndex = -1;
+        private int _selectedRangeStart = -1;
         private Point _rangeSelectionPoint;
         private bool _latestAtTop;
         private bool _isRangeSelecting;
@@ -115,6 +116,8 @@ namespace ColorVision.UI.LogImp.Controls
             EntriesListBox.PreviewMouseMove += EntriesListBox_PreviewMouseMove;
             EntriesListBox.PreviewMouseUp += EntriesListBox_PreviewMouseUp;
             EntriesListBox.PreviewMouseWheel += EntriesListBox_PreviewMouseWheel;
+            EntriesListBox.SelectionChanged += (_, _) => _selectedRangeStart = -1;
+            _visibleEntries.CollectionChanged += (_, _) => _selectedRangeStart = -1;
             Loaded += LogViewerControl_Loaded;
             Unloaded += LogViewerControl_Unloaded;
 
