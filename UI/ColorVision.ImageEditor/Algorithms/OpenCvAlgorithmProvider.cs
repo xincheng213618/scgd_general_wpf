@@ -255,13 +255,29 @@ namespace ColorVision.ImageEditor.Algorithms
 
         internal static void ApplyCanny(Mat source, Mat destination, CannyParameters parameters)
         {
-            using Mat? convertedGray = source.Channels() == 1 ? null : ConvertToGray(source);
-            Mat gray = convertedGray ?? source;
-            // A true submatrix needs a detached buffer to retain its existing border behavior.
-            using Mat? converted8 = gray.Depth() != MatType.CV_8U || (convertedGray == null && gray.IsSubmatrix())
-                ? ConvertTo8BitNominal(gray)
-                : null;
-            Cv2.Canny(converted8 ?? gray, destination, parameters.LowThreshold, parameters.HighThreshold, parameters.ApertureSize, parameters.L2Gradient);
+            MatType depth = source.Depth();
+            int channels = source.Channels();
+            // OpenCV can run Canny in place on Gray8, so prepare converted pixels in the output buffer.
+            Mat gray8 = source;
+            if (depth != MatType.CV_8U)
+            {
+                using Mat? convertedGray = channels == 1 ? null : ConvertToGray(source);
+                (convertedGray ?? source).ConvertTo(destination, MatType.CV_8U, GetNominal8BitScale(depth));
+                gray8 = destination;
+            }
+            else if (channels != 1)
+            {
+                Cv2.CvtColor(source, destination, channels == 4 ? ColorConversionCodes.BGRA2GRAY : ColorConversionCodes.BGR2GRAY);
+                gray8 = destination;
+            }
+            else if (source.IsSubmatrix())
+            {
+                // Detach the source ROI so Canny retains its isolated border behavior.
+                source.CopyTo(destination);
+                gray8 = destination;
+            }
+
+            Cv2.Canny(gray8, destination, parameters.LowThreshold, parameters.HighThreshold, parameters.ApertureSize, parameters.L2Gradient);
         }
 
         internal static void ApplyWhiteBalance(Mat source, Mat destination, WhiteBalanceParameters parameters, CancellationToken cancellationToken)
@@ -419,13 +435,15 @@ namespace ColorVision.ImageEditor.Algorithms
         {
             if (source.Depth() == MatType.CV_8U) return source.Clone();
             Mat result = new();
-            MatType depth = source.Depth();
-            double scale;
-            if (depth == MatType.CV_16U) scale = byte.MaxValue / (double)ushort.MaxValue;
-            else if (depth == MatType.CV_32F || depth == MatType.CV_64F) scale = byte.MaxValue;
-            else throw new NotSupportedException($"Unsupported image depth: {depth}");
-            source.ConvertTo(result, MatType.MakeType(MatType.CV_8U, source.Channels()), scale);
+            source.ConvertTo(result, MatType.MakeType(MatType.CV_8U, source.Channels()), GetNominal8BitScale(source.Depth()));
             return result;
+        }
+
+        private static double GetNominal8BitScale(MatType depth)
+        {
+            if (depth == MatType.CV_16U) return byte.MaxValue / (double)ushort.MaxValue;
+            if (depth == MatType.CV_32F || depth == MatType.CV_64F) return byte.MaxValue;
+            throw new NotSupportedException($"Unsupported image depth: {depth}");
         }
 
         private static Mat ConvertTo8BitRange(Mat source)

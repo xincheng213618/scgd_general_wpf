@@ -58,7 +58,14 @@ public sealed class OpenCvOutputOwnershipTests
         using Mat source = AlgorithmImageInterop.ToMat(input);
         using Mat expected = new();
         CannyParameters cannyParameters = new();
-        if (canny) OpenCvAlgorithmProvider.ApplyCanny(source, expected, cannyParameters);
+        if (canny)
+        {
+            using Mat gray = new();
+            using Mat gray8 = new();
+            Cv2.CvtColor(source, gray, ColorConversionCodes.BGRA2GRAY);
+            gray.ConvertTo(gray8, MatType.CV_8U, byte.MaxValue / (double)ushort.MaxValue);
+            Cv2.Canny(gray8, expected, cannyParameters.LowThreshold, cannyParameters.HighThreshold, cannyParameters.ApertureSize, cannyParameters.L2Gradient);
+        }
         else OpenCvAlgorithmProvider.ApplyHistogramEqualization(source, expected);
         using AlgorithmImageBuffer expectedPixels = AlgorithmImageInterop.FromMat(expected);
 
@@ -80,6 +87,29 @@ public sealed class OpenCvOutputOwnershipTests
         Assert.NotEqual(input.StorageId, output.StorageId);
         input.Dispose();
         Assert.True(expectedPixels.Data.Span.SequenceEqual(output.Data.Span));
+    }
+
+    [Fact]
+    public void CannyKeepsTheBoundaryOfAGray8SubmatrixIsolated()
+    {
+        const int width = 37, height = 33, stride = width + 5;
+        byte[] pixels = new byte[stride * height];
+        new Random(31).NextBytes(pixels);
+        byte[] original = pixels.ToArray();
+        using AlgorithmImageBuffer input = new(width, height, stride, AlgorithmImageFormat.Gray8, pixels);
+        using AlgorithmImageMatLease source = AlgorithmImageInterop.BorrowReadOnly(input);
+        using Mat region = new(source.Mat, new OpenCvSharp.Rect(2, 3, width - 4, height - 6));
+        using Mat detachedRegion = region.Clone();
+        using Mat expected = new();
+        using Mat actual = new();
+        CannyParameters parameters = new() { ApertureSize = 5, L2Gradient = true };
+        Cv2.Canny(detachedRegion, expected, parameters.LowThreshold, parameters.HighThreshold, parameters.ApertureSize, parameters.L2Gradient);
+        OpenCvAlgorithmProvider.ApplyCanny(region, actual, parameters);
+
+        using AlgorithmImageBuffer expectedPixels = AlgorithmImageInterop.FromMat(expected);
+        using AlgorithmImageBuffer actualPixels = AlgorithmImageInterop.FromMat(actual);
+        Assert.True(original.AsSpan().SequenceEqual(input.Data.Span));
+        Assert.True(expectedPixels.Data.Span.SequenceEqual(actualPixels.Data.Span));
     }
 
     [Theory]
