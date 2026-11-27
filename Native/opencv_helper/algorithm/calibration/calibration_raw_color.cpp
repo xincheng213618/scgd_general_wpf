@@ -248,9 +248,37 @@ template<class Source> bool poiTyped(int width, int height, const void* raw, con
             const int lastY = static_cast<int>((std::min)(static_cast<double>(height - 1), q.y + (q.type == 2 ? q.height / 2 : rx)));
             const int firstX = static_cast<int>((std::max)(0.0, q.x - (q.type == 2 ? q.width / 2 : rx) + (q.type == 2 ? 0.5 : 0)));
             const int lastX = static_cast<int>((std::min)(static_cast<double>(width - 1), q.x + (q.type == 2 ? q.width / 2 : rx)));
-            for (int y = firstY; y <= lastY; ++y) for (int x = firstX; x <= lastX; ++x) {
-                const double dx = static_cast<double>(x) - q.x, dy = static_cast<double>(y) - q.y;
-                if (q.type == 2 || dx * dx + dy * dy < rx * rx) sum.add(reader, static_cast<std::size_t>(y) * width + x);
+            // With these diameters the legacy double squared distances are exact,
+            // including any half-pixel boundary, so integer scanlines select the same pixels.
+            constexpr int maxExactCircleDiameter = 1 << 26;
+            // One-color transforms are quicker with the existing loop.
+            if (q.type == 1 && q.width <= maxExactCircleDiameter && t.kind != 1) {
+                cvcore::poi::detail::forEachCircleSpan(q.x, q.y, q.width, {firstY, lastY, firstX, lastX}, false,
+                    [&](int row, int first, int last) {
+                        const auto rowStart = static_cast<std::size_t>(row) * width;
+                        if (t.kind == 2) {
+                            const Source* const samples = reader.raw + rowStart + first;
+                            const int length = last - first + 1;
+                            const double factor = t.coefficients[0];
+                            double total = sum.values[0];
+                            for (int i = 0; i < length; ++i) {
+                                total += color::scale(factor, samples[i]);
+                            }
+                            sum.values[0] = total;
+                            sum.count += length;
+                        }
+                        else {
+                            for (int column = first; column <= last; ++column) {
+                                sum.add(reader, rowStart + column);
+                            }
+                        }
+                    });
+            }
+            else {
+                for (int y = firstY; y <= lastY; ++y) for (int x = firstX; x <= lastX; ++x) {
+                    const double dx = static_cast<double>(x) - q.x, dy = static_cast<double>(y) - q.y;
+                    if (q.type == 2 || dx * dx + dy * dy < rx * rx) sum.add(reader, static_cast<std::size_t>(y) * width + x);
+                }
             }
             if (sum.count == 0) sum.add(reader, static_cast<std::size_t>(q.y) * width + q.x);
         }

@@ -3583,6 +3583,57 @@ bool RunPoiBatchBaselineComparison(const std::filesystem::path& baselineDll)
     }
 }
 
+static void verifyRawCircularPoiMatchesRuns()
+{
+    constexpr int width = 71;
+    constexpr int height = 45;
+    std::vector<std::uint16_t> raw(width * height * 3);
+    for (std::size_t i = 0; i < raw.size(); ++i) {
+        raw[i] = static_cast<std::uint16_t>((i * 2654435761U) ^ (i >> 3));
+    }
+    MRawColorTransformV1 transform{};
+    transform.structSize = sizeof(transform);
+    transform.channels = 3;
+    transform.interleavedBgr = 1;
+    for (std::size_t i = 0; i < 9; ++i) {
+        transform.coefficients[i] = (i + 3.0) / 13.0;
+    }
+    MPoiOptionsV2 options{};
+    options.structSize = sizeof(options);
+    const MPoiRequestV1 requests[] = {
+        {1, 23, 19, 1, 1}, {1, 35, 22, 2, 2}, {1, 35, 22, 10, 10}, {1, 35, 22, 21, 21},
+        {1, 2, 1, 19, 19}, {1, 0, height - 1, 72, 72}, {1, width - 1, 4, 149, 149}
+    };
+    const auto bytes = raw.size() * sizeof(raw[0]);
+    for (const auto& request : requests) {
+        std::vector<MRawPixelRunV1> runs;
+        const double radius = request.width / 2.0;
+        for (int y = 0; y < height; ++y) {
+            int first = width;
+            int end = 0;
+            for (int x = 0; x < width; ++x) {
+                const double dx = x - request.x;
+                const double dy = y - request.y;
+                if (dx * dx + dy * dy < radius * radius) {
+                    first = (std::min)(first, x);
+                    end = x + 1;
+                }
+            }
+            if (first < end) {
+                runs.push_back({y, first, end});
+            }
+        }
+        MPoiResultV1 expected{}, actual{};
+        if (M_CalculateRawRegionV1(width, height, 16, raw.data(), bytes, &transform, runs.data(),
+                static_cast<std::uint32_t>(runs.size()), &options, &expected) != M_POI_OK
+            || M_CalculateRawPoiBatchV1(width, height, 16, raw.data(), bytes, &transform,
+                &request, 1, &options, &actual) != M_POI_OK
+            || std::memcmp(&actual, &expected, sizeof(actual)) != 0) {
+            throw std::runtime_error("Circular RAW POI differs from the corresponding explicit pixel runs");
+        }
+    }
+}
+
 static void verifyLargeRawPoiBatch()
 {
     constexpr int width = 321;
@@ -3740,6 +3791,7 @@ bool RunCalibrationApiSmokeTests()
         runAngleShiftTilingCoverage();
         runPoiV2SyntheticCoverage();
         runRawColorApiCoverage();
+        verifyRawCircularPoiMatchesRuns();
         verifyLargeRawPoiBatch();
         std::array<wchar_t, 32768> baselinePath{};
         const DWORD baselinePathLength = GetEnvironmentVariableW(

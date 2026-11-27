@@ -82,35 +82,19 @@ void forEachCirclePixel(
     }
 
     const std::int32_t radiusFloor = diameter / 2;
-    const std::int32_t firstRow = (std::max)(0, request.y - radiusFloor);
-    const std::int32_t lastRow = request.y + (std::min)(imageHeight - 1 - request.y, radiusFloor);
-    const std::int32_t maximumExtent = (std::min)(radiusFloor, (std::max)(request.x, imageWidth - 1 - request.x));
-    // Integer pixel distances obey 4 * distanceSquared < diameter² for strict circles.
-    const std::int64_t maximumDistanceSquared = (static_cast<std::int64_t>(diameter) * diameter - (includeBoundary ? 0 : 1)) / 4;
-    std::int32_t extent = 0;
-    for (std::int32_t row = firstRow; row <= lastRow; ++row) {
-        const std::int64_t dy = static_cast<std::int64_t>(row) - request.y;
-        const std::int64_t remaining = maximumDistanceSquared - dy * dy;
-        if (remaining < 0) continue;
-
-        // Each scanline is contiguous. Its extent grows toward the center and shrinks afterward.
-        if (row <= request.y) {
-            while (extent < maximumExtent && static_cast<std::int64_t>(extent + 1) * (extent + 1) <= remaining) {
-                ++extent;
+    const detail::CircleBounds bounds{
+        (std::max)(0, request.y - radiusFloor),
+        request.y + (std::min)(imageHeight - 1 - request.y, radiusFloor),
+        (std::max)(0, request.x - radiusFloor),
+        request.x + (std::min)(imageWidth - 1 - request.x, radiusFloor)
+    };
+    detail::forEachCircleSpan(request.x, request.y, diameter, bounds, includeBoundary,
+        [&](std::int32_t row, std::int32_t firstColumn, std::int32_t lastColumn) {
+            const std::size_t rowStart = static_cast<std::size_t>(row) * imageWidth;
+            for (std::int32_t column = firstColumn; column <= lastColumn; ++column) {
+                consume(rowStart + column);
             }
-        }
-        else {
-            while (static_cast<std::int64_t>(extent) * extent > remaining) {
-                --extent;
-            }
-        }
-        const std::int32_t firstColumn = (std::max)(0, request.x - extent);
-        const std::int32_t lastColumn = request.x + (std::min)(imageWidth - 1 - request.x, extent);
-        const std::size_t rowStart = static_cast<std::size_t>(row) * imageWidth;
-        for (std::int32_t column = firstColumn; column <= lastColumn; ++column) {
-            consume(rowStart + column);
-        }
-    }
+        });
 }
 
 ChannelAverage calculateCircle(
