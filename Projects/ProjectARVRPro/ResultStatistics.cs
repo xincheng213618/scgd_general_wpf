@@ -1487,7 +1487,9 @@ namespace ProjectARVRPro
                 using SqlSugarClient db = CreateClient();
                 // Use one snapshot for all reads, and close it before the staging file is published.
                 db.Ado.Open();
-                db.Ado.Transaction = ((SqliteConnection)db.Ado.Connection).BeginTransaction(deferred: true);
+                var connection = (SqliteConnection)db.Ado.Connection;
+                var transaction = connection.BeginTransaction(deferred: true);
+                db.Ado.Transaction = transaction;
                 try
                 {
                     var recordsById = new Dictionary<int, ObjectiveTestResultRecord>(ids.Length);
@@ -1548,14 +1550,11 @@ namespace ProjectARVRPro
                         return new ObjectiveTestResultBatchCsvExporter.FlowRow(flowResults!.GetValueOrDefault(rows[index].Id), flowReader, flowPayloads);
                     }
 
-                    string? GetFallbackSummary(ObjectiveTestResultRecord record)
-                    {
-                        ResultJsonPayloadStorage.LoadObjectiveTestResultJsons(db, [record], _readOnlyDatabase);
-                        string? json = record.ObjectiveTestResultJson;
-                        record.ObjectiveTestResultJson = null;
-                        return json;
-                    }
-
+                    using var fallbackSummary = connection.CreateCommand();
+                    fallbackSummary.Transaction = transaction;
+                    fallbackSummary.CommandTimeout = db.Ado.CommandTimeOut;
+                    string? GetFallbackSummary(ObjectiveTestResultRecord record) =>
+                        ResultJsonPayloadStorage.ReadObjectiveSummary(fallbackSummary, record.Id, _readOnlyDatabase);
                     ObjectiveTestResultBatchCsvExporter.WriteCsv(records, GetFlowRow, stagingPath, GetFallbackSummary);
                     db.Ado.CommitTran();
                     exportedCount = records.Length;
