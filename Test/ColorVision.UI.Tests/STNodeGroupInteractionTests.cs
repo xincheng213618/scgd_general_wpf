@@ -138,6 +138,42 @@ public class STNodeGroupInteractionTests
     }
 
     [Fact]
+    public void HeaderDragSnapsToFirstCenterGuideWithinFiveUnits()
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            using var editor = new GroupEditor();
+            var nodes = CreateNodes(editor);
+            Point first = nodes[0].Location;
+            Point second = nodes[1].Location;
+            Point delta = new(-560, -300);
+            Point unsnapped = new(first.X + delta.X, first.Y + delta.Y);
+            Point center = new(unsnapped.X + nodes[0].Width / 2, unsnapped.Y + nodes[0].Height / 2);
+            // The first outsider matches the moving edges, but the moving center takes priority.
+            nodes[2].Location = new Point(unsnapped.X - nodes[2].Width, unsnapped.Y - nodes[2].Height);
+            AddGuide(new Point(center.X - 6, center.Y + 6));
+            AddGuide(new Point(center.X - 5, center.Y + 5));
+            AddGuide(center);
+            AddGuide(new Point(center.X - 5, center.Y + 5));
+
+            Assert.True(editor.PressHeader());
+            editor.DragBy(delta.X, delta.Y);
+            editor.FinishDrag();
+
+            Assert.Equal(new Point(unsnapped.X - 5, unsnapped.Y + 5), nodes[0].Location);
+            Assert.Equal(new Point(second.X + delta.X - 5, second.Y + delta.Y + 5), nodes[1].Location);
+
+            void AddGuide(Point location)
+            {
+                var guide = new FlowMenuTestNode();
+                guide.Create();
+                guide.Location = location;
+                editor.Nodes.Add(guide);
+            }
+        });
+    }
+
+    [Fact]
     public void LockedMemberPreventsGroupFromSplittingAndReadOnlyPreventsEditing()
     {
         WpfTestHost.Invoke(() =>

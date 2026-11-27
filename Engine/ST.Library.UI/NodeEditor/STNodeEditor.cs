@@ -204,13 +204,9 @@ public partial class STNodeEditor : System.Windows.Controls.Control, IDisposable
 
 	private Dictionary<STNode, Point> m_dic_pt_selected = new Dictionary<STNode, Point>();
 
-	private List<int> m_lst_magnet_x = new List<int>();
-
-	private List<int> m_lst_magnet_y = new List<int>();
-
-	private List<int> m_lst_magnet_mx = new List<int>();
-
-	private List<int> m_lst_magnet_my = new List<int>();
+	private const int MagnetDistance = 5;
+	private readonly Dictionary<int, int> m_magnet_x = new();
+	private readonly Dictionary<int, int> m_magnet_y = new();
 
 	private DateTime m_dt_vw = DateTime.Now;
 
@@ -2492,72 +2488,51 @@ public partial class STNodeEditor : System.Windows.Controls.Control, IDisposable
 
 	private void BuildMagnetLocation()
 	{
-		m_lst_magnet_x.Clear();
-		m_lst_magnet_y.Clear();
+		m_magnet_x.Clear();
+		m_magnet_y.Clear();
 		foreach (STNode node in _Nodes)
 		{
 			if (!node.IsSelected)
 			{
-				m_lst_magnet_x.Add(node.Left);
-				m_lst_magnet_x.Add(node.Left + node.Width / 2);
-				m_lst_magnet_x.Add(node.Left + node.Width);
-				m_lst_magnet_y.Add(node.Top);
-				m_lst_magnet_y.Add(node.Top + node.Height / 2);
-				m_lst_magnet_y.Add(node.Top + node.Height);
+				m_magnet_x.TryAdd(node.Left, m_magnet_x.Count);
+				m_magnet_x.TryAdd(node.Left + node.Width / 2, m_magnet_x.Count);
+				m_magnet_x.TryAdd(node.Right, m_magnet_x.Count);
+				m_magnet_y.TryAdd(node.Top, m_magnet_y.Count);
+				m_magnet_y.TryAdd(node.Top + node.Height / 2, m_magnet_y.Count);
+				m_magnet_y.TryAdd(node.Bottom, m_magnet_y.Count);
 			}
 		}
 	}
 
 	private MagnetInfo CheckMagnet(STNode node)
 	{
-		m_mi.XMatched = (m_mi.YMatched = false);
-		m_lst_magnet_mx.Clear();
-		m_lst_magnet_my.Clear();
-		m_lst_magnet_mx.Add(node.Left + node.Width / 2);
-		m_lst_magnet_mx.Add(node.Left);
-		m_lst_magnet_mx.Add(node.Left + node.Width);
-		m_lst_magnet_my.Add(node.Top + node.Height / 2);
-		m_lst_magnet_my.Add(node.Top);
-		m_lst_magnet_my.Add(node.Top + node.Height);
-		bool flag = false;
-		foreach (int item in m_lst_magnet_mx)
-		{
-			foreach (int item2 in m_lst_magnet_x)
-			{
-				if (Math.Abs(item - item2) <= 5)
-				{
-					flag = true;
-					m_mi.X = item2;
-					m_mi.OffsetX = item - item2;
-					m_mi.XMatched = true;
-					break;
-				}
-			}
-			if (flag)
-			{
-				break;
-			}
-		}
-		flag = false;
-		foreach (int item3 in m_lst_magnet_my)
-		{
-			foreach (int item4 in m_lst_magnet_y)
-			{
-				if (Math.Abs(item3 - item4) <= 5)
-				{
-					flag = true;
-					m_mi.Y = item4;
-					m_mi.OffsetY = item3 - item4;
-					m_mi.YMatched = true;
-					break;
-				}
-			}
-			if (flag)
-			{
-				break;
-			}
-		}
+		m_mi.XMatched = TryFindMagnet(m_magnet_x, node.Left + node.Width / 2, ref m_mi.X, ref m_mi.OffsetX)
+			|| TryFindMagnet(m_magnet_x, node.Left, ref m_mi.X, ref m_mi.OffsetX)
+			|| TryFindMagnet(m_magnet_x, node.Right, ref m_mi.X, ref m_mi.OffsetX);
+		m_mi.YMatched = TryFindMagnet(m_magnet_y, node.Top + node.Height / 2, ref m_mi.Y, ref m_mi.OffsetY)
+			|| TryFindMagnet(m_magnet_y, node.Top, ref m_mi.Y, ref m_mi.OffsetY)
+			|| TryFindMagnet(m_magnet_y, node.Bottom, ref m_mi.Y, ref m_mi.OffsetY);
 		return m_mi;
+	}
+
+	private static bool TryFindMagnet(Dictionary<int, int> guides, int position, ref int match, ref int offset)
+	{
+		if (guides.Count == 0) return false;
+
+		// Integer guides within range may belong to different nodes. Keep the first
+		// guide in canvas order, even if a later guide is closer to the pointer.
+		int first = int.MaxValue;
+		for (int delta = -MagnetDistance; delta <= MagnetDistance; delta++)
+		{
+			int candidate = unchecked(position + delta);
+			if (guides.TryGetValue(candidate, out int order) && order < first)
+			{
+				first = order;
+				match = candidate;
+				offset = -delta;
+			}
+		}
+		return first != int.MaxValue;
 	}
 
 	private void DrawBezier(Graphics g, Pen p, PointF ptStart, PointF ptEnd, float f)
