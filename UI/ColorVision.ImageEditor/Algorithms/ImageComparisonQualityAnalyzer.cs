@@ -5,6 +5,7 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace ColorVision.ImageEditor.Algorithms
 {
@@ -33,6 +34,9 @@ namespace ColorVision.ImageEditor.Algorithms
     /// <summary>Linear-memory SSIM and bounded-sample translation diagnostics; it never transforms either input.</summary>
     internal static class ImageComparisonQualityAnalyzer
     {
+        private const int MinimumParallelSsimPixels = 1024 * 1024;
+        private const int MaximumParallelSsimWidth = 16 * 1024;
+
         public static ImageComparisonQualityResult Analyze(
             AlgorithmImageBuffer reference,
             AlgorithmImageBuffer candidate,
@@ -53,24 +57,47 @@ namespace ColorVision.ImageEditor.Algorithms
                 bool allSamplesValid = !reference.Format.IsFloatingPoint() && region.Geometry.Kind == AlgorithmGeometryKind.Rectangle
                     && region.Contains(bounds.MinimumX, bounds.MinimumY)
                     && region.Contains(bounds.MaximumXExclusive - 1, bounds.MaximumYExclusive - 1);
-                SsimSums[]? columns = null;
+                int width = bounds.MaximumXExclusive - bounds.MinimumX;
+                int height = bounds.MaximumYExclusive - bounds.MinimumY;
+                int workers = Math.Min(channels.Length, Environment.ProcessorCount);
+                var results = new SsimAccumulator[channels.Length];
+                if (workers > 1 && width <= MaximumParallelSsimWidth && (long)width * height >= MinimumParallelSsimPixels)
+                {
+                    progress?.Report(new AlgorithmProgress(0.80, "comparison.ssim"));
+                    Parallel.For(0, channels.Length, new ParallelOptions
+                    {
+                        MaxDegreeOfParallelism = workers,
+                        CancellationToken = cancellationToken,
+                        TaskScheduler = TaskScheduler.Default,
+                    }, index => results[index] = MeasureChannel(channels[index], new SsimSums[width]));
+                }
+                else
+                {
+                    var columns = new SsimSums[width];
+                    for (int index = 0; index < channels.Length; index++)
+                    {
+                        progress?.Report(new AlgorithmProgress(0.80 + 0.10 * index / channels.Length,
+                            "comparison.ssim", ChannelName(reference.Format, channels[index])));
+                        cancellationToken.ThrowIfCancellationRequested();
+                        if (index != 0) Array.Clear(columns);
+                        results[index] = MeasureChannel(channels[index], columns);
+                    }
+                }
+
+                // Reduce in channel order so parallel execution preserves the aggregate's rounding.
                 for (int index = 0; index < channels.Length; index++)
                 {
                     int channel = channels[index];
-                    progress?.Report(new AlgorithmProgress(0.80 + 0.10 * index / Math.Max(1, channels.Length), "comparison.ssim", ChannelName(reference.Format, channel)));
-                    cancellationToken.ThrowIfCancellationRequested();
-                    if (columns == null)
-                        columns = new SsimSums[bounds.MaximumXExclusive - bounds.MinimumX];
-                    else
-                        Array.Clear(columns);
-                    SsimAccumulator result = allSamplesValid
-                        ? ComputeSsim<FullIntegerBounds>(reference, candidate, region, channel, parameters, bounds, columns, cancellationToken)
-                        : ComputeSsim<FilteredSamples>(reference, candidate, region, channel, parameters, bounds, columns, cancellationToken);
+                    SsimAccumulator result = results[index];
                     channelResults.Add(new ImageComparisonChannelSsim(channel, ChannelName(reference.Format, channel), result.Mean, result.ValidCount, result.InvalidCount));
                     if (result.ValidCount > 0) aggregate.Add(result.Mean * result.ValidCount);
                     validWindows += result.ValidCount;
                     invalidWindows += result.InvalidCount;
                 }
+
+                SsimAccumulator MeasureChannel(int channel, SsimSums[] columns) => allSamplesValid
+                    ? ComputeSsim<FullIntegerBounds>(reference, candidate, region, channel, parameters, bounds, columns, cancellationToken)
+                    : ComputeSsim<FilteredSamples>(reference, candidate, region, channel, parameters, bounds, columns, cancellationToken);
             }
 
             progress?.Report(new AlgorithmProgress(0.91, "comparison.alignment-precheck"));
