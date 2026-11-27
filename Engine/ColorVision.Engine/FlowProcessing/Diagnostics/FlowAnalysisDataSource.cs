@@ -118,8 +118,7 @@ internal sealed class FlowAnalysisDataSource
         string[] legacySerials = runs.Where(item => !item.BatchId.HasValue && !string.IsNullOrWhiteSpace(item.SerialNumber))
             .Select(item => item.SerialNumber!).Distinct(StringComparer.Ordinal).ToArray();
         List<FlowNodeRecord> records = Read<FlowNodeRecord>(
-            q => q.Where(item => item.NodeId == record.NodeId && (batchIds.Contains(item.BatchId) || legacySerials.Contains(item.SerialNumber)))
-                .OrderByDescending(item => item.StartTime),
+            q => FlowNodeRecordDataBaseHelper.SelectNodeRecordsForRuns(q, record.NodeId, batchIds, legacySerials),
             () => FlowNodeRecordDataBaseHelper.GetNodeRecordsForRuns(record.NodeId, batchIds, legacySerials));
         records.AddRange(session.Records.Where(item => item.NodeId == record.NodeId));
         FlowNodeComparisonHistory filtered = FlowNodeComparisonHistory.ForRuns(record.NodeId, runs, records, []);

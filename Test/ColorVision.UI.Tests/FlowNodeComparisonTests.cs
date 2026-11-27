@@ -32,6 +32,13 @@ public sealed class FlowNodeComparisonTests : IDisposable
             AddNode(db, 12, "current", "fov", "wrong-same-sn");
             AddNode(db, 11, "wrong-sn", "fov", "wrong-sn");
             AddNode(db, 11, "previous", "different-node", "same-name");
+            db.Ado.ExecuteCommand("""
+                WITH RECURSIVE history(batch_id) AS (
+                    VALUES (100) UNION ALL SELECT batch_id + 1 FROM history WHERE batch_id < 200
+                )
+                INSERT INTO FlowNodeRecord (batch_id, serial_number, node_id, start_time, elapsed_ms)
+                SELECT batch_id, 'other-history', 'fov', @time, 20 FROM history;
+                """, new SugarParameter("@time", _time));
         }
         using (SqlSugarClient db = CreateDatabase(otherPath))
         {
@@ -43,7 +50,7 @@ public sealed class FlowNodeComparisonTests : IDisposable
         var session = Session(source, current, currentMessage, currentRun);
         FlowNodeComparisonHistory history = source.GetNodeComparisonHistory(session, current);
         Assert.True(history.HasFlowIdentity);
-        Assert.Equal(new[] { "current", "previous" }, history.Records.Select(item => item.SerialNumber).Order().ToArray());
+        Assert.Equal(new[] { "previous", "current" }, history.Records.Select(item => item.SerialNumber));
         Assert.Equal(2, history.Messages.Count);
         Assert.All(history.Messages, message => { Assert.Null(message.SendPayload); Assert.Null(message.RecvPayload); });
         Assert.Equal("a-current", source.GetMessagePayloads(currentMessage.Id).RecvPayload);

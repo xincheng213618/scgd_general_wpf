@@ -7,6 +7,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using ParameterType = System.Data.DbType;
@@ -584,10 +585,51 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         {
             EnsureInitialized();
             using var db = CreateReadDb();
-            return db.Queryable<FlowNodeRecord>()
-                .Where(item => item.NodeId == nodeId && (batchIds.Contains(item.BatchId) || serialNumbers.Contains(item.SerialNumber)))
-                .OrderByDescending(item => item.StartTime)
-                .ToList();
+            return SelectNodeRecordsForRuns(db.Queryable<FlowNodeRecord>(), nodeId, batchIds, serialNumbers).ToList();
+        }
+
+        internal static ISugarQueryable<FlowNodeRecord> SelectNodeRecordsForRuns(
+            ISugarQueryable<FlowNodeRecord> query, string nodeId, int[] batchIds, string[] serialNumbers)
+        {
+            if (serialNumbers.Length != 0 || batchIds.Length == 0
+                || query.Context.CurrentConnectionConfig.DbType != DbType.Sqlite)
+            {
+                return query.Where(item => item.NodeId == nodeId && (batchIds.Contains(item.BatchId) || serialNumbers.Contains(item.SerialNumber)))
+                    .OrderByDescending(item => item.StartTime);
+            }
+
+            string batches = JsonSerializer.Serialize(batchIds);
+            if (!ShouldSeekComparisonByBatch(query.Context, nodeId, batches, batchIds.Length))
+                return query.Where(item => item.NodeId == nodeId && batchIds.Contains(item.BatchId));
+
+            // Use the same projection for live and archived schemas. The comparison orders the merged records.
+            return query.Context.SqlQueryable<FlowNodeRecord>($"""
+                SELECT record.* FROM (SELECT DISTINCT value FROM json_each(@comparisonBatches)) requested
+                CROSS JOIN ({query.ToSql().Key}) record ON record.batch_id = requested.value
+                WHERE record.node_id = @comparisonNode
+                """).AddParameters(new { comparisonBatches = batches, comparisonNode = nodeId });
+        }
+
+        private static bool ShouldSeekComparisonByBatch(ISqlSugarClient db, string nodeId, string batches, int batchCount)
+        {
+            // Compare bounded index-only reads. Keep the node lookup for short histories or broad batches.
+            return db.Ado.GetInt("""
+                SELECT CASE WHEN (
+                    SELECT COUNT(*) FROM sqlite_schema WHERE type = 'index' AND tbl_name = 'FlowNodeRecord'
+                        AND name IN ('idx_flow_node_record_node_time', 'idx_flow_node_record_batch_time')
+                ) = 2 THEN EXISTS (
+                    WITH node_count AS MATERIALIZED (
+                        SELECT COUNT(*) AS n FROM (
+                            SELECT 1 FROM FlowNodeRecord WHERE node_id = @nodeId LIMIT 32768)
+                    )
+                    SELECT 1 FROM node_count
+                    WHERE CASE WHEN n > @minimumNodeRows THEN NOT EXISTS (
+                        SELECT 1 FROM FlowNodeRecord
+                        WHERE batch_id IN (SELECT value FROM json_each(@batches))
+                        LIMIT 1 OFFSET (SELECT n / 2 FROM node_count)
+                    ) ELSE 0 END
+                ) ELSE 0 END
+                """, new { nodeId, batches, minimumNodeRows = (long)batchCount * 2 }) != 0;
         }
 
         public static List<FlowNodeRecord> GetBySerialNumbers(IEnumerable<string> serialNumbers)
