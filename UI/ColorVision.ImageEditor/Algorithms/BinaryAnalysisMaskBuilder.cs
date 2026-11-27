@@ -45,6 +45,10 @@ namespace ColorVision.ImageEditor.Algorithms
             byte gray8Threshold = gray8Rectangle
                 ? (byte)(brightForeground ? Math.Ceiling(nominalThreshold) : Math.Floor(nominalThreshold))
                 : (byte)0;
+            bool gray16Rectangle = rectangular && image.Format == AlgorithmImageFormat.Gray16
+                && BitConverter.IsLittleEndian && width >= Vector256<byte>.Count
+                && nominalThreshold >= 0 && nominalThreshold <= ushort.MaxValue * scale;
+            ushort gray16Threshold = gray16Rectangle ? FindGray16Threshold(nominalThreshold, brightForeground, scale) : (ushort)0;
             for (int y = roi.MinimumY; y < roi.MaximumYExclusive; y++)
             {
                 if (((y - roi.MinimumY) & 15) == 0)
@@ -60,6 +64,14 @@ namespace ColorVision.ImageEditor.Algorithms
                     roiPixels += width;
                     foregroundPixels += ThresholdGray8Row(row.Slice(roi.MinimumX, width), destination.Slice(roi.MinimumX, width),
                         gray8Threshold, brightForeground);
+                    continue;
+                }
+                if (gray16Rectangle)
+                {
+                    roiPixels += width;
+                    ReadOnlySpan<ushort> samples = MemoryMarshal.Cast<byte, ushort>(row.Slice(roi.MinimumX * sizeof(ushort), width * sizeof(ushort)));
+                    foregroundPixels += ThresholdGray16Row(samples, destination.Slice(roi.MinimumX, width),
+                        gray16Threshold, brightForeground);
                     continue;
                 }
 
@@ -83,6 +95,53 @@ namespace ColorVision.ImageEditor.Algorithms
             cancellationToken.ThrowIfCancellationRequested();
             reportProgress?.Invoke(1);
             return new BinaryAnalysisMaskSummary(roiPixels, foregroundPixels, invalidPixels);
+        }
+
+        private static ushort FindGray16Threshold(double nominalThreshold, bool brightForeground, double scale)
+        {
+            // Search using the same multiplication as the scalar sampler, including its rounding at the cut.
+            int low = 0;
+            int high = ushort.MaxValue + 1;
+            while (low < high)
+            {
+                int middle = (low + high) / 2;
+                double intensity = middle * scale;
+                if (brightForeground ? intensity < nominalThreshold : intensity <= nominalThreshold)
+                    low = middle + 1;
+                else
+                    high = middle;
+            }
+            return (ushort)(brightForeground ? low : low - 1);
+        }
+
+        private static int ThresholdGray16Row(ReadOnlySpan<ushort> source, Span<byte> destination, ushort threshold, bool brightForeground)
+        {
+            int foreground = 0;
+            int x = 0;
+            if (Vector256.IsHardwareAccelerated)
+            {
+                Vector256<ushort> limits = Vector256.Create(threshold);
+                ref ushort input = ref MemoryMarshal.GetReference(source);
+                ref byte output = ref MemoryMarshal.GetReference(destination);
+                for (; x <= source.Length - Vector256<byte>.Count; x += Vector256<byte>.Count)
+                {
+                    Vector256<ushort> low = Vector256.LoadUnsafe(ref input, (nuint)x);
+                    Vector256<ushort> high = Vector256.LoadUnsafe(ref input, (nuint)(x + Vector256<ushort>.Count));
+                    Vector256<byte> matches = brightForeground
+                        ? Vector256.Narrow(Vector256.GreaterThanOrEqual(low, limits), Vector256.GreaterThanOrEqual(high, limits))
+                        : Vector256.Narrow(Vector256.LessThanOrEqual(low, limits), Vector256.LessThanOrEqual(high, limits));
+                    (Vector256.LoadUnsafe(ref output, (nuint)x) | matches).StoreUnsafe(ref output, (nuint)x);
+                    foreground += BitOperations.PopCount(matches.ExtractMostSignificantBits());
+                }
+            }
+            for (; x < source.Length; x++)
+            {
+                ushort pixel = source[x];
+                if (!(brightForeground ? pixel >= threshold : pixel <= threshold)) continue;
+                destination[x] = byte.MaxValue;
+                foreground++;
+            }
+            return foreground;
         }
 
         private static int ThresholdGray8Row(ReadOnlySpan<byte> source, Span<byte> destination, byte threshold, bool brightForeground)
