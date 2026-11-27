@@ -162,16 +162,18 @@ public class FlowNodeManager
 		Dictionary<string, Dictionary<string, MQTTDeviceInfo>> dictionary = new Dictionary<string, Dictionary<string, MQTTDeviceInfo>>();
 		foreach (MQTTServiceInfo service in services)
 		{
-			if (!dictionary.ContainsKey(service.ServiceType))
+			if (!dictionary.TryGetValue(service.ServiceType, out Dictionary<string, MQTTDeviceInfo> serviceDevices))
 			{
-				dictionary.Add(service.ServiceType, new Dictionary<string, MQTTDeviceInfo>());
+				serviceDevices = new Dictionary<string, MQTTDeviceInfo>();
+				dictionary.Add(service.ServiceType, serviceDevices);
 			}
-			foreach (KeyValuePair<string, MQTTDeviceInfo> device in service.Devices)
+			string serviceKey = ServiceInfo.GetKey(service.ServiceType, service.ServiceCode);
+			foreach (MQTTDeviceInfo device in service.Devices.Values)
 			{
-				string key = new DeviceNode(string.Empty, device.Value.DeviceCode, new ServiceInfo(service.ServiceType, service.ServiceCode)).GetKey();
-				if (!string.IsNullOrEmpty(key) && !dictionary[service.ServiceType].ContainsKey(key))
+				string key = DeviceNode.GetKey(serviceKey, device.DeviceCode);
+				if (!string.IsNullOrEmpty(key))
 				{
-					dictionary[service.ServiceType].Add(key, device.Value);
+					serviceDevices.TryAdd(key, device);
 				}
 			}
 		}
