@@ -322,13 +322,19 @@ public sealed class CvcieSrgbRendererTests
         }
     }
 
-    [Fact]
-    public void FiniteXyzThatOverflowsTheConversionIsRejected()
+    [Theory]
+    [InlineData(1, 0, CvcieBrightnessMode.Auto)]
+    [InlineData(67, 18, CvcieBrightnessMode.Auto)]
+    [InlineData(67, 18, CvcieBrightnessMode.ReferenceWhite)]
+    public void FiniteXyzThatOverflowsTheConversionIsRejected(int count, int invalidPixel, CvcieBrightnessMode mode)
     {
-        using CVCIEFile file = CreateFile(64, (double.MaxValue, 0, 0));
+        var values = Enumerable.Repeat(White(1), count).ToArray();
+        values[invalidPixel] = (double.MaxValue, 0, 0);
+        using CVCIEFile file = CreateFile(64, values);
 
-        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => CvcieSrgbRenderer.Render(file, CvcieBrightnessMode.Auto, 1));
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => CvcieSrgbRenderer.Render(file, mode, 1));
 
+        Assert.Contains($"第 {invalidPixel + 1} 个像素", error.Message);
         Assert.Contains("超出真彩转换范围", error.Message);
     }
 
