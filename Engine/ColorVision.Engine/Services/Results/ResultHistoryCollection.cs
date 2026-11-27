@@ -13,7 +13,7 @@ namespace ColorVision.Engine.Services.Results
     internal sealed class ResultHistoryCollection<T>(Func<T, int> getId, int maxCount) : ObservableCollection<T>, ISortableCollection where T : class
     {
         private const int BatchSortMinimumCount = 1000;
-        private readonly SortedDictionary<int, T> _byId = new();
+        private SortedDictionary<int, T> _byId = new();
         private IQueryResultList<T>? _queryResults;
         private int _maxCount = Math.Max(1, maxCount);
 
@@ -109,6 +109,8 @@ namespace ColorVision.Engine.Services.Results
 
             CheckReentrancy();
             int cutoffId = _byId.Keys.ElementAt(removeCount - 1);
+            // Rebuild only when the discarded rows substantially outnumber the retained rows.
+            var retainedById = removeCount >= 2L * limit ? new SortedDictionary<int, T>() : null;
             int retainedCount = 0;
             int adjustedIndex = insertionIndex;
             for (int index = 0; index < Count; index++)
@@ -117,15 +119,20 @@ namespace ColorVision.Engine.Services.Results
                 int id = getId(item);
                 if (id <= cutoffId)
                 {
-                    _byId.Remove(id);
+                    if (retainedById == null) _byId.Remove(id);
                     if (index < insertionIndex) adjustedIndex--;
                     continue;
                 }
                 if (retainedCount != index) Items[retainedCount] = item;
+                retainedById?.Add(id, item);
                 retainedCount++;
             }
             // WPF observes the finished list once instead of reprocessing every removed row.
-            while (Count > retainedCount) Items.RemoveAt(Count - 1);
+            if (Items is List<T> list)
+                list.RemoveRange(retainedCount, Count - retainedCount);
+            else
+                while (Count > retainedCount) Items.RemoveAt(Count - 1);
+            if (retainedById != null) _byId = retainedById;
             PublishReset();
             return adjustedIndex;
         }
