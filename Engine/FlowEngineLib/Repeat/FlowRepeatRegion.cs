@@ -287,8 +287,17 @@ internal sealed class FlowRepeatRegionRun : IDisposable
 
     internal static void ResetPortStates(CVCommonNode node, FlowRepeatRegionRun owner, bool requireOwner = false)
     {
-        foreach (STNodeOption port in node.GetAllInputOptions().Concat(node.GetAllOutputOptions()).Where(port => port.DataType == typeof(CVStartCFC)))
+        STNodeOption[] inputs = node.GetAllInputOptions();
+        STNodeOption[] outputs = node.GetAllOutputOptions();
+        ResetOptionStates(inputs, owner, requireOwner);
+        ResetOptionStates(outputs, owner, requireOwner);
+    }
+
+    private static void ResetOptionStates(STNodeOption[] options, FlowRepeatRegionRun owner, bool requireOwner)
+    {
+        foreach (STNodeOption port in options)
         {
+            if (port.DataType != typeof(CVStartCFC)) continue;
             PortDataState state = portData.GetValue(port, _ => new PortDataState());
             lock (state)
             {
@@ -348,13 +357,22 @@ internal sealed class FlowRepeatRegionRun : IDisposable
         lock (sync)
         {
             if (!Accepts(action) || !OwnsPort(port) || !inputs.TryGetValue(node, out STNodeOption[] required)
-                || required.Any(input => !arrivals.Contains(input)) || !outputs.Add(port))
+                || !AllRequiredInputsArrived(required) || !outputs.Add(port))
             {
                 RestorePort(port);
                 return false;
             }
             return RememberPort(port, action);
         }
+    }
+
+    private bool AllRequiredInputsArrived(STNodeOption[] required)
+    {
+        foreach (STNodeOption port in required)
+        {
+            if (!arrivals.Contains(port)) return false;
+        }
+        return true;
     }
 
     internal bool TryResolveParameter(CVCommonNode node, CVStartCFC action, string key, out double value)
