@@ -17,6 +17,9 @@ namespace ColorVision.ImageEditor.Algorithms
     {
         private const string ResultSchema = "colorvision.analysis.roi-statistics/v1";
         private const int MaximumStackPercentiles = 32;
+        private const int ParallelBadPixelThreshold = 512 * 1024;
+        private const int MaximumBadPixelWorkers = 4;
+        private const int ParallelCandidateCapacity = 16 * 1024;
         internal const long MaximumExactFloatingValueBytes = 16L * 1024 * 1024;
         private static readonly IReadOnlySet<AlgorithmImageFormat> Formats = Enum.GetValues<AlgorithmImageFormat>().ToHashSet();
         private (AlgorithmPixelRoi Roi, ImageSelectionScope Source)? DisplayRegion { get; init; }
@@ -326,13 +329,73 @@ namespace ColorVision.ImageEditor.Algorithms
             IProgress<AlgorithmProgress>? progress)
             where TMembership : struct, IRoiMembership
         {
-            PriorityQueue<BadPixelCandidate, BadPixelCandidate> strongest = new(
-                parameters.MaximumBadPixelCandidates,
-                BadPixelCandidateComparer.Instance);
-            long uniquePixelCount = 0;
+            int height = roi.MaximumYExclusive - roi.MinimumY;
+            int width = roi.MaximumXExclusive - roi.MinimumX;
+            int capacity = parameters.MaximumBadPixelCandidates;
             int radius = parameters.BadPixelNeighborhoodRadius;
             int maximumNeighbors = checked((radius * 2 + 1) * (radius * 2 + 1) - 1);
-            double[] neighbors = new double[maximumNeighbors];
+            int workers = height >= 32 && (long)width * height >= ParallelBadPixelThreshold
+                ? Math.Min(Math.Min(MaximumBadPixelWorkers, Environment.ProcessorCount), Math.Max(1, ParallelCandidateCapacity / capacity))
+                : 1;
+            var scans = new BadPixelScan[workers];
+            for (int worker = 0; worker < workers; worker++) scans[worker] = new(capacity, maximumNeighbors, channels.Length);
+
+            if (workers == 1)
+            {
+                ScanBadPixelRows<TMembership>(image, roi, originX, originY, channels, parameters, scans[0],
+                    roi.MinimumY, roi.MaximumYExclusive, cancellationToken, progress);
+            }
+            else
+            {
+                var options = new ParallelOptions
+                {
+                    MaxDegreeOfParallelism = workers,
+                    TaskScheduler = TaskScheduler.Default,
+                    CancellationToken = cancellationToken,
+                };
+                int rowsPerBand = Math.Clamp(131_072 / (width * channels.Length), 8, 64);
+                // Report between bounded batches on the caller thread. Each band owns its
+                // scratch and retains only its strongest candidates across those batches.
+                for (int top = roi.MinimumY; top < roi.MaximumYExclusive;)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    progress?.Report(new AlgorithmProgress(0.55 + 0.22 * (top - roi.MinimumY) / height, "roi.bad-pixels"));
+                    int end = Math.Min(roi.MaximumYExclusive, top + rowsPerBand * workers);
+                    Parallel.For(0, workers, options, worker =>
+                    {
+                        int firstRow = top + worker * rowsPerBand;
+                        ScanBadPixelRows<TMembership>(image, roi, originX, originY, channels, parameters, scans[worker],
+                            firstRow, Math.Min(end, firstRow + rowsPerBand), cancellationToken, null);
+                    });
+                    top = end;
+                }
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            BadPixelScan combined = scans[0];
+            for (int worker = 1; worker < scans.Length; worker++)
+            {
+                BadPixelScan scan = scans[worker];
+                combined.UniquePixelCount += scan.UniquePixelCount;
+                for (int channel = 0; channel < channels.Length; channel++)
+                    combined.ChannelCounts[channel] += scan.ChannelCounts[channel];
+                foreach (var item in scan.Strongest.UnorderedItems) combined.Keep(item.Element);
+            }
+            for (int channel = 0; channel < channels.Length; channel++)
+                channels[channel].BadPixelCandidateCount = combined.ChannelCounts[channel];
+
+            BadPixelCandidate[] candidates = combined.Strongest.UnorderedItems.Select(item => item.Element).ToArray();
+            Array.Sort(candidates, (left, right) => BadPixelCandidateComparer.Instance.Compare(right, left));
+            return new BadPixelDetectionResult(candidates, combined.UniquePixelCount);
+        }
+
+        private static void ScanBadPixelRows<TMembership>(AlgorithmImageBuffer image, AlgorithmPixelRoi roi,
+            int originX, int originY, ChannelAccumulator[] channels, RoiStatisticsParameters parameters, BadPixelScan scan,
+            int firstRow, int endRow, CancellationToken cancellationToken, IProgress<AlgorithmProgress>? progress)
+            where TMembership : struct, IRoiMembership
+        {
+            int radius = parameters.BadPixelNeighborhoodRadius;
+            double[] neighbors = scan.Neighbors;
             ReadOnlySpan<byte> data = image.Data.Span;
             int stride = image.Stride;
             int pixelBytes = image.Format.BytesPerPixel();
@@ -340,7 +403,7 @@ namespace ColorVision.ImageEditor.Algorithms
             double minimumDeviation = parameters.BadPixelMinimumDeviationFraction * channels[0].NominalMaximum;
             bool useInteriorNeighborhood = typeof(TMembership) == typeof(FullBounds) && radius == 1 && channelBytes is 1 or 2;
             int height = Math.Max(1, roi.MaximumYExclusive - roi.MinimumY);
-            for (int y = roi.MinimumY; y < roi.MaximumYExclusive; y++)
+            for (int y = firstRow; y < endRow; y++)
             {
                 if (((y - roi.MinimumY) & 7) == 0)
                 {
@@ -366,7 +429,7 @@ namespace ColorVision.ImageEditor.Algorithms
                         {
                             if (!TryCollectInteriorNeighborhood(data, center, stride, pixelBytes, channelBytes,
                                 value, minimumDeviation, neighbors)) continue;
-                            count = maximumNeighbors;
+                            count = neighbors.Length;
                         }
                         else
                         {
@@ -403,40 +466,23 @@ namespace ColorVision.ImageEditor.Algorithms
                         double threshold = Math.Max(minimumDeviation, parameters.BadPixelSigmaThreshold * madSigma);
                         if (deviation <= threshold) continue;
 
-                        ChannelAccumulator channel = channels[channelIndex];
-                        channel.BadPixelCandidateCount++;
+                        scan.ChannelCounts[channelIndex]++;
                         pixelIsCandidate = true;
                         double confidence = threshold <= 0 ? 1 : Math.Clamp(1 - threshold / deviation, 0, 1);
-                        BadPixelCandidate candidate = new(
+                        scan.Keep(new BadPixelCandidate(
                             x,
                             y,
                             channelIndex,
-                            channel.Name,
+                            channels[channelIndex].Name,
                             value,
                             median,
                             deviation,
                             threshold,
-                            confidence);
-                        if (strongest.Count < parameters.MaximumBadPixelCandidates)
-                        {
-                            strongest.Enqueue(candidate, candidate);
-                        }
-                        else if (strongest.TryPeek(out BadPixelCandidate weakest, out _)
-                            && BadPixelCandidateComparer.Instance.Compare(candidate, weakest) > 0)
-                        {
-                            strongest.Dequeue();
-                            strongest.Enqueue(candidate, candidate);
-                        }
+                            confidence));
                     }
-                    if (pixelIsCandidate) uniquePixelCount++;
+                    if (pixelIsCandidate) scan.UniquePixelCount++;
                 }
             }
-
-            BadPixelCandidate[] candidates = strongest.UnorderedItems
-                .Select(item => item.Element)
-                .ToArray();
-            Array.Sort(candidates, (left, right) => BadPixelCandidateComparer.Instance.Compare(right, left));
-            return new BadPixelDetectionResult(candidates, uniquePixelCount);
         }
 
         private static bool TryCollectInteriorNeighborhood(ReadOnlySpan<byte> data, int center, int stride, int pixelBytes,
@@ -688,6 +734,20 @@ namespace ColorVision.ImageEditor.Algorithms
         private static string ChannelUnit(AlgorithmImageFormat format) => format.IsFloatingPoint() ? "value" : "DN";
 
         private readonly record struct HistogramBin(int Index, double Lower, double Upper, bool IsUpperInclusive, long Count);
+
+        private sealed class BadPixelScan(int capacity, int maximumNeighbors, int channelCount)
+        {
+            public readonly double[] Neighbors = new double[maximumNeighbors];
+            public readonly long[] ChannelCounts = new long[channelCount];
+            public readonly PriorityQueue<BadPixelCandidate, BadPixelCandidate> Strongest = new(capacity, BadPixelCandidateComparer.Instance);
+            public long UniquePixelCount;
+
+            public void Keep(BadPixelCandidate candidate)
+            {
+                if (Strongest.Count < capacity) Strongest.Enqueue(candidate, candidate);
+                else Strongest.EnqueueDequeue(candidate, candidate);
+            }
+        }
 
         private readonly record struct BadPixelCandidate(
             int X,

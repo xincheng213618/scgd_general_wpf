@@ -11,6 +11,40 @@ namespace ColorVision.UI.Tests;
 
 public sealed class RoiStatisticsBadPixelTests
 {
+    [Fact]
+    public async Task LargeRoiKeepsTheGlobalStrongestCandidatesAndBothCounts()
+    {
+        const int width = 1025, height = 513, stride = width * 6 + 3;
+        byte[] pixels = new byte[stride * height];
+        Spike(13, 31, 2, ushort.MaxValue);
+        Spike(13, 31, 0, 42000);
+        Spike(25, 89, 1, 50000);
+        Spike(17, 204, 0, 65000);
+        Spike(11, 310, 2, ushort.MaxValue);
+        Spike(31, 410, 0, 40000);
+
+        using AlgorithmImageBuffer image = new(width, height, stride, AlgorithmImageFormat.Bgr48, pixels);
+        using AlgorithmResult result = await ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
+        {
+            Invocation = AlgorithmInvocation.Create(StandardAlgorithmIds.RoiStatistics,
+                new RoiStatisticsParameters { MaximumBadPixelCandidates = 3 }, new RectangleAlgorithmRoi(0, 0, width, height)),
+            Inputs = [new AlgorithmInput { Name = "source", Image = image }],
+            RequiredCapabilities = AlgorithmHostCapabilities.Headless | AlgorithmHostCapabilities.Local | AlgorithmHostCapabilities.Roi,
+        });
+
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        var candidates = result.GetArtifact<AlgorithmTableArtifact>("bad-pixel-candidates")!;
+        Assert.Equal([(13, 31, 2), (11, 310, 2), (17, 204, 0)], candidates.Rows.Select(row =>
+            (row["X"].GetInt32(), row["Y"].GetInt32(), row["Channel"].GetInt32())));
+        var summary = result.GetArtifact<AlgorithmTableArtifact>("roi-statistics-summary")!;
+        Assert.Equal([3, 1, 2], summary.Rows.Select(row => row["BadPixelCandidateCount"].GetInt32()));
+        var measurements = result.GetArtifact<AlgorithmMeasurementArtifact>("roi-statistics")!.Measurements;
+        Assert.Equal(5, Assert.Single(measurements, measurement => measurement.Name == "roi.bad_pixel_candidate_count").Value);
+
+        void Spike(int x, int y, int channel, ushort value)
+            => BinaryPrimitives.WriteUInt16LittleEndian(pixels.AsSpan(y * stride + x * 6 + channel * 2), value);
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
