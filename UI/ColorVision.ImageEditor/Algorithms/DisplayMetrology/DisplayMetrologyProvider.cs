@@ -4,6 +4,8 @@ using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -201,16 +203,29 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
 
     private static float[] ReadUInt16Signal(AlgorithmImageBuffer image, int channel, int channels, double exponent, CancellationToken token, float[] signal)
     {
+        token.ThrowIfCancellationRequested();
         ReadOnlySpan<byte> data = image.Data.Span;
         bool hasAlpha = channels == 4;
         int pixelBytes = channels * sizeof(ushort);
         int alphaOffset = (3 - channel) * sizeof(ushort);
         bool identity = exponent == 1;
+        if (identity && channels == 1 && Vector256.IsHardwareAccelerated && BitConverter.IsLittleEndian
+            && image.Width >= Vector256<ushort>.Count)
+            return ReadLinearGray16Signal(image, data, token, signal);
+
+        // Amortize the existing double-precision decoder over large nonlinear scans.
+        float[]? decoder = identity ? null : CreateIntegerSignalDecoder(image.Format, exponent, image.Width * image.Height / 4);
         for (int y = 0; y < image.Height; y++)
         {
             token.ThrowIfCancellationRequested();
             int offset = y * image.Stride + channel * sizeof(ushort);
             Span<float> output = signal.AsSpan(y * image.Width, image.Width);
+            if (decoder != null)
+            {
+                for (int x = 0; x < output.Length; x++, offset += pixelBytes)
+                    output[x] = decoder[BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(offset, sizeof(ushort)))];
+                continue;
+            }
             for (int x = 0; x < output.Length; x++, offset += pixelBytes)
             {
                 if (hasAlpha && BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(offset + alphaOffset, sizeof(ushort))) != ushort.MaxValue)
@@ -218,6 +233,31 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
                 double value = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(offset, sizeof(ushort))) / 65535.0;
                 output[x] = (float)(identity ? value : Math.Pow(value, exponent));
             }
+        }
+        return signal;
+    }
+
+    private static float[] ReadLinearGray16Signal(AlgorithmImageBuffer image, ReadOnlySpan<byte> data, CancellationToken token, float[] signal)
+    {
+        int lanes = Vector256<ushort>.Count;
+        Vector256<float> peak = Vector256.Create((float)ushort.MaxValue);
+        for (int y = 0; y < image.Height; y++)
+        {
+            token.ThrowIfCancellationRequested();
+            ReadOnlySpan<ushort> row = MemoryMarshal.Cast<byte, ushort>(data.Slice(y * image.Stride, image.Width * sizeof(ushort)));
+            Span<float> output = signal.AsSpan(y * image.Width, image.Width);
+            ref ushort input = ref MemoryMarshal.GetReference(row);
+            ref float destination = ref MemoryMarshal.GetReference(output);
+            int x = 0;
+            for (; x <= row.Length - lanes; x += lanes)
+            {
+                var (low, high) = Vector256.Widen(Vector256.LoadUnsafe(ref input, (nuint)x));
+                // All UInt16 / 65535 ratios round identically to float via a double or a float division.
+                (Vector256.ConvertToSingle(low.AsInt32()) / peak).StoreUnsafe(ref destination, (nuint)x);
+                (Vector256.ConvertToSingle(high.AsInt32()) / peak).StoreUnsafe(ref destination, (nuint)(x + Vector256<float>.Count));
+            }
+            for (; x < row.Length; x++)
+                output[x] = (float)(row[x] / (double)ushort.MaxValue);
         }
         return signal;
     }

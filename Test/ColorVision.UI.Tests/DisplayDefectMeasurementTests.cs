@@ -1,11 +1,59 @@
 using ColorVision.Algorithms;
 using ColorVision.ImageEditor.Algorithms;
 using System.Buffers.Binary;
+using System.Text.Json;
 
 namespace ColorVision.UI.Tests;
 
 public sealed class DisplayDefectMeasurementTests
 {
+    [Theory]
+    [InlineData(AlgorithmImageFormat.Gray16, 1d)]
+    [InlineData(AlgorithmImageFormat.Gray16, 2.2)]
+    [InlineData(AlgorithmImageFormat.Bgr48, 2.2)]
+    public async Task PaddedUInt16MeasurementsMatchPredecodedGrayFloat(AlgorithmImageFormat format, double exponent)
+    {
+        const int width = 533, height = 497;
+        const int floatStride = width * sizeof(float);
+        int pixelBytes = format.BytesPerPixel();
+        int selectedChannel = format == AlgorithmImageFormat.Gray16 ? 0 : 1;
+        int stride = width * pixelBytes + 5;
+        byte[] raw = new byte[stride * height];
+        byte[] decoded = new byte[floatStride * height];
+        Array.Fill(raw, byte.MaxValue);
+        for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+        {
+            ushort sample = (ushort)(24_000 + (x + 3 * y) % 1_000);
+            if (x == 101 && y == 123) sample = 48_321;
+            if (x == 173 && y == 159) sample = 5_413;
+            BinaryPrimitives.WriteUInt16LittleEndian(raw.AsSpan(y * stride + x * pixelBytes + selectedChannel * sizeof(ushort)), sample);
+            BinaryPrimitives.WriteSingleLittleEndian(decoded.AsSpan(y * floatStride + x * sizeof(float)),
+                (float)Math.Pow(sample / (double)ushort.MaxValue, exponent));
+        }
+
+        using var source = new AlgorithmImageBuffer(width, height, stride, format, raw);
+        using var expectedSource = new AlgorithmImageBuffer(width, height, floatStride, AlgorithmImageFormat.Gray32Float, decoded);
+        using AlgorithmResult result = await Run(source, selectedChannel, exponent);
+        using AlgorithmResult expected = await Run(expectedSource, 0, 1);
+
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        Assert.Equal(AlgorithmResultStatus.Succeeded, expected.Status);
+        var expectedRows = expected.GetArtifact<AlgorithmTableArtifact>("defect-candidates")!.Rows;
+        Assert.NotEmpty(expectedRows);
+        Assert.Equal(JsonSerializer.Serialize(expectedRows), JsonSerializer.Serialize(result.GetArtifact<AlgorithmTableArtifact>("defect-candidates")!.Rows));
+        Assert.True(expected.GetArtifact<AlgorithmImageArtifact>("candidate-bounds")!.Image.Data.Span.SequenceEqual(
+            result.GetArtifact<AlgorithmImageArtifact>("candidate-bounds")!.Image.Data.Span));
+
+        static ValueTask<AlgorithmResult> Run(AlgorithmImageBuffer image, int channel, double decodeExponent)
+            => ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
+            {
+                Invocation = AlgorithmInvocation.Create(DisplayMetrologyIds.Defects, new DisplayDefectParameters { Channel = channel, DecodeExponent = decodeExponent }),
+                Inputs = [new AlgorithmInput { Image = image, Name = "punctate-defect" }],
+                RequiredCapabilities = AlgorithmHostCapabilities.Headless | AlgorithmHostCapabilities.Local,
+            });
+    }
+
     [Fact]
     public async Task TwoResidualScalesPreserveDefectPolarityAndSourcePixels()
     {
