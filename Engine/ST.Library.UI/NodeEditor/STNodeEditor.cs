@@ -236,7 +236,7 @@ public partial class STNodeEditor : System.Windows.Controls.Control, IDisposable
 
 	private Rectangle m_rect_canvas_drag_lock;
 
-	private Dictionary<GraphicsPath, ConnectionInfo> m_dic_gp_info = new Dictionary<GraphicsPath, ConnectionInfo>();
+	private readonly Dictionary<GraphicsPath, (ConnectionInfo Connection, RectangleF HitBounds)> m_dic_gp_info = new();
 
 	private List<Point> m_lst_node_out = new List<Point>();
 
@@ -1472,15 +1472,7 @@ public partial class STNodeEditor : System.Windows.Controls.Control, IDisposable
 		}
 		else
 		{
-			GraphicsPath graphicsPath = null;
-			foreach (KeyValuePair<GraphicsPath, ConnectionInfo> item in m_dic_gp_info)
-			{
-				if (item.Key.IsOutlineVisible(m_pt_in_canvas, m_p_line_hover))
-				{
-					graphicsPath = item.Key;
-					break;
-				}
-			}
+			GraphicsPath graphicsPath = FindHoveredConnection(m_pt_in_canvas);
 			if (m_gp_hover != graphicsPath)
 			{
 				m_gp_hover = graphicsPath;
@@ -1909,11 +1901,10 @@ public partial class STNodeEditor : System.Windows.Controls.Control, IDisposable
 					if (m_is_buildpath)
 					{
 						GraphicsPath key = CreateBezierPath(x1, y1, x2, y2, _Curvature);
-						m_dic_gp_info.Add(key, new ConnectionInfo
-						{
-							Output = outputOption,
-							Input = item
-						});
+						RectangleF hitBounds = key.GetBounds(null, m_p_line_hover);
+						// Leave room for rounding at the edge of the stroked path.
+						hitBounds.Inflate(1f, 1f);
+						m_dic_gp_info.Add(key, (new ConnectionInfo { Output = outputOption, Input = item }, hitBounds));
 					}
 				}
 			}
@@ -2164,13 +2155,23 @@ public partial class STNodeEditor : System.Windows.Controls.Control, IDisposable
 	internal void BuildLinePath()
 	{
 		m_gp_hover = null;
-		foreach (KeyValuePair<GraphicsPath, ConnectionInfo> item in m_dic_gp_info)
+		foreach (GraphicsPath path in m_dic_gp_info.Keys)
 		{
-			item.Key.Dispose();
+			path.Dispose();
 		}
 		m_dic_gp_info.Clear();
 		m_is_buildpath = true;
 		Invalidate();
+	}
+
+	private GraphicsPath FindHoveredConnection(PointF point)
+	{
+		foreach (var (path, target) in m_dic_gp_info)
+		{
+			if (target.HitBounds.Contains(point) && path.IsOutlineVisible(point, m_p_line_hover))
+				return path;
+		}
+		return null;
 	}
 
 	internal void OnDrawAlert(Graphics g)
@@ -2208,10 +2209,11 @@ public partial class STNodeEditor : System.Windows.Controls.Control, IDisposable
 	private ConnectionStatus DisConnectionHover()
 	{
 		GraphicsPath gpHover = m_gp_hover;
-		if (gpHover == null || !m_dic_gp_info.TryGetValue(gpHover, out ConnectionInfo connectionInfo))
+		if (gpHover == null || !m_dic_gp_info.TryGetValue(gpHover, out var target))
 		{
 			return ConnectionStatus.DisConnected;
 		}
+		ConnectionInfo connectionInfo = target.Connection;
 		ConnectionStatus connectionStatus = connectionInfo.Output.DisConnectOption(connectionInfo.Input);
 		if (connectionStatus == ConnectionStatus.DisConnected)
 		{
