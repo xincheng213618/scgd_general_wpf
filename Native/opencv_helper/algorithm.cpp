@@ -1249,6 +1249,46 @@ int findLightBeads(
 	return 0;   
 }
 
+static cv::Mat prepareKeyRegionGray(const cv::Mat& source)
+{
+    constexpr double scale16To8 = 255.0 / 65535.0;
+    const int channels = source.channels();
+
+    if (source.depth() == CV_16U && (channels == 3 || channels == 4) && source.total() >= 1024 * 1024) {
+        // Keep the original 16-to-8 bit conversion before computing luminance.
+        constexpr size_t scratchBytes = 512 * 1024;
+        const auto rowBytes = static_cast<size_t>(source.cols) * channels;
+        const int bandRows = static_cast<int>((std::max)(size_t{1}, scratchBytes / rowBytes));
+        const int bandCount = 1 + (source.rows - 1) / bandRows;
+        const int stripes = (std::min)({bandCount, 8, cv::getNumThreads()});
+        cv::Mat gray(source.size(), CV_8UC1);
+        cv::parallel_for_(cv::Range(0, bandCount), [&](const cv::Range& range) {
+            cv::Mat color8;
+            for (int band = range.start; band < range.end; ++band) {
+                const int top = band * bandRows;
+                const int bottom = top + (std::min)(bandRows, source.rows - top);
+                source.rowRange(top, bottom).convertTo(color8, CV_8U, scale16To8);
+                cv::Mat destination = gray.rowRange(top, bottom);
+                cv::cvtColor(color8, destination, cv::COLOR_BGR2GRAY);
+            }
+        }, stripes);
+        return gray;
+    }
+
+    cv::Mat work;
+    if (source.depth() == CV_8U) {
+        work = source;
+    }
+    else {
+        source.convertTo(work, CV_8U, source.depth() == CV_16U ? scale16To8 : 1.0);
+    }
+    if (channels < 3) return work;
+
+    cv::Mat gray;
+    cv::cvtColor(work, gray, cv::COLOR_BGR2GRAY);
+    return gray;
+}
+
 int detectKeyRegions(
     cv::Mat& src,
     std::vector<cv::Rect>& keyRects,
@@ -1260,35 +1300,14 @@ int detectKeyRegions(
     keyRects.clear();
     if (src.empty()) return -1;
 
-    // 转为8位灰度图
-    cv::Mat gray;
-    cv::Mat work;
-    if (src.depth() == CV_16U) {
-        cv::Mat temp;
-        src.convertTo(temp, (src.channels() == 1) ? CV_8UC1 : CV_8UC3, 255.0 / 65535.0);
-        work = temp;
-    }
-    else if (src.depth() != CV_8U) {
-        cv::Mat temp;
-        src.convertTo(temp, (src.channels() == 1) ? CV_8UC1 : CV_8UC3);
-        work = temp;
-    }
-    else {
-        work = src;
-    }
-
-    if (work.channels() >= 3) {
-        cv::cvtColor(work, gray, cv::COLOR_BGR2GRAY);
-    }
-    else {
-        gray = work;
-    }
-
-    // 高斯模糊降噪
+    cv::Mat gray = prepareKeyRegionGray(src);
     cv::GaussianBlur(gray, gray, cv::Size(5, 5), 0);
 
-    // 阈值化
+    // Threshold owned pixels in place. Borrowed input retains its blurred values.
     cv::Mat binary;
+    if (gray.data != src.data) {
+        binary = gray;
+    }
     if (threshold < 0) {
         cv::threshold(gray, binary, 0, 255, cv::THRESH_BINARY | cv::THRESH_OTSU);
     }

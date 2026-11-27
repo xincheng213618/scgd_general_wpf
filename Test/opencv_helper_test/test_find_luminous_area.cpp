@@ -3067,6 +3067,44 @@ bool smokeFindLightBeadsKeepsDarkCandidateCoordinates()
         && cv::norm(image, original, cv::NORM_INF) == 0.0;
 }
 
+bool smokeDetectKeyRegionsKeepsOrderAndCoordinates()
+{
+    for (int type : {CV_16UC3, CV_16UC4}) {
+        cv::Mat storage(1056, 1294, type, cv::Scalar(50, 100, 300, 401));
+        cv::Mat image = storage(cv::Rect(7, 2, 1277, 1051));
+        json expected = json::array();
+        for (int y : {160, 385, 610}) {
+            for (int x : {160, 439, 721, 993}) {
+                cv::rectangle(image, cv::Rect(x, y, 139, 92), cv::Scalar(49000, 61000, 52000, 2300), -1);
+                expected.push_back({{"Height", 84}, {"Width", 127}, {"X", x + 6}, {"Y", y + 4}});
+            }
+        }
+        const cv::Mat original = storage.clone();
+        const HImage input = createHImageFromMat(image);
+        const RoiRect roi{42, 32, 1172, 945};
+        for (int threshold : {-1, 100}) {
+            const std::string config = json{
+                {"Threshold", threshold}, {"MinArea", 100}, {"MaxArea", 0}, {"MarginRatio", 0.05}
+            }.dump();
+            char* result = nullptr;
+            const int length = M_DetectKeyRegions(input, roi, config.c_str(), &result);
+            json output;
+            if (length > 0 && result != nullptr) {
+                output = json::parse(result, result + length - 1, nullptr, false);
+            }
+            FreeResult(result);
+            if (!output.is_object() || output.value("Count", 0) != 12
+                || output.value("KeyRegions", json::array()) != expected) {
+                return false;
+            }
+        }
+        if (cv::norm(storage, original, cv::NORM_INF) != 0.0) {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool smokeDrawPoiImageInvalidArgsClearOutput()
 {
     cv::Mat image(8, 8, CV_8UC3, cv::Scalar(20, 40, 60));
@@ -3801,6 +3839,7 @@ int main(int argc, char* argv[])
             && smokeConvertImageHandlesStrideAndOwnedBuffer()
             && smokeConvertImageClearsOutputsOnFailure()
             && smokeFindLightBeadsKeepsDarkCandidateCoordinates()
+            && smokeDetectKeyRegionsKeepsOrderAndCoordinates()
             && smokeDrawPoiImageInvalidArgsClearOutput()
             && smokeDrawPoiImageWritesOwnedPackedOutput()
             && smokeCalArtculationLaplacianMatchesFullFrameReduction()
@@ -4008,6 +4047,11 @@ int main(int argc, char* argv[])
 
     if (!smokeFindLightBeadsKeepsDarkCandidateCoordinates()) {
         std::cerr << "M_FindLightBeads dark candidate coordinates test failed" << std::endl;
+        return 1;
+    }
+
+    if (!smokeDetectKeyRegionsKeepsOrderAndCoordinates()) {
+        std::cerr << "M_DetectKeyRegions ordered coordinates test failed" << std::endl;
         return 1;
     }
 
