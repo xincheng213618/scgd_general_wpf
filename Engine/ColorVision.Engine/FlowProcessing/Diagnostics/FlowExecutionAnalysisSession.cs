@@ -40,26 +40,16 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             SerialNumber = serialNumber ?? string.Empty;
             Batch = batch;
             Run = run;
-            Records = records
-                .OrderBy(item => item.StartTime)
-                .ThenBy(item => item.Id)
-                .ToList();
-            Messages = messages
-                .OrderBy(item => item.SendTime)
-                .ThenBy(item => item.Id)
-                .ToList();
-            _messagesByExecution = new FlowExecutionAnalysisPresentation.NodeMessageLookup(Records, Messages);
-            Events = SnapshotEvents(events);
+            Records = SnapshotInTimeOrder(records, static item => item.StartTime, static item => item.Id);
+            Messages = SnapshotInTimeOrder(messages, static item => item.SendTime, static item => item.Id);
+            _messagesByExecution = new FlowExecutionAnalysisPresentation.NodeMessageLookup(Records, Messages, messagesOrdered: true);
+            Events = SnapshotInTimeOrder(events, static item => item.OccurredTimeUtc, static item => item.SequenceNo);
             CapturedAt = capturedAt;
-            DurationItems = FlowExecutionAnalysisPresentation.BuildDurationItems(
+            (DurationItems, Summary) = FlowExecutionAnalysisPresentation.BuildOverviewFromOrderedRecords(
                 Records,
                 capturedAt,
                 slowNodeThresholdMs,
                 _messagesByExecution);
-            Summary = FlowExecutionAnalysisPresentation.BuildSummary(
-                Records,
-                DurationItems,
-                capturedAt);
             PhaseSummary =
                 FlowExecutionAnalysisPresentation.BuildPhaseSummaryFromOrderedEvents(Events);
         }
@@ -134,19 +124,19 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             return Records[targetIndex];
         }
 
-        private static List<FlowExecutionEvent> SnapshotEvents(IReadOnlyList<FlowExecutionEvent> source)
+        private static List<T> SnapshotInTimeOrder<T>(IReadOnlyList<T> source, Func<T, DateTime> time, Func<T, long> tie)
         {
-            var events = source.ToList();
-            // The journal already returns events by sequence. Only sort when the timestamps disagree.
-            for (int index = 1; index < events.Count; index++)
+            var snapshot = source.ToList();
+            // Keep database rows in their existing order when their times and tie breaks already match.
+            for (int index = 1; index < snapshot.Count; index++)
             {
-                FlowExecutionEvent previous = events[index - 1];
-                FlowExecutionEvent current = events[index];
-                if (previous.OccurredTimeUtc > current.OccurredTimeUtc
-                    || (previous.OccurredTimeUtc == current.OccurredTimeUtc && previous.SequenceNo > current.SequenceNo))
-                    return events.OrderBy(item => item.OccurredTimeUtc).ThenBy(item => item.SequenceNo).ToList();
+                T previous = snapshot[index - 1];
+                T current = snapshot[index];
+                int order = time(previous).CompareTo(time(current));
+                if (order > 0 || (order == 0 && tie(previous) > tie(current)))
+                    return snapshot.OrderBy(time).ThenBy(tie).ToList();
             }
-            return events;
+            return snapshot;
         }
 
         private static bool IsSameRecord(FlowNodeRecord left, FlowNodeRecord right)

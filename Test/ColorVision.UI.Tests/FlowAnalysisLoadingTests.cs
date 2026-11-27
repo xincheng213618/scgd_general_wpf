@@ -164,6 +164,57 @@ public sealed class FlowAnalysisLoadingTests : IDisposable
         };
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SessionMergesOnlyValidActivityAndKeepsMessageOwnership(bool disordered)
+    {
+        DateTime start = new(2026, 10, 3, 8, 0, 0);
+        var first = Node(1, 0, 200, 180);
+        var second = Node(2, 0, 300, 180);
+        var invalid = Node(3, 400, 399, 70);
+        var open = Node(4, 500, null, 0);
+        var timedOut = Node(5, 600, 650, 20);
+        var shortRun = Node(6, 800, 801.9, 0);
+        var last = Node(7, 950, 999.9, 30);
+        List<FlowNodeRecord> nodes = [first, second, invalid, open, timedOut, shortRun, last];
+        var exact = Message(1, first, first.Id, "sn", FlowMessageState.Success);
+        var ignored = Message(2, first, null, "sn", FlowMessageState.Timeout);
+        var wrongSerial = Message(3, timedOut, timedOut.Id, "unrelated", FlowMessageState.Success);
+        var legacy = Message(4, timedOut, null, "sn", FlowMessageState.Success);
+        legacy.StatusCode = -2;
+        List<FlowNodeMessage> messages = [exact, ignored, wrongSerial, legacy];
+        if (disordered)
+        {
+            nodes.Reverse();
+            messages.Reverse();
+        }
+
+        var session = new FlowExecutionAnalysisSession(1, "sn", null, null, nodes, messages, [], start, 100);
+        nodes.Clear();
+        messages.Clear();
+
+        Assert.Equal(new[] { first, second, invalid, open, timedOut, shortRun, last }, session.Records);
+        Assert.Equal(new[] { exact, ignored, wrongSerial, legacy }, session.Messages);
+        Assert.Equal(new[] { first, second, invalid, last, open, timedOut, shortRun }, session.DurationItems.Select(item => item.Record));
+        Assert.Same(exact, Assert.Single(session.GetMessages(first)));
+        Assert.Same(legacy, Assert.Single(session.GetMessages(timedOut)));
+        Assert.Equal(new FlowExecutionAnalysisSummary(999, 350, 649, 110, 460, 7, 2, 2, first.NodeName, 180), session.Summary);
+
+        FlowNodeRecord Node(int id, int startMs, double? endMs, long elapsed) => new()
+        {
+            Id = id, BatchId = 1, SerialNumber = "sn", NodeId = $"node-{id}", NodeName = $"Node {id}",
+            StartTime = start.AddMilliseconds(startMs), EndTime = endMs.HasValue ? start.AddMilliseconds(endMs.Value) : null,
+            ElapsedMs = elapsed,
+        };
+
+        static FlowNodeMessage Message(int id, FlowNodeRecord node, int? nodeId, string serial, FlowMessageState state) => new()
+        {
+            Id = id, BatchId = node.BatchId, SerialNumber = serial, NodeRecordId = nodeId, NodeId = node.NodeId,
+            SendTime = node.StartTime, State = state,
+        };
+    }
+
     [Fact]
     public void SameFlowNavigationKeepsDistinctBatchesThatReuseTheSameSerial()
     {

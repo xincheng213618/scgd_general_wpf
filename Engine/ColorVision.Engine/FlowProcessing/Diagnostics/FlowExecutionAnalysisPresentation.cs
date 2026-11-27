@@ -155,47 +155,67 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
     {
         private static readonly TimeSpan LegacyMessageMatchTolerance = TimeSpan.FromMilliseconds(250);
 
-        internal static IReadOnlyList<FlowNodeDurationAnalysis> BuildDurationItems(
+        internal static (IReadOnlyList<FlowNodeDurationAnalysis> Durations, FlowExecutionAnalysisSummary Summary) BuildOverviewFromOrderedRecords(
             IReadOnlyList<FlowNodeRecord> records,
             DateTime now,
             long warningThresholdMs,
             NodeMessageLookup messages)
         {
-            List<FlowNodeDurationAnalysis> items = records
-                .Select(record =>
-                {
-                    IReadOnlyList<FlowNodeMessage> executionMessages = messages.GetMessages(record);
-                    bool isTimedOut = !record.EndTime.HasValue
-                        || executionMessages.Any(message =>
-                            message.State == FlowMessageState.Timeout
-                            || message.StatusCode == -2);
-                    long elapsedMs = isTimedOut
-                        ? 0
-                        : GetEffectiveElapsedMs(record, now);
-                    return new FlowNodeDurationAnalysis(
-                        record,
-                        elapsedMs,
-                        isTimedOut,
-                        !isTimedOut && elapsedMs > warningThresholdMs);
-                })
-                .OrderByDescending(item => item.ElapsedMs)
-                .ThenBy(item => item.Record.StartTime)
-                .ThenBy(item => item.Record.Id)
-                .ToList();
+            if (records.Count == 0)
+                return ([], new(0, 0, 0, 0, 0, 0, 0, 0, "—", 0));
 
-            long totalNodeWorkMs = items.Sum(item => item.ElapsedMs);
-            long slowestMs = items.FirstOrDefault()?.ElapsedMs ?? 0;
-            foreach (FlowNodeDurationAnalysis item in items)
+            var items = new List<FlowNodeDurationAnalysis>(records.Count);
+            DateTime wallStart = records[0].StartTime;
+            DateTime wallEnd = records[0].EndTime ?? wallStart;
+            DateTime? activeStart = null;
+            DateTime activeEnd = default;
+            long activeMs = 0;
+            long nodeWorkMs = 0;
+            int timeoutCount = 0, warningCount = 0;
+            foreach (FlowNodeRecord record in records)
             {
+                DateTime end = record.EndTime ?? record.StartTime;
+                if (end > wallEnd) wallEnd = end;
+                bool hasTimeoutMessage = messages.HasTimeout(record);
+                bool isTimedOut = !record.EndTime.HasValue || hasTimeoutMessage;
+                long elapsedMs = isTimedOut ? 0 : GetEffectiveElapsedMs(record, now);
+                bool isWarning = !isTimedOut && elapsedMs > warningThresholdMs;
+                items.Add(new(record, elapsedMs, isTimedOut, isWarning));
+                nodeWorkMs = checked(nodeWorkMs + elapsedMs);
+                if (isTimedOut) timeoutCount++;
+                if (isWarning) warningCount++;
+
+                if (isTimedOut || end < record.StartTime) continue;
+                // Records arrive in start-time order, so overlapping intervals can be joined as we read them.
+                if (activeStart.HasValue && record.StartTime > activeEnd)
+                {
+                    activeMs += (long)(activeEnd - activeStart.Value).TotalMilliseconds;
+                    activeStart = null;
+                }
+                if (!activeStart.HasValue || end > activeEnd) activeEnd = end;
+                activeStart ??= record.StartTime;
+            }
+            if (activeStart.HasValue) activeMs += (long)(activeEnd - activeStart.Value).TotalMilliseconds;
+
+            // Stable ordering retains the snapshot's start-time and record-ID tie breaks.
+            List<FlowNodeDurationAnalysis> ordered = items.OrderByDescending(item => item.ElapsedMs).ToList();
+            FlowNodeDurationAnalysis? slowest = null;
+            long slowestMs = ordered[0].ElapsedMs;
+            foreach (FlowNodeDurationAnalysis item in ordered)
+            {
+                if (!item.IsTimedOut) slowest ??= item;
                 item.RelativeToSlowestPercent = slowestMs > 0
                     ? item.ElapsedMs * 100d / slowestMs
                     : 0;
-                item.ShareOfNodeWorkPercent = totalNodeWorkMs > 0
-                    ? item.ElapsedMs * 100d / totalNodeWorkMs
+                item.ShareOfNodeWorkPercent = nodeWorkMs > 0
+                    ? item.ElapsedMs * 100d / nodeWorkMs
                     : 0;
             }
 
-            return items;
+            long wallClockMs = Math.Max(0, (long)(wallEnd - wallStart).TotalMilliseconds);
+            return (ordered, new(wallClockMs, activeMs, Math.Max(0, wallClockMs - activeMs),
+                Math.Max(0, nodeWorkMs - activeMs), nodeWorkMs, ordered.Count, timeoutCount, warningCount,
+                slowest?.NodeName ?? "—", slowest?.ElapsedMs ?? 0));
         }
 
         internal static IReadOnlyList<FlowNodeHistoryAnalysis> BuildNodeHistoryItems(
@@ -311,51 +331,6 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             return FlowNodeExecutionOutcome.Completed;
         }
 
-        internal static FlowExecutionAnalysisSummary BuildSummary(
-            IEnumerable<FlowNodeRecord> source,
-            IReadOnlyList<FlowNodeDurationAnalysis> durationItems,
-            DateTime now)
-        {
-            List<FlowNodeRecord> records = source?.ToList() ?? new List<FlowNodeRecord>();
-            if (records.Count == 0)
-            {
-                return new FlowExecutionAnalysisSummary(
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    "—",
-                    0);
-            }
-
-            DateTime start = records.Min(item => item.StartTime);
-            DateTime end = records.Max(item => item.EndTime ?? item.StartTime);
-            long wallClockMs = Math.Max(0, (long)(end - start).TotalMilliseconds);
-            long activeMs = CalculateActiveTimeMs(
-                durationItems
-                    .Where(item => !item.IsTimedOut)
-                    .Select(item => item.Record));
-            long nodeWorkMs = durationItems.Sum(item => item.ElapsedMs);
-            FlowNodeDurationAnalysis? slowest =
-                durationItems.FirstOrDefault(item => !item.IsTimedOut);
-
-            return new FlowExecutionAnalysisSummary(
-                wallClockMs,
-                activeMs,
-                Math.Max(0, wallClockMs - activeMs),
-                Math.Max(0, nodeWorkMs - activeMs),
-                nodeWorkMs,
-                durationItems.Count,
-                durationItems.Count(item => item.IsTimedOut),
-                durationItems.Count(item => item.IsWarning),
-                slowest?.NodeName ?? "—",
-                slowest?.ElapsedMs ?? 0);
-        }
-
         private static long? GetPhaseDurationMs(
             IReadOnlyList<FlowExecutionEvent> events,
             string startedEventType,
@@ -425,12 +400,30 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             private readonly ILookup<(int BatchId, int? NodeRecordId), FlowNodeMessage> _byExecution;
             private readonly Lazy<LegacyMessageOwners> _legacyOwners;
 
-            internal NodeMessageLookup(IReadOnlyList<FlowNodeRecord> records, IEnumerable<FlowNodeMessage>? messages)
+            internal NodeMessageLookup(IReadOnlyList<FlowNodeRecord> records, IEnumerable<FlowNodeMessage>? messages, bool messagesOrdered = false)
             {
-                _byExecution = (messages ?? [])
-                    .OrderBy(message => message.SendTime)
+                IEnumerable<FlowNodeMessage> source = messages ?? [];
+                _byExecution = (messagesOrdered ? source : source.OrderBy(message => message.SendTime))
                     .ToLookup(message => (message.BatchId, message.NodeRecordId));
                 _legacyOwners = new(() => new LegacyMessageOwners(records));
+            }
+
+            internal bool HasTimeout(FlowNodeRecord record)
+            {
+                if (record.Id > 0)
+                {
+                    bool foundExact = false;
+                    foreach (FlowNodeMessage message in _byExecution[(record.BatchId, record.Id)])
+                    {
+                        if (!IsSameRun(record, message)) continue;
+                        if (IsTimeout(message)) return true;
+                        foundExact = true;
+                    }
+                    if (foundExact) return false;
+                }
+                return GetLegacyMessages(record).Any(IsTimeout);
+
+                static bool IsTimeout(FlowNodeMessage message) => message.State == FlowMessageState.Timeout || message.StatusCode == -2;
             }
 
             internal IReadOnlyList<FlowNodeMessage> GetMessages(FlowNodeRecord record)
@@ -443,7 +436,11 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                     if (exact.Count > 0)
                         return exact;
                 }
+                return GetLegacyMessages(record);
+            }
 
+            private IReadOnlyList<FlowNodeMessage> GetLegacyMessages(FlowNodeRecord record)
+            {
                 // Rows predating node_record_id still use the original matching window.
                 var legacyKey = (record.BatchId, (int?)null);
                 if (!_byExecution.Contains(legacyKey))
@@ -684,36 +681,5 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 && string.Equals(left.SerialNumber, right.SerialNumber, StringComparison.Ordinal);
         }
 
-        private static long CalculateActiveTimeMs(IEnumerable<FlowNodeRecord> source)
-        {
-            var intervals = source
-                .Select(item => (Start: item.StartTime, End: item.EndTime ?? item.StartTime))
-                .Where(item => item.End >= item.Start)
-                .OrderBy(item => item.Start)
-                .ToList();
-            if (intervals.Count == 0)
-                return 0;
-
-            DateTime currentStart = intervals[0].Start;
-            DateTime currentEnd = intervals[0].End;
-            long activeMs = 0;
-            for (int index = 1; index < intervals.Count; index++)
-            {
-                (DateTime start, DateTime end) = intervals[index];
-                if (start <= currentEnd)
-                {
-                    if (end > currentEnd)
-                        currentEnd = end;
-                    continue;
-                }
-
-                activeMs += Math.Max(0, (long)(currentEnd - currentStart).TotalMilliseconds);
-                currentStart = start;
-                currentEnd = end;
-            }
-
-            activeMs += Math.Max(0, (long)(currentEnd - currentStart).TotalMilliseconds);
-            return activeMs;
-        }
     }
 }
