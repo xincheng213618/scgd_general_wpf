@@ -462,6 +462,53 @@ bool TestKeyboardHaloExport()
     return success;
 }
 
+bool TestKeyboardHaloRegionConversion()
+{
+    bool success = true;
+    cv::RNG random(694229);
+    for (int type : {CV_16UC3, CV_8UC4}) {
+        cv::Mat storage(1110, 1708, type);
+        random.fill(storage, cv::RNG::UNIFORM, cv::Scalar::all(0),
+            cv::Scalar::all(storage.depth() == CV_16U ? 65536 : 256));
+        cv::Mat image = storage(cv::Rect(7, 3, 1681, 1081));
+        const cv::Mat original = storage.clone();
+        HImage input = MakeImageView(image);
+        json config = json::parse(R"({
+            "gray": {"mode":"luminance","validMin":0.09,"validMax":0.90},
+            "haloWidthRatio": 0.25,
+            "excludeKeyRectsFromHalo": true,
+            "keys": [
+                {"id":7,"name":"K7","rect":{"x":512,"y":369,"width":64,"height":64},
+                 "keyOffsetX":-3,"keyOffsetY":8,"haloOffsetX":5,"haloOffsetY":6,
+                 "keyInsetPixels":3,"haloGapPixels":8,"haloWidthPixels":16},
+                {"id":9,"name":"K9","rect":{"x":584,"y":408,"width":42,"height":58},
+                 "calculateHalo":false,"keyInsetPixels":3},
+                {"id":1,"name":"Outside","rect":{"x":1710,"y":1157,"width":32,"height":20}}
+            ],
+            "haloExclusionRects": [{"x":485,"y":365,"width":29,"height":23}]
+        })");
+        json referenceConfig = config;
+        referenceConfig["keys"][0]["haloWidthPixels"] = -1; // 0.25 × 64 gives the same width.
+        const auto run = [&](const json& parameters, json& output) {
+            const std::string text = parameters.dump();
+            return InvokeJsonExport("M_AnalyzeKeyboardHalo cropped gray", [&](char** result) {
+                return M_AnalyzeKeyboardHalo(input, RoiRect{}, text.c_str(), result);
+            }, output);
+        };
+        json cropped;
+        json reference;
+        if (!run(config, cropped) || !run(referenceConfig, reference)) return false;
+        Expect(cropped == reference && cropped.value("statusCode", std::string()) == "partial",
+            "Cropped gray conversion changed measurements or per-key ordering.", success);
+        const json expectedHaloBounds = {{"x",493},{"y",351},{"width",112},{"height",112}};
+        Expect(cropped.at("keys").at(0).at("haloBounds") == expectedHaloBounds,
+            "Cropped gray conversion changed full-frame halo coordinates.", success);
+        Expect(cv::norm(storage, original, cv::NORM_INF) == 0.0,
+            "Keyboard halo measurement modified the input image.", success);
+    }
+    return success;
+}
+
 bool TestKeyboardHaloBulkExport()
 {
     constexpr int KeyRows = 10;
@@ -1142,6 +1189,7 @@ bool RunP2AlgorithmTests()
     success = RunCase("Ghost", TestGhostExport) && success;
     success = RunCase("EnhancedGhost", TestEnhancedGhostExport) && success;
     success = RunCase("KeyboardHalo", TestKeyboardHaloExport) && success;
+    success = RunCase("KeyboardHaloRegionConversion", TestKeyboardHaloRegionConversion) && success;
     success = RunCase("KeyboardHaloBulk", TestKeyboardHaloBulkExport) && success;
     success = RunCase("LedArray", TestLedArrayExport) && success;
     success = RunCase("LedArrayWrappedRotation", TestLedArrayWrappedRotationExport) && success;
