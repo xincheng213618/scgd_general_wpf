@@ -620,6 +620,44 @@ bool TestLedArrayExport()
     return success;
 }
 
+bool TestLedArrayWrappedRotationExport()
+{
+    cv::Mat image(150, 190, CV_8UC1, cv::Scalar(180));
+    json detections = json::array();
+    const auto addDetection = [&](int x, int y) {
+        detections.push_back({
+            { "id", detections.size() + 1 },
+            { "center", { { "x", x }, { "y", y } } }
+        });
+    };
+
+    // The diagonal pairs form the largest consensus across the ±45° seam.
+    // Each diagonal direction alone has fewer detections than the horizontal pairs.
+    for (int pair = 0; pair < 10; ++pair) {
+        const int x = 24 + (pair % 5) * 30;
+        const int y = 38 + (pair / 5) * 46;
+        const int offsetY = pair < 3 ? 7 : (pair < 6 ? -7 : 0);
+        addDetection(x, y);
+        addDetection(x + 8, y + offsetY);
+    }
+
+    const std::string configText = json{
+        { "rows", 1 }, { "cols", 1 }, { "detections", std::move(detections) }
+    }.dump();
+    const HImage view = MakeImageView(image);
+    json output;
+    if (!InvokeJsonExport("M_AnalyzeLedArray wrapped rotation", [&](char** result) {
+        return M_AnalyzeLedArray(view, RoiRect{}, configText.c_str(), result);
+    }, output)) {
+        return false;
+    }
+
+    bool success = true;
+    const double angle = output.value("angleDegrees", 0.0);
+    Expect(std::abs(std::abs(angle) - 45.0) < 1e-6, "LED rotation consensus lost the wrapped diagonal pairs.", success);
+    return success;
+}
+
 cv::Point2d TransformPoint(const cv::Mat& matrix, const cv::Point2d& point)
 {
     return cv::Point2d(
@@ -1106,6 +1144,7 @@ bool RunP2AlgorithmTests()
     success = RunCase("KeyboardHalo", TestKeyboardHaloExport) && success;
     success = RunCase("KeyboardHaloBulk", TestKeyboardHaloBulkExport) && success;
     success = RunCase("LedArray", TestLedArrayExport) && success;
+    success = RunCase("LedArrayWrappedRotation", TestLedArrayWrappedRotationExport) && success;
     success = RunCase("RotatedTemplate", TestRotatedTemplateExport) && success;
     success = RunCase("ScaledOccludedTemplate", TestScaledOccludedTemplateExport) && success;
     success = RunCase("BinocularFusion", TestBinocularFusionExport) && success;

@@ -384,6 +384,33 @@ double quarterTurnDistance(double first, double second)
     return std::abs(normalizeQuarterTurn(first - second));
 }
 
+size_t countAngleInliers(const std::vector<double>& sortedAngles, double candidate, double tolerance)
+{
+    const auto first = std::partition_point(sortedAngles.begin(), sortedAngles.end(), [=](double angle) {
+        return candidate - angle > tolerance;
+    });
+    const auto last = std::partition_point(first, sortedAngles.end(), [=](double angle) {
+        return candidate - angle >= -tolerance;
+    });
+    size_t count = static_cast<size_t>(last - first);
+
+    // A range crossing ±45° has a second interval at the opposite end of the sorted angles.
+    // Keep the original subtraction and normalization for values on the tolerance boundary.
+    if (candidate >= 0.0) {
+        const auto wrappedEnd = std::partition_point(sortedAngles.begin(), first, [=](double angle) {
+            return candidate - angle >= Pi * 0.25 && quarterTurnDistance(candidate, angle) <= tolerance;
+        });
+        count += static_cast<size_t>(wrappedEnd - sortedAngles.begin());
+    }
+    else {
+        const auto wrappedBegin = std::partition_point(last, sortedAngles.end(), [=](double angle) {
+            return !(candidate - angle < -Pi * 0.25 && quarterTurnDistance(candidate, angle) <= tolerance);
+        });
+        count += static_cast<size_t>(sortedAngles.end() - wrappedBegin);
+    }
+    return count;
+}
+
 void estimateGridAxes(
     const std::vector<cv::Point2d>& points,
     cv::Point2d& colAxis,
@@ -425,18 +452,19 @@ void estimateGridAxes(
     }
 
     constexpr double inlierTolerance = 12.0 * Pi / 180.0;
-    size_t bestInlierCount = 0;
+    const auto [minimumAngle, maximumAngle] = std::minmax_element(angles.begin(), angles.end());
+    size_t bestInlierCount = angles.size();
     double bestAngle = angles.front();
-    for (double candidate : angles) {
-        size_t count = 0;
-        for (double angle : angles) {
-            if (quarterTurnDistance(candidate, angle) <= inlierTolerance) {
-                ++count;
+    if (*maximumAngle - *minimumAngle > inlierTolerance) {
+        std::vector<double> sortedAngles = angles;
+        std::sort(sortedAngles.begin(), sortedAngles.end());
+        bestInlierCount = 0;
+        for (double candidate : angles) {
+            const size_t count = countAngleInliers(sortedAngles, candidate, inlierTolerance);
+            if (count > bestInlierCount) {
+                bestInlierCount = count;
+                bestAngle = candidate;
             }
-        }
-        if (count > bestInlierCount) {
-            bestInlierCount = count;
-            bestAngle = candidate;
         }
     }
 
