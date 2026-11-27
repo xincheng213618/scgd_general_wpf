@@ -22,8 +22,10 @@ namespace ColorVision.UI.Tests;
 
 public sealed class MeasureBatchPageLifecycleTests
 {
-    [Fact]
-    public async Task BoundBatchKeepsItsImagesFovDetailsAndExportAfterDatabaseSwitch()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(45)]
+    public async Task BoundBatchKeepsItsImagesFovDetailsAndExportAfterDatabaseSwitch(int rowCount)
     {
         DirectoryInfo files = Directory.CreateTempSubdirectory("cv-batch-history-");
         string exportDirectory = files.CreateSubdirectory("export").FullName;
@@ -49,8 +51,12 @@ public sealed class MeasureBatchPageLifecycleTests
 
                 using var page = new MeasureBatchPage(new Frame(), selected.Batch);
                 page.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent, page));
-                ViewResultImage image = Assert.Single(page.ViewResultImages);
-                ViewResultAlg algorithm = Assert.Single(page.ViewResultAlgs);
+                Assert.Equal(Enumerable.Range(selected.ImageId, rowCount), page.ViewResultImages.Select(row => row.Id));
+                Assert.Equal(Enumerable.Range(selected.MasterId, rowCount), page.ViewResultAlgs.Select(row => row.Id));
+                ViewResultImage image = page.ViewResultImages[0];
+                ViewResultAlg algorithm = page.ViewResultAlgs[0];
+                Assert.Same(image, Assert.IsType<ListView>(page.FindName("listView1")).SelectedItem);
+                Assert.Same(algorithm, Assert.IsType<ListView>(page.FindName("listView2")).SelectedItem);
                 Assert.Equal(selected.ImageId, image.Id);
                 Assert.Equal(selected.ImageFile, image.FileUrl);
                 Assert.Equal(selected.MasterId, algorithm.Id);
@@ -109,6 +115,13 @@ public sealed class MeasureBatchPageLifecycleTests
             {
                 PId = masterId, ResultJson = JsonConvert.SerializeObject(new ResultFile { ResultFileName = resultFile })
             }).ExecuteCommand();
+            if (rowCount > 1)
+            {
+                db.Insertable(Enumerable.Range(1, rowCount - 1)
+                    .Select(_ => new MeasureResultImgModel { BatchId = batch.Id, FileUrl = imageFile }).ToList()).ExecuteCommand();
+                db.Insertable(Enumerable.Range(1, rowCount - 1)
+                    .Select(_ => new AlgResultMasterModel { BatchId = batch.Id, ImgFile = imageFile, CreateDate = DateTime.Now }).ToList()).ExecuteCommand();
+            }
             return (batch, imageId, masterId, imageFile);
         }
     }
