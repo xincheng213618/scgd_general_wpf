@@ -299,9 +299,10 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
     // Bounded four-connected flood fill. A budget failure rejects the run, never silently reports a partial defect count.
     private static List<Component> Components(byte[] mask, float[] signal, int width, int height, CancellationToken token, int[]? scratchQueue = null)
     {
+        int pixelCount = width * height;
         var components = new List<Component>();
-        var queue = scratchQueue ?? new int[mask.Length];
-        for (int start = 0; start < mask.Length; start++)
+        var queue = scratchQueue ?? new int[pixelCount];
+        for (int start = 0; start < pixelCount; start++)
         {
             if ((start & 4095) == 0) token.ThrowIfCancellationRequested();
             if (mask[start] == 0) continue;

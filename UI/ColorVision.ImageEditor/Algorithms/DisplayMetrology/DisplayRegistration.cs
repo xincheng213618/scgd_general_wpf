@@ -4,6 +4,8 @@ using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using System.Text.Json;
 using System.Threading;
 
@@ -57,31 +59,83 @@ public sealed partial class DisplayMetrologyProvider
     private static float[] GetTargetValues(Rect tile, ref TargetScratch scratch)
     {
         int tilePixels = tile.Width * tile.Height;
-        if (scratch.Values == null || scratch.Values.Length != tilePixels)
+        if (scratch.Values == null || scratch.Values.Length < tilePixels)
             scratch.Values = new float[tilePixels];
         return scratch.Values;
     }
 
+    private static (float Minimum, float Maximum) FindTargetExtrema(ReadOnlySpan<float> values)
+    {
+        float minimum = values[0], maximum = values[0];
+        int i = 1;
+        // The decoder validates that every sample is finite.
+        if (Vector256.IsHardwareAccelerated && values.Length >= Vector256<float>.Count)
+        {
+            ref float first = ref MemoryMarshal.GetReference(values);
+            Vector256<float> minima = Vector256.LoadUnsafe(ref first);
+            Vector256<float> maxima = minima;
+            for (i = Vector256<float>.Count; i <= values.Length - Vector256<float>.Count; i += Vector256<float>.Count)
+            {
+                Vector256<float> sample = Vector256.LoadUnsafe(ref first, (nuint)i);
+                minima = Vector256.MinNative(minima, sample);
+                maxima = Vector256.MaxNative(maxima, sample);
+            }
+            for (int lane = 0; lane < Vector256<float>.Count; lane++)
+            {
+                minimum = Math.Min(minimum, minima.GetElement(lane));
+                maximum = Math.Max(maximum, maxima.GetElement(lane));
+            }
+        }
+        for (; i < values.Length; i++)
+        {
+            if (values[i] < minimum) minimum = values[i];
+            if (values[i] > maximum) maximum = values[i];
+        }
+        return (minimum, maximum);
+    }
+
     private static Target AnalyzeTarget(float[] values, Rect tile, double contrast, double threshold, CancellationToken token, ref TargetScratch scratch)
     {
-        int tilePixels = values.Length;
-        float minimum = values.Min(), maximum = values.Max();
-        if (maximum - minimum < contrast) return new(false, "low_contrast");
-        if (scratch.Mask == null || scratch.Mask.Length != tilePixels)
+        int tilePixels = tile.Width * tile.Height;
+        var (minimum, maximum) = FindTargetExtrema(values.AsSpan(0, tilePixels));
+        float range = maximum - minimum;
+        if (range < contrast) return new(false, "low_contrast");
+        if (scratch.Mask == null || scratch.Mask.Length < tilePixels)
             scratch.Mask = new byte[tilePixels];
         byte[] mask = scratch.Mask;
-        for (int i = 0; i < values.Length; i++)
+        double cutoff = range * threshold;
+        int foreground = 0;
+        for (int i = 0; i < tilePixels; i++)
         {
             values[i] -= minimum;
-            if (values[i] >= (maximum - minimum) * threshold) mask[i] = 255;
+            if (values[i] >= cutoff)
+            {
+                mask[i] = 255;
+                foreground++;
+            }
         }
-        if (scratch.Queue == null || scratch.Queue.Length < tilePixels)
-            scratch.Queue = new int[tilePixels];
+        if (scratch.Queue == null || scratch.Queue.Length < foreground)
+        {
+            int capacity = Math.Max(foreground, Math.Min(tilePixels, (scratch.Queue?.Length ?? 0) * 2));
+            scratch.Queue = new int[capacity];
+        }
+
         // Components clears the mask before it is used by another tile.
-        var blobs = Components(mask, values, tile.Width, tile.Height, token, scratch.Queue).Where(b => b.Area >= 3).OrderByDescending(b => b.Sum).ToArray();
-        if (blobs.Length == 0) return new(false, "target_missing");
-        if (blobs.Length > 1 && blobs[1].Sum > blobs[0].Sum * 0.05) return new(false, "ambiguous_targets");
-        var target = blobs[0];
+        Component? target = null;
+        double nextSum = 0;
+        foreach (var blob in Components(mask, values, tile.Width, tile.Height, token, scratch.Queue))
+        {
+            if (blob.Area < 3) continue;
+            if (target == null || blob.Sum > target.Sum)
+            {
+                nextSum = target?.Sum ?? 0;
+                target = blob;
+            }
+            else if (blob.Sum > nextSum)
+                nextSum = blob.Sum;
+        }
+        if (target == null) return new(false, "target_missing");
+        if (nextSum > target.Sum * 0.05) return new(false, "ambiguous_targets");
         if (target.Bounds.X <= 1 || target.Bounds.Y <= 1 || target.Bounds.Right >= tile.Width - 1 || target.Bounds.Bottom >= tile.Height - 1)
             return new(false, "target_clipped");
         return new(true, "", target.X + tile.X, target.Y + tile.Y);
