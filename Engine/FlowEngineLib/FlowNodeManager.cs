@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -69,6 +70,37 @@ public class FlowNodeManager
 		{
 			bool removed = RemoveDevice(NodeDevices, device);
 			return RemoveDevice(AnonymousNodeDevices, device) || removed;
+		}
+	}
+
+	internal void RemoveDevices(DeviceNode[] devices)
+	{
+		if (devices.Length == 0)
+			return;
+		if (devices.Length == 1)
+		{
+			RemoveDevice(devices[0]);
+			return;
+		}
+
+		// Match the registered devices even when discovery updated their service or device codes.
+		var removedDevices = new HashSet<DeviceNode>(devices);
+		Predicate<DeviceNode> shouldRemove = removedDevices.Contains;
+		lock (deviceLock)
+		{
+			RemoveDevices(NodeDevices, shouldRemove);
+			RemoveDevices(AnonymousNodeDevices, shouldRemove);
+		}
+	}
+
+	private static void RemoveDevices(Dictionary<string, List<DeviceNode>> registry, Predicate<DeviceNode> shouldRemove)
+	{
+		foreach (string key in registry.Keys.ToArray())
+		{
+			List<DeviceNode> registered = registry[key];
+			registered.RemoveAll(shouldRemove);
+			if (registered.Count == 0)
+				registry.Remove(key);
 		}
 	}
 
