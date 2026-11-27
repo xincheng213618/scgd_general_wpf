@@ -692,17 +692,19 @@ bool TestRotatedTemplateExport()
 
     constexpr double EmbeddedAngle = 20.0;
     const RotatedFixture fixture = RotateFixture(templ, EmbeddedAngle);
-    cv::Mat source = cv::Mat::zeros(220, 320, CV_8UC1);
-    const cv::Point topLeft(135, 82);
-    fixture.image.copyTo(source(cv::Rect(topLeft, fixture.image.size())), fixture.mask);
-    const cv::Point2d expectedCenter = cv::Point2d(topLeft) + fixture.centerOffset;
+    // Use a response large enough for cached bands, with suppression near a band boundary.
+    cv::Mat source = cv::Mat::zeros(512, 704, CV_8UC1);
+    const std::array<cv::Point, 2> targetOrigins{ cv::Point(135, 90), cv::Point(518, 112) };
+    for (const cv::Point& topLeft : targetOrigins) {
+        fixture.image.copyTo(source(cv::Rect(topLeft, fixture.image.size())), fixture.mask);
+    }
 
     const json config = {
         { "angleMin", 10.0 },
         { "angleMax", 30.0 },
         { "angleStep", 2.0 },
         { "scoreThreshold", 0.80 },
-        { "maxMatches", 1 },
+        { "maxMatches", targetOrigins.size() },
         { "nmsRadius", 20.0 },
         { "pyramidLevels", 1 },
         { "subpixel", true }
@@ -720,18 +722,24 @@ bool TestRotatedTemplateExport()
 
     bool success = true;
     Expect(output.value("success", false), "Rotated-template matching did not succeed.", success);
-    Expect(output.contains("matches") && output.at("matches").is_array() && !output.at("matches").empty(),
-        "Rotated-template matching returned no match.", success);
-    if (output.contains("matches") && !output.at("matches").empty()) {
-        const json& match = output.at("matches").front();
-        Expect(IsFinitePoint(match.value("center", json())), "Template-match center is not finite.", success);
-        if (IsFinitePoint(match.value("center", json()))) {
-            Expect(PointDistance(match.at("center"), expectedCenter) <= 2.0,
-                "Template-match center is outside tolerance.", success);
+    if (output.contains("matches") && output.at("matches").is_array()) {
+        const json& matches = output.at("matches");
+        Expect(matches.size() == targetOrigins.size(), "Rotated-template matching did not return both peaks.", success);
+        for (const json& match : matches) {
+            Expect(IsFinitePoint(match.value("center", json())), "Template-match center is not finite.", success);
+            Expect(std::abs(match.value("angleDegrees", -999.0) - EmbeddedAngle) <= 2.1,
+                "Template-match angle is outside one search step.", success);
+            Expect(match.value("score", 0.0) >= 0.80, "Template-match score is below threshold.", success);
         }
-        Expect(std::abs(match.value("angleDegrees", -999.0) - EmbeddedAngle) <= 2.1,
-            "Template-match angle is outside one search step.", success);
-        Expect(match.value("score", 0.0) >= 0.80, "Template-match score is below threshold.", success);
+        for (const cv::Point& topLeft : targetOrigins) {
+            const cv::Point2d center = cv::Point2d(topLeft) + fixture.centerOffset;
+            Expect(std::any_of(matches.begin(), matches.end(), [&](const json& match) {
+                return IsFinitePoint(match.value("center", json())) && PointDistance(match.at("center"), center) <= 2.0;
+            }), "Rotated-template matching lost an expected peak.", success);
+        }
+    }
+    else {
+        Expect(false, "Rotated-template matching did not return a match array.", success);
     }
 
     cv::Mat constantTemplate(templ.size(), templ.type(), cv::Scalar(96));
