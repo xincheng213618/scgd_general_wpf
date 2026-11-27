@@ -86,10 +86,10 @@ internal static class STNodeCanvasReader
         }
 
         int nodeCount = ReadCount(ref body, MaximumNodeCount, "节点");
-        var options = new Dictionary<long, STNodeOption>();
+        var options = new List<STNodeOption>();
         var indexedOptions = new HashSet<STNodeOption>();
         STNodeLegacyConnections legacyConnections = null;
-        var states = new List<STNodeSavedState>();
+        var portLayouts = new (bool HasSavedLayout, bool HasLegacyPlaceholder)[nodeCount];
         var nodeIds = new HashSet<Guid>();
         long totalNodeDataLength = 0;
         for (int i = 0; i < nodeCount; i++)
@@ -108,13 +108,14 @@ internal static class STNodeCanvasReader
             try
             {
                 STNodeSavedState state = STNodeSavedState.Parse(ReadBodyBytes(ref body, nodeDataLength));
-                states.Add(state);
                 if (state.Properties.TryGetValue(STNodeSavedState.LegacyConnectionsKey, out byte[] archive))
                 {
                     if (legacyConnections != null) throw new InvalidDataException("旧流程连线记录重复。");
                     legacyConnections = STNodeLegacyConnections.Deserialize(archive);
                 }
                 node = state.CreateNode();
+                portLayouts[i] = (state.Properties.ContainsKey(STNodeSavedState.PortLayoutKey),
+                    state.Properties.ContainsKey(STNodeSavedState.LegacyPlaceholderKey));
             }
             catch (Exception ex)
             {
@@ -128,16 +129,23 @@ internal static class STNodeCanvasReader
 
         var legacyPlaceholderIds = legacyConnections?.Nodes.Where(span => span.InputCount < 0)
             .Select(span => span.NodeId).ToHashSet();
+        bool archiveOriginalConnections = false;
         for (int i = 0; i < document.Nodes.Count; i++)
         {
             STNode node = document.Nodes[i];
+            var (hasSavedLayout, hasLegacyPlaceholder) = portLayouts[i];
             // A saved legacy placeholder had no visible ports. If its plugin has
             // returned, those newly restored ports belong to the archived map,
             // not to the current saved map's global indices.
-            bool wasLegacyPlaceholder = states[i].Properties.ContainsKey(STNodeSavedState.LegacyPlaceholderKey)
-                || legacyConnections != null && !states[i].Properties.ContainsKey(STNodeSavedState.PortLayoutKey)
-                    && legacyPlaceholderIds.Contains(node.Guid);
-            if (!wasLegacyPlaceholder) AddOptions(options, indexedOptions, node);
+            bool wasLegacyPlaceholder = hasLegacyPlaceholder
+                || legacyConnections != null && !hasSavedLayout && legacyPlaceholderIds.Contains(node.Guid);
+            if (!wasLegacyPlaceholder)
+            {
+                AddOptions(options, indexedOptions, node.InputOptions);
+                AddOptions(options, indexedOptions, node.OutputOptions);
+                if (legacyConnections == null && node is STMissingNode { HasSavedPortLayout: false })
+                    archiveOriginalConnections = true;
+            }
             if (options.Count > 1_000_000) throw new InvalidDataException("流程端口总数量超过限制。");
         }
 
@@ -145,26 +153,28 @@ internal static class STNodeCanvasReader
             ref body,
             MaximumConnectionCount,
             "连接");
-        var connectionKeys = new HashSet<long>();
-        bool archiveOriginalConnections = legacyConnections == null && document.Nodes.Select((node, index) => (node, index))
-            .Any(item => item.node is STMissingNode { HasSavedPortLayout: false }
-                && !states[item.index].Properties.ContainsKey(STNodeSavedState.LegacyPlaceholderKey));
-        var packedConnections = new long[connectionCount];
+        // Nearby port indices often differ only by a few bits. Hash the two indices as a pair.
+        var connectionKeys = new HashSet<(int Output, int Input)>();
+        long[] packedConnections = archiveOriginalConnections ? new long[connectionCount] : null;
         for (int i = 0; i < connectionCount; i++)
         {
             long packed = ReadInt64(ref body);
-            packedConnections[i] = packed;
-            long outputIndex = packed >> 32;
-            long inputIndex = unchecked((uint)packed);
-            if (outputIndex < 0 || outputIndex >= 1_000_000 || inputIndex >= 1_000_000 || !connectionKeys.Add(packed))
+            int outputIndex = (int)(packed >> 32);
+            int inputIndex = unchecked((int)packed);
+            if (outputIndex is < 0 or >= 1_000_000 || inputIndex is < 0 or >= 1_000_000
+                || !connectionKeys.Add((outputIndex, inputIndex)))
                 throw new InvalidDataException($"第 {i + 1} 条连接编号无效或重复");
-            if (archiveOriginalConnections) continue;
-            if (!options.TryGetValue(outputIndex, out STNodeOption output)
-                || !options.TryGetValue(inputIndex, out STNodeOption input))
+            if (packedConnections != null)
+            {
+                packedConnections[i] = packed;
+                continue;
+            }
+            if (outputIndex >= options.Count || inputIndex >= options.Count)
             {
                 throw new InvalidDataException(
                     $"第 {i + 1} 条连接引用了不存在的端口");
             }
+            STNodeOption output = options[outputIndex], input = options[inputIndex];
             if (output.IsInput || !input.IsInput || output.Owner == input.Owner)
             {
                 throw new InvalidDataException(
@@ -176,7 +186,7 @@ internal static class STNodeCanvasReader
         if (!body.IsEmpty)
             throw new InvalidDataException("流程数据包含未识别的尾部内容");
 
-        if (archiveOriginalConnections)
+        if (packedConnections != null)
             legacyConnections = STNodeLegacyConnections.Capture(document.Nodes, packedConnections);
         if (legacyConnections != null && !legacyConnections.TryRestore(document.Nodes, document.Connections))
             foreach (STMissingNode node in document.Nodes.OfType<STMissingNode>()) node.LegacyConnections = legacyConnections;
@@ -294,19 +304,15 @@ internal static class STNodeCanvasReader
     }
 
     private static void AddOptions(
-        Dictionary<long, STNodeOption> options,
+        List<STNodeOption> options,
         HashSet<STNodeOption> indexedOptions,
-        STNode node)
+        STNodeOptionCollection ports)
     {
-        foreach (STNodeOption option in node.GetAllInputOptions())
+        for (int i = 0; i < ports.Count; i++)
         {
+            STNodeOption option = ports[i];
             if (option != null && indexedOptions.Add(option))
-                options.Add(options.Count, option);
-        }
-        foreach (STNodeOption option in node.GetAllOutputOptions())
-        {
-            if (option != null && indexedOptions.Add(option))
-                options.Add(options.Count, option);
+                options.Add(option);
         }
     }
 
