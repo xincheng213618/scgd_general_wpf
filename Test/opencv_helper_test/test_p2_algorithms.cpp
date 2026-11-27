@@ -184,6 +184,12 @@ bool TestEnhancedGhostExport()
     cv::circle(image, ghostCenter, 11, cv::Scalar(19000), cv::FILLED, cv::LINE_AA);
     cv::circle(image, directionalDecoy, 9, cv::Scalar(19000), cv::FILLED, cv::LINE_AA);
 
+    const cv::Rect roi(7, 11, image.cols, image.rows);
+    cv::Mat parent(image.rows + 30, image.cols + 38, CV_16UC3, cv::Scalar::all(65535));
+    cv::Mat color = parent(cv::Rect(3, 5, image.cols + 22, image.rows + 18));
+    cv::Mat colorRoi = color(roi);
+    cv::cvtColor(image, colorRoi, cv::COLOR_GRAY2BGR);
+
     const json config = {
         { "brightThresholdMode", "fixed" },
         { "ghostThresholdMode", "fixed" },
@@ -210,23 +216,25 @@ bool TestEnhancedGhostExport()
         { "multiScaleLevels", 3 },
         { "multiScaleFactor", 1.6 },
         { "multiScaleThresholdFactor", 0.85 },
-        { "opticalCenter", { { "x", 128.0 }, { "y", 96.0 } } },
+        { "opticalCenter", { { "x", 128.0 + roi.x }, { "y", 96.0 + roi.y } } },
         { "useDirectionalConfidence", true },
         { "minDirectionConfidence", 0.75 },
         { "maxCandidates", 8 }
     };
     const std::string configText = config.dump();
-    HImage view = MakeImageView(image);
+    HImage view = MakeImageView(color);
 
     json output;
     if (!InvokeJsonExport("M_DetectGhosts enhanced", [&](char** result) {
-        return M_DetectGhosts(view, RoiRect{}, configText.c_str(), result);
+        return M_DetectGhosts(view, RoiRect{roi.x, roi.y, roi.width, roi.height}, configText.c_str(), result);
     }, output)) {
         return false;
     }
 
     bool success = true;
     Expect(output.value("success", false), "Enhanced Ghost detection did not succeed.", success);
+    Expect(output.at("roi") == json{{"x", roi.x}, {"y", roi.y}, {"width", roi.width}, {"height", roi.height}},
+        "Enhanced Ghost did not retain the requested ROI.", success);
     Expect(output.value("exposureNormalized", false), "Exposure normalization was not applied.", success);
     Expect(output.value("backgroundModelUsed", false), "Background model was not applied.", success);
     Expect(output.value("analyzedScaleLevels", 0) == 3, "Ghost scale-level count is incorrect.", success);
@@ -234,7 +242,8 @@ bool TestEnhancedGhostExport()
         "Directional filtering did not retain exactly the aligned ghost.", success);
     if (output.contains("candidates") && output.at("candidates").size() == 1) {
         const json& candidate = output.at("candidates").front();
-        Expect(PointDistance(candidate.at("center"), ghostCenter) <= 2.0, "Enhanced Ghost center is inaccurate.", success);
+        Expect(PointDistance(candidate.at("center"), ghostCenter + roi.tl()) <= 2.0, "Enhanced Ghost center is inaccurate.", success);
+        Expect(PointDistance(candidate.at("centerInRoi"), ghostCenter) <= 2.0, "Enhanced Ghost ROI center is inaccurate.", success);
         Expect(candidate.value("directionConfidence", 0.0) > 0.95, "Aligned Ghost direction confidence is too low.", success);
         Expect(candidate.value("directionAngleDegrees", 180.0) < 5.0, "Aligned Ghost direction angle is too large.", success);
         Expect(candidate.value("scaleSupport", 0.0) >= 2.0 / 3.0, "Ghost is not supported across enough scales.", success);
