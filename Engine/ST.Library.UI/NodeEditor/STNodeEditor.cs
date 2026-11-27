@@ -2980,6 +2980,26 @@ public partial class STNodeEditor : System.Windows.Controls.Control, IDisposable
 
 	private ConnectionInfo[] GetConnections(STNode incidentNode)
 	{
+		List<ConnectionInfo> connections = CollectConnections(incidentNode);
+		if (connections.Count <= 1)
+			return connections.ToArray();
+
+		// Preserve canvas and port order without searching all nodes or copying port arrays for each edge.
+		var nodeOrder = new Dictionary<STNode, int>(_Nodes.Count);
+		for (int nodeIndex = 0; nodeIndex < _Nodes.Count; nodeIndex++)
+			nodeOrder.TryAdd(_Nodes[nodeIndex], nodeIndex);
+
+		return connections
+			.OrderBy(connection => (
+				nodeOrder.GetValueOrDefault(connection.Output.Owner, -1),
+				connection.Output.Owner.OutputOptions.IndexOf(connection.Output),
+				nodeOrder.GetValueOrDefault(connection.Input.Owner, -1),
+				connection.Input.Owner.InputOptions.IndexOf(connection.Input)))
+			.ToArray();
+	}
+
+	private List<ConnectionInfo> CollectConnections(STNode incidentNode)
+	{
 		List<ConnectionInfo> connections = new List<ConnectionInfo>();
 		foreach (STNode node in _Nodes)
 		{
@@ -2998,21 +3018,7 @@ public partial class STNodeEditor : System.Windows.Controls.Control, IDisposable
 				}
 			}
 		}
-		if (connections.Count <= 1)
-			return connections.ToArray();
-
-		// Preserve canvas and port order without searching all nodes or copying port arrays for each edge.
-		var nodeOrder = new Dictionary<STNode, int>(_Nodes.Count);
-		for (int nodeIndex = 0; nodeIndex < _Nodes.Count; nodeIndex++)
-			nodeOrder.TryAdd(_Nodes[nodeIndex], nodeIndex);
-
-		return connections
-			.OrderBy(connection => (
-				nodeOrder.GetValueOrDefault(connection.Output.Owner, -1),
-				connection.Output.Owner.OutputOptions.IndexOf(connection.Output),
-				nodeOrder.GetValueOrDefault(connection.Input.Owner, -1),
-				connection.Input.Owner.InputOptions.IndexOf(connection.Input)))
-			.ToArray();
+		return connections;
 	}
 
 	public static bool CanFindNodePath(STNode nodeStart, STNode nodeFind)
@@ -3082,10 +3088,11 @@ public partial class STNodeEditor : System.Windows.Controls.Control, IDisposable
 
 	public void SaveCanvas(Stream s)
 	{
+		// The writer orders the collected connections by canvas node and option position.
 		STNodeCanvasWriter.Write(
 			s,
 			_Nodes.Cast<STNode>(),
-			GetConnections(),
+			CollectConnections(incidentNode: null),
 			_CanvasOffsetX,
 			_CanvasOffsetY,
 			_CanvasScale);
