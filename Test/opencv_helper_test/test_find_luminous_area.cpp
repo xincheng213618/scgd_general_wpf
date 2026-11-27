@@ -1853,6 +1853,46 @@ bool smokeDistortionP9ReportsExtraCandidateWarning()
     return ok;
 }
 
+bool smokeDistortionP9KeepsForegroundLabelOrder()
+{
+    cv::Mat storage(1237, 1580, CV_16UC1, cv::Scalar(321));
+    cv::Mat image = storage(cv::Rect(7, 3, 1561, 1231));
+    for (int y : {126, 345, 580}) {
+        for (int x : {150, 414, 687}) {
+            cv::circle(image, cv::Point(x, y), 35, cv::Scalar(53000), -1);
+            cv::circle(image, cv::Point(x + 7, y + 2), 32, cv::Scalar(53000), -1);
+        }
+    }
+    cv::circle(image, cv::Point(820, 233), 17, cv::Scalar(53000), -1);
+    cv::circle(image, cv::Point(915, 287), 17, cv::Scalar(53000), -1);
+    const cv::Mat original = storage.clone();
+    const HImage input = createHImageFromMat(image);
+    const auto detect = [&](const RoiRect& roi, const char* config) {
+        char* result = nullptr;
+        const int length = M_CalDistortionP9(input, roi, config, &result);
+        json output;
+        if (length > 0 && result != nullptr) {
+            output = json::parse(result, result + length - 1, nullptr, false);
+        }
+        FreeResult(result);
+        return output;
+    };
+    for (const auto* config : {R"({"minRectSize":10})", R"({"threshold":20000,"minRectSize":10})"}) {
+        json large = detect({41, 39, 1501, 1181}, config);
+        json reference = detect({41, 39, 1000, 740}, config);
+        if (!large.is_object() || !reference.is_object()
+            || !large.value("success", false) || large.value("candidateCount", 0) != 11) {
+            return false;
+        }
+        large.erase("image");
+        reference.erase("image");
+        if (large != reference) {
+            return false;
+        }
+    }
+    return cv::norm(storage, original, cv::NORM_INF) == 0.0;
+}
+
 std::filesystem::path findDesktopDistortionP9Fixture()
 {
     char* userProfile = nullptr;
@@ -3906,6 +3946,7 @@ int main(int argc, char* argv[])
             && smokeDistortionP9RecoversUnevenBrightGrid()
             && smokeDistortionP9ReportsMissingPoint()
             && smokeDistortionP9ReportsExtraCandidateWarning()
+            && smokeDistortionP9KeepsForegroundLabelOrder()
             && smokeDistortionP9DesktopFixtureIfPresent();
         std::cout << "DistortionP9 focused tests: " << (passed ? "PASS" : "FAIL") << std::endl;
         return passed ? 0 : 1;
@@ -4017,6 +4058,11 @@ int main(int argc, char* argv[])
 
     if (!smokeDistortionP9ReportsExtraCandidateWarning()) {
         std::cerr << "M_CalDistortionP9 extra-candidate warning test failed" << std::endl;
+        return 1;
+    }
+
+    if (!smokeDistortionP9KeepsForegroundLabelOrder()) {
+        std::cerr << "M_CalDistortionP9 foreground labeling test failed" << std::endl;
         return 1;
     }
 
