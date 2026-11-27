@@ -6,26 +6,31 @@ namespace ColorVision.UI.Tests;
 
 public sealed class ImageRegistrationOutputTests
 {
-    [Fact]
-    public async Task LargePaddedGray16RegistrationMeasuresOnlyMaskedPhotometricDifferences()
+    [Theory]
+    [InlineData(AlgorithmImageFormat.Gray16)]
+    [InlineData(AlgorithmImageFormat.Bgr48)]
+    public async Task LargePaddedUInt16RegistrationMeasuresOnlyMaskedPhotometricDifferences(AlgorithmImageFormat format)
     {
-        const int width = 1025, height = 1025, stridePixels = width + 3;
+        const int width = 1025, height = 1025;
         const int shiftX = 13, shiftY = 7;
-        ushort[] referencePixels = new ushort[stridePixels * height];
-        ushort[] movingPixels = new ushort[stridePixels * height];
+        int channels = format.Channels();
+        int rowSamples = width * channels + 3;
+        ushort[] referencePixels = new ushort[rowSamples * height];
+        ushort[] movingPixels = new ushort[rowSamples * height];
         Random random = new(173);
         for (int y = 0; y < height; y++)
         for (int x = 0; x < width; x++)
         {
             ushort pixel = random.Next(2) == 0 ? (ushort)0 : ushort.MaxValue;
-            referencePixels[y * stridePixels + x] = pixel;
+            referencePixels.AsSpan(y * rowSamples + x * channels, channels).Fill(pixel);
             if (x + shiftX < width && y + shiftY < height)
-                movingPixels[(y + shiftY) * stridePixels + x + shiftX] = (x + 3 * y) % 7 == 0 ? (ushort)(ushort.MaxValue - pixel) : pixel;
+                movingPixels.AsSpan((y + shiftY) * rowSamples + (x + shiftX) * channels, channels)
+                    .Fill((x + 3 * y) % 7 == 0 ? (ushort)(ushort.MaxValue - pixel) : pixel);
         }
 
-        using AlgorithmImageBuffer reference = new(width, height, stridePixels * sizeof(ushort), AlgorithmImageFormat.Gray16,
+        using AlgorithmImageBuffer reference = new(width, height, rowSamples * sizeof(ushort), format,
             MemoryMarshal.AsBytes(referencePixels.AsSpan()).ToArray());
-        using AlgorithmImageBuffer moving = new(width, height, stridePixels * sizeof(ushort), AlgorithmImageFormat.Gray16,
+        using AlgorithmImageBuffer moving = new(width, height, rowSamples * sizeof(ushort), format,
             MemoryMarshal.AsBytes(movingPixels.AsSpan()).ToArray());
         using AlgorithmResult result = await ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
         {
@@ -49,7 +54,7 @@ public sealed class ImageRegistrationOutputTests
         {
             if (validMask[y * width + x] == 0) continue;
             valid++;
-            if (referencePixels[y * stridePixels + x] != registeredPixels[y * width + x]) different++;
+            if (referencePixels[y * rowSamples + x * channels] != registeredPixels[(y * width + x) * channels]) different++;
         }
 
         Assert.InRange(valid, 1, width * height - 1);

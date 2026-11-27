@@ -83,9 +83,9 @@ namespace ColorVision.ImageEditor.Algorithms
             }
 
             context.Progress?.Report(new AlgorithmProgress(0.03, "registration.prepare"));
-            using Mat referenceGray = ToNormalizedGray(reference);
+            using Mat referenceGray = ToNormalizedGray(reference, cancellationToken);
             RegistrationEstimate estimate;
-            using (Mat movingGray = ToNormalizedGray(moving))
+            using (Mat movingGray = ToNormalizedGray(moving, cancellationToken))
             {
                 // Integer color conversion and normalization can only produce finite samples.
                 if (reference.Format.IsFloatingPoint()
@@ -665,13 +665,13 @@ namespace ColorVision.ImageEditor.Algorithms
             return result;
         }
 
-        private static Mat ToNormalizedGray(AlgorithmImageBuffer image)
+        private static Mat ToNormalizedGray(AlgorithmImageBuffer image, CancellationToken cancellationToken)
         {
             using AlgorithmImageMatLease lease = AlgorithmImageInterop.BorrowReadOnly(image);
-            return CreateNormalizedGray(lease.Mat, image.Format);
+            return CreateNormalizedGray(lease.Mat, image.Format, cancellationToken);
         }
 
-        private static Mat CreateNormalizedGray(Mat source, AlgorithmImageFormat format)
+        private static Mat CreateNormalizedGray(Mat source, AlgorithmImageFormat format, CancellationToken cancellationToken)
         {
             int channels = format.Channels();
             double peak = format.IsFloatingPoint() ? 1 : format.BitsPerChannel() == 8 ? byte.MaxValue : ushort.MaxValue;
@@ -684,9 +684,17 @@ namespace ColorVision.ImageEditor.Algorithms
                 }
                 else
                 {
-                    Cv2.CvtColor(source, normalized, channels == 3 ? ColorConversionCodes.BGR2GRAY : ColorConversionCodes.BGRA2GRAY);
-                    if (!format.IsFloatingPoint())
-                        normalized.ConvertTo(normalized, MatType.CV_32FC1, 1 / peak);
+                    ColorConversionCodes conversion = channels == 3 ? ColorConversionCodes.BGR2GRAY : ColorConversionCodes.BGRA2GRAY;
+                    if (!format.IsFloatingPoint() && source.Total() >= 1_048_576)
+                    {
+                        NormalizeColorBands(source, normalized, conversion, 1 / peak, cancellationToken);
+                    }
+                    else
+                    {
+                        Cv2.CvtColor(source, normalized, conversion);
+                        if (!format.IsFloatingPoint())
+                            normalized.ConvertTo(normalized, MatType.CV_32FC1, 1 / peak);
+                    }
                 }
                 return normalized;
             }
@@ -697,13 +705,35 @@ namespace ColorVision.ImageEditor.Algorithms
             }
         }
 
+        private static void NormalizeColorBands(Mat source, Mat normalized, ColorConversionCodes conversion, double scale, CancellationToken cancellationToken)
+        {
+            int height = source.Rows, width = source.Cols;
+            int grayRowBytes = checked(width * (int)source.ElemSize1());
+            int rowsPerBand = Math.Min(height, Math.Max(1, 512 * 1024 / grayRowBytes));
+            normalized.Create(height, width, MatType.CV_32FC1);
+            using Mat gray = new(rowsPerBand, width, source.Depth());
+            for (int top = 0; top < height;)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                int end = top + Math.Min(rowsPerBand, height - top);
+                using Mat input = source.RowRange(top, end);
+                using Mat output = normalized.RowRange(top, end);
+                using Mat? tail = end - top == rowsPerBand ? null : gray.RowRange(0, end - top);
+                Mat band = tail ?? gray;
+                // Preserve the integer grayscale rounding before scaling into the final float image.
+                Cv2.CvtColor(input, band, conversion);
+                band.ConvertTo(output, MatType.CV_32FC1, scale);
+                top = end;
+            }
+        }
+
         private static double PhotometricRmse(Mat referenceGray, Mat registered, AlgorithmImageFormat format, byte[] mask, long validPixels, CancellationToken cancellationToken)
         {
             if (validPixels == 0) return double.NaN;
             if (!format.IsFloatingPoint() && Avx2.IsSupported && registered.Cols >= Vector256<float>.Count && registered.Total() >= 1_048_576)
                 return PhotometricRmseIntegerBands(referenceGray, registered, format, mask, validPixels, cancellationToken);
             // Reuse the owned gray image for the difference and squared residual.
-            using Mat squared = CreateNormalizedGray(registered, format);
+            using Mat squared = CreateNormalizedGray(registered, format, cancellationToken);
             Cv2.Absdiff(referenceGray, squared, squared);
             Cv2.Multiply(squared, squared, squared);
             using Mat maskMat = Mat.FromPixelData(referenceGray.Rows, referenceGray.Cols, MatType.CV_8UC1, mask);
