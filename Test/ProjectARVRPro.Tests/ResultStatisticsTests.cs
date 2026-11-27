@@ -1116,6 +1116,43 @@ public sealed class ResultStatisticsTests
         Assert.Equal(1, dashboard.Summary.FailCount);
     }
 
+    [Fact]
+    public void SparseWeekMatchesArchiveAndRetainsPreviousExecutionBoundaries()
+    {
+        using var database = new TemporaryResultDatabase();
+        var local = new ResultStatisticsDataStore(database.Path);
+        local.InitializeSchema();
+        DateTime day = new(2026, 9, 19);
+        const string leftSn = "BODY_L_235935", rightSn = "BODY_R_000002";
+        database.Insert(Enumerable.Range(0, 32)
+            .Select(index => CreateRecord($"prior-{index}", true, day.AddDays(-40), 1_000, "prior", true)).ToArray());
+        var priorLeft = CreateRecord($" {leftSn} ", false, day.AddDays(-20), 1_000, "prior left", false);
+        var priorRight = CreateRecord($" {rightSn} ", true, day.AddDays(-20), 1_000, "prior right", true);
+        var left = CreateRecord(leftSn, true, day.AddSeconds(-25), 24_000, "left", true);
+        var right = CreateRecord(rightSn, false, day.AddSeconds(2), 20_000, "right", true);
+        priorLeft.ResultId = InsertFlow(leftSn, priorLeft.CreateTime, 8_000);
+        priorRight.ResultId = InsertFlow(rightSn, priorRight.CreateTime, 9_000);
+        left.ResultId = InsertFlow(leftSn, left.CreateTime, 300);
+        right.ResultId = InsertFlow(rightSn, right.CreateTime, 700);
+        database.Insert(priorLeft, priorRight, left, right);
+
+        var archive = new ResultStatisticsDataStore(database.Path, readOnly: true);
+        var query = new ResultStatisticsQuery { From = day, ToExclusive = day.AddDays(7) };
+        var single = local.QueryDashboard(query, ResultStatisticsPeriodMode.Week, day);
+        var combined = local.QueryCombinedDashboard(query, ResultStatisticsPeriodMode.Week, day);
+        Assert.Equal(1, single.Summary.TotalCount);
+        Assert.Equal(700, single.Summary.AverageFlowRunTimeMilliseconds);
+        Assert.Equal(1, combined.Summary.TotalCount);
+        Assert.Equal(1_000, combined.Summary.AverageFlowRunTimeMilliseconds);
+        Assert.Equal(right.UpdateTime, Assert.Single(combined.Trend).Time);
+        Assert.Equal(System.Text.Json.JsonSerializer.Serialize(archive.QueryDashboard(query, ResultStatisticsPeriodMode.Week, day)),
+            System.Text.Json.JsonSerializer.Serialize(single));
+        Assert.Equal(System.Text.Json.JsonSerializer.Serialize(archive.QueryCombinedDashboard(query, ResultStatisticsPeriodMode.Week, day)),
+            System.Text.Json.JsonSerializer.Serialize(combined));
+
+        int InsertFlow(string sn, DateTime time, long runtime) => database.InsertFlow(new() { SN = sn, CreateTime = time, RunTime = runtime }).Id;
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

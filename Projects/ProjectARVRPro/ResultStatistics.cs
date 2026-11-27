@@ -794,9 +794,7 @@ namespace ProjectARVRPro
                     AND ("IsFinalized" = 1 OR "IsFinalized" IS NULL)
                     {{optionalFilter}}
                     """;
-                // Wider periods can select most of the database, making a separate SN set more expensive.
-                bool restrictHistory = query.ToExclusive - query.From <= TimeSpan.FromDays(1)
-                    && (optionalFilter.Length > 0 || HasRecordsOutsideRange(db, query));
+                bool restrictHistory = ShouldRestrictDashboardHistory(db, query, optionalFilter.Length > 0);
                 // Local schema preparation guarantees the TRIM(SN), Id index.
                 bool seekHistory = restrictHistory && _readOnlyDatabase == null;
                 string selectedSerialNumbers = restrictHistory && !seekHistory ? $$"""
@@ -1028,7 +1026,7 @@ namespace ProjectARVRPro
 
             InitializeSchema();
             using SqlSugarClient db = CreateClient();
-            bool restrictHistory = query.ToExclusive - query.From <= TimeSpan.FromDays(1) && HasRecordsOutsideRange(db, query);
+            bool restrictHistory = ShouldRestrictDashboardHistory(db, query, hasAdditionalFilter: false);
             bool fullHistory = query.From == DateTime.MinValue && query.ToExclusive == DateTime.MaxValue;
             var candidates = ReadCombinedRecords(db, CombinedCandidateRecordsSql, restrictHistory, includeRecordDetails: false, fullHistory,
                 new SugarParameter("@From", query.From), new SugarParameter("@ToExclusive", query.ToExclusive));
@@ -1357,6 +1355,27 @@ namespace ProjectARVRPro
                 Volatile.Write(ref _readOnlyFlowIndexState, state);
             }
             return state > 0;
+        }
+
+        private bool ShouldRestrictDashboardHistory(SqlSugarClient db, ResultStatisticsQuery query, bool hasAdditionalFilter)
+        {
+            if (query.ToExclusive - query.From <= TimeSpan.FromDays(1))
+                return hasAdditionalFilter || HasRecordsOutsideRange(db, query);
+
+            if (_readOnlyDatabase != null || query.From == DateTime.MinValue && query.ToExclusive == DateTime.MaxValue)
+                return false;
+
+            // Probe the completion-time index up to a third of the history. Sparse weeks or months
+            // can seek their preceding executions instead of ranking every stored serial number.
+            const string sql = """
+                SELECT NOT EXISTS (
+                    SELECT 1 FROM "ObjectiveTestResultRecord"
+                    WHERE "UpdateTime" >= @From AND "UpdateTime" < @ToExclusive
+                    LIMIT 1 OFFSET (SELECT COUNT(*) / 3 FROM "ObjectiveTestResultRecord")
+                );
+                """;
+            return db.Ado.GetInt(sql, new SugarParameter("@From", query.From),
+                new SugarParameter("@ToExclusive", query.ToExclusive)) != 0;
         }
 
         private bool HasRecordsOutsideRange(SqlSugarClient db, ResultStatisticsQuery query)
