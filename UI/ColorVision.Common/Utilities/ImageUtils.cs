@@ -8,6 +8,7 @@ using System.Windows.Interop;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 
 namespace ColorVision.Common.Utilities
 {
@@ -52,60 +53,20 @@ namespace ColorVision.Common.Utilities
             int height = bitmapSource.PixelHeight;
             int pixelBytes = format.BitsPerPixel / 8;
             int stride = checked(width * pixelBytes);
-            const int targetBufferBytes = 64 * 1024;
-            int rowsPerChunk = Math.Min(height, Math.Max(1, targetBufferBytes / stride));
-            int chunkBytes = checked(rowsPerChunk * stride);
-            // Independent counters let repeated gray values accumulate without serializing every update.
-            Span<int> grayScratch = isGray && chunkBytes >= 4 * pixelBytes
-                ? stackalloc int[HistogramBinCount * 3] : Span<int>.Empty;
-            grayScratch.Clear();
-            Span<int> rgbScratch = !isGray && chunkBytes >= 2 * pixelBytes
-                ? stackalloc int[HistogramBinCount * 3] : Span<int>.Empty;
-            rgbScratch.Clear();
-            bool isBgr = !isRgb24 && !isWideRgb;
+            bool isBgr = !isGray && !isRgb24 && !isWideRgb;
             int[] firstColorBins = isBgr ? channel3 : channel1;
             int[] lastColorBins = isBgr ? channel1 : channel3;
-            byte[] pixelData = ArrayPool<byte>.Shared.Rent(chunkBytes);
-            try
+            const int bandBufferBytes = 512 * 1024;
+            int workers = Math.Min(Environment.ProcessorCount, 4);
+            if (workers > 1 && (long)width * height >= 2 * 1024 * 1024 && stride <= bandBufferBytes && height >= 8)
             {
-                for (int top = 0; top < height;)
-                {
-                    int rowCount = Math.Min(rowsPerChunk, height - top);
-                    bitmapSource.CopyPixels(new Int32Rect(0, top, width, rowCount), pixelData, stride, 0);
-                    int length = rowCount * stride;
-                    if (isGray)
-                    {
-                        CountGrayscale(pixelData.AsSpan(0, length), pixelBytes, channel1, grayScratch);
-                    }
-                    else if (isWideRgb)
-                    {
-                        CountWideRgb(pixelData.AsSpan(0, length), pixelBytes, channel1, channel2, channel3, rgbScratch);
-                    }
-                    else
-                    {
-                        CountRgb8(pixelData.AsSpan(0, length), pixelBytes, firstColorBins, channel2, lastColorBins, rgbScratch);
-                    }
-                    top += rowCount;
-                }
+                CountHistogramBands(bitmapSource, width, height, stride, pixelBytes, isGray, isWideRgb,
+                    firstColorBins, channel2, lastColorBins, bandBufferBytes, workers);
             }
-            finally
+            else
             {
-                ArrayPool<byte>.Shared.Return(pixelData);
-            }
-
-            if (!grayScratch.IsEmpty)
-            {
-                for (int i = 0; i < HistogramBinCount; i++)
-                    channel1[i] += grayScratch[i] + grayScratch[HistogramBinCount + i] + grayScratch[2 * HistogramBinCount + i];
-            }
-            if (!rgbScratch.IsEmpty)
-            {
-                for (int i = 0; i < HistogramBinCount; i++)
-                {
-                    firstColorBins[i] += rgbScratch[i];
-                    channel2[i] += rgbScratch[HistogramBinCount + i];
-                    lastColorBins[i] += rgbScratch[2 * HistogramBinCount + i];
-                }
+                CountHistogramSerial(bitmapSource, width, height, stride, pixelBytes, isGray, isWideRgb,
+                    firstColorBins, channel2, lastColorBins);
             }
 
             if (format == PixelFormats.Gray8)
@@ -114,6 +75,122 @@ namespace ColorVision.Common.Utilities
                 channel1.CopyTo(channel3, 0);
             }
             return (channel1, channel2, channel3);
+        }
+
+        private static void CountHistogramSerial(BitmapSource bitmapSource, int width, int height, int stride, int pixelBytes,
+            bool isGray, bool isWideRgb, int[] first, int[] green, int[] last)
+        {
+            const int targetBufferBytes = 64 * 1024;
+            int rowsPerChunk = Math.Min(height, Math.Max(1, targetBufferBytes / stride));
+            int chunkBytes = checked(rowsPerChunk * stride);
+            // Independent counters let repeated values accumulate without serializing every update.
+            Span<int> scratch = chunkBytes >= (isGray ? 4 : 2) * pixelBytes
+                ? stackalloc int[HistogramBinCount * 3] : Span<int>.Empty;
+            scratch.Clear();
+            byte[] pixelData = ArrayPool<byte>.Shared.Rent(chunkBytes);
+            try
+            {
+                for (int top = 0; top < height;)
+                {
+                    int rowCount = Math.Min(rowsPerChunk, height - top);
+                    bitmapSource.CopyPixels(new Int32Rect(0, top, width, rowCount), pixelData, stride, 0);
+                    int length = rowCount * stride;
+                    CountHistogramPixels(pixelData.AsSpan(0, length), pixelBytes, isGray, isWideRgb, first, green, last, scratch);
+                    top += rowCount;
+                }
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(pixelData);
+            }
+
+            MergeHistogramScratch(first, green, last, scratch, isGray);
+        }
+
+        private sealed class HistogramBand(int bufferBytes)
+        {
+            internal readonly int[] First = new int[HistogramBinCount];
+            internal readonly int[] Green = new int[HistogramBinCount];
+            internal readonly int[] Last = new int[HistogramBinCount];
+            internal readonly int[] Scratch = new int[3 * HistogramBinCount];
+            internal readonly byte[] Pixels = ArrayPool<byte>.Shared.Rent(bufferBytes);
+            internal int Length;
+        }
+
+        private static void CountHistogramBands(BitmapSource source, int width, int height, int stride, int pixelBytes,
+            bool isGray, bool isWideRgb, int[] first, int[] green, int[] last, int bandBufferBytes, int workers)
+        {
+            int rowsPerBand = bandBufferBytes / stride;
+            var bands = new HistogramBand[Math.Min(workers, (height - 1) / rowsPerBand + 1)];
+            var options = new ParallelOptions { MaxDegreeOfParallelism = bands.Length, TaskScheduler = TaskScheduler.Default };
+            try
+            {
+                for (int index = 0; index < bands.Length; index++) bands[index] = new HistogramBand(rowsPerBand * stride);
+
+                for (int top = 0; top < height;)
+                {
+                    // WPF reads stay on the caller's thread. Workers only see the copied strips.
+                    int bandCount = 0;
+                    while (bandCount < bands.Length && top < height)
+                    {
+                        HistogramBand band = bands[bandCount++];
+                        int rows = Math.Min(rowsPerBand, height - top);
+                        source.CopyPixels(new Int32Rect(0, top, width, rows), band.Pixels, stride, 0);
+                        band.Length = rows * stride;
+                        top += rows;
+                    }
+                    if (bandCount == 1) CountBand(0);
+                    else Parallel.For(0, bandCount, options, CountBand);
+                }
+
+                foreach (HistogramBand band in bands)
+                {
+                    MergeHistogramScratch(band.First, band.Green, band.Last, band.Scratch, isGray);
+                    for (int i = 0; i < HistogramBinCount; i++)
+                    {
+                        first[i] += band.First[i];
+                        green[i] += band.Green[i];
+                        last[i] += band.Last[i];
+                    }
+                }
+            }
+            finally
+            {
+                foreach (HistogramBand? band in bands)
+                    if (band != null) ArrayPool<byte>.Shared.Return(band.Pixels);
+            }
+
+            void CountBand(int index)
+            {
+                HistogramBand band = bands[index];
+                CountHistogramPixels(band.Pixels.AsSpan(0, band.Length), pixelBytes, isGray, isWideRgb,
+                    band.First, band.Green, band.Last, band.Scratch);
+            }
+        }
+
+        private static void CountHistogramPixels(ReadOnlySpan<byte> pixels, int pixelBytes, bool isGray, bool isWideRgb,
+            int[] first, int[] green, int[] last, Span<int> scratch)
+        {
+            if (isGray) CountGrayscale(pixels, pixelBytes, first, scratch);
+            else if (isWideRgb) CountWideRgb(pixels, pixelBytes, first, green, last, scratch);
+            else CountRgb8(pixels, pixelBytes, first, green, last, scratch);
+        }
+
+        private static void MergeHistogramScratch(int[] first, int[] green, int[] last, ReadOnlySpan<int> scratch, bool isGray)
+        {
+            if (scratch.IsEmpty) return;
+            if (isGray)
+            {
+                for (int i = 0; i < HistogramBinCount; i++)
+                    first[i] += scratch[i] + scratch[HistogramBinCount + i] + scratch[2 * HistogramBinCount + i];
+                return;
+            }
+            for (int i = 0; i < HistogramBinCount; i++)
+            {
+                first[i] += scratch[i];
+                green[i] += scratch[HistogramBinCount + i];
+                last[i] += scratch[2 * HistogramBinCount + i];
+            }
         }
 
         private static void CountRgb8(ReadOnlySpan<byte> pixels, int pixelBytes, int[] first, int[] green, int[] last, Span<int> scratch)

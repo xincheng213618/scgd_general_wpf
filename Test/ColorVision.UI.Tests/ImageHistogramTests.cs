@@ -78,15 +78,16 @@ public sealed class ImageHistogramTests
     }
 
     [Theory]
-    [InlineData("Bgr24")]
-    [InlineData("Rgb24")]
-    [InlineData("Bgr32")]
-    [InlineData("Bgra32")]
-    public void PackedColorCountsMatchAcrossChunksAndOddTails(string formatName)
+    [InlineData("Bgr24", 11)]
+    [InlineData("Rgb24", 11)]
+    [InlineData("Bgr32", 11)]
+    [InlineData("Bgra32", 11)]
+    [InlineData("Bgr24", 521)]
+    public void PackedColorCountsMatchAcrossChunksAndOddTails(string formatName, int height)
     {
         StaTest.Run(() =>
         {
-            const int width = 4097, height = 11;
+            const int width = 4097;
             PixelFormat format = formatName switch
             {
                 "Bgr24" => PixelFormats.Bgr24,
