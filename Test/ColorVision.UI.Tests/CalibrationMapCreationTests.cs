@@ -127,7 +127,43 @@ public sealed class CalibrationMapCreationTests
         finally { File.Delete(first); File.Delete(second); }
     }
 
-    private static void WriteRaw(string path, int version, int bpp, ushort[] values)
+    [Theory]
+    [InlineData(8, true)]
+    [InlineData(8, false)]
+    [InlineData(16, true)]
+    [InlineData(16, false)]
+    public void AveragePreservesLayoutAndFractionalSamplesAcrossReadBlocks(int bpp, bool interleavedBgr)
+    {
+        const int width = 21847;
+        const int channels = 3;
+        int mask = (1 << bpp) - 1;
+        ushort[] firstValues = Enumerable.Range(0, width * channels)
+            .Select(index => (ushort)((index * 31) & mask)).ToArray();
+        ushort[] secondValues = Enumerable.Range(0, width * channels)
+            .Select(index => (ushort)((index * 47 + 13) & mask)).ToArray();
+        string first = Path.Combine(Path.GetTempPath(), $"calibration-average-{Guid.NewGuid():N}.cvraw");
+        string second = Path.Combine(Path.GetTempPath(), $"calibration-average-{Guid.NewGuid():N}.cvraw");
+        try
+        {
+            WriteRaw(first, 3, bpp, firstValues, width);
+            WriteRaw(second, 3, bpp, secondValues, width);
+            CalibrationRawAverage result = CalibrationMapCreation.Average([first, second], interleavedBgr: interleavedBgr);
+            Assert.Equal((width, 1, channels, bpp, 2), (result.Width, result.Height, result.Channels, result.BitsPerChannel, result.FrameCount));
+            Assert.Equal(width * channels, result.Values.Length);
+            for (int channel = 0; channel < channels; channel++)
+            {
+                for (int pixel = 0; pixel < width; pixel++)
+                {
+                    int output = channel * width + pixel;
+                    int input = interleavedBgr ? pixel * channels + channels - 1 - channel : output;
+                    Assert.Equal((firstValues[input] + secondValues[input]) / 2d, result.Values[output]);
+                }
+            }
+        }
+        finally { File.Delete(first); File.Delete(second); }
+    }
+
+    private static void WriteRaw(string path, int version, int bpp, ushort[] values, int width = 2)
     {
         using var writer = new BinaryWriter(File.Create(path));
         writer.Write(System.Text.Encoding.ASCII.GetBytes("CVCIE"));
@@ -135,7 +171,7 @@ public sealed class CalibrationMapCreationTests
         if (version == 3) writer.Write(0);
         writer.Write(1f); writer.Write(3);
         for (int i = 0; i < 3; i++) writer.Write(10f);
-        writer.Write(2); writer.Write(1); writer.Write(bpp);
+        writer.Write(width); writer.Write(1); writer.Write(bpp);
         int length = values.Length * bpp / 8;
         if (version == 2) writer.Write((long)length); else writer.Write(length);
         foreach (ushort value in values) { if (bpp == 8) writer.Write((byte)value); else writer.Write(value); }
