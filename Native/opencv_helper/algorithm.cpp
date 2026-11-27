@@ -8,9 +8,13 @@
 
 #include <vector>
 #include <algorithm>
+#include <cfenv>
 #include <cmath>
 #include <ctime>
 #include <numeric>
+#if defined(_M_X64)
+#include <xmmintrin.h>
+#endif
 using namespace cv;
 
 cv::Mat removeMoire(const cv::Mat& image) {
@@ -558,9 +562,14 @@ struct PseudoColorLutCache
     int minTh = 0;
     int maxTh = 0;
     cv::Mat lut;
+    bool expandedValid = false;
+    int roundingMode = 0;
+    double scale = 0.0;
+    double offset = 0.0;
+    cv::Mat expandedLut;
 };
 
-static void GetCachedPseudoColorLUT(cv::ColormapTypes mapType, int minTh, int maxTh, bool stretched, cv::Mat& outLut)
+static PseudoColorLutCache& GetCachedPseudoColorLUT(cv::ColormapTypes mapType, int minTh, int maxTh, bool stretched)
 {
     thread_local PseudoColorLutCache cache;
     const int mapTypeValue = static_cast<int>(mapType);
@@ -570,10 +579,11 @@ static void GetCachedPseudoColorLUT(cv::ColormapTypes mapType, int minTh, int ma
         && cache.mapType == mapTypeValue
         && cache.minTh == minTh
         && cache.maxTh == maxTh) {
-        outLut = cache.lut;
-        return;
+        return cache;
     }
 
+    cache.valid = false;
+    cache.expandedValid = false;
     if (stretched) {
         GetStretchedLUT(mapType, minTh, maxTh, cache.lut);
     }
@@ -586,22 +596,50 @@ static void GetCachedPseudoColorLUT(cv::ColormapTypes mapType, int minTh, int ma
     cache.mapType = mapTypeValue;
     cache.minTh = minTh;
     cache.maxTh = maxTh;
-    outLut = cache.lut;
+    return cache;
 }
 
-static void applyLUT16U(const cv::Mat& image, const cv::Mat& lut, cv::Mat& result, double scale, double offset, int channel)
+static void applyLUT16U(const cv::Mat& image, PseudoColorLutCache& cache, cv::Mat& result, double scale, double offset, int channel)
 {
     result.create(image.rows, image.cols, CV_8UC3);
-    const cv::Vec3b* lutPtr = lut.ptr<cv::Vec3b>();
-    cv::Mat expandedLut(65536, 1, CV_8UC3);
-    cv::Vec3b* expandedLutPtr = expandedLut.ptr<cv::Vec3b>();
-    for (int value = 0; value < 65536; value++) {
-        expandedLutPtr[value] = lutPtr[cv::saturate_cast<uint8_t>(value * scale + offset)];
-    }
-
+    const cv::Vec3b* lutPtr = cache.lut.ptr<cv::Vec3b>();
     const int channels = image.channels();
     const int sourceChannel = channel >= 0 ? channel : 0;
 
+    // Small regions have fewer pixels than a full expansion. Map them directly
+    // without scheduling workers or allocating a 65,536-entry table.
+    constexpr size_t directPixelLimit = 32768;
+    if (image.total() <= directPixelLimit) {
+        for (int y = 0; y < image.rows; ++y) {
+            const uint16_t* src = image.ptr<uint16_t>(y) + sourceChannel;
+            cv::Vec3b* dstRow = result.ptr<cv::Vec3b>(y);
+            for (int x = 0; x < image.cols; ++x, src += channels) {
+                dstRow[x] = lutPtr[cv::saturate_cast<uint8_t>(*src * scale + offset)];
+            }
+        }
+        return;
+    }
+
+    // Keep one expanded table in the caller's existing color-map cache; bounds
+    // and palette changes invalidate it together with the compact lookup table.
+#if defined(_M_X64)
+    // MSVC x64 cvRound converts with SSE and observes the MXCSR rounding bits.
+    const int roundingMode = static_cast<int>(_MM_GET_ROUNDING_MODE());
+#else
+    const int roundingMode = std::fegetround();
+#endif
+    if (!cache.expandedValid || cache.scale != scale || cache.offset != offset || cache.roundingMode != roundingMode) {
+        cache.expandedLut.create(65536, 1, CV_8UC3);
+        auto* entries = cache.expandedLut.ptr<cv::Vec3b>();
+        for (int value = 0; value < 65536; ++value) {
+            entries[value] = lutPtr[cv::saturate_cast<uint8_t>(value * scale + offset)];
+        }
+        cache.scale = scale;
+        cache.offset = offset;
+        cache.roundingMode = roundingMode;
+        cache.expandedValid = roundingMode >= 0;
+    }
+    const auto* expandedLutPtr = cache.expandedLut.ptr<cv::Vec3b>();
     cv::parallel_for_(cv::Range(0, image.rows), [&](const cv::Range& range) {
         for (int y = range.start; y < range.end; y++) {
             const uint16_t* src = image.ptr<uint16_t>(y) + sourceChannel;
@@ -661,9 +699,8 @@ static int pseudoColorCore(const cv::Mat& image, cv::Mat& dst, uint min1, uint m
         min1 = std::min(min1, 255u);
         max1 = std::min(max1, 255u);
 
-        cv::Mat customLut;
-        GetCachedPseudoColorLUT(types, (int)min1, (int)max1, autoRange, customLut);
-        applyLUT16U(*source, customLut, dst, scale, offset, sourceChannel);
+        auto& cache = GetCachedPseudoColorLUT(types, (int)min1, (int)max1, autoRange);
+        applyLUT16U(*source, cache, dst, scale, offset, sourceChannel);
         return 0;
     }
         break;
@@ -687,9 +724,8 @@ static int pseudoColorCore(const cv::Mat& image, cv::Mat& dst, uint min1, uint m
     min1 = std::min(min1, 255u);
     max1 = std::min(max1, 255u);
 
-    cv::Mat customLut;
-    GetCachedPseudoColorLUT(types, (int)min1, (int)max1, autoRange, customLut);
-    applyLUT(*source, customLut, dst, sourceChannel);
+    const auto& cache = GetCachedPseudoColorLUT(types, (int)min1, (int)max1, autoRange);
+    applyLUT(*source, cache.lut, dst, sourceChannel);
     return 0;
 }
 
