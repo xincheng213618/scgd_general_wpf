@@ -1716,16 +1716,17 @@ namespace ProjectARVRPro
                         objectiveResultSaveStopwatch.Stop();
 
                         long linkSaveMilliseconds = 0;
-                        if (ViewResultManager.Config.IsSaveLink)
+                        if (exportConfig.IsSaveLink)
                         {
                             Stopwatch linkSaveStopwatch = Stopwatch.StartNew();
-                            string linkPath = ProjectImageExportService.BuildOutputDirectory(
-                                exportConfig.CsvSavePath, exportConfig.SaveByDate, DateTime.Now, result.SN);
-                            using var linkWrite = ResultStorageSpaceManager.Instance.BeginWrite(
-                                exportConfig.CsvSavePath, exportConfig.AutoCleanupEnabled, exportConfig.MinimumFreeSpaceGB, linkPath);
+                            bool wasExportPending = IsResultExportPending;
                             IsResultExportPending = true;
                             try
                             {
+                                string linkPath = ProjectImageExportService.BuildOutputDirectory(
+                                    exportConfig.CsvSavePath, exportConfig.SaveByDate, DateTime.Now, result.SN);
+                                using var linkWrite = ResultStorageSpaceManager.Instance.BeginWrite(
+                                    exportConfig.CsvSavePath, exportConfig.AutoCleanupEnabled, exportConfig.MinimumFreeSpaceGB, linkPath);
                                 await linkWrite.EnsureSpaceAsync();
 
                                 if (!Directory.Exists(linkPath))
@@ -1737,9 +1738,13 @@ namespace ProjectARVRPro
                                     ColorVision.Common.NativeMethods.ShortcutCreator.CreateShortcut(shortcutName, linkPath, result.FileName, "");
                                 }
                             }
+                            catch (Exception ex)
+                            {
+                                log.Error($"保存原图快捷方式失败，流程={result.Model}，SN={result.SN}，结果输出目录={exportConfig.CsvSavePath}", ex);
+                            }
                             finally
                             {
-                                IsResultExportPending = false;
+                                IsResultExportPending = wasExportPending;
                             }
                             linkSaveStopwatch.Stop();
                             linkSaveMilliseconds = Math.Max(0, linkSaveStopwatch.ElapsedMilliseconds);
