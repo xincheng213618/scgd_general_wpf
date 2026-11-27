@@ -234,35 +234,58 @@ namespace ColorVision.Scheduler.Data
         /// <summary>
         /// 获取指定任务的聚合统计信息（用于重启后恢复）
         /// </summary>
-        public (int RunCount, int SuccessCount, int FailureCount, long AvgMs, long MinMs, long MaxMs, string? LastResult, string? LastMessage) 
+        public (int RunCount, int SuccessCount, int FailureCount, long AvgMs, long MinMs, long MaxMs, string? LastResult, string? LastMessage)
             GetTaskStats(string jobName, string groupName)
         {
             try
             {
                 using var db = CreateClient();
-                var records = db.Queryable<JobExecutionRecord>()
-                    .Where(r => r.JobName == jobName && r.GroupName == groupName)
-                    .ToList();
-
-                if (records.Count == 0)
-                    return (0, 0, 0, 0, 0, 0, null, null);
-
-                int runCount = records.Count;
-                int successCount = records.Count(r => r.Success);
-                int failureCount = runCount - successCount;
-                long avgMs = (long)records.Average(r => r.ExecutionTimeMs);
-                long minMs = records.Min(r => r.ExecutionTimeMs);
-                long maxMs = records.Max(r => r.ExecutionTimeMs);
-
-                var last = records.OrderByDescending(r => r.StartTime).First();
-
-                return (runCount, successCount, failureCount, avgMs, minMs, maxMs, last.Result, last.Message);
+                return ReadTaskStats(db, jobName, groupName);
             }
             catch (Exception ex)
             {
                 _logger.Error("Failed to get task stats", ex);
                 return (0, 0, 0, 0, 0, 0, null, null);
             }
+        }
+
+        internal static (int RunCount, int SuccessCount, int FailureCount, long AvgMs, long MinMs, long MaxMs, string? LastResult, string? LastMessage)
+            ReadTaskStats(SqlSugarClient db, string jobName, string groupName)
+        {
+            // One statement keeps the counters and the latest execution in the same SQLite snapshot.
+            var stats = db.Ado.SqlQuery<TaskStatsRow>("""
+                SELECT summary.*, latest.Result AS LastResult, latest.Message AS LastMessage
+                FROM (
+                    SELECT COUNT(*) AS RunCount,
+                           COALESCE(SUM(CASE WHEN Success THEN 1 ELSE 0 END), 0) AS SuccessCount,
+                           COALESCE(SUM(ExecutionTimeMs), 0) AS TotalMs,
+                           COALESCE(MIN(ExecutionTimeMs), 0) AS MinMs,
+                           COALESCE(MAX(ExecutionTimeMs), 0) AS MaxMs
+                    FROM job_execution_record
+                    WHERE JobName = @jobName AND GroupName = @groupName
+                ) AS summary
+                LEFT JOIN job_execution_record AS latest ON latest.Id = (
+                    SELECT Id FROM job_execution_record
+                    WHERE JobName = @jobName AND GroupName = @groupName
+                    ORDER BY StartTime DESC, Id ASC
+                    LIMIT 1
+                )
+                """, new SugarParameter("@jobName", jobName), new SugarParameter("@groupName", groupName)).Single();
+
+            long average = stats.RunCount == 0 ? 0 : (long)((double)stats.TotalMs / stats.RunCount);
+            return (stats.RunCount, stats.SuccessCount, stats.RunCount - stats.SuccessCount,
+                average, stats.MinMs, stats.MaxMs, stats.LastResult, stats.LastMessage);
+        }
+
+        private sealed class TaskStatsRow
+        {
+            public int RunCount { get; set; }
+            public int SuccessCount { get; set; }
+            public long TotalMs { get; set; }
+            public long MinMs { get; set; }
+            public long MaxMs { get; set; }
+            public string? LastResult { get; set; }
+            public string? LastMessage { get; set; }
         }
 
         /// <summary>
