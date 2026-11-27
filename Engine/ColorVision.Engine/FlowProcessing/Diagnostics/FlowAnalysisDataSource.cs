@@ -121,10 +121,10 @@ internal sealed class FlowAnalysisDataSource
             q => FlowNodeRecordDataBaseHelper.SelectNodeRecordsForRuns(q, record.NodeId, batchIds, legacySerials),
             () => FlowNodeRecordDataBaseHelper.GetNodeRecordsForRuns(record.NodeId, batchIds, legacySerials));
         records.AddRange(session.Records.Where(item => item.NodeId == record.NodeId));
-        FlowNodeComparisonHistory filtered = FlowNodeComparisonHistory.ForRuns(record.NodeId, runs, records, []);
-        List<FlowNodeMessage> messages = GetHistoryMessagesByNodeId(record.NodeId, filtered.Records.Select(item => item.BatchId));
+        FlowNodeRecord[] selectedRecords = FlowNodeComparisonHistory.SelectRunRecords(record.NodeId, runs, records);
+        List<FlowNodeMessage> messages = GetHistoryMessagesByNodeId(record.NodeId, selectedRecords.Select(item => item.BatchId));
         messages.AddRange(session.Messages.Where(item => item.NodeId == record.NodeId));
-        return FlowNodeComparisonHistory.ForRuns(record.NodeId, runs, records, messages);
+        return FlowNodeComparisonHistory.FromSelectedRecords(record.NodeId, selectedRecords, messages);
     }
     internal FlowRunRecord? GetFlowRun(int batchId, string? serialNumber, SqlSugarClient? readClient = null) => Read<FlowRunRecord>(
         q => FlowNodeRecordDataBaseHelper.SelectFlowRun(q, batchId, serialNumber),
