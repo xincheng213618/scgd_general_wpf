@@ -168,7 +168,7 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task LargePngPublishesEditablePixelsWithDecodedDpiAndPalette(bool indexed)
+    public async Task LargePngReleasesFileAndPublishesEditablePixelsWithDecodedDpiAndPalette(bool indexed)
     {
         int width = indexed ? 4097 : 2049;
         int height = indexed ? 2051 : 1025;
@@ -197,6 +197,8 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
                 view.OpenImage(path);
                 return view.ImageOpenCompletion;
             });
+
+            File.Delete(path);
 
             WpfTestHost.Invoke(() =>
             {
