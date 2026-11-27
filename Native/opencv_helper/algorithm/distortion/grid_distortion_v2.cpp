@@ -46,15 +46,81 @@ double median(std::vector<double> values)
     return values[mid];
 }
 
+bool hasUnsignedIntensities(const cv::Mat& image)
+{
+    return image.depth() == CV_8U || image.depth() == CV_16U;
+}
+
+constexpr int rowsPerBlock = 32;
+
 cv::Mat grayFloat(const cv::Mat& image)
 {
-    // Detection and refinement only read the grayscale pixels.
-    if (image.type() == CV_32FC1) return image;
-    cv::Mat converted, gray;
-    image.convertTo(converted, CV_32F);
-    if (converted.channels() == 1) return converted;
-    cv::cvtColor(converted, gray, converted.channels() == 3 ? cv::COLOR_BGR2GRAY : cv::COLOR_BGRA2GRAY);
+    cv::Mat gray;
+    if (image.channels() == 1) {
+        // Detection and refinement only read the grayscale pixels.
+        if (image.depth() == CV_32F) return image;
+        image.convertTo(gray, CV_32F);
+        return gray;
+    }
+    const int colorCode = image.channels() == 3 ? cv::COLOR_BGR2GRAY : cv::COLOR_BGRA2GRAY;
+    if (image.depth() == CV_32F) {
+        cv::cvtColor(image, gray, colorCode);
+        return gray;
+    }
+
+    // Keep the floating-point color conversion and avoid retaining the full
+    // interleaved float image while converting the same rows to grayscale.
+    gray.create(image.size(), CV_32F);
+    cv::Mat converted;
+    for (int top = 0; top < image.rows; top += rowsPerBlock) {
+        const int end = std::min(top + rowsPerBlock, image.rows);
+        cv::Mat grayRows = gray.rowRange(top, end);
+        image.rowRange(top, end).convertTo(converted, CV_32F);
+        cv::cvtColor(converted, grayRows, colorCode);
+    }
     return gray;
+}
+
+cv::Mat normalizeResidual8(const cv::Mat& gray, const Options& options, bool unsignedInput, double range)
+{
+    // Estimate low-frequency leakage on a bounded secondary thumbnail.
+    cv::Mat backgroundSmall, background;
+    const double backgroundScale = std::min(1.0, 400.0 / std::max(gray.cols, gray.rows));
+    cv::resize(gray, backgroundSmall, cv::Size(std::max(1, cvRound(gray.cols * backgroundScale)), std::max(1, cvRound(gray.rows * backgroundScale))), 0, 0, cv::INTER_AREA);
+    const double sigma = std::max(2.0, std::min(static_cast<double>(backgroundSmall.cols) / options.cols, static_cast<double>(backgroundSmall.rows) / options.rows) * 0.12);
+    cv::GaussianBlur(backgroundSmall, backgroundSmall, cv::Size(), sigma, sigma, cv::BORDER_REFLECT101);
+    cv::resize(backgroundSmall, background, gray.size(), 0, 0, cv::INTER_LINEAR);
+
+    // Use local magnitudes so saturated reflections cannot hide dim points.
+    const double minimumMagnitude = range * 1e-6;
+    cv::Mat gray8(gray.size(), CV_8U);
+    const int blockCount = (gray.rows + rowsPerBlock - 1) / rowsPerBlock;
+    const int stripeCount = std::min({ blockCount, 8, cv::getNumThreads() });
+    // Normalize each row block before its residual leaves cache. Only the
+    // thumbnail background and byte output need frame-sized storage here.
+    cv::parallel_for_(cv::Range(0, blockCount), [&](const cv::Range& blocks) {
+        cv::Mat signal, grayMagnitude;
+        for (int block = blocks.start; block < blocks.end; ++block) {
+            const int top = block * rowsPerBlock;
+            const int end = std::min(top + rowsPerBlock, gray.rows);
+            const cv::Mat grayRows = gray.rowRange(top, end);
+            cv::Mat backgroundRows = background.rowRange(top, end);
+            cv::Mat outputRows = gray8.rowRange(top, end);
+            cv::subtract(options.bright ? grayRows : backgroundRows, options.bright ? backgroundRows : grayRows, signal);
+            if (unsignedInput) {
+                cv::max(grayRows, backgroundRows, backgroundRows);
+            }
+            else {
+                cv::absdiff(grayRows, cv::Scalar::all(0), grayMagnitude);
+                cv::absdiff(backgroundRows, cv::Scalar::all(0), backgroundRows);
+                cv::max(grayMagnitude, backgroundRows, backgroundRows);
+            }
+            cv::max(backgroundRows, minimumMagnitude, backgroundRows);
+            cv::divide(signal, backgroundRows, signal);
+            signal.convertTo(outputRows, CV_8U, 255.0);
+        }
+    }, stripeCount);
+    return gray8;
 }
 
 std::vector<Candidate> detectCandidateRows(const cv::Mat& mask, int firstRow, int endRow, double maxWidth, double maxHeight)
@@ -341,7 +407,7 @@ bool refinePoint(const cv::Mat& source, const Candidate& candidate, double sx, d
     const int y1 = std::min(source.rows, static_cast<int>(std::ceil(candidate.bounds.br().y / sy + margin)));
     if (x1 - x0 < 3 || y1 - y0 < 3) return false;
     const cv::Mat patch = grayFloat(source(cv::Rect(x0, y0, x1 - x0, y1 - y0)));
-    if (!cv::checkRange(patch)) return false;
+    if (!hasUnsignedIntensities(source) && !cv::checkRange(patch)) return false;
     std::vector<cv::Point3d> border;
     for (int x = 0; x < patch.cols; ++x) { border.emplace_back(x, 0, patch.at<float>(0, x)); border.emplace_back(x, patch.rows - 1, patch.at<float>(patch.rows - 1, x)); }
     for (int y = 1; y + 1 < patch.rows; ++y) { border.emplace_back(0, y, patch.at<float>(y, 0)); border.emplace_back(patch.cols - 1, y, patch.at<float>(y, patch.cols - 1)); }
@@ -477,39 +543,18 @@ json calculateGridDistortionV2(const cv::Mat& image, const json& config, const c
     if (scale < 1.0) cv::resize(image, small, cv::Size(std::max(1, cvRound(image.cols * scale)), std::max(1, cvRound(image.rows * scale))), 0, 0, cv::INTER_AREA);
     else small = image;
     const double sx = static_cast<double>(small.cols) / image.cols, sy = static_cast<double>(small.rows) / image.rows;
-    const cv::Mat gray = grayFloat(small);
-    cv::Mat gray8;
+    cv::Mat gray = grayFloat(small);
+    small.release();
     result["quality"]["processingScale"] = scale;
-    if (!cv::checkRange(gray)) return finish("invalid_image", "Image contains non-finite intensities.");
+    // Unsigned input stays finite and nonnegative through resize and grayscale conversion.
+    const bool unsignedInput = hasUnsignedIntensities(image);
+    if (!unsignedInput && !cv::checkRange(gray)) return finish("invalid_image", "Image contains non-finite intensities.");
     double minimum = 0, maximum = 0;
     cv::minMaxLoc(gray, &minimum, &maximum);
     const double range = maximum - minimum;
     if (!std::isfinite(range) || range <= 1e-12) return finish("uniform_image", "Image has no measurable contrast.");
-    // Estimate low-frequency leakage on a bounded secondary thumbnail. Candidate
-    // thresholds operate on local background residuals, not absolute image gray.
-    cv::Mat backgroundSmall, background, signal;
-    const double backgroundScale = std::min(1.0, 400.0 / std::max(gray.cols, gray.rows));
-    cv::resize(gray, backgroundSmall, cv::Size(std::max(1, cvRound(gray.cols * backgroundScale)), std::max(1, cvRound(gray.rows * backgroundScale))), 0, 0, cv::INTER_AREA);
-    const double sigma = std::max(2.0, std::min(static_cast<double>(backgroundSmall.cols) / options.cols, static_cast<double>(backgroundSmall.rows) / options.rows) * 0.12);
-    cv::GaussianBlur(backgroundSmall, backgroundSmall, cv::Size(), sigma, sigma, cv::BORDER_REFLECT101);
-    cv::resize(backgroundSmall, background, gray.size(), 0, 0, cv::INTER_LINEAR);
-    signal = options.bright ? gray - background : background - gray;
-    // Preserve high local contrast at dim points even when an unrelated saturated
-    // reflection dominates a 16-bit/float image's global range. Global min/max is
-    // only a numerical floor; it must not quantize those point amplitudes to zero.
-    // Reuse the background buffer for the local scale after computing the signal.
-    if (image.depth() == CV_8U || image.depth() == CV_16U) {
-        // Gray conversion, blurring and interpolation preserve nonnegative intensities.
-        cv::max(gray, background, background);
-    }
-    else {
-        const cv::Mat grayMagnitude = cv::abs(gray);
-        cv::absdiff(background, cv::Scalar::all(0), background);
-        cv::max(grayMagnitude, background, background);
-    }
-    cv::max(background, range * 1e-6, background);
-    cv::divide(signal, background, signal);
-    signal.convertTo(gray8, CV_8U, 255.0);
+    const cv::Mat gray8 = normalizeResidual8(gray, options, unsignedInput, range);
+    gray.release();
     result["timings"]["preprocessMs"] = elapsed(stage);
     cv::Mat mask;
     const double otsu = cv::threshold(gray8, mask, 0, 255, cv::THRESH_BINARY | cv::THRESH_OTSU);
