@@ -54,9 +54,9 @@ public sealed class FlowRepeatJoinIntegrationTests
         join.nodeEndEvent += (_, args) => endEvents.Writer.TryWrite(args);
         try
         {
-            Dispatch(101, 201);
+            DispatchLocalInputs(join, start, 101, 201);
             ProbeExecution first = await join.Executions.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
-            Dispatch(102, 202);
+            DispatchLocalInputs(join, start, 102, 202);
             ProbeExecution second = await join.Executions.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
             Assert.Equal(101, first.ImageId);
             Assert.Equal(102, second.ImageId);
@@ -83,16 +83,49 @@ public sealed class FlowRepeatJoinIntegrationTests
             start.RuntimeResources.Dispose();
             join.ReleasePending();
         }
+    }
 
-        void Dispatch(int imageId, int roiId)
+    [Fact]
+    public void OverlappingLocalInvocationsRetainTheirOwnInputSnapshots()
+        => StaTest.Run(() => VerifyOverlappingLocalSnapshotsAsync().GetAwaiter().GetResult());
+
+    private static async Task VerifyOverlappingLocalSnapshotsAsync()
+    {
+        var join = new LocalJoinProbe(controlled: true, new ConcurrentQueue<(int, int)>());
+        join.Create();
+        var run = new CVStartCFC("overlapping-inputs") { FlowStatus = StatusTypeEnum.Runing, PersistResults = false };
+        var ends = Channel.CreateUnbounded<FlowEngineNodeEndEventArgs>();
+        join.nodeEndEvent += (_, args) => ends.Writer.TryWrite(args);
+        TimeSpan deadline = TimeSpan.FromSeconds(10);
+        try
         {
-            var image = new CVStartCFC(start);
-            image.MasterValue(null!, imageId, 100);
-            var roi = new CVStartCFC(start);
-            roi.MasterValue(null!, roiId, 25);
-            join.GetAllInputOptions()[0].ReceiveData(image);
-            join.GetAllInputOptions()[1].ReceiveData(roi);
+            DispatchLocalInputs(join, run, 101, 201);
+            ProbeExecution first = await join.Executions.Reader.ReadAsync().AsTask().WaitAsync(deadline);
+            DispatchLocalInputs(join, run, 102, 202);
+            ProbeExecution second = await join.Executions.Reader.ReadAsync().AsTask().WaitAsync(deadline);
+
+            first.Continue.SetResult();
+            Assert.Equal((101, 201), await first.InputsAfterContinue.Task.WaitAsync(deadline));
+            Assert.Equal(0, (await ends.Reader.ReadAsync().AsTask().WaitAsync(deadline)).RecvStatusCode);
+            second.Continue.SetResult();
+            Assert.Equal((102, 202), await second.InputsAfterContinue.Task.WaitAsync(deadline));
+            Assert.Equal(0, (await ends.Reader.ReadAsync().AsTask().WaitAsync(deadline)).RecvStatusCode);
         }
+        finally
+        {
+            run.RuntimeResources.Dispose();
+            join.ReleasePending();
+        }
+    }
+
+    private static void DispatchLocalInputs(LocalJoinProbe join, CVStartCFC run, int imageId, int roiId)
+    {
+        var image = new CVStartCFC(run);
+        image.MasterValue(null!, imageId, 100);
+        var roi = new CVStartCFC(run);
+        roi.MasterValue(null!, roiId, 25);
+        join.GetAllInputOptions()[0].ReceiveData(image);
+        join.GetAllInputOptions()[1].ReceiveData(roi);
     }
 
     [Theory]
@@ -620,6 +653,7 @@ public sealed class FlowRepeatJoinIntegrationTests
         internal int ImageId { get; } = imageId;
         internal int RoiId { get; } = roiId;
         internal TaskCompletionSource Continue { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource<(int ImageId, int RoiId)> InputsAfterContinue { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal TaskCompletionSource Exited { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
@@ -644,6 +678,9 @@ public sealed class FlowRepeatJoinIntegrationTests
             {
                 if (controlled) execution.Continue.Task.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
                 action.RuntimeResources.StopToken.ThrowIfCancellationRequested();
+                TryGetInputMasterResult(action, 0, out int resumedImageId, out _, out _);
+                TryGetInputMasterResult(action, 1, out int resumedRoiId, out _, out _);
+                execution.InputsAfterContinue.TrySetResult((resumedImageId, resumedRoiId));
                 action.MasterValue(null!, imageId + 2000, 250);
                 return new LocalNodeExecutionResult();
             }
