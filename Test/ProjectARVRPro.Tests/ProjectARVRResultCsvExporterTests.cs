@@ -77,7 +77,8 @@ public sealed class ProjectARVRResultCsvExporterTests
         Assert.Same(first, Resolve(exactType, firstConfig));
 
         const string malformed = "{invalid";
-        Assert.NotSame(Resolve(exactType, malformed), Resolve(exactType, malformed));
+        Assert.Null(Resolve(exactType, malformed));
+        Assert.DoesNotContain((exactType, malformed), snapshots.Keys);
         string oldType = $"Legacy.{nameof(PoiDynamicProcess)}";
         Assert.NotSame(Resolve(oldType, firstConfig), Resolve(oldType, firstConfig));
         Assert.Equal(2, snapshots.Count);

@@ -61,6 +61,28 @@ public sealed class SavedResultCsvIdentityTests
         Assert.Equal("17", row.MetricValue);
     }
 
+    [Theory]
+    [InlineData("{invalid")]
+    [InlineData("null")]
+    [InlineData("/* legacy comment */ null")]
+    [InlineData("""{"Key":{"Unexpected":"Text"}}""")]
+    public void UnrestorableSavedConfigurationNeverExportsUnderTheDefaultKey(string config)
+    {
+        var template = new OpticCenterProcess();
+        ProjectARVRReuslt step = CreateStep(typeof(OpticCenterProcess).FullName!);
+        step.ProcessConfigJson = config;
+        string? originalPayload = step.ViewResultJson;
+
+        var viewer = Assert.IsType<OpticCenterProcess>(ResultProcessResolver.Resolve(step, [template], []));
+        Assert.Equal(OpticCenterProcessConfig.DefaultKey, Assert.Single(viewer.GetObjectiveCsvRows(step)).TestScreen);
+
+        var reader = new ProjectARVRResultCsvExporter.FlowCsvReader([template]);
+        Assert.Empty(reader.CollectRows([step]));
+        Assert.Empty(reader.CollectMetrics([step]));
+        Assert.Equal(config, step.ProcessConfigJson);
+        Assert.Equal(originalPayload, step.ViewResultJson);
+    }
+
     [Fact]
     public void BatchCsvKeepsTheSavedRecordWhenItsStepMetricsAreUnavailable()
     {
