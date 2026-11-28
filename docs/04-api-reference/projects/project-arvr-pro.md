@@ -12,7 +12,7 @@ related: ["projects.index","projects.arvr-pro-demo","projects.arvr-pro-protocol"
 
 `Projects/ProjectARVRPro/` 是当前主力 AR/VR 专业测试项目包，运行时以 `ProjectARVRPro.dll` 加载。维护时优先看流程组、Socket 自动化、切图、Recipe 和输出格式。
 
-排查整组取图、切图和流程耗时时，在反馈窗口选择“ARVRPro 测试与阶段耗时记录”和“ARVRPro 流程配置”。前者默认收集最近 7 天的本地结果库，后者脱敏后保留当前已保存的流程组、切图设置、相机覆盖参数与 Recipe。导出只读，结合节点、MQTT 和 Socket 记录归因。 [反馈诊断](../ui-components/ColorVision.UI.Desktop.md)
+排查整组取图、切图和流程耗时时，在反馈窗口选择“ARVRPro 测试与阶段耗时记录”和“ARVRPro 流程配置”。前者默认收集最近 7 天的本地结果库，后者脱敏后保留当前已保存的流程组、切图设置、相机覆盖参数与 Recipe。已入包的批次可附带起点前的步骤，归属按原库的 SN、流程结果 ID 边界和批次起止时间核对。只有时间可供关联的旧批次沿用按时间收集。导出只读，结合节点、MQTT 和 Socket 记录归因。 [反馈诊断](../ui-components/ColorVision.UI.Desktop.md)
 
 ## 按任务查找
 

@@ -32,22 +32,24 @@ internal static class ResultFlowBoundaries
             db.Ado.ExecuteCommand($"DELETE FROM \"{TableName}\";");
     }
 
-    internal static string PreviousResultIdSql(string row, bool normalizeSerial = true, bool includeRetired = true)
+    internal static string PreviousResultIdSql(string row, bool normalizeSerial = true, bool includeRetired = true,
+        bool attachedSource = false)
     {
+        string schemaPrefix = attachedSource ? "source." : string.Empty;
         string serial = normalizeSerial ? $"TRIM(Previous.\"SN\") IS TRIM({row}.\"SN\")" : $"Previous.\"SN\" = {row}.\"SN\"";
         string condition = $"{serial} AND Previous.\"Id\" < {row}.\"Id\" AND Previous.\"ResultId\" > 0 ORDER BY Previous.\"Id\" DESC LIMIT 1";
-        string visible = $"COALESCE((SELECT Previous.\"ResultId\" FROM \"ObjectiveTestResultRecord\" AS Previous WHERE {condition}), 0)";
+        string visible = $"COALESCE((SELECT Previous.\"ResultId\" FROM {schemaPrefix}\"ObjectiveTestResultRecord\" AS Previous WHERE {condition}), 0)";
         if (!includeRetired) return visible;
 
         // Each branch seeks one row. A merged database can contain an earlier live snapshot of an archived batch.
         return $$"""
-            CASE WHEN EXISTS (SELECT 1 FROM "{{TableName}}") THEN COALESCE((SELECT "ResultId" FROM (
+            CASE WHEN EXISTS (SELECT 1 FROM {{schemaPrefix}}"{{TableName}}") THEN COALESCE((SELECT "ResultId" FROM (
                 SELECT L."Id", L."ResultId", 1 AS "Priority" FROM (
-                    SELECT Previous."Id", Previous."ResultId" FROM "ObjectiveTestResultRecord" AS Previous WHERE {{condition}}
+                    SELECT Previous."Id", Previous."ResultId" FROM {{schemaPrefix}}"ObjectiveTestResultRecord" AS Previous WHERE {{condition}}
                 ) AS L
                 UNION ALL
                 SELECT A."Id", A."ResultId", 0 AS "Priority" FROM (
-                    SELECT Previous."Id", Previous."ResultId" FROM "{{TableName}}" AS Previous WHERE {{condition}}
+                    SELECT Previous."Id", Previous."ResultId" FROM {{schemaPrefix}}"{{TableName}}" AS Previous WHERE {{condition}}
                 ) AS A
             ) ORDER BY "Id" DESC, "Priority" LIMIT 1), 0) ELSE {{visible}} END
             """;

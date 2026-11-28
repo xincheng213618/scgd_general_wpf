@@ -150,6 +150,82 @@ public sealed class ProjectARVRProFeedbackCollectorTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FeedbackIncludesEarlyOwnedStepsOfBatchCrossingStartWithLiveOrRetiredPredecessor(bool archivePredecessor)
+    {
+        using var database = new ResultJsonPayloadStorageTests.TemporaryPayloadDatabase();
+        string originalPath = ViewResultManager.SqliteDbPath;
+        var files = new List<(string EntryPath, string FilePath)>();
+        DateTime cutoff = DateTime.Now.AddDays(-7);
+        const string sn = "same serial";
+        const string earlyJson = "{\"operator\":\"synthetic\",\"step\":1}";
+        int earlyId, lateId, groupId, legacyRecentId;
+        try
+        {
+            using (var db = database.CreateClient())
+            {
+                db.CodeFirst.InitTables<ProjectARVRReuslt, ObjectiveTestResultRecord>();
+                ResultJsonPayloadStorage.EnsureSchema(db);
+                // A prior same-SN step with a shifted clock still belongs to its original ID range.
+                int predecessorStepId = InsertStep(sn, cutoff.AddMinutes(-150));
+                int predecessorId = InsertBatch(" same serial ", predecessorStepId, cutoff.AddHours(-6), cutoff.AddHours(-4));
+                if (archivePredecessor)
+                {
+                    ResultFlowBoundaries.EnsureCreated(db);
+                    ResultFlowBoundaries.PreserveExpired(db, cutoff);
+                    db.Deleteable<ObjectiveTestResultRecord>().Where(row => row.Id == predecessorId).ExecuteCommand();
+                }
+
+                InsertStep(sn, cutoff.AddHours(-4));
+                InsertStep("other serial", cutoff.AddHours(-2));
+                earlyId = InsertStep(sn, cutoff.AddHours(-2));
+                ResultJsonPayloadStorage.SaveViewResultJson(db, earlyId, earlyJson);
+                InsertStep(sn, DateTime.Now.AddDays(1));
+                lateId = InsertStep(sn, cutoff.AddHours(1));
+                groupId = InsertBatch(sn, lateId, cutoff.AddHours(-3), cutoff.AddHours(2));
+                InsertStep(sn, cutoff.AddHours(-2));
+                InsertStep("legacy", cutoff.AddHours(-2));
+                legacyRecentId = InsertStep("legacy", cutoff.AddHours(1));
+                InsertBatch("legacy", 0, cutoff.AddHours(-3), cutoff.AddHours(2));
+
+                int InsertStep(string serial, DateTime time) => db.Insertable(new ProjectARVRReuslt
+                {
+                    SN = serial, CreateTime = time, FlowStartedAt = time, FlowCompletedAt = time.AddSeconds(1),
+                    Model = "PG", RunTime = 1_000,
+                }).ExecuteReturnIdentity();
+
+                int InsertBatch(string serial, int resultId, DateTime start, DateTime end) => db.Insertable(new ObjectiveTestResultRecord
+                {
+                    SN = serial, ResultId = resultId, CreateTime = start, UpdateTime = end, IsFinalized = true,
+                }).ExecuteReturnIdentity();
+            }
+
+            ViewResultManager.SqliteDbPath = database.Path;
+            files = new ProjectARVRProFeedbackCollector().CollectFiles().ToList();
+            string target = Assert.Single(files, file => file.EntryPath == "Database/ProjectARVRPro.db").FilePath;
+            using (var exported = CreateDb(target))
+            {
+                Assert.Equal([earlyId, lateId, legacyRecentId], exported.Queryable<ProjectARVRReuslt>()
+                    .OrderBy(row => row.Id).Select(row => row.Id).ToArray());
+                Assert.Equal(earlyJson, ResultJsonPayloadStorage.LoadViewResultJson(exported, earlyId));
+                Assert.Equal(2, exported.Queryable<ObjectiveTestResultRecord>().Count());
+            }
+
+            var offline = new ResultStatisticsDataStore(target, readOnly: true);
+            var rows = offline.QueryRecords(new ResultStatisticsQuery { From = cutoff, ToExclusive = cutoff.AddDays(1), PageSize = 10 });
+            var batch = Assert.Single(rows, row => row.Id == groupId);
+            Assert.Equal([earlyId, lateId], offline.QueryFlowDetailsForExport(batch).Select(row => row.Id));
+            Assert.Equal(legacyRecentId, Assert.Single(offline.QueryFlowDetails(Assert.Single(rows, row => row.SN == "legacy"))).Id);
+        }
+        finally
+        {
+            ViewResultManager.SqliteDbPath = originalPath;
+            foreach (var file in files) File.Delete(file.FilePath);
+        }
+    }
+
     private static SqlSugarClient CreateDb(string path) => new(new ConnectionConfig
     {
         ConnectionString = new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString(),
