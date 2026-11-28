@@ -1,6 +1,8 @@
+using ColorVision.Themes;
 using Microsoft.Data.Sqlite;
 using ProjectARVRPro.Offline;
 using System.IO;
+using System.Windows;
 using System.Windows.Controls;
 
 namespace ProjectARVRPro.Tests;
@@ -46,17 +48,30 @@ public sealed class OfflineInitialDateTests
     {
         ArvrDrawingOverlayCompatibilityTests.RunOnStaThread(() =>
         {
-            var window = new CycleTimeStatisticsWindow(source);
+            var resources = Application.Current.Resources.MergedDictionaries;
+            var theme = ThemeManager.ResourceDictionaryWhite.Concat(ThemeManager.ResourceDictionaryBase)
+                .Select(path => new ResourceDictionary { Source = new Uri(path, UriKind.RelativeOrAbsolute) }).ToArray();
+            foreach (var dictionary in theme)
+                resources.Add(dictionary);
             try
             {
-                var tabs = (TabControl)window.FindName("StatisticsTabs");
-                Assert.Same(window.FindName(expectedTab), tabs.SelectedItem);
-                Assert.Equal(expectedBatchDate, ((DatePicker)window.FindName("RecordAnchorDatePicker")).SelectedDate);
-                Assert.Equal(InterruptedDay, ((DatePicker)window.FindName("FlowAnchorDatePicker")).SelectedDate);
+                var window = new CycleTimeStatisticsWindow(source);
+                try
+                {
+                    var tabs = (TabControl)window.FindName("StatisticsTabs");
+                    Assert.Same(window.FindName(expectedTab), tabs.SelectedItem);
+                    Assert.Equal(expectedBatchDate, ((DatePicker)window.FindName("RecordAnchorDatePicker")).SelectedDate);
+                    Assert.Equal(InterruptedDay, ((DatePicker)window.FindName("FlowAnchorDatePicker")).SelectedDate);
+                }
+                finally
+                {
+                    window.Close();
+                }
             }
             finally
             {
-                window.Close();
+                foreach (var dictionary in theme)
+                    resources.Remove(dictionary);
             }
         });
     }
