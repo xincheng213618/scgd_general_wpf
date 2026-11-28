@@ -45,7 +45,7 @@ internal sealed class FlowAnalysisDataSource
         if (runRecordId is int exactId)
         {
             run = ReadJournal<FlowRunRecord>(
-                q => FlowNodeRecordDataBaseHelper.SelectFlowRunPair(q, batchId, serialNumber, includeUnbatched: true)
+                q => FlowNodeRecordDataBaseHelper.SelectFlowRunPair(q, batchId, serialNumber)
                     .Where(row => row.Id == exactId).Take(1),
                 readClient).FirstOrDefault();
             if (run == null)
@@ -54,7 +54,7 @@ internal sealed class FlowAnalysisDataSource
         else if (nodeRecordId is > 0)
         {
             matchingRuns = ReadJournal<FlowRunRecord>(
-                q => FlowNodeRecordDataBaseHelper.SelectFlowRunPair(q, batchId, serialNumber, includeUnbatched: true), readClient);
+                q => FlowNodeRecordDataBaseHelper.SelectFlowRunPair(q, batchId, serialNumber), readClient);
             run = ResolveRunForNode(nodeRecordId.Value, matchingRuns, readClient);
         }
         else
@@ -79,7 +79,7 @@ internal sealed class FlowAnalysisDataSource
             if (!needsOwnership && matchingRuns == null)
             {
                 needsOwnership = ReadJournal<FlowRunRecord>(q => FlowNodeRecordDataBaseHelper
-                    .SelectFlowRunPair(q, batchId, serialNumber, includeUnbatched: true)
+                    .SelectFlowRunPair(q, batchId, serialNumber)
                     .Where(row => row.Id != run.Id).Take(1), readClient).Count != 0;
             }
             if (needsOwnership)

@@ -220,6 +220,65 @@ public sealed class FlowAnalysisLoadingTests : IDisposable
         Assert.Equal(before, File.ReadAllBytes(path));
     }
 
+    [Fact]
+    public void LatestNodeFallbackKeepsUnbatchedJournalRunsWithReusedSerialsSeparate()
+    {
+        string path = CreateDatabase();
+        const string serial = "unbatched-reused";
+        DateTime start = new(2026, 10, 4, 9, 0, 0, DateTimeKind.Local);
+        int latestRunId, latestNodeId;
+        using (var db = new SqlSugarClient(new ConnectionConfig { ConnectionString = $"Data Source={path};Pooling=False", DbType = DbType.Sqlite }))
+        {
+            db.Insertable(new FlowRunRecord { SerialNumber = serial, FlowKey = "legacy-flow", CompletedTime = start }).ExecuteCommand();
+            AddRun("older", start.AddMinutes(1));
+            (latestRunId, latestNodeId) = AddRun("current", start.AddMinutes(2));
+
+            (int RunId, int NodeId) AddRun(string key, DateTime time)
+            {
+                int runId = db.Insertable(new FlowRunRecord
+                {
+                    SerialNumber = serial, FlowKey = "unbatched-flow", RunKey = key,
+                    StartedTimeUtc = time.ToUniversalTime(), CompletedTime = time, Status = FlowStatus.Runing,
+                }).ExecuteReturnIdentity();
+                DateTime nodeTime = time.AddSeconds(1);
+                int nodeId = db.Insertable(new FlowNodeRecord
+                {
+                    BatchId = 0, SerialNumber = serial, NodeId = "camera", StartTime = nodeTime,
+                }).ExecuteReturnIdentity();
+                db.Insertable(new FlowNodeAttempt
+                {
+                    RunRecordId = runId, LegacyNodeRecordId = nodeId, NodeId = "camera", InvocationId = key,
+                    AttemptNo = 1, StartedTimeUtc = nodeTime.ToUniversalTime(),
+                }).ExecuteCommand();
+                db.Insertable(new FlowNodeMessage
+                {
+                    BatchId = 0, SerialNumber = serial, NodeId = "camera", NodeRecordId = nodeId, SendTime = nodeTime,
+                }).ExecuteCommand();
+                db.Insertable(new FlowExecutionEvent
+                {
+                    RunRecordId = runId, EventKey = key, Message = key, OccurredTimeUtc = nodeTime.ToUniversalTime(),
+                }).ExecuteCommand();
+                return (runId, nodeId);
+            }
+        }
+
+        byte[] before = File.ReadAllBytes(path);
+        var source = new FlowAnalysisDataSource(path, "Offline journal");
+        WithWindow(path, window =>
+        {
+            window.Show();
+            PumpUntil(() => Field<FlowExecutionAnalysisSession?>(window, "_session")?.SerialNumber == serial
+                && !Field<bool>(window, "_isNavigationLoading"));
+
+            var session = Field<FlowExecutionAnalysisSession>(window, "_session");
+            Assert.Equal(latestRunId, session.Run?.Id);
+            Assert.Equal(latestNodeId, Assert.Single(session.Records).Id);
+            Assert.Equal(latestNodeId, Assert.Single(session.Messages).NodeRecordId);
+            Assert.Equal("current", Assert.Single(session.Events).Message);
+        }, () => new FlowExecutionAnalysisWindow(_ => false, source));
+        Assert.Equal(before, File.ReadAllBytes(path));
+    }
+
     [Theory]
     [InlineData("failed", "失败", "Preprocessing did not initialize.")]
     [InlineData("canceled", "已取消", null)]

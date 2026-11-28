@@ -853,10 +853,12 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 .OrderByDescending(item => item.StartedTimeUtc).OrderByDescending(item => item.Id).Take(1);
 
         internal static ISugarQueryable<FlowRunRecord> SelectFlowRunPair(
-            ISugarQueryable<FlowRunRecord> runs, int batchId, string? serialNumber, bool includeUnbatched = false)
+            ISugarQueryable<FlowRunRecord> runs, int batchId, string? serialNumber)
         {
-            var query = includeUnbatched && batchId == 0
-                ? runs.Where(item => item.BatchId == 0 || item.BatchId == null)
+            // Journal runs without a business batch use zero on node rows. Older summaries lack that mapping.
+            var query = batchId == 0
+                ? runs.Where(item => item.BatchId == 0
+                    || (item.BatchId == null && (item.StartedTimeUtc != null || item.SnapshotId != null)))
                 : runs.Where(item => item.BatchId == batchId);
             // Analysis displays missing and whitespace-only serials as one group.
             if (string.IsNullOrWhiteSpace(serialNumber))
