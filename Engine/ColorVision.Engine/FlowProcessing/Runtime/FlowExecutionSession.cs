@@ -1401,8 +1401,9 @@ namespace ColorVision.Engine.FlowProcessing
                         // Bounded fallback for journal initialization/snapshot
                         // failures. Record exactly once at the terminal boundary.
                         FlowNodeRecordDataBaseHelper.RecordFlowRun(
-                            preparedBatch.TId ?? 0,
+                            preparedBatch,
                             flowName,
+                            executionSnapshot.FlowKey,
                             sn,
                             unstartedBatchStatus,
                             _stopwatch.ElapsedMilliseconds);

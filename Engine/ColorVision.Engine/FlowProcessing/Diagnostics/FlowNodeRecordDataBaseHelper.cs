@@ -950,9 +950,19 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             string? flowName,
             string? serialNumber,
             FlowStatus status,
-            long elapsedMs)
+            long elapsedMs) => WaitForFlowRunWrite(QueueFlowRunAsync(templateId, flowName, serialNumber, status, elapsedMs));
+
+        internal static int RecordFlowRun(
+            MeasureBatchModel batch,
+            string? flowName,
+            string? flowKey,
+            string? serialNumber,
+            FlowStatus status,
+            long elapsedMs) => WaitForFlowRunWrite(QueueFlowRunAsync(batch.TId ?? 0, flowName, serialNumber, status, elapsedMs,
+                batch.Id > 0 ? batch.Id : null, flowKey));
+
+        private static int WaitForFlowRunWrite(Task<int> completion)
         {
-            Task<int> completion = QueueFlowRunAsync(templateId, flowName, serialNumber, status, elapsedMs);
             if (TryGetSynchronousWriteResult(completion, _synchronousWriteTimeout, out int result))
                 return result;
 
@@ -966,7 +976,16 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             string? flowName,
             string? serialNumber,
             FlowStatus status,
-            long elapsedMs)
+            long elapsedMs) => QueueFlowRunAsync(templateId, flowName, serialNumber, status, elapsedMs, null, null);
+
+        private static Task<int> QueueFlowRunAsync(
+            int templateId,
+            string? flowName,
+            string? serialNumber,
+            FlowStatus status,
+            long elapsedMs,
+            int? batchId,
+            string? flowKey)
         {
             if (!EnsureInitialized())
                 return Task.FromResult(-1);
@@ -977,6 +996,8 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 {
                     TemplateId = templateId,
                     FlowName = flowName,
+                    FlowKey = flowKey,
+                    BatchId = batchId,
                     SerialNumber = serialNumber,
                     Status = status,
                     ElapsedMs = Math.Max(0, elapsedMs),

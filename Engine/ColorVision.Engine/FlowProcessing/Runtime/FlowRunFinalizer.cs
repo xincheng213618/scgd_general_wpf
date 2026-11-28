@@ -35,11 +35,8 @@ namespace ColorVision.Engine.FlowProcessing
             IReadOnlyList<PostProcessExecutionResult> postProcessResults);
 
         void RecordFallbackRun(
-            MeasureBatchModel batch,
-            string flowName,
-            FlowControlData engineResult,
-            FlowStatus status,
-            long elapsedMilliseconds);
+            FlowRunFinalizationRequest request,
+            FlowStatus status);
     }
 
     /// <summary>
@@ -170,11 +167,8 @@ namespace ColorVision.Engine.FlowProcessing
             else if (request.Batch != null)
             {
                 persistence.RecordFallbackRun(
-                    request.Batch,
-                    request.FlowName,
-                    request.EngineResult,
-                    recordedStatus,
-                    request.ElapsedMilliseconds);
+                    request,
+                    recordedStatus);
             }
 
             return new FlowRunFinalizedData(
@@ -340,20 +334,17 @@ namespace ColorVision.Engine.FlowProcessing
         }
 
         public void RecordFallbackRun(
-            MeasureBatchModel batch,
-            string flowName,
-            FlowControlData engineResult,
-            FlowStatus status,
-            long elapsedMilliseconds)
+            FlowRunFinalizationRequest request,
+            FlowStatus status)
         {
-            ArgumentNullException.ThrowIfNull(batch);
-            ArgumentNullException.ThrowIfNull(engineResult);
+            ArgumentNullException.ThrowIfNull(request.Batch);
             FlowNodeRecordDataBaseHelper.RecordFlowRun(
-                batch.TId ?? 0,
-                flowName,
-                engineResult.SerialNumber,
+                request.Batch,
+                request.FlowName,
+                request.FlowKey,
+                request.EngineResult.SerialNumber,
                 status,
-                elapsedMilliseconds);
+                request.ElapsedMilliseconds);
         }
 
         internal static string

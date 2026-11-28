@@ -154,7 +154,7 @@ journal 会校验重复键对应的内容，不是拿相同键就能覆盖旧事
 
 ## 记录失败不应改写业务结果
 
-`FlowExecutionSession` 创建业务批次后尝试创建快照和 journal scope，再记录前处理、节点事件和最终化。快照非法或诊断库不可用时可以退回 legacy 记录路径；这个容错不承诺 MySQL 批次写入、节点动作或后处理也会被忽略。
+`FlowExecutionSession` 创建业务批次后尝试创建快照和 journal scope，再记录前处理、节点事件和最终化。快照非法或诊断库不可用时可以退回 legacy 记录路径。共享流程在退回路径仍保存已知的业务批次 ID 和稳定 FlowKey，供同一 SN 的多次运行按各自批次查找。这个容错不承诺 MySQL 批次写入、节点动作或后处理也会被忽略。
 
 前处理失败导致流程未启动时，journal 为同一次运行登记 `PreProcessFailed`，摘要记录阻止启动的原因。
 

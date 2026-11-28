@@ -1,5 +1,6 @@
 using ColorVision.Engine;
 using ColorVision.Engine.FlowProcessing;
+using ColorVision.Engine.FlowProcessing.Diagnostics;
 using ColorVision.Engine.FlowProcessing.PostProcess;
 using FlowEngineLib.Base;
 
@@ -101,6 +102,36 @@ public sealed class FlowRunFinalizerTests
         Assert.Equal(
             ["post-process", "fallback-run"],
             calls);
+    }
+
+    [Fact]
+    public async Task FallbackKeepsTheOwningBatchAndFlowAfterTheSerialNumberIsReused()
+    {
+        const int firstBatchId = 783_013;
+        const int secondBatchId = 783_014;
+        string serialNumber = $"reused-serial-{Guid.NewGuid():N}";
+        string firstFlowKey = $"older-flow-{Guid.NewGuid():N}";
+        string secondFlowKey = $"newer-flow-{Guid.NewGuid():N}";
+        var finalizer = new FlowRunFinalizer(new StubPostProcessExecutor(), new DefaultFlowRunFinalizationPersistence());
+        FlowRunFinalizationRequest request = Request(StatusTypeEnum.Completed, new MeasureBatchModel { Id = firstBatchId, TId = 17 })
+            with { FlowKey = firstFlowKey };
+        request.EngineResult.SerialNumber = serialNumber;
+
+        await finalizer.FinalizeAsync(request, journalScope: null);
+        await finalizer.FinalizeAsync(request with
+        {
+            Batch = new MeasureBatchModel { Id = secondBatchId, TId = 17 },
+            FlowKey = secondFlowKey,
+        }, journalScope: null);
+
+        FlowRunRecord first = Assert.IsType<FlowRunRecord>(FlowNodeRecordDataBaseHelper.GetFlowRun(firstBatchId, serialNumber));
+        FlowRunRecord second = Assert.IsType<FlowRunRecord>(FlowNodeRecordDataBaseHelper.GetFlowRun(secondBatchId, serialNumber));
+        Assert.NotEqual(first.Id, second.Id);
+        Assert.Equal(firstFlowKey, first.FlowKey);
+        Assert.Equal(secondFlowKey, second.FlowKey);
+        Assert.Equal(FlowStatus.Completed, first.Status);
+        Assert.Equal(request.ElapsedMilliseconds, first.ElapsedMs);
+        Assert.Equal(first.Id, Assert.Single(FlowNodeRecordDataBaseHelper.GetFlowRuns(new FlowIdentity(0, firstFlowKey, "renamed"))).Id);
     }
 
     [Theory]
@@ -259,12 +290,7 @@ public sealed class FlowRunFinalizerTests
             RequiredFailureBatch = batch;
         }
 
-        public void RecordFallbackRun(
-            MeasureBatchModel batch,
-            string flowName,
-            FlowControlData engineResult,
-            FlowStatus status,
-            long elapsedMilliseconds)
+        public void RecordFallbackRun(FlowRunFinalizationRequest request, FlowStatus status)
         {
             calls?.Add("fallback-run");
             FallbackStatus = status;

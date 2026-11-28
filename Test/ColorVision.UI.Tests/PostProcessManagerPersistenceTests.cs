@@ -93,7 +93,7 @@ public sealed class PostProcessManagerPersistenceTests
     private sealed class NoPersistence : IFlowRunFinalizationPersistence
     {
         public void ApplyRequiredPostProcessFailure(MeasureBatchModel batch, IReadOnlyList<PostProcessExecutionResult> results) { }
-        public void RecordFallbackRun(MeasureBatchModel batch, string flowName, FlowControlData result, FlowStatus status, long elapsedMilliseconds) { }
+        public void RecordFallbackRun(FlowRunFinalizationRequest request, FlowStatus status) { }
     }
 
     [Fact]
