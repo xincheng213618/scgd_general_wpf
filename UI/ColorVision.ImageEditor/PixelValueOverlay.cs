@@ -21,14 +21,16 @@ namespace ColorVision.ImageEditor
         private readonly DefaultImageViewDisplayConfig _displayDefaults = DefaultImageViewDisplayConfig.Current;
         private readonly Dictionary<FormattedTextCacheKey, CachedFormattedText> _formattedTextCache = new();
         private readonly List<CachedFormattedText> _compiledLabels = new();
+        private readonly WeakReference<BitmapSource> _renderedSource = new(null!);
         private long _drawingVersion;
         private DrawingGroup? _cachedDrawing;
+        private OverlayLayout _renderedLayout;
         private ImageView? _owner;
 
         public PixelValueOverlay()
         {
             IsHitTestVisible = false;
-            Visibility = Visibility.Collapsed;
+            Visibility = Visibility.Hidden;
             SnapsToDevicePixels = true;
         }
 
@@ -41,27 +43,41 @@ namespace ColorVision.ImageEditor
         {
             if (!TryGetRenderState(out BitmapSource? source, out Rect imageBounds, out double cellWidth, out double cellHeight, out Int32Rect visiblePixels) || source == null)
             {
+                bool hadDrawing = _cachedDrawing != null;
                 _cachedDrawing = null;
+                _renderedSource.SetTarget(null!);
                 if (_compiledLabels.Count > 0)
                     ReleaseUnusedLabelDrawings(++_drawingVersion);
-                Visibility = Visibility.Collapsed;
-                InvalidateVisual();
+                Visibility = Visibility.Hidden;
+                if (hadDrawing) InvalidateVisual();
                 return;
             }
 
-            _cachedDrawing = BuildOverlayDrawing(source, imageBounds, cellWidth, cellHeight, visiblePixels);
+            double pixelsPerDip = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+            OverlayLayout layout = new(imageBounds, cellWidth, cellHeight, visiblePixels, pixelsPerDip);
+            // A writable bitmap can change pixels between layout notifications without changing identity.
+            if (_renderedLayout == layout && _renderedSource.TryGetTarget(out BitmapSource? renderedSource)
+                && ReferenceEquals(renderedSource, source))
+                return;
+            _cachedDrawing = BuildOverlayDrawing(source, layout);
+            _renderedLayout = layout;
+            _renderedSource.SetTarget(source.IsFrozen ? source : null!);
             Visibility = Visibility.Visible;
             InvalidateVisual();
         }
 
-        private DrawingGroup BuildOverlayDrawing(BitmapSource source, Rect imageBounds, double cellWidth, double cellHeight, Int32Rect visiblePixels)
+        private readonly record struct OverlayLayout(Rect ImageBounds, double CellWidth, double CellHeight,
+            Int32Rect VisiblePixels, double PixelsPerDip);
+
+        private DrawingGroup BuildOverlayDrawing(BitmapSource source, OverlayLayout layout)
         {
+            var (imageBounds, cellWidth, cellHeight, visiblePixels, pixelsPerDip) = layout;
             long drawingVersion = ++_drawingVersion;
             DrawingGroup drawingGroup = new();
             using (DrawingContext drawingContext = drawingGroup.Open())
             {
                 double fontSize = Math.Max(8, Math.Min(cellWidth, cellHeight) * 0.42);
-                OverlayTextCache textCache = new(this, fontSize, drawingVersion);
+                OverlayTextCache textCache = new(this, fontSize, pixelsPerDip, drawingVersion);
 
                 if (source.Format == PixelFormats.Gray8 || source.Format == PixelFormats.Indexed8)
                 {
@@ -175,7 +191,7 @@ namespace ColorVision.ImageEditor
 
             Rect viewport = new(new Point(0, 0), RenderSize);
             Rect visibleBounds = Rect.Intersect(viewport, imageBounds);
-            if (visibleBounds.IsEmpty)
+            if (visibleBounds.IsEmpty || visibleBounds.Width <= 0 || visibleBounds.Height <= 0)
             {
                 return false;
             }
@@ -527,12 +543,12 @@ namespace ColorVision.ImageEditor
             private readonly double _pixelsPerDip;
             private readonly long _drawingVersion;
 
-            public OverlayTextCache(PixelValueOverlay owner, double fontSize, long drawingVersion)
+            public OverlayTextCache(PixelValueOverlay owner, double fontSize, double pixelsPerDip, long drawingVersion)
             {
                 _owner = owner;
                 _baseFontSize = fontSize;
                 _drawingVersion = drawingVersion;
-                _pixelsPerDip = VisualTreeHelper.GetDpi(owner).PixelsPerDip;
+                _pixelsPerDip = pixelsPerDip;
             }
 
             public void Draw(CachedFormattedText text, DrawingContext context, Point origin)
