@@ -29,6 +29,7 @@ public class CVBaseServerNode : CVDeviceNode
 	private static readonly AsyncLocal<(CVBaseServerNode Node, string SerialNumber, CVTransAction Transaction)?> completionRelease = new();
 
 	private readonly ConditionalWeakTable<CVStartCFC, IgnoreErrorsExecutionState> ignoreErrorsExecutions = new();
+	private readonly AsyncLocal<bool> usePublishedPreStep = new();
 
 	protected string _Token;
 	protected int _MaxTime;
@@ -1298,6 +1299,7 @@ public class CVBaseServerNode : CVDeviceNode
 
 	protected virtual bool getPreStepParam(int idx, AlgorithmPreStepParam param)
 	{
+		if (usePublishedPreStep.Value) return false;
 		CVBaseServerNode inputOpOwnerSvrNode = GetInputOpOwnerSvrNode(idx);
 		if (inputOpOwnerSvrNode != null)
 		{
@@ -1308,9 +1310,22 @@ public class CVBaseServerNode : CVDeviceNode
 
 	protected void getPreStepParam(CVStartCFC start, AlgorithmPreStepParam param)
 	{
-		if (!getPreStepParam(0, param))
+		if (start.Data.ContainsKey("MasterId") || start.Data.ContainsKey("MasterResultType") || start.Data.ContainsKey("MasterValue"))
 		{
 			_getPreStepParam(start, param);
+			return;
+		}
+
+		// Keep custom providers for empty packets without falling back to an unrelated node response.
+		bool previous = usePublishedPreStep.Value;
+		try
+		{
+			usePublishedPreStep.Value = true;
+			if (!getPreStepParam(0, param)) _getPreStepParam(start, param);
+		}
+		finally
+		{
+			usePublishedPreStep.Value = previous;
 		}
 	}
 
@@ -1326,11 +1341,9 @@ public class CVBaseServerNode : CVDeviceNode
 		}
 		key = "MasterId";
 		start.GetDataValueInt(key, ref value);
-		key = "MasterValue";
-		if (start.GetDataValueString(key, ref value2))
-		{
-			param.MasterValue = value2;
-		}
+		string masterValue = null;
+		start.GetDataValueString("MasterValue", ref masterValue);
+		param.MasterValue = masterValue;
 		param.MasterId = value;
 		param.MasterResultType = masterResultType;
 	}

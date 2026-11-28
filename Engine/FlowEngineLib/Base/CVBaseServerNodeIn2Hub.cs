@@ -56,6 +56,7 @@ public class CVBaseServerNodeIn2Hub : CVBaseServerNode
 				_getPreStepParam(input, param);
 				return true;
 			}
+			return false;
 		}
 
 		return base.getPreStepParam(idx, param);
