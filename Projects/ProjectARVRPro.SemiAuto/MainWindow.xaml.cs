@@ -550,7 +550,7 @@ namespace ProjectARVRPro.SemiAuto
                             return;
                         }
 
-                        bool archiveSucceeded = TryLoadReceivedJson(json);
+                        bool archiveSucceeded = TryLoadReceivedJson(json, root);
                         if (!IsCurrentArvrConnection(connectionGeneration))
                             return;
                         if (wasIntegratedRun)
@@ -1445,12 +1445,12 @@ namespace ProjectARVRPro.SemiAuto
             }
         }
 
-        private bool TryLoadReceivedJson(string json)
+        private bool TryLoadReceivedJson(string json, Dictionary<string, object> root)
         {
             ParsedProjectArvrResult parsed;
             try
             {
-                parsed = ResultParser.ParseJson(json, GetOutputDirectory());
+                parsed = ResultParser.ParseJson(json, GetOutputDirectory(), root);
             }
             catch (Exception ex)
             {

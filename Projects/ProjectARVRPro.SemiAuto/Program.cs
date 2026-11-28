@@ -304,7 +304,7 @@ namespace ProjectARVRPro.SemiAuto
                             ArvrFinalDisposition disposition = correlation.ObserveFinal(serialNumber, json);
                             if (disposition == ArvrFinalDisposition.Accept)
                             {
-                                CompleteFinalResult(json, options.OutputDirectory);
+                                CompleteFinalResult(json, options.OutputDirectory, root);
                                 return;
                             }
 
@@ -358,11 +358,11 @@ namespace ProjectARVRPro.SemiAuto
             }
         }
 
-        private static void CompleteFinalResult(string json, string outputDirectory)
+        private static void CompleteFinalResult(string json, string outputDirectory, Dictionary<string, object> root = null)
         {
-            var root = ResultParser.DeserializeDictionary(json);
+            root ??= ResultParser.DeserializeDictionary(json);
             ThrowIfResponseFailed(root, "ProjectARVRResult", ResultParser.GetString(root, "Code"));
-            ParsedProjectArvrResult parsed = ResultParser.ParseJson(json, outputDirectory);
+            ParsedProjectArvrResult parsed = ResultParser.ParseJson(json, outputDirectory, root);
             if (ResultParser.GetDictionary(root, "Data") == null || !parsed.TotalResult.HasValue)
                 throw new InvalidDataException("ProjectARVRResult is missing a valid Data.TotalResult.");
             if (parsed.TotalResult == false)
@@ -508,9 +508,9 @@ namespace ProjectARVRPro.SemiAuto
             return ParseJson(json, outputDirectory);
         }
 
-        public static ParsedProjectArvrResult ParseJson(string json, string outputDirectory)
+        public static ParsedProjectArvrResult ParseJson(string json, string outputDirectory, Dictionary<string, object> root = null)
         {
-            ParsedProjectArvrResult parsed = Parse(json);
+            ParsedProjectArvrResult parsed = Parse(json, root);
 
             string timePart = DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
             string baseName = string.IsNullOrWhiteSpace(parsed.SerialNumber)
@@ -583,9 +583,9 @@ namespace ProjectARVRPro.SemiAuto
 
         private static bool IsOccupied(string path) => File.Exists(path) || Directory.Exists(path);
 
-        public static ParsedProjectArvrResult Parse(string json)
+        public static ParsedProjectArvrResult Parse(string json, Dictionary<string, object> root = null)
         {
-            Dictionary<string, object> root = DeserializeDictionary(json);
+            root ??= DeserializeDictionary(json);
             Dictionary<string, object> data = GetDictionary(root, "Data") ?? root;
             ObjectiveTestResult contractData = DeserializeContractData(data);
 
