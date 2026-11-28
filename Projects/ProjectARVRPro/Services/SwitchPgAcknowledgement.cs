@@ -36,6 +36,12 @@ internal sealed class SwitchPgAcknowledgement
             return _sentAt.HasValue && ReferenceEquals(_request?.Stream, activeStream);
     }
 
+    internal bool HasPendingForStream(Stream stream)
+    {
+        lock (_gate)
+            return ReferenceEquals(_request?.Stream, stream);
+    }
+
     internal DateTime? TryConsume(Stream stream, Stream? activeStream, int nextStepIndex, ProcessMeta process)
     {
         lock (_gate)

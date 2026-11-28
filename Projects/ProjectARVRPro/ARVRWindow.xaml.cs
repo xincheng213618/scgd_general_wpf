@@ -171,6 +171,9 @@ namespace ProjectARVRPro
             || _runAllSessionPrepared
             || _pendingLegacySocketFlowStart != null;
 
+        internal bool IsTestConfigurationBusy => IsTestExecutionBusy
+            || (SocketControl.Current.Stream is { CanWrite: true } stream && _switchPgAcknowledgement.HasPendingForStream(stream));
+
         public string InitTest(string? serialNumber)
         {
             if (IsTestExecutionBusy)

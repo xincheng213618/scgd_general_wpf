@@ -138,6 +138,73 @@ public sealed class SocketControlTests
         });
     }
 
+    [Theory]
+    [InlineData("running")]
+    [InlineData("prepared-switch")]
+    [InlineData("sent-switch")]
+    public async Task ManagementWritesCannotChangeTheActiveMeasurementPlan(string state)
+    {
+        using var running = await LoopbackPair.OpenAsync();
+        using var configurationClient = await LoopbackPair.OpenAsync();
+
+        await WithSocketWindowAsync((window, _, acknowledgement) =>
+        {
+            var manager = ProcessManager.GetInstance();
+            ProcessGroup original = manager.ProcessGroups[0];
+            original.Name = "Running group";
+            var remainingStep = new ProcessMeta { Name = "Remaining step", IsEnabled = true };
+            original.ProcessMetas.Add(remainingStep);
+            var otherGroup = new ProcessGroup { Name = "Next group" };
+            manager.ProcessGroups.Add(otherGroup);
+
+            SocketResponse initial = new FlowInit().Handle(running.Stream, new SocketRequest
+            {
+                EventName = "ProjectARVRInit", MsgID = "start-flow", SerialNumber = "SN-A"
+            });
+            Assert.Equal("SwitchPG", initial.EventName);
+            FieldInfo flowRunning = typeof(ARVRWindow).GetField("_isFlowLifecycleActive", PrivateInstance)!;
+            if (state == "running")
+            {
+                acknowledgement.Clear();
+                flowRunning.SetValue(window, true);
+            }
+            else if (state == "sent-switch")
+            {
+                initial.AfterSend!();
+            }
+
+            var getRequest = new SocketRequest { EventName = "GetProcessEnable", MsgID = "get-existing" };
+            var setRequest = new SocketRequest
+            {
+                EventName = "SetProcessEnable", MsgID = "disable-remaining", Params = """{"Items":[{"Index":1,"IsEnabled":false}]}"""
+            };
+            var groupRequest = new SocketRequest { EventName = "SwitchGroup", MsgID = "switch-group", Params = otherGroup.Name };
+            var set = new SetProcessEnableSocket();
+            var switchGroup = new SwitchGroupSocket();
+
+            AssertBusyResponse(setRequest, set.Handle(configurationClient.Stream, setRequest));
+            AssertBusyResponse(groupRequest, switchGroup.Handle(configurationClient.Stream, groupRequest));
+            SocketResponse query = new GetProcessEnableSocket().Handle(configurationClient.Stream, getRequest);
+            Assert.Equal(0, query.Code);
+            var queryData = Assert.IsType<ProcessEnableData>((object?)query.Data);
+            Assert.Equal(original.Name, queryData.ActiveGroupName);
+            Assert.True(queryData.Items[1].IsEnabled);
+            Assert.Same(original, manager.ActiveGroup);
+            Assert.True(remainingStep.IsEnabled);
+            Assert.Same(running.Stream, SocketControl.Current.Stream);
+
+            flowRunning.SetValue(window, false);
+            if (state != "running")
+                running.Stream.Dispose();
+
+            Assert.Equal(0, set.Handle(configurationClient.Stream, setRequest).Code);
+            Assert.False(remainingStep.IsEnabled);
+            Assert.Equal(0, switchGroup.Handle(configurationClient.Stream, groupRequest).Code);
+            Assert.Same(otherGroup, manager.ActiveGroup);
+            return Task.CompletedTask;
+        });
+    }
+
     private static Task WithSocketWindowAsync(Func<ARVRWindow, ProjectARVRProConfig, SwitchPgAcknowledgement, Task> action) =>
         ArvrDrawingOverlayCompatibilityTests.RunAsyncOnStaThread(async () =>
         {
@@ -159,6 +226,7 @@ public sealed class SocketControlTests
                 new ObservableCollection<ProcessGroup> { new() { ProcessMetas = [new ProcessMeta { IsEnabled = true }] } });
             typeof(ProcessManager).GetField("<ResultParserMetas>k__BackingField", PrivateInstance)!.SetValue(processManager,
                 new ObservableCollection<ProcessMeta>());
+            typeof(ProcessManager).GetField("_suppressPersistence", PrivateInstance)!.SetValue(processManager, true);
             var config = (ProjectARVRProConfig)RuntimeHelpers.GetUninitializedObject(typeof(ProjectARVRProConfig));
             var configHandler = new ConfigHandler { IsAutoSave = false };
             configHandler.Configs[typeof(ProjectARVRProConfig)] = config;

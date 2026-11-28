@@ -176,6 +176,8 @@ RunAll 启动时取当前启用步骤列表，依次运行。`AllowTestFailures`
 
 `MetaCount` 是该组全部步骤数，包括禁用步骤，不是本轮已执行数量。空名称返回 `-1 / GroupName is empty`；未找到返回 `-2 / Group not found: <名称>`；处理异常返回 `-99` 和异常消息。切换后重新查询索引，再开始新产品测试。
 
+工站执行测试、处理结果，或当前控制连接仍有待发送或待确认的普通切图时，`SwitchGroup` 和 `SetProcessEnable` 返回 `-4 / ARVR test is busy`。原流程组、步骤启用状态和控制连接保留。`GetProcessEnable` 仍可查询。测试收尾或待切图连接断开后可重试设置。
+
 ## 查询与设置启用状态
 
 ### GetProcessEnable

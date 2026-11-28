@@ -1,6 +1,7 @@
 using ColorVision.SocketProtocol;
 using log4net;
 using Newtonsoft.Json.Linq;
+using ProjectARVRPro.PluginConfig;
 using ProjectARVRPro.Process;
 using System.Net.Sockets;
 using System.Windows;
@@ -88,10 +89,16 @@ namespace ProjectARVRPro.Services
                 if (!TryParseItems(request.Params, out var requestItems, out string errorMessage))
                     return GetProcessEnableSocket.CreateResponse(request, -1, errorMessage, null);
 
-                var data = GetProcessEnableSocket.RunOnUiThread(() => ApplyItems(requestItems));
-                int code = data.NotFound.Count == 0 ? 0 : 1;
-                string msg = data.NotFound.Count == 0 ? "OK" : "Partial applied";
-                return GetProcessEnableSocket.CreateResponse(request, code, msg, data);
+                return GetProcessEnableSocket.RunOnUiThread(() =>
+                {
+                    if (ProjectWindowInstance.WindowInstance?.IsTestConfigurationBusy == true)
+                        return GetProcessEnableSocket.CreateResponse(request, -4, "ARVR test is busy", null);
+
+                    var data = ApplyItems(requestItems);
+                    int code = data.NotFound.Count == 0 ? 0 : 1;
+                    string msg = data.NotFound.Count == 0 ? "OK" : "Partial applied";
+                    return GetProcessEnableSocket.CreateResponse(request, code, msg, data);
+                });
             }
             catch (Exception ex)
             {
