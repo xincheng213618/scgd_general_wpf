@@ -119,17 +119,19 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             FlowDiagnosticsSchemaMigrator.PrepareServiceConnection(db, ownsDb);
         }
 
-        public FlowIncidentPage Query(FlowIncidentQuery? query = null)
+        public FlowIncidentPage Query(FlowIncidentQuery? query = null) => ReadSnapshot(() => QueryCore(query));
+
+        private T ReadSnapshot<T>(Func<T> read)
         {
             lock (dbLock)
             {
                 ThrowIfDisposed();
                 db.Ado.Open();
-                // Count, page and associated runs must observe the same SQLite snapshot.
+                // Each list page or detail must see its associated records in one SQLite snapshot.
                 db.Ado.Transaction = ((SqliteConnection)db.Ado.Connection).BeginTransaction(deferred: true);
                 try
                 {
-                    FlowIncidentPage result = QueryCore(query);
+                    T result = read();
                     db.Ado.CommitTran();
                     return result;
                 }
@@ -222,17 +224,12 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 
         public FlowIncidentDetail GetDetail(long incidentId)
         {
-            lock (dbLock)
-            {
-                return GetDetailCore(incidentId);
-            }
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(incidentId);
+            return ReadSnapshot(() => GetDetailCore(incidentId));
         }
 
         private FlowIncidentDetail GetDetailCore(long incidentId)
         {
-            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(incidentId);
-            ThrowIfDisposed();
-
             FlowIncident? incident =
                 db.Queryable<FlowIncident>().InSingle(incidentId);
             if (incident == null)
