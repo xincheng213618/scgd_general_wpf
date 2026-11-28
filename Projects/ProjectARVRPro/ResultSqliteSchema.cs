@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using SqlSugar;
 
 namespace ProjectARVRPro;
@@ -11,6 +12,32 @@ internal static class ResultSqliteSchema
     {
         ArgumentNullException.ThrowIfNull(db);
 
+        var ado = db.Ado;
+        ado.Open();
+        try
+        {
+            // Reserve the SQLite writer before checking for missing columns so another process cannot race the upgrade.
+            using var transaction = ((SqliteConnection)ado.Connection).BeginTransaction(deferred: false);
+            ado.Transaction = transaction;
+            try
+            {
+                Upgrade(db);
+                transaction.Commit();
+            }
+            finally
+            {
+                ado.Transaction = null;
+            }
+        }
+        finally
+        {
+            if (db.CurrentConnectionConfig.IsAutoCloseConnection)
+                ado.Close();
+        }
+    }
+
+    private static void Upgrade(SqlSugarClient db)
+    {
         db.CodeFirst.InitTables<ObjectiveTestResultRecord, ProjectARVRReuslt>();
         ResultJsonPayloadStorage.EnsureSchema(db);
         ResultFlowBoundaries.EnsureCreated(db);
