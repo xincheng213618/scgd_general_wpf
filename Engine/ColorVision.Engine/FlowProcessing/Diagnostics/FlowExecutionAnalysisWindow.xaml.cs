@@ -274,25 +274,11 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                     cancellationToken.ThrowIfCancellationRequested();
                     var queryTimer = Stopwatch.StartNew();
                     var (records, messages, run, events) = _dataSource.GetRunDetails(batchId, serialNumber, runRecordId, preferredRecordId);
-                    if (string.IsNullOrWhiteSpace(serialNumber))
-                    {
-                        records = records
-                            .Where(item => string.IsNullOrWhiteSpace(item.SerialNumber))
-                            .ToList();
-                        messages = messages
-                            .Where(item => string.IsNullOrWhiteSpace(item.SerialNumber))
-                            .ToList();
-                    }
-                    string effectiveSerialNumber = NormalizeRunSerialNumber(
-                        !string.IsNullOrWhiteSpace(serialNumber)
-                            ? serialNumber
-                            : records.FirstOrDefault()?.SerialNumber);
                     return (
                         Flush: flush,
                         QueryMs: queryTimer.Elapsed.TotalMilliseconds,
                         Records: records,
                         Messages: messages,
-                        EffectiveSerialNumber: effectiveSerialNumber,
                         Run: run,
                         Events: events);
                 }, cancellationToken);
@@ -300,7 +286,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 if (loadVersion != _loadVersion)
                     return;
 
-                string effectiveSerial = result.EffectiveSerialNumber;
+                string effectiveSerial = NormalizeRunSerialNumber(serialNumber);
                 MeasureBatchModel? batch = _initialBatch?.Id == batchId
                     && (string.IsNullOrWhiteSpace(effectiveSerial)
                         || string.Equals(_initialBatch.Name, effectiveSerial, StringComparison.Ordinal)
@@ -328,7 +314,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 if (session.Records.Count == 0)
                 {
                     string? recordedFailure = GetRecordedRunFailure(result.Run, result.Events);
-                    bool keepCurrentRun = recordedFailure != null || (runRecordId.HasValue && result.Run != null);
+                    bool keepCurrentRun = result.Run != null;
                     ShowEmptyPage(
                         EngineLocalization.Format($"Batch {batchId} 没有节点记录"),
                         recordedFailure ?? (result.Flush.Completed

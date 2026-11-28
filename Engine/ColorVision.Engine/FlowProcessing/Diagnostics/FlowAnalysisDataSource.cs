@@ -62,13 +62,18 @@ internal sealed class FlowAnalysisDataSource
 
         List<FlowNodeRecord> records = GetByRun(batchId, serialNumber, readClient);
         List<FlowNodeMessage> messages = GetMessagesByRun(batchId, serialNumber, readClient);
+        if (string.IsNullOrWhiteSpace(serialNumber))
+        {
+            records.RemoveAll(row => !string.IsNullOrWhiteSpace(row.SerialNumber));
+            messages.RemoveAll(row => !string.IsNullOrWhiteSpace(row.SerialNumber));
+        }
         if (run == null && matchingRuns is { Count: > 1 })
         {
             // The individual legacy node is still inspectable when its run cannot be proven.
             records.RemoveAll(row => row.Id != nodeRecordId);
             messages.RemoveAll(row => row.NodeRecordId != nodeRecordId);
         }
-        else if (run != null && (runRecordId.HasValue || matchingRuns != null) && (records.Count != 0 || messages.Count != 0))
+        else if (run != null && (records.Count != 0 || messages.Count != 0))
         {
             bool needsOwnership = !run.BatchId.HasValue || matchingRuns is { Count: > 1 };
             if (!needsOwnership && matchingRuns == null)

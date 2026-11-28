@@ -68,7 +68,7 @@ related: ["flow.session","flow.templates","flow.headless","operations.data","ui.
 
 ## 节点耗时与消息明细
 
-在“流程分析”打开本次节点消息，在接收 Payload 中查看 `Timing`。概览按 Batch + SN 关联，旧记录缺 BatchId 时按完整 SN 匹配，重复 SN 可能歧义。指定批次缺节点记录时，分析仍显示该次运行记录中的失败、取消或超时，并附上其已留存的终止或恢复原因。可刷新重查节点，后台耗时见 `FlowAnalysisLoad` 和 `FlowAnalysisNavigation`。
+在“流程分析”打开本次节点消息，在接收 Payload 中查看 `Timing`。批次入口按 Batch + SN 选择最近的运行记录，存在多条运行时按该次运行的节点尝试加载节点和消息。只留存运行日志时仍可刷新或切换；已有失败、取消或超时原因随该次运行显示。旧记录缺 BatchId 时可按完整 SN 匹配，重复 SN 可能歧义。后台耗时见 `FlowAnalysisLoad` 和 `FlowAnalysisNavigation`。
 
 模板入口和上次、下次相同流程导航会纳入已有 BatchId 的这三类终态，即使该次运行未记录节点。同一批次和 SN 下的明确运行 ID 各自保留，切换和刷新继续使用具体 ID。存在多条匹配运行时，节点和消息须能通过该次运行的节点尝试关联。缺 BatchId 的旧运行仍须匹配到节点记录才能参与导航。
 
