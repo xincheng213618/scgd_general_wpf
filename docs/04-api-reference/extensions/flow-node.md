@@ -136,6 +136,8 @@ Engine 本地节点由 `LocalFlowNodeBase` 在输入到达时捕获 `CVStartCFC`
 
 `nodeEndEvent` 只表示单个节点结束。整条流程的完成需要到达结束节点并发布 `FireFinished()`；服务主题或操作码不匹配通常表现为超时或没有响应。运行会话的状态与失败语义见[FlowEngineLib](../engine-components/FlowEngineLib.md)。
 
+开始节点只注销与登记项共享运行资源的动作。End 在延迟前后均核对该归属，同 SN 重试期间收到其他运行的动作会忽略。分支副本共享原运行的完成状态。
+
 服务节点按运行资源识别请求归属。同 SN 重试可在上一轮终态到达本节点前接替已结束的事务。上一轮的迟到输入与回包只影响其所属事务，新一轮的请求计时和等待状态保持独立。自动完成时调用 `release(string)`，基类按该次完成对应的事务清理。派生节点延后调用基类方法时也沿用该事务。派生节点可在 `Reset(CVTransAction)` 中释放事务资源，或重写 `DoTransCompleted` 处理完成信号。
 
 ## 验证

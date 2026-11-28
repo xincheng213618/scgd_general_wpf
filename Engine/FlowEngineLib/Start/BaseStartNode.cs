@@ -289,41 +289,43 @@ public abstract class BaseStartNode : CVDeviceNode, IDisposable
 		}
 	}
 
-	private void RemoveStartAction(CVStartCFC action)
+	private bool TryRemoveStartAction(CVStartCFC action)
 	{
 		string serialNumber = action.SerialNumber;
 		bool removed;
 		lock (startActionsLock)
 		{
-			removed = startActions.Remove(serialNumber);
-			Running = startActions.Count > 0;
+			removed = startActions.TryGetValue(serialNumber, out CVStartCFC current)
+				&& ReferenceEquals(current.RuntimeResources, action.RuntimeResources)
+				&& startActions.Remove(serialNumber);
+			if (removed) Running = startActions.Count > 0;
 		}
-		if (removed)
+		if (!removed)
 		{
-			TimeSpan totalTime = action.GetTotalTime();
-			SetOptionText(m_op_start, $"{totalTime.TotalSeconds:F4}s" + "/--");
-			for (int i = 0; i < 2; i++)
-			{
-				if (m_op_loop[i].ConnectionCount > 0)
-				{
-					SetOptionText(m_op_loop[i], "--");
-				}
-			}
-			if (logger.IsInfoEnabled)
-			{
-				logger.InfoFormat("Remove Flow Mapping => {0}", serialNumber);
-			}
-			m_op_start.TransferData(action);
+			logger.WarnFormat("Ignoring completion for a flow that does not own the start mapping => {0}", action.ToShortString());
+			return false;
 		}
-		else
+
+		TimeSpan totalTime = action.GetTotalTime();
+		SetOptionText(m_op_start, $"{totalTime.TotalSeconds:F4}s" + "/--");
+		for (int i = 0; i < 2; i++)
 		{
-			logger.WarnFormat("Flow does not exist and has been removed. => {0}", action.ToShortString());
+			if (m_op_loop[i].ConnectionCount > 0)
+			{
+				SetOptionText(m_op_loop[i], "--");
+			}
 		}
+		if (logger.IsInfoEnabled)
+		{
+			logger.InfoFormat("Remove Flow Mapping => {0}", serialNumber);
+		}
+		m_op_start.TransferData(action);
+		return true;
 	}
 
 	public virtual void DoFinishing(CVStartCFC startAction)
 	{
-		RemoveStartAction(startAction);
+		if (!TryRemoveStartAction(startAction)) return;
 		string msg = startAction.BuildStatusMsg(m_nodeName, m_deviceCode, -1);
 		DoPublishStatus(msg);
 	}
