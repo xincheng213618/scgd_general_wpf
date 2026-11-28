@@ -1885,7 +1885,7 @@ namespace ProjectARVRPro
 
         private void FinalizeObjectiveTestResultRecord()
         {
-            if (ObjectiveTestResultRecordId <= 0 || _lastObjectiveSummaryStep is not { } lastStep)
+            if (_lastObjectiveSummaryStep is not { } lastStep)
                 return;
 
             int recordId = ObjectiveTestResultRecordId;
@@ -1898,7 +1898,10 @@ namespace ProjectARVRPro
                 snapshot.Id = recordId;
                 manager = ViewResultManager;
                 if (manager.FinalizeObjectiveTestResult(snapshot, completedAt) > 0)
-                    log.Info($"最终化 ObjectiveTestResult 记录：{recordId}");
+                {
+                    ObjectiveTestResultRecordId = snapshot.Id;
+                    log.Info($"最终化 ObjectiveTestResult 记录：{snapshot.Id}");
+                }
                 else
                     log.Warn($"最终化 ObjectiveTestResult 未找到可完成的批次和步骤：{recordId}");
                 return;
@@ -1922,7 +1925,7 @@ namespace ProjectARVRPro
                 try
                 {
                     if (manager.FinalizeObjectiveTestResult(snapshot, completedAt) > 0)
-                        log.Info($"后台重试最终化 ObjectiveTestResult 记录成功：{recordId}，第 {attempt} 次");
+                        log.Info($"后台重试最终化 ObjectiveTestResult 记录成功：{snapshot.Id}，第 {attempt} 次");
                     else
                         log.Warn($"后台重试最终化 ObjectiveTestResult 未找到可完成的批次和步骤：{recordId}，第 {attempt} 次");
                     return;

@@ -927,7 +927,9 @@ namespace ProjectARVRPro
 
         internal int FinalizeObjectiveTestResult(ObjectiveTestResultRecord snapshot, DateTime completedAt)
         {
-            if (snapshot.Id <= 0 || snapshot.ResultId <= 0)
+            if (snapshot.Id < 0 || snapshot.ResultId <= 0)
+                return 0;
+            if (snapshot.Id == 0 && (!Guid.TryParseExact(snapshot.ObjectiveSessionKey, "N", out Guid sessionKey) || sessionKey == Guid.Empty))
                 return 0;
 
             byte[]? payload = ResultJsonPayloadStorage.Compress(snapshot.ObjectiveTestResultJson);
@@ -939,22 +941,40 @@ namespace ProjectARVRPro
             return ResultJsonPayloadStorage.RunDatabaseMaintenance(() =>
             {
                 using SqlSugarClient db = CreateSqliteClient(_databasePath);
-                db.Ado.BeginTran();
+                db.Ado.Open();
+                db.Ado.Transaction = ((SqliteConnection)db.Ado.Connection).BeginTransaction(deferred: false);
                 try
                 {
                     int updated = 0;
+                    int recordId = snapshot.Id;
                     if (HasSavedObjectiveStep(db, snapshot))
                     {
-                        updated = db.Updateable(snapshot)
-                            .IgnoreColumns(item => new { item.CreateTime, item.ObjectiveSessionKey })
-                            .Where(item => item.Id == snapshot.Id && item.SN == snapshot.SN
-                                && (item.IsFinalized == false || item.IsFinalized == null))
-                            .Where("\"ObjectiveSessionKey\" IS @ownerKey", new { ownerKey = snapshot.ObjectiveSessionKey })
-                            .ExecuteCommand();
+                        if (recordId == 0)
+                            recordId = db.Queryable<ObjectiveTestResultRecord>()
+                                .Where(item => item.ObjectiveSessionKey == snapshot.ObjectiveSessionKey && item.SN == snapshot.SN)
+                                .Select(item => item.Id).First();
+
+                        // Only a session that has never received a summary ID may create its terminal row.
+                        if (recordId == 0)
+                        {
+                            recordId = db.Insertable(snapshot).ExecuteReturnIdentity();
+                            updated = 1;
+                        }
+                        else
+                        {
+                            updated = db.Updateable(snapshot)
+                                .IgnoreColumns(item => new { item.Id, item.CreateTime, item.ObjectiveSessionKey })
+                                .Where(item => item.Id == recordId && item.SN == snapshot.SN
+                                    && (item.IsFinalized == false || item.IsFinalized == null))
+                                .Where("\"ObjectiveSessionKey\" IS @ownerKey", new { ownerKey = snapshot.ObjectiveSessionKey })
+                                .ExecuteCommand();
+                        }
                         if (updated > 0)
-                            ResultJsonPayloadStorage.SaveObjectiveTestResultPayload(db, snapshot.Id, payload);
+                            ResultJsonPayloadStorage.SaveObjectiveTestResultPayload(db, recordId, payload);
                     }
                     db.Ado.CommitTran();
+                    if (updated > 0)
+                        snapshot.Id = recordId;
                     return updated;
                 }
                 catch

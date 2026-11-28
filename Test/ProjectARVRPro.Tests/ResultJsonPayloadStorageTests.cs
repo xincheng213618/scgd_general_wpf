@@ -133,6 +133,104 @@ public sealed class ResultJsonPayloadStorageTests
     }
 
     [Fact]
+    public void FinalizationRecoversRejectedFirstSummaryWithoutDuplicatingAnotherSameSerialSession()
+    {
+        using var database = new TemporaryPayloadDatabase();
+        using var manager = new ViewResultManager(database.Path, new ViewResultManagerConfig());
+        using var db = database.CreateClient();
+        DateTime startedAt = DateTime.Now.Date.AddDays(-1).AddHours(9);
+        ObjectiveTestResult sibling = ObjectiveTestResult.StartSession(startedAt);
+        ProjectARVRReuslt siblingStep = OwnedStep(sibling, "sibling");
+        manager.Save(siblingStep);
+        int siblingId = manager.SaveObjectiveTestResult(0, siblingStep, sibling);
+        ObjectiveTestResult session = ObjectiveTestResult.StartSession(startedAt);
+        ProjectARVRReuslt last = OwnedStep(session, "recover summary");
+        last.Result = false;
+        manager.Save(last);
+        session.TotalResult = false;
+        session.Msg = "latest failure";
+
+        db.Ado.ExecuteCommand("""
+            CREATE TRIGGER reject_first_terminal BEFORE UPDATE OF "ObjectiveTestResultJsonGzip" ON "ObjectiveTestResultRecord"
+            WHEN NEW."LastModel" = 'recover summary'
+            BEGIN SELECT RAISE(ABORT, 'synthetic terminal payload rejected'); END;
+            """);
+        Assert.Contains("synthetic terminal payload rejected", Assert.ThrowsAny<Exception>(
+            () => manager.SaveObjectiveTestResult(0, last, session)).Message);
+
+        ObjectiveTestResultRecord snapshot = ObjectiveTestResultRecord.Create(last, session);
+        DateTime completedAt = startedAt.AddMinutes(2);
+        Assert.Contains("synthetic terminal payload rejected", Assert.ThrowsAny<Exception>(
+            () => manager.FinalizeObjectiveTestResult(snapshot, completedAt)).Message);
+        Assert.Equal(0, snapshot.Id);
+        Assert.Equal(siblingId, Assert.Single(db.Queryable<ObjectiveTestResultRecord>().ToList()).Id);
+        Assert.True(db.Queryable<ProjectARVRReuslt>().Any(step => step.Id == last.Id));
+
+        db.Ado.ExecuteCommand("DROP TRIGGER reject_first_terminal;");
+        Assert.Equal(1, manager.FinalizeObjectiveTestResult(snapshot, completedAt));
+        Assert.True(snapshot.Id > 0);
+        ObjectiveTestResultRecord recovered = Assert.IsType<ObjectiveTestResultRecord>(manager.StatisticsStore.GetRecord(snapshot.Id));
+        Assert.Equal(last.Id, recovered.ResultId);
+        Assert.Equal(session.ObjectiveSessionKey, recovered.ObjectiveSessionKey);
+        Assert.True(recovered.IsFinalized);
+        Assert.False(recovered.TotalResult);
+        Assert.Equal(startedAt, recovered.CreateTime);
+        Assert.Equal(completedAt, recovered.UpdateTime);
+        Assert.Equal("latest failure", recovered.Msg);
+        Assert.Equal(snapshot.ObjectiveTestResultJson, recovered.ObjectiveTestResultJson);
+
+        session.TotalResult = true;
+        Assert.Equal(0, manager.FinalizeObjectiveTestResult(ObjectiveTestResultRecord.Create(last, session), completedAt.AddSeconds(1)));
+        Assert.Equal(2, db.Queryable<ObjectiveTestResultRecord>().Count());
+        Assert.False(db.Queryable<ObjectiveTestResultRecord>().InSingle(snapshot.Id).TotalResult);
+        ObjectiveTestResultRecord untouched = db.Queryable<ObjectiveTestResultRecord>().InSingle(siblingId);
+        Assert.False(untouched.IsFinalized);
+        Assert.Equal(siblingStep.Id, untouched.ResultId);
+        Assert.Equal(sibling.ObjectiveSessionKey, untouched.ObjectiveSessionKey);
+    }
+
+    [Fact]
+    public void IdlessFinalizationResolvesItsExistingSummaryAndKnownMissingIdDoesNotRecreateIt()
+    {
+        using var database = new TemporaryPayloadDatabase();
+        using var manager = new ViewResultManager(database.Path, new ViewResultManagerConfig());
+        using var db = database.CreateClient();
+        DateTime startedAt = DateTime.Now.Date.AddDays(-1).AddHours(9);
+        ObjectiveTestResult session = ObjectiveTestResult.StartSession(startedAt);
+        ProjectARVRReuslt first = OwnedStep(session, "first");
+        manager.Save(first);
+        int existingId = manager.SaveObjectiveTestResult(0, first, session);
+        ProjectARVRReuslt last = OwnedStep(session, "late");
+        manager.Save(last);
+        var unbound = new ProjectARVRReuslt { SN = last.SN, Model = "legacy" };
+        manager.Save(unbound);
+
+        DateTime completedAt = startedAt.AddMinutes(3);
+        ObjectiveTestResultRecord wrongStep = ObjectiveTestResultRecord.Create(last, session);
+        wrongStep.ResultId = unbound.Id;
+        Assert.Equal(0, manager.FinalizeObjectiveTestResult(wrongStep, completedAt));
+        ObjectiveTestResultRecord wrongSerial = ObjectiveTestResultRecord.Create(last, session);
+        wrongSerial.SN += " other";
+        Assert.Equal(0, manager.FinalizeObjectiveTestResult(wrongSerial, completedAt));
+        Assert.Equal(0, manager.FinalizeObjectiveTestResult(ObjectiveTestResultRecord.Create(unbound, new ObjectiveTestResult()), completedAt));
+
+        session.SessionStartTime = startedAt.AddMinutes(1);
+        session.Msg = "final";
+        ObjectiveTestResultRecord terminal = ObjectiveTestResultRecord.Create(last, session);
+        Assert.Equal(1, manager.FinalizeObjectiveTestResult(terminal, completedAt));
+        Assert.Equal(existingId, terminal.Id);
+        ObjectiveTestResultRecord stored = Assert.Single(db.Queryable<ObjectiveTestResultRecord>().ToList());
+        Assert.Equal(startedAt, stored.CreateTime);
+        Assert.True(stored.IsFinalized);
+        Assert.Equal(last.Id, stored.ResultId);
+        Assert.Equal("final", stored.Msg);
+
+        db.Deleteable<ObjectiveTestResultRecord>().Where(item => item.Id == existingId).ExecuteCommand();
+        Assert.Equal(0, manager.FinalizeObjectiveTestResult(terminal, completedAt));
+        Assert.Empty(db.Queryable<ObjectiveTestResultRecord>().ToList());
+    }
+
+    [Fact]
     public void InterleavedSameSerialSessionsPersistTheirKeysBeforeSummaryAndRejectRebinding()
     {
         using var database = new TemporaryPayloadDatabase();
