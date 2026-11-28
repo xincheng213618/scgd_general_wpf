@@ -93,7 +93,7 @@ related: ["projects.index","projects.capabilities"]
 按键亮度 = POI 亮度 * PixNumber / Area * KeyScale * KBLVSacle
 ```
 
-背光自动修正由 `BacklightAutotuneService.Apply()` 处理，使用 Recipe 中的 Q1/Q3 和 sigmoid 斜率。它会保留 raw 值，最终显示和判定要分清 raw 与 adjusted。
+背光自动修正由 `BacklightAutotuneService.Apply()` 处理，使用 Recipe 中的 Q1/Q3 和 sigmoid 斜率。单项修正范围无效时保留该项原始测量；斜率无效时使用默认值 5。输出明细区分 raw 与 adjusted，原始 Recipe 仍保存在结果快照中。
 
 `ProjectKBWindow.ProcessResultAsync()` 按 `EnableKeyLvLimit`、`EnableAvgLvLimit`、`EnableUniformityLimit`、`EnableKeyLcLimit` 分别启用判定；上下限使用 `>=` / `<=`，不是严格大于/小于。均匀性和局部对比度的 Recipe 百分数要除以 `100` 后比较。整体判定的最小亮度、平均亮度、均匀性通过 `BacklightAutotuneService.GetOriginal*` 取原始值，最大亮度与局部对比度则读取当前结果；不能把所有指标一概称为修正值判定。
 
