@@ -37,9 +37,8 @@ namespace ProjectKB
 
         private void Test_Mesh_Upload_Click(object sender, RoutedEventArgs e)
         {
-            if (ReadMesSummary() is not Summary summary) return;
-            log.Info($"CheckWIP Stage{summary.Stage},SN:{ProjectKBConfig.Instance.SN}");
-            IntPtr a = MesDll.CheckWIP(summary.Stage, ProjectKBConfig.Instance.SN);
+            log.Info($"CheckWIP Stage{SummaryManager.GetInstance().Summary.Stage},SN:{ProjectKBConfig.Instance.SN}");
+            IntPtr a = MesDll.CheckWIP(SummaryManager.GetInstance().Summary.Stage,ProjectKBConfig.Instance.SN);
       
             var result = MesDll.PtrToString(a);
             log.Info(result);
@@ -48,21 +47,13 @@ namespace ProjectKB
 
         private void Test_CheckCollect_test_Click(object sender, RoutedEventArgs e)
         {
-            if (ReadMesSummary() is not Summary summary) return;
-            log.Info($"CheckWIP Stage{summary.Stage},SN:{ProjectKBConfig.Instance.SN}");
-            IntPtr a = MesDll.Collect_test(summary.Stage, ProjectKBConfig.Instance.SN, "N", summary.MachineNO, summary.LineNO, "NG", "NG", "NG");
+            var Summary = SummaryManager.GetInstance().Summary;
+            log.Info($"CheckWIP Stage{Summary.Stage},SN:{ProjectKBConfig.Instance.SN}");
+            IntPtr a = MesDll.Collect_test(Summary.Stage, ProjectKBConfig.Instance.SN, "N", Summary.MachineNO,Summary.LineNO, "NG", "NG", "NG");
 
             var result = MesDll.PtrToString(a);
             log.Info(result);
             MessageBox.Show(result);
-        }
-
-        private Summary? ReadMesSummary()
-        {
-            SummaryManager manager = SummaryManager.GetInstance();
-            if (manager.LoadError is not string error) return manager.Summary;
-            MessageBox.Show(this, error, DisplayText.Get("键盘生产信息配置"), MessageBoxButton.OK, MessageBoxImage.Error);
-            return null;
         }
     }
 }

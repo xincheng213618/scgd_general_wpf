@@ -1,9 +1,9 @@
 ﻿using ColorVision.Common.MVVM;
 using ColorVision.UI;
-using LocalizedText = global::ProjectKB.DisplayText;
-using log4net;
+using Newtonsoft.Json;
 using ProjectKB.Auth;
 using System.ComponentModel;
+using System.IO;
 using System.Windows;
 
 namespace ProjectKB
@@ -58,10 +58,8 @@ namespace ProjectKB
 
     public class SummaryManager
     {
-        private static readonly ILog log = LogManager.GetLogger(typeof(SummaryManager));
         private static SummaryManager _instance;
         private static readonly object _locker = new();
-        private readonly KBConfigurationFile file;
         public static SummaryManager GetInstance() { lock (_locker) { _instance ??= new SummaryManager(); return _instance; } }
         public RelayCommand EditCommand { get; set; }
         public RelayCommand OpenStatisticsCommand { get; set; }
@@ -72,36 +70,27 @@ namespace ProjectKB
 
 
         public Summary Summary { get; set; } = new Summary();
-        internal string? LoadError { get; }
-
-        public SummaryManager() : this(ConfigPath) { }
-
-        internal SummaryManager(string path)
+        public SummaryManager()
         {
             EditCommand = new RelayCommand(a => Edit());
             OpenStatisticsCommand = new RelayCommand(a => OpenStatistics());
-            file = new KBConfigurationFile(path);
 
-            try
+            if (!Directory.Exists(DirectoryPath))
+                Directory.CreateDirectory(DirectoryPath);
+
+            if (LoadFromFile(ConfigPath) is Summary fix)
             {
-                if (file.Load<Summary>() is Summary summary) Summary = summary;
-                else file.Save(Summary);
+                Summary = fix;
             }
-            catch (Exception ex) when (KBConfigurationFile.IsFileError(ex))
+            else
             {
-                LoadError = LocalizedText.Get("键盘生产信息配置不可用。请检查配置文件，恢复后重启软件。");
-                log.Error(LoadError, ex);
+                Save();
             }
         }
 
         public void Edit()
         {
             if (!KBAuthManager.GetInstance().RequireAdmin(Application.Current.GetActiveWindow())) return;
-            if (LoadError is string error)
-            {
-                MessageBox.Show(error, LocalizedText.Get("键盘生产信息配置"), MessageBoxButton.OK, MessageBoxImage.Error);
-                return;
-            }
 
             new PropertyEditorWindow(Summary) { Owner =Application.Current.GetActiveWindow(), WindowStartupLocation = System.Windows.WindowStartupLocation.CenterOwner }.ShowDialog();
             this.Save();
@@ -119,14 +108,17 @@ namespace ProjectKB
 
         public void Save()
         {
-            if (LoadError != null) return;
             try
             {
-                file.Save(Summary);
+                if (!Directory.Exists(DirectoryPath))
+                    Directory.CreateDirectory(DirectoryPath);
+
+                string json = JsonConvert.SerializeObject(Summary, Formatting.Indented);
+                File.WriteAllText(ConfigPath, json);
             }
-            catch (Exception ex) when (KBConfigurationFile.IsFileError(ex))
+            catch
             {
-                log.Error("保存键盘生产信息配置失败。", ex);
+                // Optionally log or rethrow
             }
         }
 
@@ -134,11 +126,13 @@ namespace ProjectKB
         {
             try
             {
-                return new KBConfigurationFile(filePath).Load<Summary>();
+                if (!File.Exists(filePath)) return null;
+                string json = File.ReadAllText(filePath);
+                if (string.IsNullOrWhiteSpace(json)) return null;
+                return JsonConvert.DeserializeObject<Summary> (json);
             }
-            catch (Exception ex) when (KBConfigurationFile.IsFileError(ex))
+            catch
             {
-                log.Error($"读取键盘生产信息配置失败：{filePath}", ex);
                 return null;
             }
         }
