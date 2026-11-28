@@ -471,6 +471,63 @@ public class KBItemMasterExportTests
         }
     }
 
+    [Theory]
+    [InlineData(false, false, "Summary")]
+    [InlineData(false, true, "Summary,LV CSV")]
+    [InlineData(true, true, "TXT,Summary,LV CSV")]
+    public void AutomaticOutputKeepsValidLcCsvAndIdentifiesEachFailedOutput(bool failText, bool failLv, string expectedFailures)
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("ProjectKB-OutputPaths-");
+        string blockedPath = Path.Combine(directory.FullName, "not-a-directory");
+        try
+        {
+            File.WriteAllText(blockedPath, "existing file");
+            var config = new ViewResultManagerConfig
+            {
+                SaveText = failText,
+                TextSavePath = blockedPath,
+                SaveSummary = true,
+                SummarySavePath = blockedPath,
+                AutoSaveLvCsv = failLv,
+                CsvSavePath = blockedPath,
+                AutoSaveLcCsv = true,
+                LcCsvSavePath = directory.FullName,
+                AppendFalloutSummary = true,
+            };
+            var item = CreateResult("SN-MEASURED", "A");
+            item.FlowStatus = FlowStatus.Completed;
+            var messages = new List<string>();
+
+            var failures = KBResultFileOutputs.Write(item, config, ProjectKBWindow.BuildSummaryText, messages.Add);
+
+            Assert.Equal(expectedFailures.Split(','), failures.Select(failure => failure.Kind));
+            foreach (KBResultFileOutputFailure failure in failures)
+            {
+                Assert.Equal(failure.Kind != "Summary", failure.BlocksCompletion);
+                Assert.IsAssignableFrom<IOException>(failure.Error);
+                Assert.StartsWith(failure.Kind + " ", failure.Details);
+                Assert.Contains(blockedPath, failure.Details);
+            }
+            Assert.Equal(failText || failLv, failures.Any(failure => failure.BlocksCompletion));
+
+            string lcPath = ViewResultManager.BuildCsvPath(item, config.LcCsvSavePath, KBCsvDataType.Lc);
+            Assert.Equal($"writecsv:{lcPath}", Assert.Single(messages));
+            string[] rows = File.ReadAllLines(lcPath);
+            Assert.Contains(",SN-MEASURED,", rows[1]);
+            Assert.Equal("10.00", rows[1].Split(',')[21]);
+            Assert.Equal("Fallout=,0.00% (0/1)", rows[2]);
+            Assert.Equal("existing file", File.ReadAllText(blockedPath));
+            Assert.Equal(FlowStatus.Completed, item.FlowStatus);
+            Assert.True(item.Result);
+        }
+        finally
+        {
+            foreach (FileInfo file in directory.EnumerateFiles())
+                file.Delete();
+            directory.Delete();
+        }
+    }
+
     private static KBItemMaster CreateResult(string serialNumber, string keyName, bool result = true)
         => new()
         {

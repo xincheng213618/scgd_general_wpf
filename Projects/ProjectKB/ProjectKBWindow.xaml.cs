@@ -1127,52 +1127,32 @@ namespace ProjectKB
 
             ViewResultManager.Save(KBItemMaster, readMeasureResults: ReadImages);
 
-            if (ViewResultManager.Config.SaveText)
+            var outputFailures = KBResultFileOutputs.Write(KBItemMaster, ViewResultManager.Config, BuildSummaryText, log.Info);
+            if (outputFailures.Count > 0)
             {
-                string resultPath = Path.Combine(ViewResultManager.Config.TextSavePath, Tool.SanitizeFileName($"{KBItemMaster.SN}-{KBItemMaster.CreateTime:yyyyMMddHHmmssffff}.txt"));
-                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(resultPath))!);
-                string result = $"{KBItemMaster.SN},{(KBItemMaster.Result ? "Pass" : "Fail")}, ,";
-                log.Info($"结果正在写入{resultPath},result:{result}");
-                File.WriteAllText(resultPath, result);
+                foreach (KBResultFileOutputFailure failure in outputFailures)
+                    log.Error(failure.Details, failure.Error);
+
+                bool blocksCompletion = outputFailures.Any(failure => failure.BlocksCompletion);
+                if (!_isDisposed)
+                {
+                    string title = LocalizedText.Get("本地结果文件写入失败");
+                    string details = string.Join(Environment.NewLine, outputFailures.Select(failure => failure.Details));
+                    if (blocksCompletion)
+                    {
+                        ShowExecutionResult("Failed", $"{title}{Environment.NewLine}{details}");
+                        MessageBox.Show(this, details, title);
+                    }
+                    else
+                    {
+                        ExecutionStatus.Status = ExecutionStatus.Status.WithAdditionalMessage(title, details);
+                    }
+                }
+
+                if (blocksCompletion)
+                    return;
             }
 
-
-            if (ViewResultManager.Config.SaveSummary)
-            {
-                try
-                {
-                    string invalidChars2 = new string(Path.GetInvalidFileNameChars()) + new string(Path.GetInvalidPathChars());
-                    string regexPattern2 = $"[{Regex.Escape(invalidChars2)}]";
-                    string safeModel = Regex.Replace(KBItemMaster.Model ?? string.Empty, regexPattern2, "");
-                    string summaryDir = Path.Combine(ViewResultManager.Config.SummarySavePath, safeModel);
-                    Directory.CreateDirectory(summaryDir);
-                    string summaryPath = Path.Combine(summaryDir, Tool.SanitizeFileName($"{KBItemMaster.SN}-{KBItemMaster.CreateTime:yyyyMMddHHmmssffff}.txt"));
-                    string summaryText = BuildSummaryText(KBItemMaster);
-                    log.Info($"Summary 正在写入 {summaryPath}");
-                    File.WriteAllText(summaryPath, summaryText);
-                }
-                catch (Exception ex)
-                {
-                    log.Error("写入 Summary 失败", ex);
-                }
-            }
-
-            Application.Current.Dispatcher.Invoke(() =>
-            {
-                if (ViewResultManager.Config.AutoSaveLvCsv)
-                {
-                    string lvCsvPath = ViewResultManager.BuildCsvPath(KBItemMaster, ViewResultManager.Config.CsvSavePath, KBCsvDataType.Lv);
-                    string savedPath = KBItemMaster.SaveDailyCsv(lvCsvPath, KBCsvDataType.Lv, ViewResultManager.Config.AppendFalloutSummary);
-                    log.Info($"writecsv:{savedPath}");
-                }
-
-                if (ViewResultManager.Config.AutoSaveLcCsv)
-                {
-                    string lcCsvPath = ViewResultManager.BuildCsvPath(KBItemMaster, ViewResultManager.Config.LcCsvSavePath, KBCsvDataType.Lc);
-                    string savedPath = KBItemMaster.SaveDailyCsv(lcCsvPath, KBCsvDataType.Lc, ViewResultManager.Config.AppendFalloutSummary);
-                    log.Info($"writecsv:{savedPath}");
-                }
-            });
             string stage = Summary.Stage;
             bool hasWipApproval = _mesWip.ConsumeRunApproval(KBItemMaster.SN, stage);
             log.Info($"UseMes{Summary.UseMes} IsCheckWIP{hasWipApproval}");
