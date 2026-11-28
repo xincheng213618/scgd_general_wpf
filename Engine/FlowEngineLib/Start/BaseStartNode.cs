@@ -104,11 +104,9 @@ public abstract class BaseStartNode : CVDeviceNode, IDisposable
 	public void DoLoopNextAction(CVLoopCFC next)
 	{
 		CVStartCFC cFC = GetCFC(next.SerialNumber);
-		if (cFC != null)
-		{
-			string msg = cFC.BuildStatusMsg(base.NodeName, base.DeviceCode, -1);
-			DoPublishStatus(msg);
-		}
+		if (!next.MatchesActiveRun(cFC)) return;
+		string msg = cFC.BuildStatusMsg(base.NodeName, base.DeviceCode, -1);
+		DoPublishStatus(msg);
 		STNodeOption[] op_loop = m_op_loop;
 		foreach (STNodeOption sTNodeOption in op_loop)
 		{
@@ -207,6 +205,7 @@ public abstract class BaseStartNode : CVDeviceNode, IDisposable
 		KeyValuePair<STNodeOption, CVLoopCFC> keyValuePair = (KeyValuePair<STNodeOption, CVLoopCFC>)obj;
 		STNodeOption key = keyValuePair.Key;
 		CVLoopCFC value = keyValuePair.Value;
+		if (!value.MatchesActiveRun(GetCFC(value.SerialNumber))) return;
 		key.TransferData(value);
 		DoLoopNextAction(value, value.NodeName);
 	}

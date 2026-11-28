@@ -5,6 +5,7 @@ namespace FlowEngineLib;
 internal sealed class LoopDataInfo
 {
 	private static long nextVisitId;
+	private int feedbackAccepted;
 
 	public readonly bool HasNext;
 
@@ -18,4 +19,6 @@ internal sealed class LoopDataInfo
 		HasNext = hasNext;
 		VisitId = Interlocked.Increment(ref nextVisitId);
 	}
+
+	internal bool TryAcceptFeedback() => Interlocked.Exchange(ref feedbackAccepted, 1) == 0;
 }

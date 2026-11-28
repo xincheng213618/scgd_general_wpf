@@ -282,7 +282,7 @@ public class SMUBaseNode : CVBaseServerNode, ICVLoopNextNode
 		}
 		CVLoopCFC cVLoopCFC = (CVLoopCFC)e.Data;
 		CVTransAction trans = null;
-		if (HasTransAction(cVLoopCFC.SerialNumber, ref trans) && trans.trans_action.IsRunning)
+		if (HasTransAction(cVLoopCFC.SerialNumber, ref trans) && cVLoopCFC.TryAccept(trans.trans_action, loopName))
 		{
 			if (HasNext())
 			{
