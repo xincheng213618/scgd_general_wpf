@@ -1,6 +1,7 @@
 using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using FlowEngineLib.Base;
+using Newtonsoft.Json.Linq;
 using OpenCvSharp;
 using ST.Library.UI.NodeEditor;
 using System.IO;
@@ -149,6 +150,46 @@ public sealed class LocalPixelProcessingFlowTests
         {
             action.RuntimeResources.Dispose();
             directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task DifferentPersistedImageCannotTransformOrSaveThePreviousMemoryFrame()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("ColorVision-PixelFlow-Source-");
+        var action = new CVStartCFC("pixel-flow-new-camera-image") { PersistResults = false };
+        using FlowRuntimeResources resources = action.RuntimeResources;
+        LocalFlowFrame previous = SetSourceFrame(action, [10, 20, 30, 40, 50, 60]);
+        previous.MasterId = 12;
+        action.MasterValue(null!, previous.MasterId, (int)CVCommCore.CVResultType.Camera_Img);
+        new CVTransAction(action).NodeFinished("Camera", JObject.FromObject(new
+        {
+            MasterId = 13, MasterResultType = (int)CVCommCore.CVResultType.Camera_Img,
+        }));
+        string previousPngPath = Path.Combine(directory.FullName, "previous.png");
+        action.Data["LocalPseudoColorPngPath"] = previousPngPath;
+        var pseudo = new LocalPseudoColorOutputNode { SavePng = true, OutputDirectory = directory.FullName };
+        var sink = new SinkNode();
+        try
+        {
+            pseudo.Create();
+            sink.Create();
+            Connect(pseudo, sink);
+            Assert.Single(pseudo.GetAllInputOptions()).ReceiveData(action);
+
+            CVStartCFC result = await sink.Received.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(StatusTypeEnum.Failed, result.FlowStatus);
+            Assert.Equal(13, result.Data["MasterId"]);
+            Assert.True(result.TryGetCurrentFrame(out LocalFlowFrame? frame));
+            Assert.Same(previous, frame);
+            Assert.False(result.Data.ContainsKey("LocalPseudoColorPngPath"));
+            Assert.Equal(previousPngPath, action.Data["LocalPseudoColorPngPath"]);
+            Assert.Empty(directory.GetFiles());
+        }
+        finally
+        {
+            foreach (FileInfo file in directory.EnumerateFiles()) file.Delete();
+            directory.Delete();
         }
     }
 

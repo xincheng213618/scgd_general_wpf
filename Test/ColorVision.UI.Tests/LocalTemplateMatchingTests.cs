@@ -208,6 +208,31 @@ public sealed class LocalTemplateMatchingTests
     }
 
     [Fact]
+    public void DifferentPersistedImageCannotMatchThePreviousMemoryFrame()
+    {
+        CVStartCFC action = CreateAction();
+        using var resources = action.RuntimeResources;
+        Assert.True(action.TryGetCurrentFrame(out LocalFlowFrame? previous));
+        previous!.MasterId = 12;
+        action.MasterValue(null!, previous.MasterId, (int)CVCommCore.CVResultType.Camera_Img);
+        new CVTransAction(action).NodeFinished("Camera", JObject.FromObject(new
+        {
+            MasterId = 13, MasterResultType = (int)CVCommCore.CVResultType.Camera_Img,
+        }));
+        action.Data["LocalTemplateMatchingResult"] = Detection();
+        FakeServices services = new();
+        LocalTemplateMatchingNode node = new(services) { ParameterJson = CreateDocument().ToJson() };
+
+        Assert.Contains("加载图片", Assert.Throws<InvalidOperationException>(() => node.ExecuteSynchronously(action)).Message);
+
+        Assert.Equal(0, services.Detected);
+        Assert.False(action.Data.ContainsKey("LocalTemplateMatchingResult"));
+        Assert.Equal(13, action.Data["MasterId"]);
+        Assert.True(action.TryGetCurrentFrame(out LocalFlowFrame? current));
+        Assert.Same(previous, current);
+    }
+
+    [Fact]
     public void InvalidRoiStopsBeforeNativeAndPreservesUpstreamFrame()
     {
         CVStartCFC action = CreateAction();

@@ -154,13 +154,12 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
         protected override LocalNodeExecutionResult ExecuteLocal(CVStartCFC action)
         {
             MySqlConnectedEndpoint? endpoint = LocalFlowResultPersistence.ResolveEndpoint(action);
-            bool loadedFromFile = !action.TryGetCurrentFrame(out LocalFlowFrame? currentFrame) || currentFrame == null;
+            bool loadedFromFile = !TryGetCurrentInputImageFrame(action, out int imageMasterId, out _, out LocalFlowFrame? currentFrame);
             if (loadedFromFile)
             {
                 string path = ResolveInputImageFilePath(action, 0, endpoint);
                 if (string.IsNullOrWhiteSpace(path)) throw new InvalidOperationException("图像输入端没有 CIE、带校正参数的 RAW 或图像结果文件。");
                 currentFrame = FlowNodeTiming.Run("OpenImage", () => LocalFrameFileService.Load(path));
-                _ = TryGetInputMasterResult(action, 0, out int imageMasterId, out _, out _);
                 currentFrame.MasterId = imageMasterId;
             }
             try

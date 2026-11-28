@@ -59,7 +59,9 @@ public sealed class LocalLightBeadsTests
     {
         var image = new CVStartCFC("led-memory-poi");
         using var resources = image.RuntimeResources;
-        image.SetCurrentFrame(CreateCieFrame(7));
+        LocalFlowFrame imageFrame = CreateCieFrame(7);
+        imageFrame.MasterId = 301;
+        image.SetCurrentFrame(imageFrame);
         image.MasterValue(null, 301, 30);
         var points = new CVStartCFC(image);
         points.SetCurrentFrame(CreateCieFrame(99));
@@ -255,6 +257,69 @@ public sealed class LocalLightBeadsTests
         }
     }
 
+    [Fact]
+    public void DetectorPublishesPointsFromTheNewPersistedCameraImage() => StaTest.Run(() =>
+    {
+        const string serial = "led-new-camera-image";
+        const int width = 18, height = 14;
+        string databasePath = Path.Combine(Path.GetTempPath(), $"cv-led-source-{Guid.NewGuid():N}.db");
+        string imagePath = Path.ChangeExtension(databasePath, ".png");
+        string connectionString = $"Data Source={databasePath};Pooling=False";
+        SqlSugarClient OpenDatabase() => new(new ConnectionConfig
+        {
+            ConnectionString = connectionString, DbType = DbType.Sqlite,
+            IsAutoCloseConnection = true, InitKeyType = InitKeyType.Attribute,
+        });
+        try
+        {
+            byte[] pixels = new byte[width * height];
+            for (int y = 4; y <= 8; y++)
+                Array.Fill(pixels, (byte)200, y * width + 6, 5);
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(width, height, 96, 96, PixelFormats.Gray8, null, pixels, width)));
+            using (var image = File.Create(imagePath)) encoder.Save(image);
+
+            using var db = OpenDatabase();
+            db.CodeFirst.InitTables<MeasureResultImgModel>();
+            int imageId = db.Insertable(new MeasureResultImgModel { BatchId = 1, FileUrl = imagePath }).ExecuteReturnIdentity();
+            var endpoint = new MySqlConnectedEndpoint(_ => false, OpenDatabase);
+            var action = new CVStartCFC(serial);
+            using var resources = action.RuntimeResources;
+            new FlowMeasurementBatch(serial, 1, connectionString, Stopwatch.GetTimestamp(), endpoint).Bind(resources);
+            LocalFlowFrame previous = CreateCieFrame(7);
+            previous.MasterId = imageId + 100;
+            action.SetCurrentFrame(previous);
+            action.MasterValue(null!, previous.MasterId, (int)CVCommCore.CVResultType.Camera_Img);
+            new CVTransAction(action).NodeFinished("Camera", JObject.FromObject(new
+            {
+                MasterId = imageId, MasterResultType = (int)CVCommCore.CVResultType.Camera_Img,
+            }));
+
+            var detector = new LocalLightBeadsNode { Threshold = 1, InspectDefects = false };
+            var sink = new LightBeadOutputNode();
+            detector.Create();
+            sink.Create();
+            Assert.Equal(ConnectionStatus.Connected, Assert.Single(detector.GetAllOutputOptions()).ConnectOption(Assert.Single(sink.GetAllInputOptions()), false));
+            Assert.Single(detector.GetAllInputOptions()).ReceiveData(action);
+
+            CVStartCFC output = sink.Received.Task.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+            Assert.True(output.IsRunning, output.Data.GetValueOrDefault("Msg")?.ToString());
+            Assert.True(LocalFlowPoiPointSet.TryResolve(output, Assert.IsType<string>(output.Data["MasterValue"]), out var points));
+            Assert.Equal((width, height), (points!.ImageWidth, points.ImageHeight));
+            Assert.Equal(1, points.Count);
+            Assert.Equal(0, output.Data["MasterId"]);
+            Assert.Equal((int)ViewResultAlgType.BuildPOI, output.Data["MasterResultType"]);
+            Assert.True(output.TryGetCurrentFrame(out LocalFlowFrame? current));
+            Assert.Equal(imageId, current!.MasterId);
+            Assert.Equal(imagePath, current.ResolveResultImageFilePath());
+        }
+        finally
+        {
+            File.Delete(imagePath);
+            File.Delete(databasePath);
+        }
+    });
+
     private static LocalFrameMetadata Metadata() => new() { Width = 8, Height = 8, CieBpp = 32, Channels = 1, PrimaryBufferKind = LocalFrameBufferKind.CvCie };
 
     private static LocalFlowFrame CreateCieFrame(float value)
@@ -280,5 +345,21 @@ public sealed class LocalLightBeadsTests
         {
             Data = new { Path = ResolveInputImageFilePath(action, 0) },
         };
+    }
+
+    private sealed class LightBeadOutputNode : STNode
+    {
+        internal TaskCompletionSource<CVStartCFC> Received { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override void OnCreate()
+        {
+            base.OnCreate();
+            STNodeOption input = InputOptions.Add("IN", typeof(CVStartCFC), bSingle: true);
+            input.DataTransfer += (_, e) =>
+            {
+                if (e.Status == ConnectionStatus.Connected && e.TargetOption.Data is CVStartCFC action)
+                    Received.TrySetResult(action);
+            };
+        }
     }
 }

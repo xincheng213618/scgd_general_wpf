@@ -12,18 +12,18 @@ using CVCommCore.CVAlgorithm;
 using FlowEngineLib.Base;
 using Newtonsoft.Json.Linq;
 using SqlSugar;
-using System.Collections;
 using System.IO;
-using System.Reflection;
 
 namespace ColorVision.UI.Tests;
 
 public sealed class LocalMtfDatabaseTests
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void PersistedInputsAndOutputStayWithTheRunDatabaseAfterReconnect(bool failDetailWrite)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void PersistedInputsAndOutputStayWithTheRunDatabaseAfterReconnect(bool failDetailWrite, bool replacesCurrentImage)
     {
         DirectoryInfo directory = Directory.CreateTempSubdirectory("cv-mtf-batch-db-");
         string results = Path.Combine(directory.FullName, "results");
@@ -61,10 +61,26 @@ public sealed class LocalMtfDatabaseTests
                 var node = new LocalMtfNode(services) { ResultDirectory = results };
                 node.Create();
                 var image = new CVStartCFC(action);
-                image.MasterValue(null!, imageId, (int)CVCommCore.CVResultType.Camera_Img);
+                LocalFlowFrame? previous = null;
+                if (replacesCurrentImage)
+                {
+                    previous = LocalFlowFrame.Allocate(new LocalFrameMetadata
+                    {
+                        Width = 9, Height = 8, SourceBpp = 8, Channels = 1, PrimaryBufferKind = LocalFrameBufferKind.CvRaw,
+                    }, 72, 0);
+                    previous.MasterId = imageId + 100;
+                    previous.CvRawFilePath = Path.Combine(directory.FullName, "previous.cvraw");
+                    image.SetCurrentFrame(previous);
+                    image.MasterValue(null!, previous.MasterId, (int)CVCommCore.CVResultType.Camera_Img);
+                }
+                new CVTransAction(image).NodeFinished("Camera", JObject.FromObject(new
+                {
+                    MasterId = imageId, MasterResultType = (int)CVCommCore.CVResultType.Camera_Img,
+                }));
                 var poi = new CVStartCFC(action);
                 poi.MasterValue(null!, 42, (int)ViewResultAlgType.POI_Y);
-                SetInputs(node, action, image, poi);
+                using var execution = node.CreateCompatibilityExecution(new CVMQTTRequest { SerialNumber = action.SerialNumber }, null, image, poi);
+                execution.Bind(action);
                 List<ResultMessage> notifications = [];
                 using var subscription = ResultMessageBus.Default.Subscribe(message =>
                 {
@@ -74,22 +90,29 @@ public sealed class LocalMtfDatabaseTests
                 current = second;
                 if (failDetailWrite)
                 {
-                    Exception error = Assert.ThrowsAny<Exception>(() => node.ExecuteSynchronously(action));
+                    Exception error = Assert.ThrowsAny<Exception>(execution.Execute);
                     Assert.Contains("synthetic detail failure", error.ToString());
                     Assert.Empty(a.Queryable<AlgResultMasterModel>().ToList());
                     Assert.Empty(a.Queryable<DetailCommonModel>().ToList());
                     Assert.Empty(Directory.EnumerateFiles(results));
                     Assert.Empty(notifications);
+                    Assert.False(action.TryGetCurrentFrame(out _));
+                    Assert.Throws<ObjectDisposedException>(() => Assert.IsType<LocalFlowFrame>(services.LoadedFrame).Acquire());
                 }
                 else
                 {
-                    LocalMtfNodeResultData result = node.ExecuteSynchronously(action);
+                    execution.Execute();
+                    LocalMtfNodeResultData result = Assert.IsType<LocalMtfNodeResultData>(execution.Complete(action));
                     Assert.Equal((imageId, 42, pathA), (result.SourceMasterId, result.PoiSourceMasterId, result.ImageFilePath));
                     AlgResultMasterModel row = Assert.Single(a.Queryable<AlgResultMasterModel>().ToList());
                     Assert.Equal(result.MasterId, row.Id);
                     Assert.Equal(batchA.Id, row.BatchId);
                     Assert.Equal(pathA, row.ImgFile);
                     Assert.Equal("2.0", row.version);
+                    Assert.True(JObject.Parse(row.Params!).Value<bool>("ImageRead"));
+                    Assert.True(action.TryGetCurrentFrame(out LocalFlowFrame? measuredFrame));
+                    Assert.Same(services.LoadedFrame, measuredFrame);
+                    Assert.Equal(imageId, measuredFrame!.MasterId);
                     DetailCommonModel detail = Assert.Single(a.Queryable<DetailCommonModel>().ToList());
                     Assert.Equal(row.Id, detail.PId);
                     Assert.Equal(result.ResultFilePath, (string?)JObject.Parse(detail.ResultJson)["ResultFileName"]);
@@ -99,7 +122,10 @@ public sealed class LocalMtfDatabaseTests
                     Assert.Same(first, notification.DatabaseEndpoint);
                 }
                 Assert.False(first.IsCurrent);
+                image.TryGetCurrentFrame(out LocalFlowFrame? originalFrame);
+                Assert.Same(previous, originalFrame);
                 Assert.Equal(pathA, services.LoadedPath);
+                Assert.Equal(8, services.DetectedWidth);
                 Assert.Equal(new MtfRoi("POI A", 2, 2, 2, 2), Assert.Single(services.Rois));
                 Assert.Empty(b.Queryable<AlgResultMasterModel>().ToList());
                 Assert.Empty(b.Queryable<DetailCommonModel>().ToList());
@@ -127,22 +153,12 @@ public sealed class LocalMtfDatabaseTests
         return db.Insertable(new MeasureResultImgModel { FileUrl = filePath }).ExecuteReturnIdentity();
     }
 
-    private static void SetInputs(LocalMtfNode node, CVStartCFC action, params CVStartCFC[] inputActions)
-    {
-        Type baseType = typeof(LocalFlowNodeBase);
-        Type snapshotType = baseType.GetNestedType("LocalFlowInputSnapshot", BindingFlags.NonPublic)!;
-        MethodInfo create = snapshotType.GetMethod("Create", BindingFlags.Public | BindingFlags.Static)!;
-        Array inputs = Array.CreateInstance(snapshotType, inputActions.Length);
-        for (int index = 0; index < inputActions.Length; index++)
-            inputs.SetValue(create.Invoke(null, [inputActions[index], null]), index);
-        var active = (IDictionary)baseType.GetField("activeInputSets", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(node)!;
-        active.Add(action.SerialNumber, inputs);
-    }
-
     private sealed class TestMtfServices : ILocalMtfNodeServices
     {
         public string? LoadedPath { get; private set; }
         public MtfRoi[] Rois { get; private set; } = [];
+        public int DetectedWidth { get; private set; }
+        public LocalFlowFrame? LoadedFrame { get; private set; }
 
         public LocalRealPoiParameters LoadPoi(int masterId, int resultType, MySqlConnectedEndpoint endpoint) =>
             LocalMtfNodeServices.Instance.LoadPoi(masterId, resultType, endpoint);
@@ -153,12 +169,14 @@ public sealed class LocalMtfDatabaseTests
             var frame = LocalFlowFrame.Allocate(new LocalFrameMetadata { Width = 8, Height = 8, SourceBpp = 8,
                 Channels = 1, PrimaryBufferKind = LocalFrameBufferKind.CvRaw }, 64, 0);
             frame.CvRawFilePath = path;
+            LoadedFrame = frame;
             return frame;
         }
 
         public JObject Calculate(HImage image, StripeMtfParameters parameters, MtfRoi[] regions)
         {
             Rois = regions;
+            DetectedWidth = image.cols;
             return new JObject { ["source"] = "synthetic" };
         }
 

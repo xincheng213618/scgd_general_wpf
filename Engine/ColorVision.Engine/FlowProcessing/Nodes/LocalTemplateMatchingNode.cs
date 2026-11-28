@@ -58,7 +58,7 @@ public sealed class LocalTemplateMatchingNode : LocalFlowNodeBase
         TemplateMatchingDocument document = TemplateMatchingDocument.FromJson(ParameterJson);
         string fingerprint = document.Fingerprint();
         Int32Rect configuredRegion = SearchRegion;
-        if (!action.TryGetCurrentFrame(out LocalFlowFrame? frame) || frame == null)
+        if (!TryGetCurrentInputImageFrame(action, out _, out _, out LocalFlowFrame? frame))
             throw new InvalidOperationException("请连接提供本地内存图像的相机取图、校正或“加载图片”节点；本地模板匹配不查询数据库图像记录。");
         using LocalFlowFrameLease lease = frame.Acquire();
         if (!lease.IsFlipApplied) throw new InvalidOperationException("当前图像方向变换尚未完成，无法匹配。");
