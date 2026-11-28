@@ -324,6 +324,34 @@ public sealed class CopilotRecordedFlowTemplateSourceTests
         Assert.Equal(run.SnapshotId, result.Run.SnapshotId);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FractionalSnapshotReferenceCannotResolveToAnExistingSnapshot(bool compare)
+    {
+        using var fixture = new DatabaseFixture();
+        FlowRunRecord baseline;
+        FlowRunRecord malformed;
+        using (var db = fixture.CreateDatabase())
+        {
+            var snapshot = InsertSnapshot(db);
+            baseline = InsertRun(db, snapshot.Id, snapshot.ContentHash);
+            malformed = InsertRun(db, snapshot.Id, snapshot.ContentHash);
+            db.Ado.ExecuteCommand("UPDATE FlowRunRecord SET snapshot_id=@snapshot WHERE id=@id",
+                new SugarParameter("@snapshot", snapshot.Id + 0.25), new SugarParameter("@id", malformed.Id));
+            Assert.Equal("real", db.Ado.GetString("SELECT typeof(snapshot_id) FROM FlowRunRecord WHERE id=@id",
+                new SugarParameter("@id", malformed.Id)));
+        }
+        var before = File.ReadAllBytes(fixture.DatabasePath);
+
+        var failure = await Assert.ThrowsAsync<InvalidDataException>(() => compare
+            ? fixture.Reader.ReadPairAsync(baseline.Id, malformed.Id, CancellationToken.None)
+            : fixture.Reader.ReadAsync(malformed.Id, CancellationToken.None));
+
+        Assert.Contains("invalid snapshot reference", failure.Message, StringComparison.Ordinal);
+        Assert.Equal(before, File.ReadAllBytes(fixture.DatabasePath));
+    }
+
     [Fact]
     public async Task MetadataIsBoundedAtUnicodeBoundariesWhileFullFlowKeysStillControlAssociation()
     {

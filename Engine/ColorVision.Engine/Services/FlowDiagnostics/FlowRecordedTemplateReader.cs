@@ -119,13 +119,16 @@ public sealed class FlowRecordedTemplateReader
         string? runHash;
         using (var command = Command(connection, transaction, $"""
             SELECT id,template_id,{Identifier("flow_key")},{Identifier("flow_name")},{Identifier("run_key")},
-                template_revision,{FlowJournalHashSql.Value("content_hash")},snapshot_id
+                template_revision,{FlowJournalHashSql.Value("content_hash")},snapshot_id,
+                CASE WHEN snapshot_id IS NULL OR (typeof(snapshot_id)='integer' AND snapshot_id>0) THEN 1 ELSE 0 END
             FROM FlowRunRecord WHERE id=$id LIMIT 1
             """, runRecordId))
         using (var reader = command.ExecuteReader())
         {
             if (!reader.Read())
                 return null;
+            if (reader.GetInt32(8) == 0)
+                throw new InvalidDataException("The recorded run has an invalid snapshot reference.");
             runHash = String(reader, 6);
             run = new FlowRunRecord
             {
@@ -142,8 +145,6 @@ public sealed class FlowRecordedTemplateReader
         cancellationToken.ThrowIfCancellationRequested();
         if (run.SnapshotId is not long snapshotId)
             return new(run, null, truncated);
-        if (snapshotId <= 0)
-            throw new InvalidDataException("The recorded run has an invalid snapshot reference.");
 
         database.RequireColumns("FlowTemplateSnapshot", "id", "template_id", "flow_key", "template_revision",
             "content_hash", "content", "content_length", "captured_time_utc");
