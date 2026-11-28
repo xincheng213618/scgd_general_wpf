@@ -212,6 +212,23 @@ def prepare_arvr_flow_boundaries(db: sqlite3.Connection, feedback_id: str) -> No
     db.execute('CREATE INDEX IF NOT EXISTS idx_aggregate_arvr_objective_trimmed_sn ON ObjectiveTestResultRecord(TRIM(SN),Id)')
 
 
+def select_arvr_objective_snapshots(db: sqlite3.Connection, table: str, newer: str, order: tuple) -> None:
+    # Compare both snapshots before changing either the effective row or its provenance.
+    db.execute("CREATE TEMP TABLE selected_arvr_objectives(id INTEGER PRIMARY KEY)")
+    db.execute(f"""
+        INSERT INTO selected_arvr_objectives
+        SELECT s.id FROM incoming.{quote(table)} AS s
+        LEFT JOIN {quote(table)} AS d ON d.id=s.id
+        LEFT JOIN _aggregate_row_head AS h ON h.table_name='objectivetestresultrecord' AND h.row_id=s.id
+        WHERE CASE
+            WHEN d.id IS NULL THEN 1
+            WHEN d.IsFinalized=1 AND s.IsFinalized=0 THEN 0
+            WHEN d.IsFinalized=0 AND s.IsFinalized=1 THEN 1
+            ELSE {newer}
+        END
+        """, order)
+
+
 def merge_database(source: Path, destination: Path, feedback: dict) -> dict:
     """Set-based merging keeps large payloads in SQLite, not in Python memory."""
     report = {}
@@ -271,14 +288,26 @@ def merge_database(source: Path, destination: Path, feedback: dict) -> dict:
                 table_key = table.lower()
                 newer = "(h.received_at < ? OR (h.received_at=? AND h.feedback_id<=?))"
                 order = (feedback["receivedAt"], feedback["receivedAt"], feedback["feedbackId"])
-                updated = db.execute(f"SELECT COUNT(*) FROM incoming.{quote(table)} s JOIN {quote(table)} d ON d.id=s.id JOIN _aggregate_row_head h ON h.table_name=? AND h.row_id=d.id WHERE {newer} AND ({changed})", (table_key, *order)).fetchone()[0]
+                incoming_rows = "1"
+                head_update = "WHERE received_at<excluded.received_at OR (received_at=excluded.received_at AND feedback_id<=excluded.feedback_id)"
+                existing_row_update = f" AND (SELECT {newer} FROM _aggregate_row_head h WHERE table_name=? AND row_id=excluded.id)"
+                existing_row_parameters = (*order, table_key)
+                if duplicates and destination.name == "ProjectARVRPro.db" and table_key == "objectivetestresultrecord" and "isfinalized" in common:
+                    select_arvr_objective_snapshots(db, table, newer, order)
+                    incoming_rows = "s.id IN (SELECT id FROM selected_arvr_objectives)"
+                    updated = db.execute(f"SELECT COUNT(*) FROM incoming.{quote(table)} s JOIN {quote(table)} d ON d.id=s.id WHERE {incoming_rows} AND ({changed})").fetchone()[0]
+                    head_update = ""
+                    existing_row_update = ""
+                    existing_row_parameters = ()
+                else:
+                    updated = db.execute(f"SELECT COUNT(*) FROM incoming.{quote(table)} s JOIN {quote(table)} d ON d.id=s.id JOIN _aggregate_row_head h ON h.table_name=? AND h.row_id=d.id WHERE {newer} AND ({changed})", (table_key, *order)).fetchone()[0]
                 names = ",".join(quote(row[1]) for row in src.values())
                 assignments = ",".join(f"{quote(k)}=excluded.{quote(k)}" for k in common if k != "id")
                 difference = " OR ".join(f"{quote(table)}.{quote(k)} IS NOT excluded.{quote(k)}" for k in common if k != "id") or "0"
-                action = f"DO UPDATE SET {assignments} WHERE ({difference}) AND (SELECT {newer} FROM _aggregate_row_head h WHERE table_name=? AND row_id=excluded.id)" if assignments else "DO NOTHING"
-                parameters = (*order, table_key) if assignments else ()
-                db.execute(f"INSERT INTO {quote(table)}({names}) SELECT {names} FROM incoming.{quote(table)} WHERE 1 ON CONFLICT(id) {action}", parameters)
-                db.execute(f"INSERT INTO _aggregate_row_head SELECT ?,id,?,? FROM incoming.{quote(table)} WHERE 1 ON CONFLICT(table_name,row_id) DO UPDATE SET feedback_id=excluded.feedback_id,received_at=excluded.received_at WHERE received_at<excluded.received_at OR (received_at=excluded.received_at AND feedback_id<=excluded.feedback_id)", (table_key, feedback["feedbackId"], feedback["receivedAt"]))
+                action = f"DO UPDATE SET {assignments} WHERE ({difference}){existing_row_update}" if assignments else "DO NOTHING"
+                parameters = existing_row_parameters if assignments else ()
+                db.execute(f"INSERT INTO {quote(table)}({names}) SELECT {names} FROM incoming.{quote(table)} s WHERE {incoming_rows} ON CONFLICT(id) {action}", parameters)
+                db.execute(f"INSERT INTO _aggregate_row_head SELECT ?,s.id,?,? FROM incoming.{quote(table)} s WHERE {incoming_rows} ON CONFLICT(table_name,row_id) DO UPDATE SET feedback_id=excluded.feedback_id,received_at=excluded.received_at {head_update}", (table_key, feedback["feedbackId"], feedback["receivedAt"]))
                 db.execute(f"INSERT INTO _aggregate_row_source SELECT ?,id,? FROM incoming.{quote(table)} WHERE 1 ON CONFLICT DO NOTHING", (table_key, feedback["feedbackId"]))
                 for index in db.execute(f"PRAGMA incoming.index_list({quote(table)})").fetchall():
                     if index[3] == "pk":
