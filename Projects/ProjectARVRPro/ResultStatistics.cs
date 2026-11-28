@@ -908,16 +908,39 @@ namespace ProjectARVRPro
 
         public IReadOnlyList<ResultStatisticsRecordRow> QueryRecords(ResultStatisticsQuery query)
         {
-            ArgumentNullException.ThrowIfNull(query);
-            ResultStatisticsCalculator.ValidateRange(query.From, query.ToExclusive);
-            if (query.PageNumber <= 0)
-                throw new ArgumentOutOfRangeException(nameof(query), query.PageNumber, "页码必须大于零。");
-            if (query.PageSize <= 0)
-                throw new ArgumentOutOfRangeException(nameof(query), query.PageSize, "每页数量必须大于零。");
-
+            ValidateRecordPageQuery(query);
             InitializeSchema();
             using SqlSugarClient db = CreateClient();
-            int skip = checked((query.PageNumber - 1) * query.PageSize);
+            return ReadRecordPageRows(db, query, checked((query.PageNumber - 1) * query.PageSize));
+        }
+
+        internal (int PageNumber, int TotalCount, IReadOnlyList<ResultStatisticsRecordRow> Rows) QueryRecordPage(ResultStatisticsQuery query)
+        {
+            ValidateRecordPageQuery(query);
+            InitializeSchema();
+            using SqlSugarClient db = CreateClient();
+            db.Ado.Open();
+            // Count and hydrate the adjusted page from the same WAL snapshot.
+            db.Ado.Transaction = ((SqliteConnection)db.Ado.Connection).BeginTransaction(deferred: true);
+            try
+            {
+                int count = ReadRecordCount(db, query);
+                int lastPage = count > 0 ? (count - 1) / query.PageSize + 1 : 1;
+                int page = Math.Min(query.PageNumber, lastPage);
+                IReadOnlyList<ResultStatisticsRecordRow> rows = count == 0
+                    ? [] : ReadRecordPageRows(db, query, (page - 1) * query.PageSize);
+                db.Ado.CommitTran();
+                return (page, count, rows);
+            }
+            catch
+            {
+                db.Ado.RollbackTran();
+                throw;
+            }
+        }
+
+        private IReadOnlyList<ResultStatisticsRecordRow> ReadRecordPageRows(SqlSugarClient db, ResultStatisticsQuery query, int skip)
+        {
             // An unfiltered full-history page can stop in ID order as soon as the page is full.
             string pageScan = IsUnfilteredLocalHistory(query.From, query.ToExclusive, query.SN, query.Result)
                 ? "NOT INDEXED"
@@ -997,6 +1020,11 @@ namespace ProjectARVRPro
             InitializeSchema();
 
             using SqlSugarClient db = CreateClient();
+            return ReadRecordCount(db, query);
+        }
+
+        private int ReadRecordCount(SqlSugarClient db, ResultStatisticsQuery query)
+        {
             if (IsUnfilteredLocalHistory(query.From, query.ToExclusive, query.SN, query.Result))
             {
                 // Count the smallest index and subtract the two disjoint ranges of unfinished statuses.
@@ -1015,6 +1043,16 @@ namespace ProjectARVRPro
             }
 
             return ApplyFilters(Query<ObjectiveTestResultRecord>(db), query).Count();
+        }
+
+        private static void ValidateRecordPageQuery(ResultStatisticsQuery query)
+        {
+            ArgumentNullException.ThrowIfNull(query);
+            ResultStatisticsCalculator.ValidateRange(query.From, query.ToExclusive);
+            if (query.PageNumber <= 0)
+                throw new ArgumentOutOfRangeException(nameof(query), query.PageNumber, "页码必须大于零。");
+            if (query.PageSize <= 0)
+                throw new ArgumentOutOfRangeException(nameof(query), query.PageSize, "每页数量必须大于零。");
         }
 
         private bool IsUnfilteredLocalHistory(DateTime from, DateTime toExclusive, string? searchText, bool? result) =>

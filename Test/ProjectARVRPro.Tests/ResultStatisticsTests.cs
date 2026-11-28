@@ -798,6 +798,54 @@ public sealed class ResultStatisticsTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void BatchPageUsesCommittedRowsAndReadsTheLastAvailablePageAfterDeletion(bool readOnly)
+    {
+        using var database = new TemporaryResultDatabase();
+        new ResultStatisticsDataStore(database.Path).InitializeSchema();
+        DateTime day = new(2026, 9, 19);
+        database.Insert(
+            CreateRecord("SN-A", true, day.AddHours(8), 1_000, "first", null),
+            CreateRecord("SN-A", true, day.AddHours(9), 1_000, "second", true),
+            CreateRecord("SN-A", true, day.AddHours(10), 1_000, "third", true),
+            CreateRecord("SN-A", true, day.AddHours(11), 1_000, "unfinished", false),
+            CreateRecord("SN-A", false, day.AddHours(12), 1_000, "rejected", true),
+            CreateRecord("OTHER", true, day.AddHours(13), 1_000, "other", true));
+        var store = new ResultStatisticsDataStore(database.Path, readOnly);
+        store.InitializeSchema();
+        ResultStatisticsQuery Query(string sn) => new()
+        {
+            From = day, ToExclusive = day.AddDays(1), SN = sn, Result = true, PageNumber = 3, PageSize = 1,
+        };
+
+        using var writer = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = database.Path, Pooling = false }.ToString());
+        writer.Open();
+        using var transaction = writer.BeginTransaction();
+        using var delete = writer.CreateCommand();
+        delete.Transaction = transaction;
+        delete.CommandText = "DELETE FROM ObjectiveTestResultRecord WHERE LastModel = 'third'";
+        Assert.Equal(1, delete.ExecuteNonQuery());
+
+        var beforeCommit = store.QueryRecordPage(Query("SN-A"));
+        Assert.Equal(3, beforeCommit.TotalCount);
+        Assert.Equal(3, beforeCommit.PageNumber);
+        Assert.Equal("first", Assert.Single(beforeCommit.Rows).LastModel);
+
+        transaction.Commit();
+
+        var afterCommit = store.QueryRecordPage(Query("SN-A"));
+        Assert.Equal(2, afterCommit.TotalCount);
+        Assert.Equal(2, afterCommit.PageNumber);
+        Assert.Equal("first", Assert.Single(afterCommit.Rows).LastModel);
+
+        var empty = store.QueryRecordPage(Query("missing"));
+        Assert.Equal(1, empty.PageNumber);
+        Assert.Equal(0, empty.TotalCount);
+        Assert.Empty(empty.Rows);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void RecordPageAndDashboardUseTheSameBoundaryFromHistoryOutsideFilters(bool readOnly)
     {
         using var database = new TemporaryResultDatabase();

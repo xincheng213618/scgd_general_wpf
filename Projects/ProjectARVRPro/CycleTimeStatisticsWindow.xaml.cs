@@ -666,19 +666,17 @@ namespace ProjectARVRPro
 
             try
             {
-                Task<int> countTask = Task.Run(() => _statisticsStore.QueryRecordCount(query));
-                Task<IReadOnlyList<ResultStatisticsRecordRow>> recordsTask = Task.Run(() => _statisticsStore.QueryRecords(query));
-                await Task.WhenAll(countTask, recordsTask);
+                var page = await Task.Run(() => _statisticsStore.QueryRecordPage(query));
 
                 if (loadVersion != _recordLoadVersion)
                     return;
 
                 _recordCache.Clear();
-                ReplaceItems(_recordRows, await recordsTask);
+                ReplaceItems(_recordRows, page.Rows);
                 if (_recordRows.Count > 0)
                     RecordDataGrid.SelectedIndex = 0;
-                _totalRecordCount = await countTask;
-                _currentPage = Math.Clamp(pageNumber, 1, Math.Max(1, GetPageCount()));
+                _totalRecordCount = page.TotalCount;
+                _currentPage = page.PageNumber;
                 UpdatePagination();
                 _recordStatus = _totalRecordCount > RecordPageSize
                     ? $"已查询 {_totalRecordCount:N0} 条批次记录；第 {_currentPage:N0}/{GetPageCount():N0} 页，本页 {_recordRows.Count:N0} 条"
