@@ -30,6 +30,30 @@ public sealed class SpectrumColorRenderingTests
         if (fixture.Name == "FL4") Assert.True(result.Ri[8] < 0);
     }
 
+    [Theory]
+    [InlineData(0.1f)]
+    [InlineData(1f)]
+    public async Task ConcurrentSpectraKeepTheirOwnRenderingResults(float interval)
+    {
+        var fixtures = ReferenceSpectra().Select(row => (Fixture)row[0])
+            .Where(fixture => fixture.Name is "D65" or "Planck2856").ToArray();
+        float[][] spectra = fixtures.Select(fixture => interval == 1f ? fixture.Spectrum : InterpolateToTenths(fixture.Spectrum)).ToArray();
+        var results = await Task.WhenAll(spectra.Select(spectrum => Task.Run(() => SpectrumColorRendering.Calculate(spectrum, 380, interval))));
+
+        for (int i = 0; i < results.Length; i++)
+        {
+            var result = results[i];
+            Assert.Equal(ColorRenderingStatus.Valid, result.Status);
+            Assert.InRange(Math.Abs(result.Ra!.Value - fixtures[i].Ra), 0, 0.05);
+            var single = SpectrumColorRendering.Calculate(spectra[i], 380, interval);
+            Assert.Equal(single.ColorTemperature, result.ColorTemperature);
+            Assert.Equal(single.Duv, result.Duv);
+            Assert.Equal(single.Ri, result.Ri);
+            Assert.NotSame(single.Ri, result.Ri);
+        }
+        Assert.NotSame(results[0].Ri, results[1].Ri);
+    }
+
     [Fact]
     public void InapplicableOrCorruptSpectraHaveNoFabricatedCri()
     {
@@ -68,11 +92,7 @@ public sealed class SpectrumColorRenderingTests
     {
         var fixture = (Fixture)ReferenceSpectra().First()[0];
         float[] values = new float[10000];
-        for (int i = 0; i <= 4000; i++)
-        {
-            int left = i / 10;
-            values[i] = fixture.Spectrum[left] + (fixture.Spectrum[Math.Min(left + 1, 400)] - fixture.Spectrum[left]) * (i % 10 / 10f);
-        }
+        InterpolateToTenths(fixture.Spectrum).CopyTo(values, 0);
         var result = SpectrumColorRendering.Apply(new COLOR_PARA
         {
             fPL = values, fSpect1 = 380, fSpect2 = 780, fInterval = 0.1f,
@@ -83,6 +103,17 @@ public sealed class SpectrumColorRenderingTests
         Assert.InRange(Math.Abs(result.fRa - fixture.Ra), 0, 0.05);
         for (int i = 0; i < 15; i++) Assert.InRange(Math.Abs(result.fRi[i] - fixture.Ri[i]), 0, 0.05);
         Assert.Equal(values, result.fPL);
+    }
+
+    private static float[] InterpolateToTenths(float[] spectrum)
+    {
+        float[] values = new float[4001];
+        for (int i = 0; i < values.Length; i++)
+        {
+            int left = i / 10;
+            values[i] = spectrum[left] + (spectrum[Math.Min(left + 1, 400)] - spectrum[left]) * (i % 10 / 10f);
+        }
+        return values;
     }
 
     public sealed class Fixture

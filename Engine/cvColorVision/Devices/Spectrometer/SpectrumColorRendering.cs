@@ -37,6 +37,10 @@ public static class SpectrumColorRendering
 {
     private static readonly double[][] Tables = LoadTable("cie-cri-tables.csv");
     internal static readonly double[][] Isotherms = LoadTable("robertson-1968.csv");
+    private static readonly Lazy<IntegrationGrid> FineGrid = new(() => CreateIntegrationGrid(4000));
+    private static readonly Lazy<IntegrationGrid> StandardGrid = new(() => CreateIntegrationGrid(400));
+
+    private readonly record struct IntegrationGrid(double[] Wavelengths, double[][] Table);
 
     public static SpectrumColorRenderingResult Calculate(float[] spectrum, double start, double interval)
     {
@@ -81,18 +85,16 @@ public static class SpectrumColorRendering
 
         // Keep fine native sampling. Interpolate CMFs/TCS, not narrow emission peaks.
         int steps = (int)Math.Ceiling(400 / Math.Max(interval, 0.1));
-        double step = 400d / steps;
-        int count = steps + 1;
-        double[] wavelengths = new double[count];
-        double[] test = new double[count];
-        double[][] data = new double[count][];
-        for (int i = 0; i < count; i++)
+        // Only reuse the fixed 0.1 nm and 1 nm grids. Measured and reference spectra stay local to each call.
+        var (wavelengths, data) = steps switch
         {
-            double wavelength = 380 + i * step;
-            wavelengths[i] = wavelength;
-            test[i] = InterpolateSpectrum(spectrum, (wavelength - start) / interval) / maximum;
-            data[i] = InterpolateTable(wavelength);
-        }
+            4000 => FineGrid.Value,
+            400 => StandardGrid.Value,
+            _ => CreateIntegrationGrid(steps)
+        };
+        double[] test = new double[wavelengths.Length];
+        for (int i = 0; i < test.Length; i++)
+            test[i] = InterpolateSpectrum(spectrum, (wavelengths[i] - start) / interval) / maximum;
 
         var white = Integrate(test, data, -1);
         var uv = ToUv(white);
@@ -166,6 +168,20 @@ public static class SpectrumColorRendering
         position = Math.Clamp(position, 0, values.Length - 1);
         int left = (int)position;
         return values[left] + (values[Math.Min(left + 1, values.Length - 1)] - (double)values[left]) * (position - left);
+    }
+
+    private static IntegrationGrid CreateIntegrationGrid(int steps)
+    {
+        double step = 400d / steps;
+        double[] wavelengths = new double[steps + 1];
+        double[][] table = new double[wavelengths.Length][];
+        for (int i = 0; i < wavelengths.Length; i++)
+        {
+            double wavelength = 380 + i * step;
+            wavelengths[i] = wavelength;
+            table[i] = InterpolateTable(wavelength);
+        }
+        return new(wavelengths, table);
     }
 
     internal static double[] InterpolateTable(double wavelength)
