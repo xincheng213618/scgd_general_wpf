@@ -93,8 +93,8 @@
 <h3 id="图像来源与格式" tabindex="-1">图像来源与格式 <a class="header-anchor" href="#图像来源与格式" aria-label="Permalink to &quot;图像来源与格式&quot;">&ZeroWidthSpace;</a></h3>
 <p>节点按以下优先级使用上游图像：</p>
 <ol>
-<li>当前上游本地内存帧。</li>
-<li><code>IN</code> 输入图像结果；没有有效输入引用时读取流程数据中的 <code>MasterId</code>、<code>MasterResultType</code>。结果类型需为相机图像或算法校正，读取对应 <code>FileUrl</code>、<code>RawFile</code> 中存在的文件。</li>
+<li>当前上游本地内存帧。如果 <code>IN</code> 给出相机或校正结果的正数 <code>MasterId</code>，只复用同 ID 的内存帧。</li>
+<li>没有可复用的帧时，按 <code>IN</code> 引用的图像结果读取 <code>FileUrl</code>、<code>RawFile</code> 中存在的文件。未捕获 <code>IN</code> 快照时，从流程数据取 <code>MasterId</code> 和 <code>MasterResultType</code>。</li>
 </ol>
 <p>已选来源存在但无效时会报错，不会一路忽略错误尝试后续来源。例如上游图像结果指向的文件不存在时直接报错；声明 CIE 主缓冲却缺少 CIE 数据时，也不会改用 RAW。成功从文件加载的帧会交给后续节点，使角点与图像保持同源。</p>
 <p>本地 RAW 输入支持 8/16 位、1/3 通道交错缓冲；CIE 支持 32 位浮点单平面 Y 或三平面 XYZ，三平面只借用第二个 Y 平面。文件加载器先识别 ColorVision 文件头，否则交给 WPF 位图解码器；支持的位图像素格式包括 Gray8、Gray16、Rgb48、24/32 位彩色，并非只接受 <code>.cvraw</code> / <code>.cvcie</code> 扩展名。</p>

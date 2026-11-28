@@ -5,8 +5,8 @@
     "relativePath": "algorithms.find-light-area.html",
     "markdownRelativePath": "algorithms.find-light-area.md",
     "onlineUrl": "https://xincheng213618.github.io/scgd_general_wpf/04-api-reference/algorithms/templates/find-light-area#algorithm-principles",
-    "sourceSha256": "f7a84ba3848cccc0530ba88c3e5b84de2fdb835bcd5a14bd3d81272e7e71670c",
-    "markdownSha256": "f4231bd0d8843f9760297d889870bdcfdfee1abbf49f39b251c8db173db8f02b"
+    "sourceSha256": "ca98437a75d8d84307958cd4a794a110035e6f3f4deecfd20614fa4444612a59",
+    "markdownSha256": "32421a7dbaa0d592eb29fb2fa3a61f9c692f7ba8c44367af5d9d4b491f0d5cf0"
   },
   {
     "id": "algorithms.light-beads",
@@ -23,8 +23,8 @@
     "relativePath": "algorithms.fov-local.html",
     "markdownRelativePath": "algorithms.fov-local.md",
     "onlineUrl": "https://xincheng213618.github.io/scgd_general_wpf/04-api-reference/algorithms/detectors/fov-v2-local#algorithm-principles",
-    "sourceSha256": "01930b40c5c9dcf91c39dc273be67b3d4baa5cbdc5b6561d968373f176e021e1",
-    "markdownSha256": "beed80782f0dd7fb94e5f04c264d495b1311db78c88fe4d6c4f637f22d706041"
+    "sourceSha256": "76dfe87d01d68c2b0eb227b175b135096c8bd16a8862e2bcf99eb6fc969535ab",
+    "markdownSha256": "6af55c9d7765805fcf410383371cde094126dc83e80453cc674d59ee3de8dcd2"
   },
   {
     "id": "algorithms.grid-distortion",
