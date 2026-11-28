@@ -151,52 +151,54 @@ namespace ProjectKB
 
         public void Save(KBCsvDataType dataType)
         {
-            if (!RequireAdmin()) return;
+            KBItemMaster? kbItemMaster = CaptureAuthorizedCsvSelection(RequireAdmin);
+            if (kbItemMaster == null) return;
 
-            if (ViewResluts.Count >0 &&  ViewReslutsSelectedIndex > -1)
+            if (kbItemMaster.GetCsvExportBlockReason() is string reason)
             {
-                if (ViewResluts[ViewReslutsSelectedIndex] is KBItemMaster kbItemMaster)
-                {
-                    if (kbItemMaster.GetCsvExportBlockReason() is string reason)
-                    {
-                        MessageBox.Show(Application.Current.GetActiveWindow(), reason, "ProjectKB");
-                        return;
-                    }
-
-                    try
-                    {
-                        LoadCsvExportPayload(kbItemMaster);
-                    }
-                    catch (Exception ex)
-                    {
-                        MessageBox.Show(
-                            Application.Current.GetActiveWindow(),
-                            LocalizedText.Format($"结果明细读取失败，无法重新导出：{ex.Message}"),
-                            "ProjectKB");
-                        return;
-                    }
-                    string savePath = dataType == KBCsvDataType.Lv ? Config.CsvSavePath : Config.LcCsvSavePath;
-                    string csvpath = BuildCsvPath(kbItemMaster, savePath, dataType);
-                    
-                    using var dialog = new System.Windows.Forms.SaveFileDialog();
-                    dialog.Filter = "CSV files (*.csv) | *.csv";
-                    dialog.FileName = csvpath;
-                    dialog.RestoreDirectory = true;
-                    if (dialog.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
-                    try
-                    {
-                        kbItemMaster.SaveCsv(dialog.FileName, dataType, Config.AppendFalloutSummary);
-                    }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
-                    {
-                        MessageBox.Show(
-                            Application.Current.GetActiveWindow(),
-                            LocalizedText.Format($"CSV 导出失败：{ex.Message}"),
-                            "ProjectKB");
-                    }
-                }
+                MessageBox.Show(Application.Current.GetActiveWindow(), reason, "ProjectKB");
+                return;
             }
 
+            try
+            {
+                LoadCsvExportPayload(kbItemMaster);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(
+                    Application.Current.GetActiveWindow(),
+                    LocalizedText.Format($"结果明细读取失败，无法重新导出：{ex.Message}"),
+                    "ProjectKB");
+                return;
+            }
+            string savePath = dataType == KBCsvDataType.Lv ? Config.CsvSavePath : Config.LcCsvSavePath;
+            string csvpath = BuildCsvPath(kbItemMaster, savePath, dataType);
+
+            using var dialog = new System.Windows.Forms.SaveFileDialog();
+            dialog.Filter = "CSV files (*.csv) | *.csv";
+            dialog.FileName = csvpath;
+            dialog.RestoreDirectory = true;
+            if (dialog.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
+            try
+            {
+                kbItemMaster.SaveCsv(dialog.FileName, dataType, Config.AppendFalloutSummary);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                MessageBox.Show(
+                    Application.Current.GetActiveWindow(),
+                    LocalizedText.Format($"CSV 导出失败：{ex.Message}"),
+                    "ProjectKB");
+            }
+        }
+
+        internal KBItemMaster? CaptureAuthorizedCsvSelection(Func<bool> requireAdmin)
+        {
+            int selectedIndex = ViewReslutsSelectedIndex;
+            KBItemMaster? selected = selectedIndex >= 0 && selectedIndex < ViewResluts.Count ? ViewResluts[selectedIndex] : null;
+            // The authorization dialog can run pending UI work, including automatic selection of a newer result.
+            return requireAdmin() ? selected : null;
         }
 
         internal static string BuildCsvPath(KBItemMaster item, string savePath, KBCsvDataType dataType)

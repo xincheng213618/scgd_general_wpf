@@ -13,6 +13,77 @@ namespace ProjectKB.Tests;
 public class KBResultPayloadStorageTests
 {
     [Theory]
+    [InlineData("auto-refresh", 0, true)]
+    [InlineData("replace", 0, true)]
+    [InlineData("remove", 0, true)]
+    [InlineData("auto-refresh", 0, false)]
+    [InlineData("auto-refresh", -1, true)]
+    [InlineData("auto-refresh", 2, true)]
+    public void CsvExportKeepsTheSelectionCapturedBeforeAuthorization(string listChange, int selectedIndex, bool authorized)
+    {
+        string databasePath = CreateDatabasePath();
+        string csvPath = Path.ChangeExtension(databasePath, ".csv");
+        try
+        {
+            using var manager = new ViewResultManager(new ViewResultManagerConfig { AutoRefresh = true }, CreateDbClient(databasePath));
+            KBItemMaster original = CreateResult("SN-REQUESTED");
+            KBItemMaster later = CreateResult("SN-AFTER-AUTH");
+            manager.Save(original);
+            manager.ViewReslutsSelectedIndex = selectedIndex;
+
+            int authorizationCalls = 0;
+            KBItemMaster? selected = manager.CaptureAuthorizedCsvSelection(() =>
+            {
+                authorizationCalls++;
+                switch (listChange)
+                {
+                    case "replace":
+                        later.Id = original.Id;
+                        later.IsResultPayloadLoaded = true;
+                        manager.Save(later);
+                        break;
+                    case "remove":
+                        manager.ViewResluts.RemoveAt(0);
+                        break;
+                    default:
+                        manager.Save(later);
+                        break;
+                }
+                return authorized;
+            });
+
+            Assert.Equal(1, authorizationCalls);
+            if (listChange == "remove")
+                Assert.Empty(manager.ViewResluts);
+            else
+                Assert.Same(later, manager.ViewResluts[0]);
+            if (!authorized || selectedIndex != 0)
+            {
+                Assert.Null(selected);
+                Assert.False(File.Exists(csvPath));
+                return;
+            }
+
+            Assert.NotNull(selected);
+            Assert.Same(original, selected);
+            manager.LoadCsvExportPayload(selected);
+            selected.SaveCsv(csvPath, KBCsvDataType.Lv);
+            Assert.Equal(original.SN, File.ReadAllLines(csvPath)[1].Split(',')[2]);
+        }
+        finally
+        {
+            File.Delete(csvPath);
+            DeleteDatabase(databasePath);
+        }
+
+        static KBItemMaster CreateResult(string serialNumber) => new()
+        {
+            Model = "MODEL-A", SN = serialNumber, FlowStatus = FlowStatus.Completed, Result = true,
+            Items = [new() { Name = "A", Lv = 5, Lc = 0.1 }],
+        };
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void StoredNullKeyRowIsRejectedAndCanBeRetriedAfterRepair(bool compressed)
