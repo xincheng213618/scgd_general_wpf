@@ -1,8 +1,13 @@
+using ColorVision.Engine.FlowProcessing;
+using ColorVision.Engine.Templates.Jsons.KB;
+using ColorVision.ImageEditor;
+using ColorVision.ImageEditor.Draw;
 using SqlSugar;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
 using System.Runtime.ExceptionServices;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
@@ -151,6 +156,74 @@ public sealed class ProjectKBWindowLifecycleTests
                 Assert.Equal(corruptPayload, loadError != null);
                 Assert.Empty(new TextRange(details.Document.ContentStart, details.Document.ContentEnd).Text.Trim());
                 Assert.True(details.Selection.IsEmpty);
+            });
+        }
+        finally
+        {
+            foreach (FileInfo file in directory.EnumerateFiles())
+                file.Delete();
+            directory.Delete();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void HistoryPreviewSkipsInvalidKeyRectanglesAndKeepsTheMeasurements(bool recordedNeighborhood)
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("ProjectKB-HistoryKeyGeometry-");
+        try
+        {
+            RunSta(() =>
+            {
+                using var db = new SqlSugarClient(new ConnectionConfig
+                {
+                    ConnectionString = $"Data Source={Path.Combine(directory.FullName, "history.db")};Pooling=False",
+                    DbType = DbType.Sqlite,
+                    IsAutoCloseConnection = true,
+                });
+                using var manager = new ViewResultManager(new ViewResultManagerConfig { AutoRefresh = false }, db);
+                var historical = new KBItemMaster
+                {
+                    SN = "HISTORICAL", FlowStatus = FlowStatus.Completed, Result = true,
+                    KeyLcNeighborhoodVersion = recordedNeighborhood ? 2 : null,
+                    KeyLcNeighborhoodRadiusMm = recordedNeighborhood ? 10 : null,
+                    KeyLcPixelsPerMillimeter = recordedNeighborhood ? 10 : null,
+                    Items =
+                    [
+                        new() { Name = "MISSING", Lv = 7, Lc = 0.2 },
+                        new() { Name = "NEGATIVE", Lv = 8, Lc = 0.2, KBKeyRect = new KBKeyRect { X = 20, Y = 20, Width = -1, Height = 10 } },
+                        new() { Name = "ZERO", Lv = 9, Lc = 0.2, KBKeyRect = new KBKeyRect { X = 20, Y = 20, Width = 10, Height = 0 } },
+                        new() { Name = "TARGET", Lv = 10, Lc = 0.2, KBKeyRect = new KBKeyRect { X = 20, Y = 20, Width = 20, Height = 10 } },
+                        new() { Name = "NEIGHBOR", Lv = 11, Lc = 0.2, KBKeyRect = new KBKeyRect { X = 45, Y = 20, Width = 8, Height = 9 } },
+                    ],
+                };
+                manager.Save(historical);
+                manager.LoadAll();
+                KBItemMaster selected = Assert.Single(manager.ViewResluts);
+                manager.LoadCsvExportPayload(selected);
+
+                using var canvas = new DrawCanvas();
+                Dictionary<KBItem, DVRectangle> visuals = [];
+                ProjectKBWindow.RenderHistoryKeyOverlays(selected, canvas, visuals);
+                Assert.Equal(2, canvas.Visuals.Count);
+                Assert.Equal(new[] { "TARGET", "NEIGHBOR" }, visuals.Keys.Select(item => item.Name));
+                KBItem target = Assert.Single(selected.Items, item => item.Name == "TARGET");
+                Assert.Same(target, ProjectKBWindow.HitTestDisplayedKey(visuals, new Point(22, 22)));
+                Assert.Null(ProjectKBWindow.HitTestDisplayedKey(visuals, new Point(1, 1)));
+                KBItem neighbor = Assert.Single(ProjectKBWindow.GetDisplayedLcNeighbors(selected, visuals.Keys, target,
+                    out _, out _, out string neighborhoodMode));
+                Assert.Equal("NEIGHBOR", neighbor.Name);
+                Assert.StartsWith(recordedNeighborhood ? "CenterDistance/" : "Legacy/", neighborhoodMode);
+
+                string csvPath = Path.Combine(directory.FullName, "history.csv");
+                selected.SaveCsv(csvPath, KBCsvDataType.Lv);
+                string[] rows = File.ReadAllLines(csvPath);
+                string[] headers = rows[0].Split(',');
+                string[] values = rows[1].Split(',');
+                Assert.Equal("7.00", values[Array.IndexOf(headers, "MISSING")]);
+                Assert.Equal("8.00", values[Array.IndexOf(headers, "NEGATIVE")]);
+                Assert.Equal("9.00", values[Array.IndexOf(headers, "ZERO")]);
             });
         }
         finally

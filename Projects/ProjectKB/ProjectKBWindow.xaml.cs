@@ -1960,15 +1960,21 @@ namespace ProjectKB
             ImageView.ImageShow.Clear();
             ClearKeyOverlayState();
             _displayedKeyResult = result;
+            RenderHistoryKeyOverlays(result, ImageView.ImageShow, _keyVisuals);
+        }
 
+        internal static void RenderHistoryKeyOverlays(KBItemMaster result, DrawCanvas canvas, Dictionary<KBItem, DVRectangle> keyVisuals)
+        {
             KBItem? brightestKey = result.Items.Where(item => item.Result).OrderByDescending(item => item.Lv).FirstOrDefault();
             KBItem? darkestKey = result.Items.Where(item => item.Result).OrderBy(item => item.Lv).FirstOrDefault();
 
             foreach (KBItem item in result.Items)
             {
+                if (item.KBKeyRect is not { Width: > 0, Height: > 0 } geometry) continue;
+
                 RectangleProperties rectangleProperties = new()
                 {
-                    Rect = new Rect(item.KBKeyRect.X, item.KBKeyRect.Y, item.KBKeyRect.Width, item.KBKeyRect.Height),
+                    Rect = new Rect(geometry.X, geometry.Y, geometry.Width, geometry.Height),
                     Pen = CreateDefaultKeyPen(item, darkestKey, brightestKey),
                     Brush = Brushes.Transparent,
                     Name = item.Name,
@@ -1977,8 +1983,8 @@ namespace ProjectKB
 
                 DVRectangle rectangle = new(rectangleProperties) { Tag = item };
                 rectangle.Render();
-                ImageView.ImageShow.AddOverlayVisual(rectangle);
-                _keyVisuals[item] = rectangle;
+                canvas.AddOverlayVisual(rectangle);
+                keyVisuals[item] = rectangle;
             }
         }
 
@@ -1992,15 +1998,18 @@ namespace ProjectKB
 
         internal static Pen CreateSelectedKeyPen() => new(Brushes.Lime, 12);
 
+        internal static KBItem? HitTestDisplayedKey(IReadOnlyDictionary<KBItem, DVRectangle> keyVisuals, Point point) => keyVisuals
+            .Where(pair => pair.Value.Rect.Contains(point))
+            .OrderBy(pair => pair.Value.Rect.Width * pair.Value.Rect.Height)
+            .Select(pair => pair.Key)
+            .FirstOrDefault();
+
         private void ImageCanvas_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
             if (_displayedKeyResult == null) return;
 
             Point point = e.GetPosition(ImageView.EditorContext.DrawEditorContext.DrawCanvas);
-            KBItem? selectedKey = _displayedKeyResult.Items
-                .Where(item => new Rect(item.KBKeyRect.X, item.KBKeyRect.Y, item.KBKeyRect.Width, item.KBKeyRect.Height).Contains(point))
-                .OrderBy(item => item.KBKeyRect.Width * item.KBKeyRect.Height)
-                .FirstOrDefault();
+            KBItem? selectedKey = HitTestDisplayedKey(_keyVisuals, point);
 
             if (selectedKey == null)
             {
@@ -2022,6 +2031,7 @@ namespace ProjectKB
 
             IReadOnlyList<KBItem> neighbors = GetDisplayedLcNeighbors(
                 _displayedKeyResult,
+                _keyVisuals.Keys,
                 selectedKey,
                 out Point neighborhoodCenter,
                 out double radiusPixels,
@@ -2079,8 +2089,9 @@ namespace ProjectKB
             ImageView.ImageShow.ApplyLayoutScaleToVisuals();
         }
 
-        private static IReadOnlyList<KBItem> GetDisplayedLcNeighbors(
+        internal static IReadOnlyList<KBItem> GetDisplayedLcNeighbors(
             KBItemMaster result,
+            IEnumerable<KBItem> displayedKeys,
             KBItem selectedKey,
             out Point neighborhoodCenter,
             out double radiusPixels,
@@ -2092,7 +2103,7 @@ namespace ProjectKB
                     selectedKey.KBKeyRect.X + selectedKey.KBKeyRect.Width / 2d,
                     selectedKey.KBKeyRect.Y + selectedKey.KBKeyRect.Height / 2d);
                 neighborhoodMode = $"CenterDistance/{radiusMm:F2}mm/{pixelsPerMillimeter:F4}px-per-mm";
-                return GetLcNeighbors(result.Items, selectedKey, radiusPixels);
+                return GetLcNeighbors(displayedKeys, selectedKey, radiusPixels);
             }
 
             double centerX = selectedKey.KBKeyRect.X + selectedKey.KBKeyRect.Width / 2;
@@ -2101,7 +2112,7 @@ namespace ProjectKB
             neighborhoodCenter = new Point(centerX, centerY);
             radiusPixels = legacyRadiusPixels;
             neighborhoodMode = "Legacy/WholeRectangle/KeyWidth+300px";
-            return result.Items
+            return displayedKeys
                 .Where(candidate => !ReferenceEquals(candidate, selectedKey) && IsRectInCircle(candidate, centerX, centerY, legacyRadiusPixels))
                 .ToList();
         }
