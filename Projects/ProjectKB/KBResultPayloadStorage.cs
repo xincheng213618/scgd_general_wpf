@@ -1,6 +1,8 @@
 using Newtonsoft.Json;
 using Newtonsoft.Json.Serialization;
 using SqlSugar;
+using System.Buffers;
+using System.Buffers.Binary;
 using System.Collections.ObjectModel;
 using System.Data;
 using System.IO;
@@ -164,7 +166,28 @@ namespace ProjectKB
             using var input = new MemoryStream(payload, writable: false);
             using var gzip = new GZipStream(input, CompressionMode.Decompress);
             using var reader = new StreamReader(gzip, Encoding.UTF8, detectEncodingFromByteOrderMarks: false);
-            return reader.ReadToEnd();
+
+            // The gzip trailer gives the last member's UTF-8 byte count, which is only a buffer-size hint.
+            const int maxPooledCharacters = 256 * 1024;
+            uint utf8Length = payload.Length >= sizeof(uint)
+                ? BinaryPrimitives.ReadUInt32LittleEndian(payload.AsSpan(payload.Length - sizeof(uint)))
+                : 0;
+            if (utf8Length == 0 || utf8Length > maxPooledCharacters)
+                return reader.ReadToEnd();
+
+            char[] buffer = ArrayPool<char>.Shared.Rent((int)utf8Length);
+            try
+            {
+                int count = reader.ReadBlock(buffer, 0, buffer.Length);
+                if (count < buffer.Length || reader.Peek() < 0)
+                    return new string(buffer, 0, count);
+
+                return string.Concat(buffer.AsSpan(0, count), reader.ReadToEnd().AsSpan());
+            }
+            finally
+            {
+                ArrayPool<char>.Shared.Return(buffer, clearArray: true);
+            }
         }
 
         internal static string SerializeResultPayload(IEnumerable<KBItem> items)

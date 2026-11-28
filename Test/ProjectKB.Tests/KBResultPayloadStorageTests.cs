@@ -12,6 +12,27 @@ namespace ProjectKB.Tests;
 
 public class KBResultPayloadStorageTests
 {
+    [Fact]
+    public void GzipTextReadsAllMembersAndOversizedUnicodePayloads()
+    {
+        string first = new string('键', 4_000) + "🎹";
+        const string last = "尾";
+        byte[] members = [.. KBResultPayloadStorage.Compress(first)!, .. KBResultPayloadStorage.Compress(last)!];
+        Assert.Equal(first + last, KBResultPayloadStorage.Decompress(members));
+
+        string large = new string('盘', 90_000) + "🎹";
+        Assert.Equal(large, KBResultPayloadStorage.Decompress(KBResultPayloadStorage.Compress(large)));
+    }
+
+    [Fact]
+    public void GzipTextStillRejectsCorruptChecksum()
+    {
+        byte[] payload = KBResultPayloadStorage.Compress(new string('键', 4_000))!;
+        payload[^8] ^= 1;
+
+        Assert.Throws<InvalidDataException>(() => KBResultPayloadStorage.Decompress(payload));
+    }
+
     [Theory]
     [InlineData("auto-refresh", 0, true)]
     [InlineData("replace", 0, true)]
