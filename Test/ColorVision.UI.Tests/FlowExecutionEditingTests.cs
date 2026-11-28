@@ -367,6 +367,49 @@ public sealed class FlowExecutionEditingTests
         });
     }
 
+    [Fact]
+    public void StoppingAnActiveRunPreservesTheWaitForAnObservedNodeEnd()
+    {
+        WithFixture(fixture =>
+        {
+            var journal = new FlowExecutionJournalCoordinatorTests.RecordingJournal();
+            using var coordinator = new FlowExecutionJournalCoordinator(() => journal);
+            typeof(FlowExecutionSession).GetField("_journalCoordinator", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(fixture.Session, coordinator);
+            var drain = (AsyncOperationDrain)typeof(FlowExecutionSession).GetField("_pendingNodeExecutionDrain", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(fixture.Session)!;
+            var generationField = typeof(FlowExecutionSession).GetField("_executionGeneration", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            TimeSpan deadline = TimeSpan.FromSeconds(10);
+
+            Task<FlowRunFinalizedData?> run = fixture.Session.RunFlowAndWaitForFinalizationAsync();
+            fixture.Run = run;
+            fixture.PreProcess.Release.SetResult(true);
+            PumpUntil(fixture.Sink.Started.Task.WaitAsync(deadline));
+            string serialNumber = fixture.Sink.Started.Task.Result.SerialNumber;
+            long generation = (long)generationField.GetValue(fixture.Session)!;
+            const string messageId = "stopping-node";
+            fixture.Start.nodeRunEvent.Invoke(fixture.Start, new FlowEngineNodeRunEventArgs { SerialNumber = serialNumber, SendMsgId = messageId });
+            Assert.False(drain.WaitAsync(TimeSpan.Zero, generation).GetAwaiter().GetResult());
+
+            fixture.Session.StopFlow(updateSummary: false);
+            Assert.True(fixture.Session.IsStopRequested);
+            Assert.False(drain.WaitAsync(TimeSpan.Zero, generation).GetAwaiter().GetResult());
+            fixture.Start.nodeEndEvent.Invoke(fixture.Start, new FlowEngineNodeEndEventArgs
+            {
+                SerialNumber = serialNumber,
+                RecvMsgId = messageId,
+                RecvStatusCode = -4,
+                FailureKind = FlowFailureKind.Canceled,
+            });
+            Assert.True(drain.WaitAsync(TimeSpan.Zero, generation).GetAwaiter().GetResult());
+
+            fixture.PostProcess.Release.SetResult([]);
+            PumpUntil(run.WaitAsync(deadline));
+            Assert.Equal(FlowFinalOutcome.Canceled, Assert.IsType<FlowRunFinalizedData>(run.Result).FinalOutcome);
+            Assert.Equal("Canceled", journal.CompletedAttempt?.Outcome);
+        });
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

@@ -258,10 +258,7 @@ namespace ColorVision.Engine.FlowProcessing
                 ResetNodeTitleProgress();
                 string msg = $"{completedFlowName} {flowControlData.EventName}{Environment.NewLine}{ColorVision.Engine.Properties.Resources.Flow_NodeLabel}{lastNodes}{Environment.NewLine}{flowControlData.Params}{Environment.NewLine}{_stopwatch.ElapsedMilliseconds}ms";
                 lock (_executionStateSync)
-                {
                     _completedErrorNodeKey = completedErrorNodeKey;
-                    _hasCompletedSummary = true;
-                }
                 View.ShowExecutionSummary(msg);
                 if (!View.IsStandalone)
                     FlowEngineManager.BatchProgress = 100;
@@ -493,7 +490,6 @@ namespace ColorVision.Engine.FlowProcessing
         private readonly AsyncOperationDrain _pendingNodeExecutionDrain = new();
         private CVCommonNode? _lastFailedNode;
         private string? _completedErrorNodeKey;
-        private bool _hasCompletedSummary;
         private TaskCompletionSource<bool>? _terminalNodeEndCompletion;
         private long _executionGeneration;
 
@@ -557,7 +553,6 @@ namespace ColorVision.Engine.FlowProcessing
             {
                 _lastFailedNode = null;
                 _completedErrorNodeKey = null;
-                _hasCompletedSummary = false;
                 _terminalNodeEndCompletion?.TrySetResult(true);
                 _terminalNodeEndCompletion = null;
             }
@@ -1499,13 +1494,8 @@ namespace ColorVision.Engine.FlowProcessing
                 FlowControl.Stop();
             }
 
-            bool hasCompletedPresentation;
-            lock (_executionStateSync)
-                hasCompletedPresentation = hasActiveLifecycle
-                    && _runLifecycle.IsActiveRun(CurrentBatch?.Code)
-                    && _hasCompletedSummary;
-            // A stop request during post-processing must preserve the engine result and its diagnostics.
-            if (!hasCompletedPresentation)
+            // The cancellation gate rejects progress while this run still owns its pending node callbacks.
+            if (!hasActiveLifecycle)
                 InvalidateExecutionPresentation();
             ResetNodeTitleProgress();
 
