@@ -133,7 +133,11 @@ public sealed class OfflineDataSourceTests
                 var analysis = new FlowExecutionAnalysisWindow(source.FlowDatabasePath!, source.Label, detail.BatchId, source.ResolveFlowSerialNumber(detail));
                 try
                 {
-                    PumpUntil(() => typeof(FlowExecutionAnalysisWindow).GetField("_session", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(analysis) != null);
+                    const BindingFlags instanceFields = BindingFlags.NonPublic | BindingFlags.Instance;
+                    var sessionField = typeof(FlowExecutionAnalysisWindow).GetField("_session", instanceFields)!;
+                    var navigationLoadingField = typeof(FlowExecutionAnalysisWindow).GetField("_isNavigationLoading", instanceFields)!;
+                    // Navigation reads the SQLite file after the first page has appeared.
+                    PumpUntil(() => sessionField.GetValue(analysis) != null && !(bool)navigationLoadingField.GetValue(analysis)!);
                     Assert.Equal(Visibility.Collapsed, ((Button)analysis.FindName("ClearAllRecordsButton")).Visibility);
                     Assert.Contains(source.Label, ((TextBlock)analysis.FindName("HeaderSubtitleText")).Text);
                     SavePreview(analysis, dark, "nodes", 1100, 640);
