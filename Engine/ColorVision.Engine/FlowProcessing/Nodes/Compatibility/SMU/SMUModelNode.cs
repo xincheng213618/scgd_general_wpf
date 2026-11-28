@@ -88,7 +88,8 @@ public class SMUModelNode : SMUBaseNode
 		svrRecvResp = resp;
 		if (resp != null && resp.Status == ActionStatusEnum.Finish)
 		{
-			if (resp.EventName == "ModelGetData" && resp.Data != null && resp.Data.ScanRequestParam != null)
+			bool isTemplateResponse = resp.EventName == "ModelGetData";
+			if (isTemplateResponse && resp.Data != null && resp.Data.ScanRequestParam != null)
 			{
 				SMUChannelType channel = (SMUChannelType)resp.Data.ScanRequestParam.Channel;
 				RecordTemplateOutputChannel(startCFC, resp.Id, channel);
@@ -103,6 +104,8 @@ public class SMUModelNode : SMUBaseNode
 				updateUI();
 			}
 			AddIVDataMy(resp, startCFC);
+			// The first completed sample must use the point count returned by this template.
+			if (isTemplateResponse) AddCFCData(startCFC);
 		}
 	}
 
@@ -118,7 +121,6 @@ public class SMUModelNode : SMUBaseNode
 			result = new CVMQTTRequest(GetServiceName(), m_deviceCode, operatorCode, cVStartCFC.SerialNumber, new SMUModelData(_TempName), GetToken(), base.ZIndex);
 			IsStarted = true;
 			m_step_idx++;
-			AddCFCData(cVStartCFC);
 		}
 		else
 		{
