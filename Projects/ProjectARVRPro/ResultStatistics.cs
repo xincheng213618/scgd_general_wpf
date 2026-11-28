@@ -2001,10 +2001,39 @@ namespace ProjectARVRPro
 
             InitializeSchema();
             using SqlSugarClient db = CreateClient();
-            ObjectiveTestResultRecord? record = Query<ObjectiveTestResultRecord>(db).Where(item => item.Id == id).First();
+            if (_readOnlyDatabase is { } offline)
+                return ReadOfflineRecord(db, offline, id);
+
+            ObjectiveTestResultRecord? record = db.Queryable<ObjectiveTestResultRecord>().Where(item => item.Id == id).First();
             if (record != null)
-                record.ObjectiveTestResultJson = ReadObjectivePayload(db, record.Id) ?? string.Empty;
+                record.ObjectiveTestResultJson = ResultJsonPayloadStorage.LoadObjectiveTestResultJson(db, record.Id) ?? string.Empty;
             return record;
+        }
+
+        private static ObjectiveTestResultRecord? ReadOfflineRecord(SqlSugarClient db, ReadOnlySqliteDatabase source, int id)
+        {
+            // Keep metadata and its payload on one read snapshot.
+            var connection = (SqliteConnection)db.Ado.Connection;
+            using var transaction = connection.BeginTransaction(deferred: true);
+            db.Ado.Transaction = transaction;
+            try
+            {
+                ObjectiveTestResultRecord? record = source.Query<ObjectiveTestResultRecord>(db).Where(item => item.Id == id).First();
+                if (record != null)
+                {
+                    using var command = connection.CreateCommand();
+                    command.Transaction = transaction;
+                    command.CommandTimeout = db.Ado.CommandTimeOut;
+                    record.ObjectiveTestResultJson = ResultJsonPayloadStorage.ReadObjectiveSummary(command, record.Id, source) ?? string.Empty;
+                }
+                db.Ado.CommitTran();
+                return record;
+            }
+            catch
+            {
+                db.Ado.RollbackTran();
+                throw;
+            }
         }
 
         public IReadOnlyList<ObjectiveTestResultRecord> GetRecords(IEnumerable<int> ids)
@@ -2031,9 +2060,15 @@ namespace ProjectARVRPro
             if (result.ViewResultJson != null || result.Id <= 0)
                 return result.ViewResultJson;
 
+            if (_readOnlyDatabase != null)
+            {
+                result.ViewResultJson = _readOnlyDatabase.ReadPayload("ARVRReuslt", "Id", result.Id, "ViewResultJson", "ViewResultJsonGzip") ?? string.Empty;
+                return result.ViewResultJson;
+            }
+
             InitializeSchema();
             using SqlSugarClient db = CreateClient();
-            result.ViewResultJson = ReadFlowPayload(db, result.Id) ?? string.Empty;
+            result.ViewResultJson = ResultJsonPayloadStorage.LoadViewResultJson(db, result.Id) ?? string.Empty;
             return result.ViewResultJson;
         }
 
@@ -2194,14 +2229,6 @@ namespace ProjectARVRPro
 
         private string ReadSql(string sql) => _readOnlyDatabase == null ? sql
             : sql.Replace("FROM \"ObjectiveTestResultRecord\"", $"FROM ({_readOnlyDatabase.SelectSql<ObjectiveTestResultRecord>()})");
-
-        private string? ReadObjectivePayload(SqlSugarClient db, int id) => _readOnlyDatabase == null
-            ? ResultJsonPayloadStorage.LoadObjectiveTestResultJson(db, id)
-            : _readOnlyDatabase.ReadPayload("ObjectiveTestResultRecord", "Id", id, "ObjectiveTestResultJson", "ObjectiveTestResultJsonGzip");
-
-        private string? ReadFlowPayload(SqlSugarClient db, int id) => _readOnlyDatabase == null
-            ? ResultJsonPayloadStorage.LoadViewResultJson(db, id)
-            : _readOnlyDatabase.ReadPayload("ARVRReuslt", "Id", id, "ViewResultJson", "ViewResultJsonGzip");
 
         private sealed class SessionSchema
         {

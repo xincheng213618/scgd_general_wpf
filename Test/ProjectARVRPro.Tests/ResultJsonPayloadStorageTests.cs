@@ -749,6 +749,138 @@ public sealed class ResultJsonPayloadStorageTests
         Assert.Equal(objectiveJson, Assert.Single(restartedStore.GetRecords([objectiveId])).ObjectiveTestResultJson);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OfflineHistoryPreservesLegacyAndGzipPayloadsAcrossReadFailures(bool hasGzip)
+    {
+        using var database = new TemporaryPayloadDatabase();
+        const string legacy = """{"value":"原始正文🧪"}""";
+        const string compressed = """{"value":"UTF-16 正文"}""";
+        byte[] encoded;
+        using (var output = new MemoryStream())
+        {
+            using (var gzip = new GZipStream(output, CompressionMode.Compress, leaveOpen: true))
+            {
+                gzip.Write(Encoding.Unicode.Preamble);
+                gzip.Write(Encoding.Unicode.GetBytes(compressed));
+            }
+            encoded = output.ToArray();
+        }
+
+        using (var connection = new SqliteConnection($"Data Source={database.Path};Pooling=False"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            string objectiveGzip = hasGzip ? ", ObjectiveTestResultJsonGzip BLOB" : string.Empty;
+            string flowGzip = hasGzip ? ", ViewResultJsonGzip BLOB" : string.Empty;
+            command.CommandText = $"""
+                CREATE TABLE ObjectiveTestResultRecord(Id INTEGER PRIMARY KEY, SN TEXT, ResultId INTEGER, BatchId INTEGER,
+                    CreateTime TEXT, UpdateTime TEXT, TotalResult INTEGER, ObjectiveTestResultJson TEXT{objectiveGzip});
+                CREATE TABLE ARVRReuslt(Id INTEGER PRIMARY KEY, SN TEXT, BatchId INTEGER, Model TEXT, CreateTime TEXT,
+                    RunTime INTEGER, ViewResultJson TEXT{flowGzip});
+                """;
+            command.ExecuteNonQuery();
+            Insert(1, legacy, encoded);
+            Insert(2, legacy, []);
+            Insert(3, null, null);
+            Insert(4, legacy, [0x00, 0x01, 0x02, 0x03]);
+
+            void Insert(int id, string? text, byte[]? blob)
+            {
+                string gzipValue = hasGzip ? ", @gzip" : string.Empty;
+                command.CommandText = $"""
+                    INSERT INTO ObjectiveTestResultRecord VALUES(@id,'offline SN',@id,31,'2026-11-28 07:00:00.1234567',
+                        '2026-11-28 07:00:04.2345678',1,@text{gzipValue});
+                    INSERT INTO ARVRReuslt VALUES(@id,'offline SN',31,'White','2026-11-28 07:00:00.1234567',45,@text{gzipValue});
+                    """;
+                command.Parameters.Clear();
+                command.Parameters.AddWithValue("@id", id);
+                command.Parameters.AddWithValue("@text", (object?)text ?? DBNull.Value);
+                if (hasGzip)
+                    command.Parameters.AddWithValue("@gzip", (object?)blob ?? DBNull.Value);
+                command.ExecuteNonQuery();
+            }
+        }
+
+        var store = new ResultStatisticsDataStore(database.Path, readOnly: true);
+        if (hasGzip)
+        {
+            Assert.Throws<InvalidDataException>(() => store.GetRecord(4));
+            Assert.Throws<InvalidDataException>(() => store.LoadViewResultJson(new ProjectARVRReuslt { Id = 4 }));
+        }
+        ObjectiveTestResultRecord record = Assert.IsType<ObjectiveTestResultRecord>(store.GetRecord(1));
+        Assert.Equal("offline SN", record.SN);
+        Assert.Equal(31, record.BatchId);
+        Assert.Equal(new DateTime(2026, 11, 28, 7, 0, 0).AddTicks(1_234_567), record.CreateTime);
+        Assert.Equal(hasGzip ? compressed : legacy, record.ObjectiveTestResultJson);
+        Assert.Equal(hasGzip ? compressed : legacy, store.LoadViewResultJson(new ProjectARVRReuslt { Id = 1 }));
+        Assert.Equal(legacy, store.GetRecord(2)?.ObjectiveTestResultJson);
+        Assert.Equal(legacy, store.LoadViewResultJson(new ProjectARVRReuslt { Id = 2 }));
+        Assert.Equal(string.Empty, store.GetRecord(3)?.ObjectiveTestResultJson);
+        Assert.Equal(string.Empty, store.LoadViewResultJson(new ProjectARVRReuslt { Id = 3 }));
+        Assert.Null(store.GetRecord(99));
+        Assert.Equal(string.Empty, store.LoadViewResultJson(new ProjectARVRReuslt { Id = 99 }));
+    }
+
+    [Fact]
+    public async Task OfflineBatchMetadataAndPayloadComeFromTheSameWalSnapshot()
+    {
+        using var database = new TemporaryPayloadDatabase();
+        new ResultStatisticsDataStore(database.Path).InitializeSchema();
+        int id;
+        using (var db = database.CreateClient())
+        {
+            id = db.Insertable(new ObjectiveTestResultRecord { SN = "A" }).ExecuteReturnIdentity();
+            ResultJsonPayloadStorage.SaveObjectiveTestResultJson(db, id, "\"A\"");
+        }
+
+        var store = new ResultStatisticsDataStore(database.Path, readOnly: true);
+        using var stop = new CancellationTokenSource();
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int committedWrites = 0;
+        var writer = Task.Factory.StartNew(() =>
+        {
+            using var connection = new SqliteConnection($"Data Source={database.Path};Pooling=False");
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "PRAGMA journal_mode=WAL;";
+            command.ExecuteNonQuery();
+            command.CommandText = "UPDATE ObjectiveTestResultRecord SET SN = @sn, ObjectiveTestResultJsonGzip = @gzip WHERE Id = @id;";
+            command.Parameters.AddWithValue("@id", id);
+            SqliteParameter sn = command.Parameters.Add("@sn", SqliteType.Text);
+            SqliteParameter gzip = command.Parameters.Add("@gzip", SqliteType.Blob);
+            byte[] bodyA = ResultJsonPayloadStorage.Compress("\"A\"")!;
+            byte[] bodyB = ResultJsonPayloadStorage.Compress("\"B\"")!;
+            while (!stop.Token.IsCancellationRequested)
+            {
+                bool writeB = committedWrites % 2 == 0;
+                sn.Value = writeB ? "B" : "A";
+                gzip.Value = writeB ? bodyB : bodyA;
+                command.ExecuteNonQuery();
+                if (Interlocked.Increment(ref committedWrites) == 1)
+                    ready.SetResult();
+            }
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+        try
+        {
+            await ready.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            int initialWrites = Volatile.Read(ref committedWrites);
+            for (int read = 0; read < 96; read++)
+            {
+                ObjectiveTestResultRecord record = Assert.IsType<ObjectiveTestResultRecord>(store.GetRecord(id));
+                Assert.Equal($"\"{record.SN}\"", record.ObjectiveTestResultJson);
+            }
+            Assert.True(Volatile.Read(ref committedWrites) > initialWrites);
+        }
+        finally
+        {
+            stop.Cancel();
+            await writer;
+        }
+    }
+
     [Fact]
     public void LegacyMigrationClearsOldFieldsAndCanBeRepeated()
     {
