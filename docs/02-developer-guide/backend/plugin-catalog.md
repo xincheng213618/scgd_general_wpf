@@ -32,6 +32,8 @@ related: ["delivery.backend", "delivery.artifact-delivery", "plugins.model", "pl
 
 查询先拿完整目录，再在 Python 中过滤、排序和分页，不是数据库 LIMIT 查询。关键词在 name/id/description/author 中做不区分大小写的包含匹配，category 为不区分大小写的相等匹配，author 为包含匹配。超过末页会夹到最后一页；无结果时 page=1、totalPages=0。`categories` 来自未过滤目录，不只包含本页或当前关键词命中的分类。
 
+桌面市场一次刷新使用同一来源，按页读取并合并目录，全部请求完成后更新列表和包名建议。取消时不会显示未完成的分页，请求失败时显示错误。详情可先用默认图标显示，下载图标不阻塞详情和操作。
+
 网页 `/plugins` 的每张插件卡片提供“下载最新版”，使用列表中的 `pluginId` 和 `latestVersion` 直接链接既有 `/api/packages/<plugin_id>/<version>` 下载入口，无需进入详情页；缺少版本时禁用下载。按钮下载的是当前列表所显示的版本，页面打开后新发布的版本需刷新列表取得。详情入口继续用于说明、更新日志和历史版本。
 
 ## full、compact、update 是不同响应投影
@@ -74,6 +76,8 @@ compact 的 `archive_page`/`archivePage` 接受1–100000，`archive_page_size`/
 `get_plugin_latest_versions_cached` 按规范化 storage 根维护进程内整个插件版本 map，没有每次查询的 TTL/stat 检查。首次预热优先从索引取得非空版本；只有整份结果为空才扫描磁盘各插件的 `LATEST_RELEASE`，不会为索引缺失的单个插件逐项补读。map 已存在但某ID缺失时也直接省略，不能把 missing 当作文件必不存在。
 
 `GET /api/plugins/<id>/latest-version` 返回纯文本或404；`POST /api/plugins/batch-version-check` 要求 PluginIds/pluginIds 为列表，逐项返回 ok/missing/invalid。安全ID去重后只批量取一次版本，但响应保留逐项结果。两者设置短期 public 缓存头不代表服务端 map 同时过期；文件手工变更需要刷新/预热等明确更新路径。
+
+桌面客户端仍兼容省略 `status`、只返回已找到版本的旧服务。检测到新版状态字段后，缺请求项或无效状态按本次查询失败处理，允许回退到相同来源和插件 ID 集合的最近一次成功结果。
 
 ## 验证范围
 

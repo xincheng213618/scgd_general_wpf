@@ -27,6 +27,7 @@ namespace ColorVision.UI.Desktop.Marketplace
         private static readonly ConcurrentDictionary<string, CachedPluginDetail> _pluginUpdateMetadataCache = new(StringComparer.OrdinalIgnoreCase);
         private static readonly TimeSpan UpdateRequestTimeout = TimeSpan.FromSeconds(6);
         private static readonly TimeSpan PluginUpdateMetadataAttemptTimeout = TimeSpan.FromSeconds(2);
+        private const int MarketplaceCatalogPageSize = 100;
 
         private static MarketplaceClient? _instance;
         private static readonly object _locker = new();
@@ -67,14 +68,48 @@ namespace ColorVision.UI.Desktop.Marketplace
 
         public async Task<MarketplaceSearchResult> SearchPluginsAsync(MarketplaceSearchRequest request, CancellationToken cancellationToken = default)
         {
-            string baseUrl = await UpdateSourceSelector.GetUpdateSourceUrlAsync(cancellationToken);
+            string sourceUrl = await UpdateSourceSelector.GetUpdateSourceUrlAsync(cancellationToken).ConfigureAwait(false);
+            return await SearchPluginPageAsync(sourceUrl, request, cancellationToken).ConfigureAwait(false);
+        }
+
+        internal async Task<List<MarketplacePluginSummary>> LoadCatalogAsync(CancellationToken cancellationToken)
+        {
+            string sourceUrl = await UpdateSourceSelector.GetUpdateSourceUrlAsync(cancellationToken).ConfigureAwait(false);
+            var request = new MarketplaceSearchRequest { Page = 1, PageSize = MarketplaceCatalogPageSize };
+            MarketplaceSearchResult firstPage = await SearchPluginPageAsync(sourceUrl, request, cancellationToken).ConfigureAwait(false);
+            if (firstPage.Page != request.Page)
+                throw new InvalidDataException("The marketplace did not return the first catalog page.");
+
+            List<MarketplacePluginSummary> plugins = new(firstPage.Items);
+            int lastPage = firstPage.TotalPages;
+            while (request.Page < lastPage)
+            {
+                request.Page++;
+                MarketplaceSearchResult page = await SearchPluginPageAsync(sourceUrl, request, cancellationToken).ConfigureAwait(false);
+                if (page.Page != request.Page)
+                {
+                    // The server clamps the page number when entries are removed during a refresh.
+                    if (page.Page == Math.Max(1, page.TotalPages) && page.Page < request.Page)
+                        break;
+                    throw new InvalidDataException($"The marketplace did not return catalog page {request.Page}.");
+                }
+
+                plugins.AddRange(page.Items);
+                lastPage = Math.Min(lastPage, page.TotalPages);
+            }
+
+            return plugins.DistinctBy(plugin => plugin.PluginId, StringComparer.Ordinal).ToList();
+        }
+
+        private static async Task<MarketplaceSearchResult> SearchPluginPageAsync(string baseUrl, MarketplaceSearchRequest request, CancellationToken cancellationToken)
+        {
             if (string.IsNullOrEmpty(baseUrl))
                 throw new InvalidOperationException("Marketplace service base URL is not configured.");
 
             string url = $"{baseUrl}/api/plugins?Keyword={Uri.EscapeDataString(request.Keyword ?? "")}&Category={Uri.EscapeDataString(request.Category ?? "")}&Author={Uri.EscapeDataString(request.Author ?? "")}&SortBy={Uri.EscapeDataString(request.SortBy ?? "updated")}&SortOrder={Uri.EscapeDataString(request.SortOrder ?? "desc")}&Page={request.Page}&PageSize={request.PageSize}";
-            using var response = await UpdateHttpClientProvider.GetClient().GetAsync(url, cancellationToken);
+            using var response = await UpdateHttpClientProvider.GetClient().GetAsync(url, cancellationToken).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
-            string json = await response.Content.ReadAsStringAsync(cancellationToken);
+            string json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
             return JsonConvert.DeserializeObject<MarketplaceSearchResult>(json) ?? new MarketplaceSearchResult();
         }
 
