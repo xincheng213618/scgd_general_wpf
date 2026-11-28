@@ -1,4 +1,5 @@
 using ColorVision.Database;
+using Microsoft.Data.Sqlite;
 using SqlSugar;
 
 namespace ProjectARVRPro.Offline;
@@ -17,6 +18,7 @@ public sealed class OfflineMessageRow
 
 public sealed class OfflineMessageStore
 {
+    private const int PageSize = 200;
     private readonly ReadOnlySqliteDatabase _database;
     private readonly bool _socket;
     public OfflineMessageStore(string path, bool socket)
@@ -52,9 +54,33 @@ public sealed class OfflineMessageStore
                 SendTopic AS Name, MsgID AS Correlation, SubscribeTopic AS Endpoint
                 """;
         }
-        SugarParameter[] parameters = [new("@From", from), new("@To", to), new("@Skip", checked((page - 1) * 200))];
-        int count = db.Ado.GetInt($"SELECT COUNT(*) FROM {table} WHERE {filter}", parameters);
-        return (db.Ado.SqlQuery<OfflineMessageRow>($"SELECT {projection} FROM {table} WHERE {filter} ORDER BY Id LIMIT 200 OFFSET @Skip", parameters), count);
+        int skip = checked((page - 1) * PageSize);
+        SugarParameter[] parameters = [new("@From", from), new("@To", to), new("@Skip", skip)];
+        string countSql = $"SELECT COUNT(*) FROM {table} WHERE {filter}";
+        string orderedSql = $"SELECT {projection} FROM {table} WHERE {filter} ORDER BY Id";
+        if (_socket)
+        {
+            int count = db.Ado.GetInt(countSql, parameters);
+            return (db.Ado.SqlQuery<OfflineMessageRow>($"{orderedSql} LIMIT {PageSize} OFFSET @Skip", parameters), count);
+        }
+
+        db.Ado.Transaction = ((SqliteConnection)db.Ado.Connection).BeginTransaction(deferred: true);
+        try
+        {
+            var rows = db.Ado.SqlQuery<OfflineMessageRow>($"{orderedSql} LIMIT {PageSize + 1} OFFSET @Skip", parameters);
+            // A short page gives the exact total unless an empty page skipped beyond the end.
+            bool reachedEnd = rows.Count <= PageSize && (skip == 0 || rows.Count > 0);
+            int count = reachedEnd ? checked(skip + rows.Count) : db.Ado.GetInt(countSql, parameters);
+            if (rows.Count > PageSize)
+                rows.RemoveAt(PageSize);
+            db.Ado.CommitTran();
+            return (rows, count);
+        }
+        catch
+        {
+            db.Ado.RollbackTran();
+            throw;
+        }
     }
 
     public string LoadPayload(int id) => _socket

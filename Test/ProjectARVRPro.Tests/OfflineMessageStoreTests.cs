@@ -63,6 +63,42 @@ public sealed class OfflineMessageStoreTests
         Assert.Null(request.ResponseTime);
     }
 
+    [Theory]
+    [InlineData(400)]
+    [InlineData(415)]
+    public void MqttPagesKeepTheExactCountAtAndBeyondTheEnd(int matches)
+    {
+        using var fixture = new MessageDatabase($$"""
+            CREATE TABLE MsgRecord(id INTEGER PRIMARY KEY, SendTime TEXT, ReciveTime TEXT, SendTopic TEXT, MsgID TEXT, SubscribeTopic TEXT);
+            WITH RECURSIVE Numbers(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM Numbers WHERE i<{{matches}})
+            INSERT INTO MsgRecord
+                SELECT i,
+                       CASE i%3 WHEN 0 THEN '2026-09-16 11:59:59' WHEN 1 THEN '2026-09-16 12:00:10' ELSE '2026-09-16 12:00:04' END,
+                       CASE i%3 WHEN 0 THEN '2026-09-16 12:00:00' WHEN 1 THEN '2026-09-16 12:00:11' ELSE '2026-09-16 12:00:06' END,
+                       'request', 'msg-' || i, 'response'
+                FROM Numbers;
+            INSERT INTO MsgRecord VALUES(1000,'2026-09-16 12:00:11','2026-09-16 12:00:12','outside','outside','outside');
+            """);
+
+        var store = new OfflineMessageStore(fixture.Path, socket: false);
+        var first = store.Query(From, To, page: 1);
+        var second = store.Query(From, To, page: 2);
+        var third = store.Query(From, To, page: 3);
+        var pastEnd = store.Query(From, To, page: 4);
+
+        Assert.All(new[] { first, second, third, pastEnd }, result => Assert.Equal(matches, result.Count));
+        Assert.Equal(Enumerable.Range(1, 200), first.Rows.Select(row => row.Id));
+        Assert.Equal(Enumerable.Range(201, 200), second.Rows.Select(row => row.Id));
+        Assert.Equal(Enumerable.Range(401, matches - 400), third.Rows.Select(row => row.Id));
+        Assert.Empty(pastEnd.Rows);
+        Assert.Equal(["接收", "发送", "请求/响应"], second.Rows.Take(3).Select(row => row.Direction));
+        Assert.Equal([From, To, From.AddSeconds(4)], second.Rows.Take(3).Select(row => row.Time));
+
+        var empty = store.Query(From.AddHours(1), To.AddHours(1), page: 1);
+        Assert.Equal(0, empty.Count);
+        Assert.Empty(empty.Rows);
+    }
+
     private sealed class MessageDatabase : IDisposable
     {
         private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("cv-arvr-messages-");
