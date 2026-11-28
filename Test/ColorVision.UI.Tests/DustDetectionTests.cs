@@ -63,6 +63,7 @@ public sealed class DustDetectionTests
         double left = row["原图X_px"].GetDouble(), top = row["原图Y_px"].GetDouble();
         Assert.True(left <= strongX && strongX < left + row["原图宽_px"].GetDouble());
         Assert.True(top <= strongY && strongY < top + row["原图高_px"].GetDouble());
+        Assert.InRange(row["最大暗差_%"].GetDouble(), 32, 34);
 
         AlgorithmImageBuffer mask = result.GetArtifact<AlgorithmImageArtifact>("灰尘候选掩膜")!.Image;
         Assert.Equal((width, height), (mask.Width, mask.Height));

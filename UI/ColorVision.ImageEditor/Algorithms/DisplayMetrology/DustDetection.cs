@@ -41,12 +41,11 @@ public sealed partial class DisplayMetrologyProvider
         if (analyzedPixels < 64)
             throw new MeasurementException("no_analysis_region", "没有足够的有效成像区域，请检查成像阈值与边界内缩。");
         context.Progress?.Report(new AlgorithmProgress(0.2, "dust.background", "分析成像区域内的暗斑"));
-        using Mat score = new(height, width, MatType.CV_32FC1, Scalar.All(0));
         Rect scoreBounds = Cv2.BoundingRect(mask);
+        using Mat score = new(scoreBounds.Height, scoreBounds.Width, MatType.CV_32FC1, Scalar.All(0));
         // Only the masked scores can become candidates. The non-isolated ROI
         // lets GaussianBlur read the same parent pixels across the score bounds.
         using Mat smoothedRegion = new(smoothed, scoreBounds);
-        using Mat scoreRegion = new(score, scoreBounds);
         using (Mat background = new())
         using (Mat delta = new())
         {
@@ -57,14 +56,17 @@ public sealed partial class DisplayMetrologyProvider
                 Cv2.Subtract(background, smoothedRegion, delta);
                 Cv2.Max(background, 1e-6, background);
                 Cv2.Divide(delta, background, delta);
-                Cv2.Max(scoreRegion, delta, scoreRegion);
+                Cv2.Max(score, delta, score);
             }
         }
-        using Mat candidateMask = new();
-        Cv2.Threshold(score, candidateMask, p.ContrastPercent / 100, 255, ThresholdTypes.Binary);
-        candidateMask.ConvertTo(candidateMask, MatType.CV_8UC1);
-        // Mask BEFORE components: a dark optical rim must not merge with/suppress interior dust.
-        Cv2.BitwiseAnd(candidateMask, mask, candidateMask);
+        using Mat candidateMask = new(height, width, MatType.CV_8UC1, Scalar.All(0));
+        using (Mat candidateRegion = new(candidateMask, scoreBounds))
+        using (Mat maskRegion = new(mask, scoreBounds))
+        {
+            Cv2.Compare(score, (float)(p.ContrastPercent / 100), candidateRegion, CmpTypes.GT);
+            // Mask before components so the optical rim cannot merge with interior dust.
+            Cv2.BitwiseAnd(candidateRegion, maskRegion, candidateRegion);
+        }
         using Mat opening = Cv2.GetStructuringElement(MorphShapes.Ellipse, new Size(3, 3));
         Cv2.MorphologyEx(candidateMask, candidateMask, MorphTypes.Open, opening);
         using Mat labels = new();
@@ -93,7 +95,9 @@ public sealed partial class DisplayMetrologyProvider
             if (rows.Count == MaximumComponents)
                 throw new MeasurementException("defect_budget_exceeded", "候选超过 2048，请提高阈值；未将截断结果报告成成功。");
             using Mat localLabels = new(labels, box);
-            using Mat localScore = new(score, box);
+            // Opening only removes pixels from the masked candidate set. The component still lies in scoreBounds.
+            var scoreBox = new Rect(box.X - scoreBounds.X, box.Y - scoreBounds.Y, box.Width, box.Height);
+            using Mat localScore = new(score, scoreBox);
             using Mat component = new();
             Cv2.Compare(localLabels, label, component, CmpTypes.EQ);
             Cv2.MinMaxLoc(localScore, out _, out double peak, out _, out _, component);
