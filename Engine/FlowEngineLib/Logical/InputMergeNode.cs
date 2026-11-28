@@ -205,7 +205,8 @@ public class InputMergeNode : STNodeInHub
 
 	private void DoResultOutTransferData(object obj)
 	{
-		logger.Debug(JsonConvert.SerializeObject(obj));
+		if (logger.IsDebugEnabled)
+			logger.Debug(JsonConvert.SerializeObject(obj));
 		m_op_result.TransferData(obj);
 	}
 

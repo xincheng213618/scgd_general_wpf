@@ -9,6 +9,9 @@ using FlowEngineLib.Logical;
 using FlowEngineLib.MQTT;
 using FlowEngineLib.Node.OLED;
 using FlowEngineLib.Repeat;
+using log4net.Appender;
+using log4net.Core;
+using log4net.Repository.Hierarchy;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using ST.Library.UI.NodeContainer;
@@ -826,6 +829,80 @@ public sealed class FlowRepeatJoinIntegrationTests
         Assert.Equal((502, "right", (int)CVCommCore.CVResultType.Algorithm_Calibration),
             ((int)right.Data["MasterId"], (string)right.Data["MasterValue"], (int)right.Data["MasterResultType"]));
     });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void InputMergeOnlySerializesItsDiagnosticPayloadWhenDebugIsEnabled(bool debugEnabled) => StaTest.Run(() =>
+    {
+        using var container = new CVNodeContainer();
+        var branches = new ControlledBranchNode();
+        var merge = new InputMergeNode();
+        foreach (STNode node in new STNode[] { branches, merge }) { node.Create(); container.Nodes.Add(node); }
+        Assert.Equal(ConnectionStatus.Connected, branches.First.ConnectOption(merge.GetAllInputOptions().Last(), false));
+        Assert.Equal(ConnectionStatus.Connected, branches.Second.ConnectOption(merge.GetAllInputOptions().Last(), false));
+        var run = new CVStartCFC("merge-log-level") { FlowStatus = StatusTypeEnum.Runing, PersistResults = false };
+        using var resources = run.RuntimeResources;
+        var left = new CVStartCFC(run);
+        left.MasterValue("left", 501, 25);
+        var right = new CVStartCFC(run);
+        right.MasterValue("right", 502, 27);
+        var probe = new MergeLogSerializationProbe();
+        right.Data.Add("Extension", probe);
+
+        var logger = Assert.IsAssignableFrom<Logger>(InputMergeNode.logger.Logger);
+        var hierarchy = Assert.IsType<Hierarchy>(logger.Repository);
+        bool wasConfigured = hierarchy.Configured;
+        Level? previousLevel = logger.Level;
+        var appender = new MemoryAppender();
+        try
+        {
+            hierarchy.Configured = true;
+            logger.Level = debugEnabled ? Level.Debug : Level.Info;
+            logger.AddAppender(appender);
+            Assert.Equal(debugEnabled, InputMergeNode.logger.IsDebugEnabled);
+
+            branches.First.TransferData(left);
+            branches.Second.TransferData(right);
+
+            var output = Assert.IsType<CVStartCFC>(merge.GetAllOutputOptions().Single().Data);
+            Assert.Equal("[501,502]", output.Data["MasterValue"]);
+            Assert.Same(probe, output.Data["Extension"]);
+            Assert.Equal(debugEnabled ? 1 : 0, probe.Reads);
+            if (debugEnabled)
+            {
+                LoggingEvent entry = Assert.Single(appender.GetEvents());
+                Assert.Equal(Level.Debug, entry.Level);
+                var json = JObject.Parse(entry.RenderedMessage!);
+                Assert.Equal("[501,502]", json["Data"]?.Value<string>("MasterValue"));
+                Assert.Equal("retained", json["Data"]?["Extension"]?.Value<string>(nameof(MergeLogSerializationProbe.Value)));
+            }
+            else
+            {
+                Assert.Empty(appender.GetEvents());
+            }
+        }
+        finally
+        {
+            logger.RemoveAppender(appender);
+            logger.Level = previousLevel;
+            hierarchy.Configured = wasConfigured;
+            appender.Close();
+        }
+    });
+
+    private sealed class MergeLogSerializationProbe
+    {
+        [JsonIgnore] public int Reads { get; private set; }
+        public string Value
+        {
+            get
+            {
+                Reads++;
+                return "retained";
+            }
+        }
+    }
 
     private sealed class ControlledBranchNode : STNode
     {
