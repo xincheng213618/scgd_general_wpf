@@ -35,6 +35,8 @@ related: ["projects.index","projects.capabilities"]
 
 `ProjectKBWindow` 初始化 FlowEngine；选择 Flow 模板时，用模板名调用 `RecipeManager.SetCurrentTemplate(Name)`。`AutoModbusConnect` 打开时，窗口启动后连接 Modbus 并订阅 `StatusChanged`。PLC 把寄存器写为 `1` 后触发 `RunTemplate()`；SN 为空且启用 `IgnoreAutoRunWhenSnEmpty` 时，本次自动触发会被忽略并写回 `0`。Flow 完成后 `ProcessResultAsync()` 读取 `KB`/`KB_Raw` 和 `POI_Y`/`POI_Y_V2`，计算每个按键亮度、局部对比度、均匀性和不良点，保存数据库、txt、summary、CSV，按条件调用 MES `Collect_test`，然后请求 Modbus 写回 `0`。
 
+一轮检测在启动时固定流程模板、流程图和 Recipe。准备、执行和结果收尾期间的模板选择及外部刷新合并处理，当前检测结束后按最新选择加载流程图。超时恢复清理本轮流程图后，也按最新选择加载。
+
 项目在创建原始批次时捕获数据库。支持批次绑定的宿主会把原批次交给流程启动，回写时按批次 ID 和流程编号匹配，只更新状态、耗时及流程结果。算法主记录、键位模板、POI 和失败预览图也从原批次所在的库读取。后处理遇到原批次缺失或连接失败时保存失败结果。旧宿主沿用其可用的流程启动接口，项目自身仍按建批时捕获的数据库读写。
 
 创建批次后，启动拒绝或异常按同一轮的执行失败收尾。原批次和本地检测历史使用相同流程编号并记录失败原因，重复完成回调只处理一次。窗口关闭导致的启动取消沿用关闭清理。

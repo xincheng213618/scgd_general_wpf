@@ -13,6 +13,59 @@ namespace ProjectKB.Tests;
 public sealed class ProjectKBWindowLifecycleTests
 {
     [Fact]
+    public async Task SelectionRefreshWaitsForTheCapturedRunAndAppliesOnlyTheLatestGraph()
+    {
+        var refresh = new KBFlowGraphRefresh();
+        var preprocessing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        List<string> graphLoads = [];
+        string selectedGraph = "A";
+        string capturedGraph = selectedGraph;
+        Task<string> dispatch = PrepareAndDispatchAsync();
+
+        selectedGraph = "intermediate selection";
+        Task firstRefresh = refresh.RequestAsync(runInProgress: true, LoadSelectedGraph);
+        selectedGraph = "B";
+        Task latestRefresh = refresh.RequestAsync(runInProgress: true, LoadSelectedGraph);
+        Assert.Same(firstRefresh, latestRefresh);
+        Assert.False(latestRefresh.IsCompleted);
+        Assert.Equal("A", Assert.Single(graphLoads));
+
+        preprocessing.SetResult();
+        Assert.Equal("A", await dispatch);
+        refresh.ApplyPending(runInProgress: true, LoadSelectedGraph);
+        Assert.False(latestRefresh.IsCompleted);
+        Assert.Equal("A", Assert.Single(graphLoads));
+
+        refresh.ApplyPending(runInProgress: false, LoadSelectedGraph);
+        await latestRefresh;
+        refresh.ApplyPending(runInProgress: false, LoadSelectedGraph);
+        Assert.Equal(new[] { "A", "B" }, graphLoads);
+
+        async Task<string> PrepareAndDispatchAsync()
+        {
+            graphLoads.Add(capturedGraph);
+            await preprocessing.Task;
+            return graphLoads[^1];
+        }
+
+        void LoadSelectedGraph() => graphLoads.Add(selectedGraph);
+    }
+
+    [Fact]
+    public async Task ClosingDiscardsTheDeferredGraphWithoutLoadingIt()
+    {
+        var refresh = new KBFlowGraphRefresh();
+        int loads = 0;
+        Task pending = refresh.RequestAsync(runInProgress: true, () => loads++);
+
+        refresh.Close();
+        await pending;
+        refresh.ApplyPending(runInProgress: false, () => loads++);
+
+        Assert.Equal(0, loads);
+    }
+
+    [Fact]
     public void DetachResultListViewStopsTheClosedViewFromFollowingSharedSelection()
     {
         Exception? failure = null;

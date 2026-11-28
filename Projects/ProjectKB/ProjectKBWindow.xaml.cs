@@ -62,7 +62,7 @@ namespace ProjectKB
         private const double LegacyLcNeighborhoodPaddingPixels = 300;
         private static readonly Regex OutputDetailHeaderRegex = new(@"^\s*按键\s+\(PT\)\s+亮度\s+\(Lv\)\s+局部对比度\s+\(LC\)\s*$", RegexOptions.CultureInvariant);
         private static readonly Regex OutputDetailRowRegex = new(@"^\s*(?<key>\[[^\]\r\n]+\])\s+(?<lv>\S+)\s+(?<lc>\S+%)\s*(?<result>Fail)?\s*$", RegexOptions.CultureInvariant);
-        private readonly SemaphoreSlim _refreshGate = new(1, 1);
+        private readonly KBFlowGraphRefresh _flowGraphRefresh = new();
         private readonly FlowNodeExecutionRecorder _flowNodeExecutionRecorder = new();
         private readonly KBMesWipState _mesWip = new();
         private readonly CancellationTokenSource _lifetimeCancellation = new();
@@ -339,7 +339,8 @@ namespace ProjectKB
                 try
                 {
                     await Refresh().WaitAsync(RefreshAfterRestartTimeout);
-                    ExecutionStatus.Status = FlowExecutionStatusInfo.Notice("服务重启完成，当前流程已刷新");
+                    if (!_isDisposed)
+                        ExecutionStatus.Status = FlowExecutionStatusInfo.Notice("服务重启完成，当前流程已刷新");
                 }
                 catch (TimeoutException ex)
                 {
@@ -389,7 +390,7 @@ namespace ProjectKB
                     RecipeManager.Save();
 
                 }
-                Refresh();
+                _ = Refresh();
             };
             timer = new Timer(TimeRun, null, 0, 500);
             timer.Change(Timeout.Infinite, 500); // 停止定时器
@@ -404,19 +405,33 @@ namespace ProjectKB
 
         public Task Refresh()
         {
-            return FlowTemplate.SelectedItem is TemplateModel<FlowParam> template
-                ? Refresh(template)
-                : Task.CompletedTask;
+            if (!Dispatcher.CheckAccess())
+                return Dispatcher.InvokeAsync(Refresh).Task.Unwrap();
+
+            return _isDisposed ? Task.CompletedTask : _flowGraphRefresh.RequestAsync(IsFlowBusy, LoadSelectedFlowGraph);
         }
 
-        private async Task Refresh(TemplateModel<FlowParam> template)
+        private bool IsFlowBusy => _isFlowStartPending || _isFlowLifecycleActive || flowControl?.IsFlowRun == true;
+
+        private void ApplyPendingFlowRefresh()
         {
-            await _refreshGate.WaitAsync();
+            if (!_isDisposed)
+                _flowGraphRefresh.ApplyPending(IsFlowBusy, LoadSelectedFlowGraph);
+        }
+
+        private void LoadSelectedFlowGraph()
+        {
+            if (FlowTemplate.SelectedItem is TemplateModel<FlowParam> template)
+                LoadFlowGraph(template.Value.DataBase64);
+        }
+
+        private void LoadFlowGraph(string graphData)
+        {
             try
             {
                 if (!EnsureFlowEngineAvailable()) return;
 
-                await RefreshCoreAsync(template);
+                LoadFlowGraphCore(graphData);
             }
             catch (ObjectDisposedException ex)
             {
@@ -425,7 +440,7 @@ namespace ProjectKB
 
                 try
                 {
-                    await RefreshCoreAsync(template);
+                    LoadFlowGraphCore(graphData);
                 }
                 catch (Exception retryEx)
                 {
@@ -438,24 +453,20 @@ namespace ProjectKB
                 log.Error("刷新流程失败", ex);
                 ClearFlowSafely();
             }
-            finally
-            {
-                _refreshGate.Release();
-            }
         }
 
-        private Task RefreshCoreAsync(TemplateModel<FlowParam> template)
+        private void LoadFlowGraphCore(string graphData)
         {
-            if (!EnsureFlowEngineAvailable()) return Task.CompletedTask;
+            if (!EnsureFlowEngineAvailable()) return;
 
             MqttRCService.GetInstance().QueryServices();
             foreach (CVCommonNode node in STNodeEditorMain.Nodes.OfType<CVCommonNode>())
                 node.nodeRunEvent -= UpdateMsg;
             _flowNodeExecutionRecorder.DetachNodes();
 
-            flowEngine.LoadFromBase64(template.Value.DataBase64, MqttRCService.GetInstance().ServiceTokens);
+            flowEngine.LoadFromBase64(graphData, MqttRCService.GetInstance().ServiceTokens);
 
-            if (!EnsureFlowEngineAvailable()) return Task.CompletedTask;
+            if (!EnsureFlowEngineAvailable()) return;
             CVCommonNode[] flowNodes = STNodeEditorMain.Nodes.OfType<CVCommonNode>().ToArray();
             foreach (CVCommonNode item in flowNodes)
             {
@@ -463,7 +474,6 @@ namespace ProjectKB
                 item.nodeRunEvent += UpdateMsg;
             }
             _flowNodeExecutionRecorder.AttachNodes(flowNodes);
-            return Task.CompletedTask;
         }
 
         private bool EnsureFlowEngineAvailable()
@@ -603,7 +613,7 @@ namespace ProjectKB
                 return;
             }
 
-            if (_isFlowStartPending || _isFlowLifecycleActive || flowControl?.IsFlowRun == true)
+            if (IsFlowBusy)
             {
                 log.Info("当前存在流程执行或正在处理流程结果");
                 return;
@@ -614,30 +624,33 @@ namespace ProjectKB
             _isFlowStartPending = true;
             try
             {
-                _currentFlowTemplateId = template.Id;
-                FlowName = template.Key;
+                int templateId = template.Id;
+                string flowName = template.Key;
+                string graphData = template.Value.DataBase64;
+                _currentFlowTemplateId = templateId;
+                FlowName = flowName;
+                KBRecipeSnapshot recipeSnapshot = KBRecipeSnapshot.Capture(flowName, RecipeManager.SetCurrentTemplate(flowName));
                 PrepareExecutionStatus();
                 string serialNumber = SNtextBox.Text;
                 _mesWip.BeginRun(serialNumber, Summary.Stage);
                 LastFlowTime = await Task.Run(
                     () => FlowNodeRecordDataBaseHelper.GetLastCompletedFlowElapsed(
-                        new FlowIdentity(template.Id, template.Key, template.Key)));
+                        new FlowIdentity(templateId, flowName, flowName)));
                 if (_isDisposed)
                     return;
 
                 CurrentFlowResult = new KBItemMaster
                 {
-                    ProductionSessionId = KBProductionDataStore.Instance.EnsureCurrentSession(Summary, template.Key, DateTime.Now),
-                    Model = template.Key,
+                    ProductionSessionId = KBProductionDataStore.Instance.EnsureCurrentSession(Summary, flowName, DateTime.Now),
+                    Model = flowName,
                     SN = serialNumber,
                     Code = DateTime.Now.ToString("yyyyMMdd'T'HHmmss.fffffff"),
                     FlowStatus = FlowStatus.Ready,
+                    RecipeSnapshot = recipeSnapshot,
+                    IsResultPayloadLoaded = true,
                 };
 
-                KBRecipeConfig currentRecipe = RecipeManager.SetCurrentTemplate(FlowName);
-                CurrentFlowResult.RecipeSnapshot = KBRecipeSnapshot.Capture(FlowName, currentRecipe);
-                CurrentFlowResult.IsResultPayloadLoaded = true;
-                await Refresh(template);
+                LoadFlowGraph(graphData);
                 if (_isDisposed)
                     return;
 
@@ -707,6 +720,7 @@ namespace ProjectKB
                 _isFlowStartPending = false;
                 if (!_isFlowLifecycleActive)
                     _mesWip.EndRun();
+                ApplyPendingFlowRefresh();
             }
         }
 
@@ -947,13 +961,14 @@ namespace ProjectKB
                 else if (isOverTime)
                 {
                     ClearFlowSafely();
-                    await Refresh();
+                    _ = Refresh();
                 }
             }
             finally
             {
                 _mesWip.EndRun();
                 _isFlowLifecycleActive = false;
+                ApplyPendingFlowRefresh();
             }
         }
 
@@ -2165,6 +2180,7 @@ namespace ProjectKB
             if (_isDisposed) return;
             _isDisposed = true;
             _lifetimeCancellation.Cancel();
+            _flowGraphRefresh.Close();
 
             Interlocked.Increment(ref _resultImageRequestId);
             DetachResultListView(listView1, listView1_SelectionChanged);
