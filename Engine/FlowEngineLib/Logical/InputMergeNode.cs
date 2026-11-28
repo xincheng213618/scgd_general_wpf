@@ -85,8 +85,9 @@ public class InputMergeNode : STNodeInHub
 					CVStartCFC[] inputs = joinInputs.Collect(InputOptions, sender, cVStartCFC);
 					if (inputs != null && !cVStartCFC.HasFinished)
 					{
-						CompleteJoin(cVStartCFC, inputs);
-						DoResultOutTransferData(cVStartCFC);
+						var combined = new CVStartCFC(cVStartCFC) { WasDispatched = cVStartCFC.WasDispatched };
+						CompleteJoin(combined, inputs);
+						DoResultOutTransferData(combined);
 					}
 				}
 			}

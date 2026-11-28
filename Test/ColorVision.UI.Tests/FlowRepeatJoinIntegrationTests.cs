@@ -1,5 +1,6 @@
 using ColorVision.Engine.FlowProcessing.Diagnostics;
 using ColorVision.Engine.FlowProcessing.Nodes;
+using ColorVision.Engine.Services.Devices.Camera.Local;
 using FlowEngineLib;
 using FlowEngineLib.Algorithm;
 using FlowEngineLib.Base;
@@ -203,6 +204,93 @@ public sealed class FlowRepeatJoinIntegrationTests
         if (merge) Assert.Equal("[201,202]", end.FinalMasterValue);
         else Assert.Equal(201, end.FinalMasterId);
         Assert.Null(start.GetCFC(serialNumber));
+    });
+
+    [Theory]
+    [InlineData(false, 201, true)]
+    [InlineData(true, 201, true)]
+    [InlineData(false, 0, true)]
+    [InlineData(false, 201, false)]
+    [InlineData(true, -7, true)]
+    public void LogicalAndKeepsTheSelectedPortsResultAndImageTogether(bool firstPortArrivesLast, int firstId, bool firstHasFrame) => StaTest.Run(() =>
+    {
+        const string serialNumber = "same-run-joined-image";
+        using var container = new CVNodeContainer();
+        var start = new RuntimeTestStartNode();
+        var branches = new ControlledBranchNode();
+        var join = new LogicalANDNode();
+        LocalFlowFrame? joinedFrame = null;
+        CVStartCFC? joined = null;
+        var end = new RecordingEndNode
+        {
+            ObserveRunning = output =>
+            {
+                joined = output;
+                output.TryGetCurrentFrame(out joinedFrame);
+            },
+        };
+        foreach (STNode node in new STNode[] { start, branches, join, end }) { node.Create(); container.Nodes.Add(node); }
+        Assert.Equal(ConnectionStatus.Connected, start.m_op_start.ConnectOption(branches.Input, false));
+        Assert.Equal(ConnectionStatus.Connected, branches.First.ConnectOption(join.GetAllInputOptions().Last(), false));
+        Assert.Equal(ConnectionStatus.Connected, branches.Second.ConnectOption(join.GetAllInputOptions().Last(), false));
+        Assert.Equal(ConnectionStatus.Connected, join.GetAllOutputOptions().Single().ConnectOption(end.m_in_start, false));
+        using var control = new FlowEngineControl(container, false, new FlowNodeManager()) { PersistResults = false };
+        Assert.True(control.TryStartNode(start.NodeName, serialNumber));
+        var active = Assert.IsType<CVStartCFC>(start.GetCFC(serialNumber));
+        int firstType = firstId == 0 ? (int)CVCommCore.CVResultType.Algorithm_BuildPOI : (int)CVCommCore.CVResultType.Camera_Img;
+        var left = new CVStartCFC(active) { TTL = 300 };
+        left.MasterValue("first-port-value", firstId, firstType);
+        left.Data["first-provider-result"] = "first";
+        LocalFlowFrame? firstFrame = firstHasFrame ? AttachFrame(left, firstId, 2) : null;
+        var right = new CVStartCFC(active) { TTL = 400 };
+        int secondId = firstId < 0 ? -9 : 202;
+        int secondType = (int)CVCommCore.CVResultType.Algorithm_Calibration;
+        right.MasterValue("second-port-value", secondId, secondType);
+        right.Data["second-provider-result"] = "second";
+        LocalFlowFrame secondFrame = AttachFrame(right, secondId, 3);
+
+        if (firstPortArrivesLast)
+        {
+            branches.Second.TransferData(right);
+            Assert.Equal(0, end.SuccessfulOutputs);
+            branches.First.TransferData(left);
+        }
+        else
+        {
+            branches.First.TransferData(left);
+            Assert.Equal(0, end.SuccessfulOutputs);
+            branches.Second.TransferData(right);
+        }
+
+        Assert.Equal(1, end.SuccessfulOutputs);
+        bool selectsFirstPort = firstId >= 0;
+        Assert.Equal(selectsFirstPort ? firstId : secondId, end.FinalMasterId);
+        Assert.Equal(selectsFirstPort ? "first-port-value" : "second-port-value", end.FinalMasterValue);
+        CVStartCFC output = Assert.IsType<CVStartCFC>(joined);
+        Assert.Equal(selectsFirstPort ? firstType : secondType, output.Data["MasterResultType"]);
+        Assert.Equal(selectsFirstPort ? "first" : "second", output.Data[selectsFirstPort ? "first-provider-result" : "second-provider-result"]);
+        Assert.False(output.Data.ContainsKey(selectsFirstPort ? "second-provider-result" : "first-provider-result"));
+        Assert.Same(selectsFirstPort ? firstFrame : secondFrame, joinedFrame);
+        Assert.NotSame(firstPortArrivesLast ? left : right, output);
+        Assert.Equal(firstId, left.Data["MasterId"]);
+        Assert.Equal(secondId, right.Data["MasterId"]);
+        Assert.Equal("first-port-value", left.Data["MasterValue"]);
+        Assert.Equal("second-port-value", right.Data["MasterValue"]);
+        Assert.Same(active.RuntimeResources, output.RuntimeResources);
+        Assert.Same(start, output.GetStartNode());
+        Assert.Equal(firstPortArrivesLast ? 300 : 400, output.TTL);
+        Assert.Null(start.GetCFC(serialNumber));
+
+        static LocalFlowFrame AttachFrame(CVStartCFC owner, int id, int width)
+        {
+            var frame = LocalFlowFrame.Allocate(new LocalFrameMetadata
+            {
+                Width = width, Height = 2, Channels = 1, SourceBpp = 8, PrimaryBufferKind = LocalFrameBufferKind.CvRaw,
+            }, width * 2, 0);
+            frame.MasterId = id;
+            owner.SetCurrentFrame(frame);
+            return frame;
+        }
     });
 
     [Theory]
@@ -476,6 +564,47 @@ public sealed class FlowRepeatJoinIntegrationTests
         Assert.Equal(0, graph.End.SuccessfulOutputs);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void InputMergePublishesTheCombinedValueWithoutRewritingEitherInput(bool firstPortArrivesLast) => StaTest.Run(() =>
+    {
+        using var container = new CVNodeContainer();
+        var branches = new ControlledBranchNode();
+        var merge = new InputMergeNode();
+        foreach (STNode node in new STNode[] { branches, merge }) { node.Create(); container.Nodes.Add(node); }
+        Assert.Equal(ConnectionStatus.Connected, branches.First.ConnectOption(merge.GetAllInputOptions().Last(), false));
+        Assert.Equal(ConnectionStatus.Connected, branches.Second.ConnectOption(merge.GetAllInputOptions().Last(), false));
+        var run = new CVStartCFC("merge-source-actions") { FlowStatus = StatusTypeEnum.Runing, PersistResults = false };
+        using var resources = run.RuntimeResources;
+        var left = new CVStartCFC(run) { TTL = 11 };
+        left.MasterValue("left", 501, (int)CVCommCore.CVResultType.Camera_Img);
+        var right = new CVStartCFC(run) { TTL = 22 };
+        right.MasterValue("right", 502, (int)CVCommCore.CVResultType.Algorithm_Calibration);
+
+        if (firstPortArrivesLast)
+        {
+            branches.Second.TransferData(right);
+            branches.First.TransferData(left);
+        }
+        else
+        {
+            branches.First.TransferData(left);
+            branches.Second.TransferData(right);
+        }
+
+        var output = Assert.IsType<CVStartCFC>(merge.GetAllOutputOptions().Single().Data);
+        Assert.Equal("[501,502]", output.Data["MasterValue"]);
+        Assert.Equal(-1, output.Data["MasterId"]);
+        Assert.Equal(41, output.Data["MasterResultType"]);
+        Assert.Same(resources, output.RuntimeResources);
+        Assert.Equal(firstPortArrivesLast ? 11 : 22, output.TTL);
+        Assert.Equal((501, "left", (int)CVCommCore.CVResultType.Camera_Img),
+            ((int)left.Data["MasterId"], (string)left.Data["MasterValue"], (int)left.Data["MasterResultType"]));
+        Assert.Equal((502, "right", (int)CVCommCore.CVResultType.Algorithm_Calibration),
+            ((int)right.Data["MasterId"], (string)right.Data["MasterValue"], (int)right.Data["MasterResultType"]));
+    });
+
     private sealed class ControlledBranchNode : STNode
     {
         internal STNodeOption Input { get; private set; } = null!;
@@ -697,6 +826,7 @@ public sealed class FlowRepeatJoinIntegrationTests
     {
         internal int SuccessfulOutputs, FinalMasterId;
         internal string? FinalMasterValue;
+        internal Action<CVStartCFC>? ObserveRunning { get; init; }
         protected override void DoNodeEnded(CVStartCFC action)
         {
             if (action.IsRunning)
@@ -704,6 +834,7 @@ public sealed class FlowRepeatJoinIntegrationTests
                 Interlocked.Increment(ref SuccessfulOutputs);
                 FinalMasterId = Convert.ToInt32(action.Data["MasterId"]);
                 FinalMasterValue = action.Data.GetValueOrDefault("MasterValue") as string;
+                ObserveRunning?.Invoke(action);
             }
             base.DoNodeEnded(action);
         }

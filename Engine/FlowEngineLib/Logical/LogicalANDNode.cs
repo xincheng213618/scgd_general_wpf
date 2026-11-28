@@ -138,6 +138,7 @@ public class LogicalANDNode : STNodeInHub
 		int masterId = -1;
 		StatusTypeEnum status = StatusTypeEnum.Runing;
 		CVStartCFC stoppedInput = null;
+		CVStartCFC resultInput = null;
 		foreach (CVStartCFC input in inputs)
 		{
 			if (input == null) continue;
@@ -148,7 +149,10 @@ public class LogicalANDNode : STNodeInHub
 				stoppedInput ??= input;
 			}
 			if (action.IsRunning && masterId < 0 && input.Data.TryGetValue("MasterId", out object value))
+			{
 				masterId = Convert.ToInt32(value);
+				resultInput = input;
+			}
 		}
 		if (stoppedInput != null)
 		{
@@ -156,8 +160,15 @@ public class LogicalANDNode : STNodeInHub
 			action.SetStatusType(status);
 			EnsureStopData(action);
 			FinishFlow(action);
+			DoResultOutTransferData(action, masterId);
+			return;
 		}
-		DoResultOutTransferData(action, masterId);
+
+		var output = new CVStartCFC(action) { WasDispatched = action.WasDispatched };
+		// The join owns its captured input snapshots. Keep the result and its provider data together.
+		if (resultInput != null)
+			output.Data = resultInput.Data;
+		DoResultOutTransferData(output, masterId);
 	}
 
 	private static bool ShouldEndFlowImmediately(CVStartCFC start)
