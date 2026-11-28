@@ -86,7 +86,7 @@ internal sealed class LocalSpectrumFlowExecution : FlowLocalExecution
         {
             cancellation.Token.ThrowIfCancellationRequested();
             device.EnsureLocalSpectrumConnected(optics, licenseSource);
-            if (operation == "InitDark") device.LocalSession.Dark(parameters, optics.Configuration, opticalScope: optics);
+            if (operation == "InitDark") device.LocalSession.Dark(parameters, optics.Configuration, opticalScope: optics, cancellationToken: cancellation.Token);
             else capture = device.CaptureLocalSpectrum(parameters, optics, cancellation.Token);
         }
         finally { Release(); }

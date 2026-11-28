@@ -329,7 +329,7 @@ internal sealed class LocalSpectrumSession : IDisposable
                 cancellationToken.ThrowIfCancellationRequested();
                 if (parameters.AutoInitDark || parameters.SelfAdaptionInitDark)
                     DarkCore(effective, config, settings.FilterBW, parameters.SelfAdaptionInitDark,
-                        UsesNdDarkPath(config, opticalScope) ? ndOperation : null, opticalScope);
+                        UsesNdDarkPath(config, opticalScope) ? ndOperation : null, opticalScope, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 opticalScope?.EnsureCurrent();
                 var result = native.Capture(handle, effective, settings, dark);
@@ -361,10 +361,12 @@ internal sealed class LocalSpectrumSession : IDisposable
         }
     }
 
-    public void Dark(LocalSpectrumParameters p, ConfigSpectrum c, bool adaptive = false, LocalSpectrumOpticalScope? opticalScope = null)
+    public void Dark(LocalSpectrumParameters p, ConfigSpectrum c, bool adaptive = false, LocalSpectrumOpticalScope? opticalScope = null,
+        CancellationToken cancellationToken = default)
     {
         lock (gate)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             EnsureOpen(c);
             p.Validate();
             var settings = c.GetDataConfig;
@@ -372,24 +374,27 @@ internal sealed class LocalSpectrumSession : IDisposable
             int filterWidth = settings.FilterBW;
             opticalScope?.EnsureCurrent();
             using var ndOperation = !adaptive && UsesNdDarkPath(c, opticalScope) ? nd.Acquire(c.NDConfig, opticalScope) : null;
-            DarkCore(effective, c, filterWidth, adaptive, ndOperation, opticalScope);
+            DarkCore(effective, c, filterWidth, adaptive, ndOperation, opticalScope, cancellationToken);
         }
     }
 
     private void DarkCore(LocalSpectrumParameters p, ConfigSpectrum c, int filterWidth, bool adaptive, ILocalSpectrumNdOperation? ndOperation,
-        LocalSpectrumOpticalScope? opticalScope)
+        LocalSpectrumOpticalScope? opticalScope, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (adaptive && !adaptiveDarkInitialized) throw new InvalidOperationException("请先完成自适应校零初始化，再使用自适应暗校正。");
         using var lightPathOperation = !adaptive && c.IsShutterEnable && !SharesNdShutter(c, opticalScope)
             ? shutter.AcquireOperation(c.ShutterCfg, opticalScope) : null;
         var buffer = new float[10000];
         void AcquireDark()
         {
+            cancellationToken.ThrowIfCancellationRequested();
             opticalScope?.EnsureCurrent();
             Check(native.Dark(handle, p.IntegralTime, p.NumberOfAverage, filterWidth, buffer, adaptive), "光谱校零");
         }
         if (adaptive) AcquireDark();
         else WithDarkPath(c, ndOperation, AcquireDark, opticalScope);
+        cancellationToken.ThrowIfCancellationRequested();
         opticalScope?.EnsureCurrent();
         dark = buffer;
     }

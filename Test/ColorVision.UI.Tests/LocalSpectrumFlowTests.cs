@@ -4,6 +4,7 @@ using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.Engine.Services.Devices.Spectrum;
 using ColorVision.Engine.Services.Devices.Spectrum.Configs;
 using ColorVision.Engine.Services.Devices.Spectrum.Local;
+using cvColorVision;
 using FlowEngineLib;
 using FlowEngineLib.Base;
 using FlowEngineLib.End;
@@ -13,11 +14,38 @@ using ST.Library.UI.NodeContainer;
 using ST.Library.UI.NodeEditor;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Text;
 
 namespace ColorVision.UI.Tests;
 
 public sealed class LocalSpectrumFlowTests
 {
+    [Fact]
+    public void CanceledDarkCalibrationDoesNotStartOrReplaceThePreviousDarkData()
+    {
+        var native = new CancelableDarkNative();
+        using var session = new LocalSpectrumSession(native);
+        var config = new ConfigSpectrum { SN = "Synthetic", IsShutterEnable = false };
+        var parameters = new LocalSpectrumParameters();
+        session.Open(config);
+        session.Dark(parameters, config);
+        var dark = typeof(LocalSpectrumSession).GetField("dark", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var previous = Assert.IsType<float[]>(dark.GetValue(session));
+        Assert.Equal(1, previous[0]);
+
+        using var canceled = new CancellationTokenSource();
+        canceled.Cancel();
+        Assert.Throws<OperationCanceledException>(() => session.Dark(parameters, config, cancellationToken: canceled.Token));
+        Assert.Equal(1, native.DarkCalls);
+
+        using var inFlight = new CancellationTokenSource();
+        native.AfterDark = inFlight.Cancel;
+        Assert.Throws<OperationCanceledException>(() => session.Dark(parameters, config, cancellationToken: inFlight.Token));
+        Assert.Equal(2, native.DarkCalls);
+        Assert.Same(previous, dark.GetValue(session));
+        Assert.Equal(1, previous[0]);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -201,5 +229,31 @@ public sealed class LocalSpectrumFlowTests
         public override void Execute() { if (fail) throw new InvalidOperationException("synthetic native error"); }
         public override object Complete(CVStartCFC action) { Assert.False(action.PersistResults); complete(); return new { MasterId = 0, MasterResultType = 300 }; }
         public override void Dispose() => dispose();
+    }
+
+    private sealed class CancelableDarkNative : ILocalSpectrumNative
+    {
+        public int DarkCalls { get; private set; }
+        public Action? AfterDark { get; set; }
+
+        public int Dark(IntPtr handle, float time, int average, int filter, float[] data, bool adaptive)
+        {
+            data[0] = ++DarkCalls;
+            AfterDark?.Invoke();
+            return 1;
+        }
+
+        public IntPtr Create(int type, Spectrometer.Emission_CallBack callback) => new(1);
+        public int Init(IntPtr handle, int port, int baud) => 1;
+        public int SerialNumber(IntPtr handle, StringBuilder serial) { serial.Append("Synthetic"); return 1; }
+        public int Close(IntPtr handle) => 1;
+        public int Release(IntPtr handle) => 1;
+        public int LoadWavelength(IntPtr handle, string path) => throw new NotSupportedException();
+        public int LoadMagnitude(IntPtr handle, string path) => throw new NotSupportedException();
+        public int Configure(IntPtr handle, SetEmissionSP100Config config) => 1;
+        public int ConfigureSmoothing(IntPtr handle, SpectrumSmoothingMethod method, int filterWidth) => throw new NotSupportedException();
+        public int AutoTime(IntPtr handle, ref float time, ConfigSpectrum config, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public int InitAutoDark(IntPtr handle, SelfAdaptionInitDark config) => throw new NotSupportedException();
+        public LocalSpectrumCapture Capture(IntPtr handle, LocalSpectrumParameters parameters, GetDataConfig settings, float[] dark) => throw new NotSupportedException();
     }
 }
