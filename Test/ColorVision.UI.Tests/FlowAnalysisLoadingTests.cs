@@ -139,15 +139,19 @@ public sealed class FlowAnalysisLoadingTests : IDisposable
         string path = CreateDatabase();
         const int batch = 203;
         DateTime start = new(2026, 10, 4, 8, 0, 0, DateTimeKind.Local);
-        int olderRunId, newestRunId, olderNodeId;
-        int? newestNodeId;
+        int olderRunId, newestRunId;
+        int[] olderNodeIds, newestNodeIds;
         using (var db = new SqlSugarClient(new ConnectionConfig { ConnectionString = $"Data Source={path};Pooling=False", DbType = DbType.Sqlite }))
         {
             olderRunId = AddRun("older-batch-run", start);
             newestRunId = AddRun("newest-batch-run", start.AddMinutes(1));
-            olderNodeId = AddNode(start, serial, olderRunId);
-            newestNodeId = latestHasNode ? AddNode(start.AddMinutes(1), serial, newestRunId) : null;
+            olderNodeIds = [AddNode(start, serial, olderRunId), AddNode(start, serial, olderRunId)];
+            newestNodeIds = latestHasNode ? [AddNode(start.AddMinutes(1), serial, newestRunId)] : [];
             AddNode(start.AddSeconds(-30), "unrelated-serial", null);
+            db.Insertable(new FlowNodeMessage
+            {
+                BatchId = batch, SerialNumber = serial, NodeId = "camera", SendTime = start,
+            }).ExecuteCommand();
 
             int AddRun(string key, DateTime time)
             {
@@ -185,40 +189,82 @@ public sealed class FlowAnalysisLoadingTests : IDisposable
         var source = new FlowAnalysisDataSource(path);
         var direct = source.GetRunDetails(batch, serial);
         Assert.Equal(newestRunId, direct.Run?.Id);
-        int[] expectedNodeIds = newestNodeId is int newest ? [newest] : [];
-        Assert.Equal(expectedNodeIds, direct.Records.Select(item => item.Id));
+        Assert.Equal(newestNodeIds, direct.Records.Select(item => item.Id));
 
         WithWindow(path, window =>
         {
             var previous = Assert.IsType<Button>(window.FindName("PreviousRunButton"));
             var next = Assert.IsType<Button>(window.FindName("NextRunButton"));
             window.Show();
-            AssertRun(newestRunId, newestNodeId, "newest-batch-run");
+            AssertRun(newestRunId, newestNodeIds, "newest-batch-run");
             Assert.IsType<Button>(window.FindName("RefreshButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            AssertRun(newestRunId, newestNodeId, "newest-batch-run");
+            AssertRun(newestRunId, newestNodeIds, "newest-batch-run");
             Assert.True(previous.IsEnabled);
             previous.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            AssertRun(olderRunId, olderNodeId, "older-batch-run");
+            AssertRun(olderRunId, olderNodeIds, "older-batch-run");
             Assert.True(next.IsEnabled);
 
-            void AssertRun(int id, int? nodeId, string key)
+            void AssertRun(int id, int[] nodeIds, string key)
             {
                 PumpUntil(() => Field<FlowExecutionAnalysisSession?>(window, "_session")?.Run?.Id == id
                     && !Field<bool>(window, "_isNavigationLoading"));
                 var session = Field<FlowExecutionAnalysisSession>(window, "_session");
                 Assert.Equal(key, Assert.Single(session.Events).Message);
-                if (nodeId.HasValue)
-                {
-                    Assert.Equal(nodeId.Value, Assert.Single(session.Records).Id);
-                    Assert.Equal(nodeId.Value, Assert.Single(session.Messages).NodeRecordId);
-                }
-                else
-                {
-                    Assert.Empty(session.Records);
-                    Assert.Empty(session.Messages);
-                }
+                Assert.Equal(nodeIds, session.Records.Select(item => item.Id));
+                Assert.Equal(nodeIds.Select(id => (int?)id), session.Messages.Select(item => item.NodeRecordId));
             }
         }, () => new FlowExecutionAnalysisWindow(path, "Read-only test", batch, serial));
+        Assert.Equal(before, File.ReadAllBytes(path));
+    }
+
+    [Theory]
+    [InlineData("FlowNodeAttempt", null, false)]
+    [InlineData("FlowNodeAttempt", "legacy_node_record_id", false)]
+    [InlineData("FlowNodeMessage", null, true)]
+    [InlineData("FlowNodeMessage", "node_record_id", true)]
+    public void ExactSharedRunToleratesMissingOfflineOwnershipSchema(string table, string? column, bool canReadNode)
+    {
+        string path = CreateDatabase();
+        const int batch = 205;
+        const string serial = "partial-ownership-schema";
+        DateTime time = new(2026, 10, 4, 8, 0, 0, DateTimeKind.Local);
+        int requestedRun, requestedNode;
+        using (var db = new SqlSugarClient(new ConnectionConfig { ConnectionString = $"Data Source={path};Pooling=False", DbType = DbType.Sqlite }))
+        {
+            (requestedRun, requestedNode) = AddRun("requested", time);
+            AddRun("unrelated", time.AddSeconds(1));
+            db.Ado.ExecuteCommand(column == null ? $"DROP TABLE [{table}]" : $"ALTER TABLE [{table}] DROP COLUMN [{column}]");
+
+            (int RunId, int NodeId) AddRun(string key, DateTime started)
+            {
+                int runId = db.Insertable(new FlowRunRecord
+                {
+                    BatchId = batch, SerialNumber = serial, RunKey = key,
+                    StartedTimeUtc = started.ToUniversalTime(), CompletedTime = started.AddMilliseconds(100), Status = FlowStatus.Completed,
+                }).ExecuteReturnIdentity();
+                int nodeId = db.Insertable(new FlowNodeRecord
+                {
+                    BatchId = batch, SerialNumber = serial, NodeId = "camera", StartTime = started,
+                }).ExecuteReturnIdentity();
+                db.Insertable(new FlowNodeAttempt
+                {
+                    RunRecordId = runId, LegacyNodeRecordId = nodeId, NodeId = "camera", InvocationId = key,
+                    AttemptNo = 1, StartedTimeUtc = started.ToUniversalTime(),
+                }).ExecuteCommand();
+                db.Insertable(new FlowNodeMessage
+                {
+                    BatchId = batch, SerialNumber = serial, NodeRecordId = nodeId, SendTime = started,
+                }).ExecuteCommand();
+                return (runId, nodeId);
+            }
+        }
+
+        byte[] before = File.ReadAllBytes(path);
+        var details = new FlowAnalysisDataSource(path).GetRunDetails(batch, serial, requestedRun);
+
+        Assert.Equal(requestedRun, details.Run?.Id);
+        Assert.Equal(canReadNode ? new[] { requestedNode } : Array.Empty<int>(), details.Records.Select(item => item.Id));
+        Assert.Empty(details.Messages);
         Assert.Equal(before, File.ReadAllBytes(path));
     }
 

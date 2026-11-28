@@ -29,11 +29,18 @@ internal sealed class FlowAnalysisDataSource
     private List<T> Read<T>(Func<ISugarQueryable<T>, ISugarQueryable<T>> filter, Func<List<T>> live,
         SqlSugarClient? readClient = null) where T : class, new()
     {
-        if (_database == null)
-            return readClient == null ? live() : filter(readClient.Queryable<T>()).ToList();
+        if (readClient != null) return ReadFromClient(readClient, filter);
+        if (_database == null) return live();
         if (!_database.HasTable(typeof(T).Name)) return [];
-        using var ownedClient = readClient == null ? _database.OpenClient() : null;
-        return filter(_database.Query<T>(readClient ?? ownedClient!)).ToList();
+        using var ownedClient = _database.OpenClient();
+        return filter(_database.Query<T>(ownedClient)).ToList();
+    }
+
+    private List<T> ReadFromClient<T>(SqlSugarClient readClient, Func<ISugarQueryable<T>, ISugarQueryable<T>> filter)
+        where T : class, new()
+    {
+        if (_database == null) return filter(readClient.Queryable<T>()).ToList();
+        return _database.HasTable(typeof(T).Name) ? filter(_database.Query<T>(readClient)).ToList() : [];
     }
 
     internal (List<FlowNodeRecord> Records, List<FlowNodeMessage> Messages, FlowRunRecord? Run, List<FlowExecutionEvent> Events)
@@ -88,20 +95,13 @@ internal sealed class FlowAnalysisDataSource
         else
             run = GetFlowRun(batchId, serialNumber, readClient);
 
-        List<FlowNodeRecord> records = GetByRun(batchId, serialNumber, readClient);
-        List<FlowNodeMessage> messages = GetMessagesByRun(batchId, serialNumber, readClient);
-        if (string.IsNullOrWhiteSpace(serialNumber))
-        {
-            records.RemoveAll(row => !string.IsNullOrWhiteSpace(row.SerialNumber));
-            messages.RemoveAll(row => !string.IsNullOrWhiteSpace(row.SerialNumber));
-        }
+        int[]? recordIds = null;
         if (run == null && matchingRuns is { Count: > 1 })
         {
             // The individual legacy node is still inspectable when its run cannot be proven.
-            records.RemoveAll(row => row.Id != nodeRecordId);
-            messages.RemoveAll(row => row.NodeRecordId != nodeRecordId);
+            recordIds = [nodeRecordId!.Value];
         }
-        else if (run != null && (records.Count != 0 || messages.Count != 0))
+        else if (run != null)
         {
             bool needsOwnership = !run.BatchId.HasValue || matchingRuns is { Count: > 1 };
             if (!needsOwnership && matchingRuns == null)
@@ -113,10 +113,28 @@ internal sealed class FlowAnalysisDataSource
             if (needsOwnership)
             {
                 // Only a journal attempt can identify which of the shared legacy rows belongs to this run.
-                var ownedRecords = GetOwnedNodeRecordIds([run.Id], readClient);
-                records.RemoveAll(row => !ownedRecords.Contains(row.Id));
-                messages.RemoveAll(row => row.NodeRecordId is not int recordId || !ownedRecords.Contains(recordId));
+                recordIds = GetOwnedNodeRecordIds([run.Id], readClient).ToArray();
             }
+        }
+
+        List<FlowNodeRecord> records = [];
+        List<FlowNodeMessage> messages = [];
+        if (recordIds == null)
+        {
+            records = GetByRun(batchId, serialNumber, readClient);
+            messages = GetMessagesByRun(batchId, serialNumber, readClient);
+        }
+        else if (recordIds.Length > 0)
+        {
+            records = ReadFromClient<FlowNodeRecord>(readClient,
+                q => SelectRunRecords(q, batchId, serialNumber).Where(row => recordIds.Contains(row.Id)));
+            messages = ReadFromClient<FlowNodeMessage>(readClient,
+                q => SelectRunMessages(q, batchId, serialNumber).Where(row => row.NodeRecordId.HasValue && recordIds.Contains(row.NodeRecordId.Value)));
+        }
+        if (string.IsNullOrWhiteSpace(serialNumber))
+        {
+            records.RemoveAll(row => !string.IsNullOrWhiteSpace(row.SerialNumber));
+            messages.RemoveAll(row => !string.IsNullOrWhiteSpace(row.SerialNumber));
         }
         List<FlowExecutionEvent> events = run == null ? [] : GetExecutionEvents(run.Id, readClient);
         return (records, messages, run, events);
@@ -153,8 +171,10 @@ internal sealed class FlowAnalysisDataSource
 
     internal bool FlushPendingWrites(TimeSpan timeout) => IsReadOnly || FlowNodeRecordDataBaseHelper.FlushPendingWrites(timeout);
     internal List<FlowNodeRecord> GetByRun(int batchId, string? serialNumber, SqlSugarClient? readClient = null) => Read<FlowNodeRecord>(
-        q => q.Where(x => x.BatchId == batchId).WhereIF(!string.IsNullOrWhiteSpace(serialNumber), x => x.SerialNumber == serialNumber).OrderBy(x => x.StartTime),
+        q => SelectRunRecords(q, batchId, serialNumber),
         () => FlowNodeRecordDataBaseHelper.GetByRun(batchId, serialNumber), readClient);
+    private static ISugarQueryable<FlowNodeRecord> SelectRunRecords(ISugarQueryable<FlowNodeRecord> query, int batchId, string? serialNumber) =>
+        query.Where(x => x.BatchId == batchId).WhereIF(!string.IsNullOrWhiteSpace(serialNumber), x => x.SerialNumber == serialNumber).OrderBy(x => x.StartTime);
     internal FlowNodeRecord? GetLatestRecord() => Read<FlowNodeRecord>(
         q => q.OrderByDescending(x => x.StartTime).Take(1), () => One(FlowNodeRecordDataBaseHelper.GetLatestRecord())).FirstOrDefault();
     internal FlowNodeRecord? GetLastByNodeId(string nodeId) => _database == null
@@ -197,8 +217,10 @@ internal sealed class FlowAnalysisDataSource
     }
 
     internal List<FlowNodeMessage> GetMessagesByRun(int batchId, string? serialNumber, SqlSugarClient? readClient = null) => Read<FlowNodeMessage>(
-        q => q.Where(x => x.BatchId == batchId).WhereIF(!string.IsNullOrWhiteSpace(serialNumber), x => x.SerialNumber == serialNumber).OrderBy(x => x.SendTime),
+        q => SelectRunMessages(q, batchId, serialNumber),
         () => FlowNodeRecordDataBaseHelper.GetMessagesByRun(batchId, serialNumber), readClient);
+    private static ISugarQueryable<FlowNodeMessage> SelectRunMessages(ISugarQueryable<FlowNodeMessage> query, int batchId, string? serialNumber) =>
+        query.Where(x => x.BatchId == batchId).WhereIF(!string.IsNullOrWhiteSpace(serialNumber), x => x.SerialNumber == serialNumber).OrderBy(x => x.SendTime);
     internal List<FlowNodeMessage> GetHistoryMessagesByNodeId(string nodeId, IEnumerable<int> batchIds, SqlSugarClient? readClient = null)
     {
         int[] ids = batchIds.Distinct().ToArray();
