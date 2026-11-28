@@ -897,23 +897,26 @@ namespace ProjectARVRPro
                         WINDOW SerialNumberHistory AS (PARTITION BY TRIM("SN") ORDER BY "Id")
                     ) AS W
                     """;
+                // Calculate each row's durations once for the summary aggregates below.
                 string summarySql = $$"""
                     WITH {{selectedSerialNumbers}}{{flowCte}}
                     RecordFlowBoundaries AS
                     (
                         {{flowBoundaries}}
                     ),
-                    TimedRecords AS
+                    TimedRecords AS MATERIALIZED
                     (
-                        SELECT R.*, {{FlowAggregateSql(flowSource, "R", schema, "SUM(F.\"RunTime\")", startTimeColumn: "CreateTime", endTimeColumn: "UpdateTime")}} AS "FlowRunTimeMilliseconds"
+                        SELECT R."UpdateTime", R."TotalResult",
+                               {{cycleTimeExpression}} AS "CycleTimeMilliseconds",
+                               {{FlowAggregateSql(flowSource, "R", schema, "SUM(F.\"RunTime\")", startTimeColumn: "CreateTime", endTimeColumn: "UpdateTime")}} AS "FlowRunTimeMilliseconds"
                         FROM RecordFlowBoundaries AS R
                         WHERE {{resultFilter}}
                     )
                     SELECT COUNT(*) AS "TotalCount",
                            COALESCE(SUM(CASE WHEN "TotalResult" = 1 THEN 1 ELSE 0 END), 0) AS "PassCount",
-                           COALESCE(AVG({{cycleTimeExpression}}), 0.0) AS "AverageCtMilliseconds",
-                           COALESCE(MIN({{cycleTimeExpression}}), 0.0) AS "MinimumCtMilliseconds",
-                           COALESCE(MAX({{cycleTimeExpression}}), 0.0) AS "MaximumCtMilliseconds",
+                           COALESCE(AVG("CycleTimeMilliseconds"), 0.0) AS "AverageCtMilliseconds",
+                           COALESCE(MIN("CycleTimeMilliseconds"), 0.0) AS "MinimumCtMilliseconds",
+                           COALESCE(MAX("CycleTimeMilliseconds"), 0.0) AS "MaximumCtMilliseconds",
                            COUNT("FlowRunTimeMilliseconds") AS "FlowRunTimeSampleCount",
                            COALESCE(AVG("FlowRunTimeMilliseconds"), 0.0) AS "AverageFlowRunTimeMilliseconds",
                            COALESCE(SUM(CASE WHEN "UpdateTime" >= @CurrentHour AND "UpdateTime" < @NextHour THEN 1 ELSE 0 END), 0) AS "CurrentHourCount",
