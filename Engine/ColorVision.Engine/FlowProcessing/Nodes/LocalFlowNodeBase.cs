@@ -347,6 +347,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
         private void BeginExecution(CVStartCFC start, LocalFlowInputSnapshot[] inputs)
         {
             CVTransAction transaction = new(start);
+            string diagnosticMessageId = Guid.NewGuid().ToString("N");
             activeInputSets.AddOrUpdate(start.SerialNumber, inputs, (_, _) => inputs);
             Exception? preparationError = null;
             string payload;
@@ -365,12 +366,12 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             {
                 SerialNumber = start.SerialNumber,
                 SendTopic = LocalTopic,
-                SendMsgId = start.SerialNumber,
+                SendMsgId = diagnosticMessageId,
                 SendEventName = OperatorCode,
                 SendPayload = payload
             });
 
-            _ = Task.Run(() => ExecuteCore(transaction, inputs, preparationError));
+            _ = Task.Run(() => ExecuteCore(transaction, inputs, preparationError, diagnosticMessageId));
         }
 
         private void ClearPendingInputs(CVStartCFC? action = null)
@@ -452,7 +453,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             return JsonConvert.SerializeObject(new { ServiceName = NodeName, EventName = OperatorCode, action.SerialNumber });
         }
 
-        private void ExecuteCore(CVTransAction transaction, LocalFlowInputSnapshot[] inputs, Exception? preparationError)
+        private void ExecuteCore(CVTransAction transaction, LocalFlowInputSnapshot[] inputs, Exception? preparationError, string diagnosticMessageId)
         {
             var timing = new FlowNodeTiming();
             using var activation = timing.Activate();
@@ -464,7 +465,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                 if (transaction.trans_action.RuntimeResources.IsDisposed) return;
                 CVServerResponse response = new(transaction.trans_action.SerialNumber, ActionStatusEnum.Finish, result.Message, OperatorCode, result.Data);
                 transaction.trans_action.AddResult(GetLocalNodeName(), response, transaction.startTime);
-                TransferEnd(transaction, response, 0, timing);
+                TransferEnd(transaction, response, 0, timing, diagnosticMessageId);
             }
             catch (Exception ex)
             {
@@ -472,7 +473,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                 if (action.RuntimeResources.IsDisposed) return;
                 action.Failed(ex.Message, GetLocalNodeName(), transaction.startTime, NodeID);
                 CVServerResponse response = new(action.SerialNumber, ActionStatusEnum.Failed, ex.Message, OperatorCode, null);
-                TransferEnd(transaction, response, -1, timing);
+                TransferEnd(transaction, response, -1, timing, diagnosticMessageId);
             }
             finally
             {
@@ -481,13 +482,13 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             }
         }
 
-        private void TransferEnd(CVTransAction transaction, CVServerResponse response, int statusCode, FlowNodeTiming timing)
+        private void TransferEnd(CVTransAction transaction, CVServerResponse response, int statusCode, FlowNodeTiming timing, string diagnosticMessageId)
         {
             PublishNodeEnd(new FlowEngineNodeEndEventArgs
             {
                 SerialNumber = transaction.trans_action.SerialNumber,
                 RecvTopic = LocalTopic,
-                RecvMsgId = response.Id,
+                RecvMsgId = diagnosticMessageId,
                 RecvEventName = response.EventName,
                 RecvStatusCode = statusCode,
                 RecvStatusMessage = response.Message,

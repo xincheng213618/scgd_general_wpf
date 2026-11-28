@@ -1,3 +1,4 @@
+using ColorVision.Engine.FlowProcessing.Diagnostics;
 using ColorVision.Engine.FlowProcessing.Nodes;
 using FlowEngineLib;
 using FlowEngineLib.Algorithm;
@@ -17,6 +18,83 @@ namespace ColorVision.UI.Tests;
 
 public sealed class FlowRepeatJoinIntegrationTests
 {
+    [Fact]
+    public void LocalNodeDiagnosticsPairOutOfOrderCompletionsWithinTheSameRun()
+        => StaTest.Run(() => VerifyLocalNodeDiagnosticsAsync().GetAwaiter().GetResult());
+
+    private static async Task VerifyLocalNodeDiagnosticsAsync()
+    {
+        const string serialNumber = "local-overlapping-attempts";
+        const string firstFailure = "The first invocation failed after the second finished.";
+        var join = new LocalJoinProbe(controlled: true, new ConcurrentQueue<(int, int)>());
+        join.Create();
+        var start = new CVStartCFC(serialNumber) { FlowStatus = StatusTypeEnum.Runing, PersistResults = false };
+        var runEvents = new List<FlowEngineNodeRunEventArgs>();
+        var endEvents = Channel.CreateUnbounded<FlowEngineNodeEndEventArgs>();
+        var updates = new ConcurrentBag<FlowNodeMessage>();
+        int nextId = 0;
+        using var recorder = new FlowNodeExecutionRecorder((record, message) =>
+        {
+            record.Id = Interlocked.Increment(ref nextId);
+            if (message != null)
+            {
+                message.Id = record.Id;
+                message.NodeRecordId = record.Id;
+            }
+            return Task.FromResult(record.Id);
+        }, (_, message) =>
+        {
+            if (message != null)
+                updates.Add(message);
+            return Task.CompletedTask;
+        }, _ => true, _ => { });
+        recorder.AttachNodes([join]);
+        recorder.StartRun(1, serialNumber);
+        join.nodeRunEvent += (_, args) => runEvents.Add(args);
+        join.nodeEndEvent += (_, args) => endEvents.Writer.TryWrite(args);
+        try
+        {
+            Dispatch(101, 201);
+            ProbeExecution first = await join.Executions.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+            Dispatch(102, 202);
+            ProbeExecution second = await join.Executions.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(101, first.ImageId);
+            Assert.Equal(102, second.ImageId);
+
+            second.Continue.SetResult();
+            FlowEngineNodeEndEventArgs secondEnd = await endEvents.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+            first.Continue.SetException(new InvalidOperationException(firstFailure));
+            FlowEngineNodeEndEventArgs firstEnd = await endEvents.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.True(await recorder.CompleteRunAsync(serialNumber));
+
+            Assert.Equal(2, runEvents.Count);
+            Assert.All(runEvents, args => Assert.Equal(serialNumber, args.SerialNumber));
+            Assert.NotEqual(runEvents[0].SendMsgId, runEvents[1].SendMsgId);
+            Assert.Equal(runEvents[1].SendMsgId, secondEnd.RecvMsgId);
+            Assert.Equal(runEvents[0].SendMsgId, firstEnd.RecvMsgId);
+            Assert.Equal(2, updates.Count);
+            FlowNodeMessage firstMessage = Assert.Single(updates, item => item.MsgId == runEvents[0].SendMsgId);
+            Assert.Equal(FlowMessageState.Fail, firstMessage.State);
+            Assert.Equal(firstFailure, firstMessage.StatusMessage);
+            Assert.Equal(FlowMessageState.Success, Assert.Single(updates, item => item.MsgId == runEvents[1].SendMsgId).State);
+        }
+        finally
+        {
+            start.RuntimeResources.Dispose();
+            join.ReleasePending();
+        }
+
+        void Dispatch(int imageId, int roiId)
+        {
+            var image = new CVStartCFC(start);
+            image.MasterValue(null!, imageId, 100);
+            var roi = new CVStartCFC(start);
+            roi.MasterValue(null!, roiId, 25);
+            join.GetAllInputOptions()[0].ReceiveData(image);
+            join.GetAllInputOptions()[1].ReceiveData(roi);
+        }
+    }
+
     [Theory]
     [InlineData(false, "pending")]
     [InlineData(true, "pending")]
