@@ -320,15 +320,29 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
     private sealed record Component(Rect Bounds, int Area, double Sum, double Peak, double X, double Y);
 
     // Bounded four-connected flood fill. A budget failure rejects the run, never silently reports a partial defect count.
-    private static List<Component> Components(byte[] mask, float[] signal, int width, int height, CancellationToken token, int[]? scratchQueue = null)
+    private static List<Component> Components(byte[] mask, float[] signal, int width, int height, CancellationToken token,
+        int[]? scratchQueue = null, byte foregroundMarker = byte.MaxValue)
     {
+        const int scanBlockSize = 4096;
         int pixelCount = width * height;
         var components = new List<Component>();
         var queue = scratchQueue ?? new int[pixelCount];
         for (int start = 0; start < pixelCount; start++)
         {
-            if ((start & 4095) == 0) token.ThrowIfCancellationRequested();
-            if (mask[start] == 0) continue;
+            int blockOffset = start & (scanBlockSize - 1);
+            if (blockOffset == 0) token.ThrowIfCancellationRequested();
+            if (mask[start] != foregroundMarker)
+            {
+                // Skip empty spans in raster order without passing a cancellation checkpoint.
+                int count = Math.Min(scanBlockSize - blockOffset, pixelCount - start);
+                int distance = mask.AsSpan(start, count).IndexOf(foregroundMarker);
+                if (distance < 0)
+                {
+                    start += count - 1;
+                    continue;
+                }
+                start += distance;
+            }
             if (components.Count == MaximumComponents) throw new MeasurementException("component_budget_exceeded", "候选区域超过 2048，请检查图案、阈值和噪声水平。");
             int head = 0, tail = 1, minX = width, minY = height, maxX = 0, maxY = 0;
             double sum = 0, peak = 0, sx = 0, sy = 0;
@@ -348,7 +362,7 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
                 sum > 0 ? sx / sum : (minX + maxX) / 2.0, sum > 0 ? sy / sum : (minY + maxY) / 2.0));
             void Visit(int index)
             {
-                if (mask[index] == 0) return;
+                if (mask[index] != foregroundMarker) return;
                 mask[index] = 0; queue[tail++] = index;
             }
         }

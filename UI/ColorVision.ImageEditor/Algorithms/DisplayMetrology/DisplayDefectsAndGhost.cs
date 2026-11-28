@@ -29,8 +29,10 @@ public sealed partial class DisplayMetrologyProvider
         float[] smoothed = Smooth(signal, width, height, 2);
         var rows = new List<IReadOnlyDictionary<string, JsonElement>>();
         var shapes = new List<AlgorithmGeometry>();
+        var candidateBounds = new List<(Rect Bounds, byte Shade)>();
+        // Component extraction clears its own marker. Draw the result map after both scales finish.
+        const byte brightMarker = 1, darkMarker = 2;
         var classification = new byte[signal.Length];
-        byte[]? brightMask = null, darkMask = null;
         int[]? componentQueue = null;
         int brightPoints = 0, darkPoints = 0, lines = 0, mura = 0;
         double absoluteThreshold = p.AbsoluteThreshold;
@@ -53,13 +55,13 @@ public sealed partial class DisplayMetrologyProvider
                     double threshold = Math.Max(absoluteThreshold, relativeThreshold * Math.Max(background[i], absoluteThreshold));
                     if (residual > threshold)
                     {
-                        (brightMask ??= new byte[signal.Length])[i] = byte.MaxValue;
+                        classification[i] = brightMarker;
                         signal[i] = residual;
                         brightPixels++;
                     }
                     else if (-residual > threshold)
                     {
-                        (darkMask ??= new byte[signal.Length])[i] = byte.MaxValue;
+                        classification[i] = darkMarker;
                         signal[i] = residual;
                         darkPixels++;
                     }
@@ -70,12 +72,12 @@ public sealed partial class DisplayMetrologyProvider
             if (componentQueue == null || componentQueue.Length < foregroundPixels)
                 componentQueue = new int[foregroundPixels];
 
-            // Keep the original bright-before-dark order. Components clears each mask for the next scale.
+            // Keep the original bright-before-dark order and separate adjacent opposing candidates.
             foreach (int sign in new[] { 1, -1 })
             {
                 if ((sign > 0 ? brightPixels : darkPixels) == 0) continue;
-                byte[] mask = (sign > 0 ? brightMask : darkMask)!;
-                foreach (var region in Components(mask, signal, width, height, token, componentQueue))
+                byte marker = sign > 0 ? brightMarker : darkMarker;
+                foreach (var region in Components(classification, signal, width, height, token, componentQueue, marker))
                 {
                     double aspect = (double)Math.Max(region.Bounds.Width, region.Bounds.Height) / Math.Min(region.Bounds.Width, region.Bounds.Height);
                     string kind;
@@ -99,11 +101,15 @@ public sealed partial class DisplayMetrologyProvider
                         ("height_px", region.Bounds.Height), ("area_px2", region.Area), ("peakResidual", region.Peak),
                         ("meanResidual", region.Sum / region.Area), ("touchesAnalysisBoundary", clipped)));
                     shapes.Add(Box($"{kind}-{rows.Count}", region.Bounds));
-                    // A region map of reported bounding boxes, explicitly not a segmentation mask.
-                    for (int y = region.Bounds.Y; y < region.Bounds.Bottom; y++)
-                        for (int x = region.Bounds.X; x < region.Bounds.Right; x++) classification[y * width + x] = lowFrequency ? (byte)127 : (byte)255;
+                    candidateBounds.Add((region.Bounds, lowFrequency ? (byte)127 : (byte)255));
                 }
             }
+        }
+        foreach (var (bounds, shade) in candidateBounds)
+        {
+            token.ThrowIfCancellationRequested();
+            for (int y = bounds.Y; y < bounds.Bottom; y++)
+                classification.AsSpan(y * width + bounds.X, bounds.Width).Fill(shade);
         }
         Table(artifacts, "defect-candidates", ["kind", "x_px", "y_px", "width_px", "height_px", "area_px2", "peakResidual", "meanResidual", "touchesAnalysisBoundary"], rows);
         Metrics(artifacts, ("bright_point_candidates", brightPoints, "count"), ("dark_point_candidates", darkPoints, "count"),
