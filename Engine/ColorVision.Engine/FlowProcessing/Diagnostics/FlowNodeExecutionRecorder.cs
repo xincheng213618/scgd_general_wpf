@@ -1,5 +1,6 @@
 using FlowEngineLib;
 using FlowEngineLib.Base;
+using FlowEngineLib.Runtime;
 using log4net;
 using System;
 using System.Collections.Generic;
@@ -207,18 +208,25 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                     if (execution.Message is FlowNodeMessage message)
                     {
                         message.RecvTime = endTime;
-                        if (!string.IsNullOrEmpty(e.RecvMsgId))
+                        bool hasResponse = !string.IsNullOrEmpty(e.RecvMsgId);
+                        if (hasResponse)
                         {
                             message.RecvTopic = e.RecvTopic;
                             message.RecvPayload = e.RecvPayload;
+                        }
+                        if (hasResponse || e.FailureKind is FlowFailureKind.Canceled or FlowFailureKind.Timeout)
+                        {
                             message.StatusCode = e.RecvStatusCode;
                             message.StatusMessage = e.RecvStatusMessage;
-                            message.State = e.RecvStatusCode == 0 ? FlowMessageState.Success : FlowMessageState.Fail;
                         }
-                        else
+                        message.State = e.FailureKind switch
                         {
-                            message.State = FlowMessageState.Timeout;
-                        }
+                            FlowFailureKind.Canceled => FlowMessageState.Canceled,
+                            FlowFailureKind.Timeout => FlowMessageState.Timeout,
+                            _ when hasResponse && e.RecvStatusCode == 0 => FlowMessageState.Success,
+                            _ when hasResponse => FlowMessageState.Fail,
+                            _ => FlowMessageState.Timeout,
+                        };
                     }
                     CompleteExecution(execution, endTime);
                 }

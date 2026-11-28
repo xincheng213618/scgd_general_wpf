@@ -1,6 +1,7 @@
 using ColorVision.Engine.FlowProcessing.Diagnostics;
 using FlowEngineLib;
 using FlowEngineLib.Base;
+using FlowEngineLib.Runtime;
 using System.Collections.Concurrent;
 using System.IO;
 
@@ -80,8 +81,14 @@ public class FlowNodeExecutionRecorderTests
         Assert.True(recorder.IsRecording("next-run"));
     }
 
-    [Fact]
-    public async Task RecordsNodeTimingAndMessageAgainstActiveBatch()
+    [Theory]
+    [InlineData(null, 0, true, FlowMessageState.Success)]
+    [InlineData(FlowFailureKind.Technical, -1, true, FlowMessageState.Fail)]
+    [InlineData(FlowFailureKind.Timeout, -2, true, FlowMessageState.Timeout)]
+    [InlineData(FlowFailureKind.Canceled, -4, true, FlowMessageState.Canceled)]
+    [InlineData(FlowFailureKind.Canceled, -4, false, FlowMessageState.Canceled)]
+    public async Task RecordsNodeTimingAndMessageAgainstActiveBatch(
+        FlowFailureKind? failureKind, int statusCode, bool hasResponseId, FlowMessageState expectedState)
     {
         var insertedRecords = new ConcurrentBag<FlowNodeRecord>();
         var updatedRecords = new ConcurrentBag<FlowNodeRecord>();
@@ -128,11 +135,12 @@ public class FlowNodeExecutionRecorderTests
         node.nodeEndEvent.Invoke(node, new FlowEngineNodeEndEventArgs
         {
             SerialNumber = "run-001",
-            RecvMsgId = "msg-001",
+            RecvMsgId = hasResponseId ? "msg-001" : null,
             RecvTopic = "flow/response",
-            RecvPayload = """{"code":0}""",
-            RecvStatusCode = 0,
-            RecvStatusMessage = "Completed",
+            RecvPayload = """{"response":true}""",
+            RecvStatusCode = statusCode,
+            RecvStatusMessage = "Fixture terminal status",
+            FailureKind = failureKind,
         });
 
         Task<bool> completion = recorder.CompleteRunAsync("run-001");
@@ -152,8 +160,11 @@ public class FlowNodeExecutionRecorderTests
 
         FlowNodeMessage message = Assert.Single(insertedMessages);
         Assert.Equal(record.Id, message.NodeRecordId);
-        Assert.Equal(FlowMessageState.Success, message.State);
-        Assert.Equal("flow/response", message.RecvTopic);
+        Assert.Equal(expectedState, message.State);
+        Assert.Equal(statusCode, message.StatusCode);
+        Assert.Equal("Fixture terminal status", message.StatusMessage);
+        Assert.Equal(hasResponseId ? "flow/response" : null, message.RecvTopic);
+        Assert.Equal(hasResponseId ? """{"response":true}""" : null, message.RecvPayload);
         Assert.Single(updatedMessages);
         Assert.False(recorder.IsRecording());
     }

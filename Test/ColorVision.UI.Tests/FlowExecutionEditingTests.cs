@@ -16,10 +16,12 @@ using ColorVision.Scheduler;
 using ColorVision.Scheduler.Data;
 using ColorVision.UI;
 using ColorVision.UI.Views;
+using FlowEngineLib;
 using FlowEngineLib.Algorithm;
 using FlowEngineLib.Base;
 using FlowEngineLib.End;
 using FlowEngineLib.Logical;
+using FlowEngineLib.Runtime;
 using FlowEngineLib.Start;
 using Quartz;
 using SqlSugar;
@@ -425,6 +427,54 @@ public sealed class FlowExecutionEditingTests
                 Assert.Equal(FlowIncidentStates.Open, incident.State);
                 Assert.Equal(ended.Message, incident.Summary);
                 Assert.Null(incident.AttemptId);
+            }
+        });
+    }
+
+    [Fact]
+    public void SharedExecutionPersistsExplicitTimeoutWithTheOriginalMessageId()
+    {
+        WithFixture(fixture =>
+        {
+            var journal = new FlowExecutionJournalCoordinatorTests.RecordingJournal();
+            using var coordinator = new FlowExecutionJournalCoordinator(() => journal);
+            typeof(FlowExecutionSession).GetField("_journalCoordinator", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(fixture.Session, coordinator);
+            const string reason = "Synthetic response timeout";
+            string messageId = Guid.NewGuid().ToString("N");
+            try
+            {
+                fixture.PreProcess.Release.SetResult(true);
+                var run = fixture.Session.RunFlowAndWaitForFinalizationAsync();
+                fixture.Run = run;
+                PumpUntil(Task.WhenAny(fixture.Sink.Started.Task, run));
+                Assert.True(fixture.Sink.Started.Task.IsCompleted, fixture.View.logTextBox.Text);
+                CVStartCFC action = fixture.Sink.Started.Task.Result;
+                fixture.Start.nodeRunEvent.Invoke(fixture.Start, new FlowEngineNodeRunEventArgs
+                {
+                    SerialNumber = action.SerialNumber, SendMsgId = messageId,
+                });
+                fixture.Start.nodeEndEvent.Invoke(fixture.Start, new FlowEngineNodeEndEventArgs
+                {
+                    SerialNumber = action.SerialNumber, RecvMsgId = messageId, RecvStatusCode = -2,
+                    RecvStatusMessage = reason, FailureKind = FlowFailureKind.Timeout,
+                });
+                fixture.Start.Complete(action);
+                fixture.PostProcess.Release.SetResult([]);
+                PumpUntil(run);
+                Assert.True(FlowNodeRecordDataBaseHelper.FlushPendingWrites(TimeSpan.FromSeconds(5)));
+
+                FlowNodeMessage message = Assert.Single(
+                    FlowNodeRecordDataBaseHelper.GetMessagesByRun(0, action.SerialNumber), item => item.MsgId == messageId);
+                Assert.Equal(FlowMessageState.Timeout, message.State);
+                Assert.Equal(-2, message.StatusCode);
+                Assert.Equal(reason, message.StatusMessage);
+                Assert.Equal("TimedOut", journal.CompletedAttempt?.Outcome);
+                Assert.Equal("NodeTimeout", Assert.Single(journal.Incidents).Kind);
+            }
+            finally
+            {
+                FlowNodeRecordDataBaseHelper.DeleteAnalysisForNodeId(fixture.Start.NodeID);
             }
         });
     }

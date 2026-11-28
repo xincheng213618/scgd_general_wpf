@@ -732,8 +732,12 @@ namespace ColorVision.Engine.FlowProcessing
                         nodeMsg.RecvPayload = e.RecvPayload;
                         nodeMsg.StatusCode = e.RecvStatusCode;
                         nodeMsg.StatusMessage = e.RecvStatusMessage;
-                        nodeMsg.State = (e.RecvStatusCode.HasValue && e.RecvStatusCode.Value == 0)
-                            ? FlowMessageState.Success : FlowMessageState.Fail;
+                        nodeMsg.State = e.FailureKind switch
+                        {
+                            FlowFailureKind.Timeout => FlowMessageState.Timeout,
+                            _ when e.RecvStatusCode == 0 => FlowMessageState.Success,
+                            _ => FlowMessageState.Fail,
+                        };
                     }
                     else
                     {
@@ -751,7 +755,7 @@ namespace ColorVision.Engine.FlowProcessing
                     attemptErrorMessage =
                         e.RecvStatusMessage ?? "节点执行已取消。";
                 }
-                else if (e?.RecvStatusCode == 0)
+                else if (e?.RecvStatusCode == 0 && e.FailureKind != FlowFailureKind.Timeout)
                 {
                     attemptOutcome = "Succeeded";
                 }
