@@ -12,6 +12,9 @@ namespace ProjectARVRPro.Exports
     {
         private const string ResultSheetName = "雷鸟光机测试结果表";
         private const string SpecSheetName = "Sheet1";
+        private const int FirstDataRowIndex = 2;
+        private const int SequenceColumn = 0;
+        private const int LuminanceUniformityColumn = 39;
         private static readonly TimeSpan WorkbookWriteTimeout = TimeSpan.FromSeconds(30);
 
         public CustomTestResultOutputProfile Profile => CustomTestResultOutputProfile.金星1_0光机抽检规格_视彩成像色度计;
@@ -42,14 +45,14 @@ namespace ProjectARVRPro.Exports
             {
                 AtomicResultFile.Write(destination, stagingPath =>
                 {
-                    using IWorkbook workbook = OpenOrCreateWorkbook(destination);
+                    using XSSFWorkbook workbook = OpenOrCreateWorkbook(destination);
                     ISheet sheet = workbook.GetSheet(ResultSheetName)
                         ?? (workbook.NumberOfSheets > 0 ? workbook.GetSheetAt(0) : workbook.CreateSheet(ResultSheetName));
                     int dataRowIndex = GetNextDataRowIndex(sheet);
                     IRow row = sheet.GetRow(dataRowIndex) ?? sheet.CreateRow(dataRowIndex);
 
-                    var styles = ExportStyles.Create(workbook);
-                    WriteDataRow(row, dataRowIndex - 1, context, styles);
+                    var styles = ExportStyles.GetDataRowStyles(workbook, dataRowIndex > FirstDataRowIndex ? sheet.GetRow(dataRowIndex - 1) : null);
+                    WriteDataRow(row, dataRowIndex - FirstDataRowIndex + 1, context, styles);
 
                     using FileStream output = File.Create(stagingPath);
                     workbook.Write(output, leaveOpen: true);
@@ -70,7 +73,7 @@ namespace ProjectARVRPro.Exports
                 : $"{context.BaseFileName}_{FileSuffix}.xlsx";
         }
 
-        private static IWorkbook OpenOrCreateWorkbook(string outputPath)
+        private static XSSFWorkbook OpenOrCreateWorkbook(string outputPath)
         {
             if (File.Exists(outputPath))
             {
@@ -82,7 +85,7 @@ namespace ProjectARVRPro.Exports
             return CreateWorkbook();
         }
 
-        private static IWorkbook CreateWorkbook()
+        private static XSSFWorkbook CreateWorkbook()
         {
             var workbook = new XSSFWorkbook();
             CreateBuiltInResultSheet(workbook);
@@ -93,7 +96,7 @@ namespace ProjectARVRPro.Exports
         private static void CreateBuiltInResultSheet(IWorkbook workbook)
         {
             ISheet sheet = workbook.CreateSheet(ResultSheetName);
-            var styles = ExportStyles.Create(workbook);
+            var styles = ExportStyles.CreateHeaderStyles(workbook);
             IRow header = sheet.CreateRow(0);
             IRow subHeader = sheet.CreateRow(1);
             header.HeightInPoints = 36;
@@ -175,7 +178,7 @@ namespace ProjectARVRPro.Exports
         private static void CreateBuiltInSpecSheet(IWorkbook workbook)
         {
             ISheet sheet = workbook.CreateSheet(SpecSheetName);
-            var styles = ExportStyles.Create(workbook);
+            var styles = ExportStyles.CreateHeaderStyles(workbook);
             string[,] values =
             {
                 { "规格", "" },
@@ -201,12 +204,13 @@ namespace ProjectARVRPro.Exports
             sheet.SetColumnWidth(2, 16 * 256);
         }
 
-        private static void WriteDataRow(IRow row, int sequence, ObjectiveTestResultExportContext context, ExportStyles styles)
+        private static void WriteDataRow(IRow row, int sequence, ObjectiveTestResultExportContext context,
+            (ICellStyle DataStyle, ICellStyle PercentStyle) styles)
         {
             var resolver = new ObjectiveTestResultValueResolver(context.Result);
             row.HeightInPoints = 22;
 
-            SetNumber(row, 0, sequence, styles.DataStyle);
+            SetNumber(row, SequenceColumn, sequence, styles.DataStyle);
             SetString(row, 1, context.ExportTime.ToString("yyyy-MM-dd HH:mm:ss.fff"), styles.DataStyle);
             SetString(row, 2, context.SerialNumber, styles.DataStyle);
             SetNumber(row, 3, resolver.Find("W51", "HorizontalFieldOfViewAngle")?.Value, styles.DataStyle);
@@ -223,7 +227,7 @@ namespace ProjectARVRPro.Exports
             SetNumber(row, 36, resolver.Find("Distortion", "HorizontalTVDistortion")?.Value, styles.DataStyle);
             SetNumber(row, 37, resolver.Find("Distortion", "VerticalTVDistortion")?.Value, styles.DataStyle);
             SetNumber(row, 38, resolver.Find("W255", "CenterLunimance")?.Value, styles.DataStyle);
-            SetNumber(row, 39, resolver.Find("W255", "LuminanceUniformity")?.Value, styles.PercentStyle);
+            SetNumber(row, LuminanceUniformityColumn, resolver.Find("W255", "LuminanceUniformity")?.Value, styles.PercentStyle);
             SetNumber(row, 40, resolver.Find("W255", "ColorUniformity")?.Value, styles.DataStyle);
         }
 
@@ -248,13 +252,13 @@ namespace ProjectARVRPro.Exports
 
         private static int GetNextDataRowIndex(ISheet sheet)
         {
-            for (int rowIndex = Math.Max(2, sheet.LastRowNum); rowIndex >= 2; rowIndex--)
+            for (int rowIndex = Math.Max(FirstDataRowIndex, sheet.LastRowNum); rowIndex >= FirstDataRowIndex; rowIndex--)
             {
                 if (HasAnyValue(sheet.GetRow(rowIndex)))
                     return rowIndex + 1;
             }
 
-            return 2;
+            return FirstDataRowIndex;
         }
 
         private static bool HasAnyValue(IRow? row)
@@ -296,9 +300,7 @@ namespace ProjectARVRPro.Exports
 
             public required ICellStyle DataStyle { get; init; }
 
-            public required ICellStyle PercentStyle { get; init; }
-
-            public static ExportStyles Create(IWorkbook workbook)
+            public static ExportStyles CreateHeaderStyles(IWorkbook workbook)
             {
                 IFont headerFont = workbook.CreateFont();
                 headerFont.IsBold = true;
@@ -311,20 +313,44 @@ namespace ProjectARVRPro.Exports
                 ApplyBorder(header);
 
                 ICellStyle data = workbook.CreateCellStyle();
-                data.Alignment = HorizontalAlignment.Center;
-                data.VerticalAlignment = VerticalAlignment.Center;
-                ApplyBorder(data);
-
-                ICellStyle percent = workbook.CreateCellStyle();
-                percent.CloneStyleFrom(data);
-                percent.DataFormat = workbook.CreateDataFormat().GetFormat("0.00%");
+                ApplyDataStyle(data);
 
                 return new ExportStyles
                 {
                     HeaderStyle = header,
                     DataStyle = data,
-                    PercentStyle = percent,
                 };
+            }
+
+            public static (ICellStyle DataStyle, ICellStyle PercentStyle) GetDataRowStyles(XSSFWorkbook workbook, IRow? previous)
+            {
+                var styles = workbook.GetStylesSource();
+                // Unregistered candidates let us compare the full style without adding a workbook entry.
+                var data = new XSSFCellStyle(styles);
+                ApplyDataStyle(data);
+                var percent = new XSSFCellStyle(styles);
+                percent.CloneStyleFrom(data);
+                percent.DataFormat = workbook.CreateDataFormat().GetFormat("0.00%");
+
+                return (ReuseMatchingStyle(workbook, previous?.GetCell(SequenceColumn)?.CellStyle, data),
+                    ReuseMatchingStyle(workbook, previous?.GetCell(LuminanceUniformityColumn)?.CellStyle, percent));
+            }
+
+            private static ICellStyle ReuseMatchingStyle(XSSFWorkbook workbook, ICellStyle? previous, XSSFCellStyle expected)
+            {
+                if (previous is XSSFCellStyle saved && expected.Equals(saved))
+                    return saved;
+
+                ICellStyle style = workbook.CreateCellStyle();
+                style.CloneStyleFrom(expected);
+                return style;
+            }
+
+            private static void ApplyDataStyle(ICellStyle style)
+            {
+                style.Alignment = HorizontalAlignment.Center;
+                style.VerticalAlignment = VerticalAlignment.Center;
+                ApplyBorder(style);
             }
 
             private static void ApplyBorder(ICellStyle style)

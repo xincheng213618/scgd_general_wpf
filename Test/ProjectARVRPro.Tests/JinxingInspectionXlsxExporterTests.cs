@@ -26,10 +26,14 @@ public sealed class JinxingInspectionXlsxExporterTests
         {
             var exporter = new JinxingInspectionXlsxExporter();
             string firstPath = exporter.Export(CreateContext(outputDirectory, "SN-001", 0));
+            int firstStyleCount;
+            int firstFontCount;
             using (FileStream firstInput = File.OpenRead(firstPath))
             using (var firstWorkbook = new XSSFWorkbook(firstInput))
             {
                 Assert.Equal("SN-001", firstWorkbook.GetSheet("雷鸟光机测试结果表").GetRow(2).GetCell(2).StringCellValue);
+                firstStyleCount = firstWorkbook.NumCellStyles;
+                firstFontCount = firstWorkbook.NumberOfFonts;
             }
 
             string secondPath = exporter.Export(CreateContext(outputDirectory, "SN-002", 1));
@@ -40,6 +44,8 @@ public sealed class JinxingInspectionXlsxExporterTests
             using FileStream input = File.OpenRead(secondPath);
             using var workbook = new XSSFWorkbook(input);
             Assert.Equal(2, workbook.NumberOfSheets);
+            Assert.Equal(firstStyleCount, workbook.NumCellStyles);
+            Assert.Equal(firstFontCount, workbook.NumberOfFonts);
 
             ISheet resultSheet = workbook.GetSheet("雷鸟光机测试结果表");
             Assert.NotNull(resultSheet);
@@ -78,6 +84,48 @@ public sealed class JinxingInspectionXlsxExporterTests
         finally
         {
             Directory.Delete(outputDirectory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Export_KeepsCustomizedPreviousStylesAndUsesStandardStylesForNewRows()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("ProjectARVRPro_Jinxing_Styles_");
+        try
+        {
+            var exporter = new JinxingInspectionXlsxExporter();
+            string path = exporter.Export(CreateContext(directory.FullName, "SN-001", 0));
+            string editedPath = Path.Combine(directory.FullName, "edited.xlsx");
+            using (FileStream input = File.OpenRead(path))
+            using (var workbook = new XSSFWorkbook(input))
+            {
+                IRow row = workbook.GetSheetAt(0).GetRow(2);
+                ICellStyle wrapped = workbook.CreateCellStyle();
+                wrapped.CloneStyleFrom(row.GetCell(0).CellStyle);
+                wrapped.WrapText = true;
+                row.GetCell(0).CellStyle = wrapped;
+                ICellStyle percent = workbook.CreateCellStyle();
+                percent.CloneStyleFrom(row.GetCell(39).CellStyle);
+                percent.DataFormat = workbook.CreateDataFormat().GetFormat("0.000%");
+                row.GetCell(39).CellStyle = percent;
+                using FileStream output = File.Create(editedPath);
+                workbook.Write(output);
+            }
+            File.Move(editedPath, path, overwrite: true);
+
+            exporter.Export(CreateContext(directory.FullName, "SN-002", 1));
+
+            using FileStream resultFile = File.OpenRead(path);
+            using var result = new XSSFWorkbook(resultFile);
+            ISheet sheet = result.GetSheetAt(0);
+            Assert.True(sheet.GetRow(2).GetCell(0).CellStyle.WrapText);
+            Assert.Equal("0.000%", sheet.GetRow(2).GetCell(39).CellStyle.GetDataFormatString());
+            Assert.False(sheet.GetRow(3).GetCell(0).CellStyle.WrapText);
+            Assert.Equal("0.00%", sheet.GetRow(3).GetCell(39).CellStyle.GetDataFormatString());
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
         }
     }
 
