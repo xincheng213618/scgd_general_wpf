@@ -223,11 +223,17 @@ namespace ProjectKB
                 .OrderBy(item => item.CreateTime)
                 .ThenBy(item => item.Id)
                 .ToList();
+            Dictionary<int, ProductionMetrics> metricsBySession = results
+                .Where(item => item.ProductionSessionId > 0)
+                .GroupBy(item => item.ProductionSessionId!.Value)
+                .ToDictionary(group => group.Key, CalculateMetrics);
+            bool BeganInPeriod(KBProductionSession session) => session.StartTime >= from && session.StartTime < toExclusive;
             List<KBProductionSession> sessions = sourceSessions
-                .Where(item => item.StartTime >= from && item.StartTime < toExclusive)
+                .Where(item => BeganInPeriod(item) || metricsBySession.ContainsKey(item.Id))
                 .OrderBy(item => item.StartTime)
                 .ThenBy(item => item.Id)
                 .ToList();
+            List<KBProductionSession> sessionsStartedInPeriod = sessions.Where(BeganInPeriod).ToList();
 
             ProductionMetrics overall = CalculateMetrics(results);
             List<KBHourlyProductionRow> hourlyRows = results
@@ -249,7 +255,7 @@ namespace ProjectKB
                 })
                 .ToList();
 
-            Dictionary<DateTime, int> dailyTargets = sessions
+            Dictionary<DateTime, int> dailyTargets = sessionsStartedInPeriod
                 .GroupBy(item => item.StartTime.Date)
                 .ToDictionary(group => group.Key, group => group.Sum(item => Math.Max(0, item.TargetProduction)));
             Dictionary<DateTime, ProductionMetrics> metricsByDate = results
@@ -279,10 +285,6 @@ namespace ProjectKB
                 })
                 .ToList();
 
-            Dictionary<int, ProductionMetrics> metricsBySession = results
-                .Where(item => item.ProductionSessionId > 0)
-                .GroupBy(item => item.ProductionSessionId!.Value)
-                .ToDictionary(group => group.Key, CalculateMetrics);
             var sessionRows = new List<KBProductionSessionRow>();
             foreach (KBProductionSession session in sessions.OrderByDescending(item => item.StartTime))
             {
@@ -290,17 +292,18 @@ namespace ProjectKB
                 sessionRows.Add(CreateSessionRow(session, metrics));
             }
 
-            List<KBItemMaster> legacyResults = results
-                .Where(item => !item.ProductionSessionId.HasValue || item.ProductionSessionId <= 0)
+            var visibleSessionIds = sessions.Select(item => item.Id).ToHashSet();
+            List<KBItemMaster> unlinkedResults = results
+                .Where(item => item.ProductionSessionId is not int id || id <= 0 || !visibleSessionIds.Contains(id))
                 .ToList();
-            if (legacyResults.Count > 0)
+            if (unlinkedResults.Count > 0)
             {
-                ProductionMetrics metrics = CalculateMetrics(legacyResults);
+                ProductionMetrics metrics = CalculateMetrics(unlinkedResults);
                 sessionRows.Add(new KBProductionSessionRow
                 {
                     SessionId = 0,
-                    StartTime = legacyResults.Min(item => item.CreateTime),
-                    EndTime = legacyResults.Max(item => item.CreateTime),
+                    StartTime = unlinkedResults.Min(item => item.CreateTime),
+                    EndTime = unlinkedResults.Max(item => item.CreateTime),
                     Stage = "历史数据",
                     ProductionCount = metrics.ProductionCount,
                     GoodCount = metrics.GoodCount,
@@ -312,7 +315,7 @@ namespace ProjectKB
             }
 
             DateTime currentHour = new(now.Year, now.Month, now.Day, now.Hour, 0, 0);
-            int targetProduction = sessions.Sum(item => Math.Max(0, item.TargetProduction));
+            int targetProduction = sessionsStartedInPeriod.Sum(item => Math.Max(0, item.TargetProduction));
             return new KBProductionStatistics
             {
                 TotalRuns = results.Count,
@@ -634,15 +637,20 @@ namespace ProjectKB
                 })
                 .ToList();
 
-            ISugarQueryable<KBProductionSession> sessionQuery = db.Queryable<KBProductionSession>()
-                .Where(item => item.StartTime >= query.From && item.StartTime < query.ToExclusive);
-            if (!string.IsNullOrWhiteSpace(query.Model))
-            {
-                string model = query.Model.Trim();
-                sessionQuery = sessionQuery.Where(item => item.Model.Contains(model));
-            }
+            string? model = query.Model?.Trim();
+            ISugarQueryable<KBProductionSession> SessionQuery() => string.IsNullOrEmpty(model)
+                ? db.Queryable<KBProductionSession>()
+                : db.Queryable<KBProductionSession>().Where(item => item.Model.Contains(model));
 
-            return (results, sessionQuery.ToList());
+            List<KBProductionSession> sessions = SessionQuery()
+                .Where(item => item.StartTime >= query.From && item.StartTime < query.ToExclusive).ToList();
+            var loadedSessionIds = sessions.Select(item => item.Id).ToHashSet();
+            var missingSessionIds = results.Select(item => item.ProductionSessionId.GetValueOrDefault())
+                .Where(id => id > 0 && !loadedSessionIds.Contains(id)).Distinct();
+            foreach (int[] ids in missingSessionIds.Chunk(500))
+                sessions.AddRange(SessionQuery().Where(item => ids.Contains(item.Id)).ToList());
+
+            return (results, sessions);
         }
 
         public IReadOnlyList<KBProductionRecordRow> QueryRecords(KBProductionQuery query)

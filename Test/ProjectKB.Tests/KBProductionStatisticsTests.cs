@@ -416,6 +416,66 @@ public class KBProductionStatisticsTests
     }
 
     [Fact]
+    public void ReportKeepsOvernightRunsInTheOriginalSessionWithoutCountingItsTargetAgain()
+    {
+        string databasePath = Path.Combine(Path.GetTempPath(), $"ProjectKB-Overnight-{Guid.NewGuid():N}.db");
+        DateTime day = new(2026, 8, 5);
+        try
+        {
+            var store = new KBProductionDataStore(databasePath);
+            store.InitializeSchema();
+            int overnightSessionId;
+            int currentSessionId;
+            using (var db = new SqlSugarClient(new ConnectionConfig
+            {
+                ConnectionString = $"Data Source={databasePath}",
+                DbType = DbType.Sqlite,
+                IsAutoCloseConnection = true,
+                InitKeyType = InitKeyType.Attribute
+            }))
+            {
+                overnightSessionId = db.Insertable(new KBProductionSession
+                {
+                    Model = "AOI TEMP", StartTime = day.AddHours(-1), EndTime = day.AddMinutes(10), TargetProduction = 900,
+                }).ExecuteReturnIdentity();
+                currentSessionId = db.Insertable(new KBProductionSession
+                {
+                    Model = "AOI TEMP", StartTime = day.AddMinutes(10), TargetProduction = 150,
+                }).ExecuteReturnIdentity();
+                db.Insertable(new[]
+                {
+                    CreateResult(0, overnightSessionId, day.AddMinutes(-5), FlowStatus.Completed, true, 100, "PREVIOUS-DAY"),
+                    CreateResult(0, overnightSessionId, day.AddMinutes(5), FlowStatus.Completed, true, 110, "OVERNIGHT"),
+                    CreateResult(0, currentSessionId, day.AddMinutes(15), FlowStatus.Completed, false, 120, "CURRENT"),
+                    CreateResult(0, int.MaxValue, day.AddMinutes(30), FlowStatus.Completed, true, 130, "LOST-SESSION"),
+                }).ExecuteCommand();
+            }
+
+            var page = store.QueryStatisticsPage(new KBProductionQuery
+            {
+                From = day, ToExclusive = day.AddDays(1), PeriodMode = KBProductionPeriodMode.Day, Model = "AOI",
+            }, day.AddHours(1));
+
+            Assert.Equal(3, page.TotalRecordCount);
+            Assert.DoesNotContain(page.Records, record => record.SN == "PREVIOUS-DAY");
+            Assert.Equal(150, page.Statistics.TargetProduction);
+            Assert.Equal(150, Assert.Single(page.Statistics.DailyRows).TargetProduction);
+            Assert.Equal(3, page.Statistics.ProductionCount);
+            Assert.Equal(3, page.Statistics.SessionRows.Count);
+            Assert.Equal(1, page.Statistics.SessionRows.Single(row => row.SessionId == overnightSessionId).GoodCount);
+            Assert.Equal(1, page.Statistics.SessionRows.Single(row => row.SessionId == currentSessionId).DefectiveCount);
+            Assert.Equal(1, page.Statistics.SessionRows.Single(row => row.SessionId == 0).ProductionCount);
+            Assert.Equal(3, page.Statistics.SessionRows.Sum(row => row.ProductionCount));
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(databasePath))
+                File.Delete(databasePath);
+        }
+    }
+
+    [Fact]
     public void DayQueriesIncludeMidnightAndExcludeNextMidnightForRecordsAndProductionTargets()
     {
         string databasePath = Path.Combine(Path.GetTempPath(), $"ProjectKB-Midnight-{Guid.NewGuid():N}.db");
