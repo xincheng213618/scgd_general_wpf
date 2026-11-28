@@ -23,9 +23,9 @@ ProjectARVRPro 的 `DemuraProcess` 默认开启 **仅返回CSV**（`ReturnCsvOnl
 - 已获授权对目标设备执行上电、FLASH 擦除和写入；手工调试前停止自动流程，避免两个客户端同时控制同一 PG 通道。
 - 已配置持有 PG 地址、端口的通用传感器，且目标 PG 可连接。连接目标是 PG TCP 服务；ARVRPro 的 JSON Socket 服务处理项目事件，不能接收原生 GECS 帧。
 - 已取得完整的 W128/W255 CSV 和打包的 Demura 工具资源。自动烧录位于工具准备链中：只有执行到 `PrepareDemuraToolAsync` 的烧录分支才会触发。
-- 已核对源文件及 PG 对路径的访问方式。ColorVision 检查本地文件存在，不验证 PG 能否读取它，也不验证 bin 与本轮采集是否匹配。
+- 已核对源文件及 PG 对路径的访问方式。本地源文件须存在。PG 能否读取该文件，以及自定义源文件与本轮采集是否匹配，由现场确认。
 
-完整处理模式下，`BurnAfterGenerate` 默认开启。即使本轮 bin 生成失败，工具准备链仍可能继续检查已存在的源文件并尝试烧录；不能把该开关理解为“仅本轮生成成功才烧录”。只准备文件时应关闭“生成后自动烧录”。
+完整处理模式下，`BurnAfterGenerate` 默认开启。启用 `GenerateBinWithDll` 时，烧录工作目录里的 `DemuraStatic.bin`、`DemuraDynamic.bin` 或 `DemuraMerged.bin` 需等本轮生成成功。生成失败时，烧录前置检查会拒绝选择这些路径，工作目录中已存在的文件仍可供诊断。关闭 `GenerateBinWithDll` 时仍可使用已有文件做独立烧录。显式指定其他自定义源文件时仍按原路径检查并烧录。只准备文件时应关闭“生成后自动烧录”。
 
 ## PG 连接和文件位置
 
@@ -43,7 +43,7 @@ ProjectARVRPro 的 `DemuraProcess` 默认开启 **仅返回CSV**（`ReturnCsvOnl
 
 | 界面名称 / 配置项 | 默认值 | 含义 |
 | --- | --- | --- |
-| 生成后自动烧录 / `BurnAfterGenerate` | `true` | 到达工具准备链末尾时调用烧录 |
+| 生成后自动烧录 / `BurnAfterGenerate` | `true` | 到达工具准备链末尾时按源文件与本轮生成状态决定是否烧录 |
 | 通用传感器Code / `GeneralSensorCode` | `DEV.Sensor.Default` | 优先查找条件 |
 | 通用传感器Category / `GeneralSensorCategory` | `Sensor.Default` | Code 未命中时的查找条件 |
 | 烧录源Bin / `BurnSourceBinName` | `DemuraDynamic.bin` | 本地源文件 |

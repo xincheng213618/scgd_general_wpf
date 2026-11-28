@@ -329,7 +329,8 @@ namespace ProjectARVRPro.Process.Demura
             testResult.MergedBinFile = mergedBin;
             testResult.ToolPrepared = File.Exists(exeFile) && File.Exists(Path.Combine(workDirectory, "DemuraSaveBin.dll")) && File.Exists(Path.Combine(workDirectory, "GenDemuraCompressionLUT.dll")) && File.Exists(g128) && File.Exists(g255);
 
-            if (Config.GenerateBinWithDll)
+            bool generateBin = Config.GenerateBinWithDll;
+            if (generateBin)
             {
                 try
                 {
@@ -361,24 +362,21 @@ namespace ProjectARVRPro.Process.Demura
 
             if (Config.BurnAfterGenerate)
             {
-                await BurnDemuraBinAsync(testResult, log).ConfigureAwait(false);
+                await BurnDemuraBinAsync(testResult, generateBin, log).ConfigureAwait(false);
             }
         }
 
-        private async Task BurnDemuraBinAsync(DemuraViewTestResult testResult, ILog? log)
+        private async Task BurnDemuraBinAsync(DemuraViewTestResult testResult, bool generateBin, ILog? log)
         {
             testResult.BurnEnabled = true;
             testResult.BurnTargetFileName = GecsProtocol.ResolveDemuraTargetFileName(Config.BurnTargetFileName);
-            testResult.BurnSourceFile = ResolveBurnSourceFile(testResult);
 
             try
             {
-                log?.Info($"Demura烧录开始: source={testResult.BurnSourceFile}, target={testResult.BurnTargetFileName}");
-                if (!File.Exists(testResult.BurnSourceFile))
-                {
-                    SetBurnFailure(testResult, $"烧录源bin不存在：{testResult.BurnSourceFile}", log);
+                if (!TrySelectBurnSource(testResult, generateBin, log))
                     return;
-                }
+
+                log?.Info($"Demura烧录开始: source={testResult.BurnSourceFile}, target={testResult.BurnTargetFileName}");
 
                 DeviceSensor? sensor = FindGeneralSensor();
                 if (sensor == null)
@@ -589,6 +587,32 @@ namespace ProjectARVRPro.Process.Demura
                 return testResult.DynamicBinFile;
 
             return string.IsNullOrWhiteSpace(testResult.WorkDirectory) ? configured : Path.Combine(testResult.WorkDirectory, configured);
+        }
+
+        internal bool TrySelectBurnSource(DemuraViewTestResult testResult, bool generateBin, ILog? log)
+        {
+            string candidate = ResolveBurnSourceFile(testResult);
+            testResult.BurnSourceFile = candidate;
+            if (!File.Exists(candidate))
+            {
+                SetBurnFailure(testResult, $"烧录源bin不存在：{candidate}", log);
+                return false;
+            }
+
+            if (generateBin && !testResult.BinGenerated)
+            {
+                string candidatePath = Path.GetFullPath(candidate);
+                string[] generatedFiles = [testResult.StaticBinFile, testResult.DynamicBinFile, testResult.MergedBinFile];
+                if (generatedFiles.Any(path => !string.IsNullOrWhiteSpace(path) &&
+                    string.Equals(Path.GetFullPath(path), candidatePath, StringComparison.OrdinalIgnoreCase)))
+                {
+                    testResult.BurnSourceFile = string.Empty;
+                    SetBurnFailure(testResult, $"本轮Demura bin生成未成功，已跳过工作目录产物的烧录：{candidate}", log);
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         private static double ValidateExposureTime(double exposureTime, string name)

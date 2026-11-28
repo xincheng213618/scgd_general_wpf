@@ -69,6 +69,65 @@ public class DemuraResultJsonTests
     }
 
     [Theory]
+    [InlineData(null, true, false, false, false)]
+    [InlineData("  ", true, false, false, false)]
+    [InlineData("DemuraStatic.bin", true, false, false, false)]
+    [InlineData("DemuraMerged.bin", true, false, false, false)]
+    [InlineData(".\\demuradynamic.bin", true, false, false, false)]
+    [InlineData("DemuraDynamic.bin", true, false, true, false)]
+    [InlineData(null, true, true, false, true)]
+    [InlineData(null, false, false, false, true)]
+    [InlineData("External\\DemuraDynamic.bin", true, false, false, true)]
+    [InlineData("External\\DemuraDynamic.bin", true, false, true, true)]
+    public void SelectBurnSourceRequiresCurrentBuiltInBinWhenGenerationWasRequested(
+        string? configuredSource, bool generateBin, bool generationSucceeded, bool absolute, bool allowed)
+    {
+        DirectoryInfo files = Directory.CreateTempSubdirectory("cv-demura-bin-choice-");
+        DirectoryInfo external = files.CreateSubdirectory("External");
+        var view = new DemuraViewTestResult
+        {
+            WorkDirectory = files.FullName,
+            StaticBinFile = Path.Combine(files.FullName, "DemuraStatic.bin"),
+            DynamicBinFile = Path.Combine(files.FullName, "DemuraDynamic.bin"),
+            MergedBinFile = Path.Combine(files.FullName, "DemuraMerged.bin"),
+            BinGenerated = generationSucceeded
+        };
+        string customFile = Path.Combine(external.FullName, "DemuraDynamic.bin");
+        var process = new DemuraProcess();
+        process.Config.GenerateBinWithDll = generateBin;
+        if (configuredSource != null)
+            process.Config.BurnSourceBinName = absolute ? Path.Combine(files.FullName, configuredSource) : configuredSource;
+
+        string[] inputFiles = [view.StaticBinFile, view.DynamicBinFile, view.MergedBinFile, customFile];
+        try
+        {
+            foreach (string inputFile in inputFiles)
+                File.WriteAllText(inputFile, inputFile);
+
+            Assert.Equal(allowed, process.TrySelectBurnSource(view, process.Config.GenerateBinWithDll, null));
+            if (allowed)
+            {
+                Assert.Equal(configuredSource == null ? view.DynamicBinFile : customFile, view.BurnSourceFile);
+                Assert.Empty(view.BurnMessage);
+            }
+            else
+            {
+                Assert.Empty(view.BurnSourceFile);
+                Assert.Contains("本轮Demura bin生成未成功", view.BurnMessage);
+                Assert.False(view.BurnSucceeded);
+            }
+
+            Assert.All(inputFiles, file => Assert.Equal(file, File.ReadAllText(file)));
+        }
+        finally
+        {
+            foreach (string inputFile in inputFiles) File.Delete(inputFile);
+            external.Delete();
+            files.Delete();
+        }
+    }
+
+    [Theory]
     [InlineData("NaN", true, false, true, false)]
     [InlineData("Infinity", false, false, true, false)]
     [InlineData("-Infinity", true, false, false, false)]
