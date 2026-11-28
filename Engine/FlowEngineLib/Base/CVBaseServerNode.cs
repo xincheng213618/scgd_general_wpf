@@ -399,22 +399,8 @@ public class CVBaseServerNode : CVDeviceNode
 			var source = new STNodeOption(e.TargetOption.Text, typeof(CVStartCFC), false) { Data = action };
 			e = new STNodeOptionEventArgs(e.IsSponsor, source, e.Status);
 		}
-		CVTransAction cVTransAction = null;
-		if (m_trans_action.TryGetValue(action.SerialNumber, out cVTransAction))
-		{
-			cVTransAction.trans_action = action;
-		}
-		else if (action.IsRunning)
-		{
-			cVTransAction = new CVTransAction(action);
-			m_trans_action.TryAdd(action.SerialNumber, cVTransAction);
-		}
-		else if (_ignoreErrors)
-		{
-			cVTransAction = new CVTransAction(action);
-			m_trans_action.TryAdd(action.SerialNumber, cVTransAction);
-		}
-		if (cVTransAction != null)
+		CVTransAction cVTransAction = GetOrAdmitTransaction(action);
+		if (cVTransAction != null && !cVTransAction.IsCanceled && (!action.IsRunning || !IsRetiredRun(action)))
 		{
 			CVMQTTRequest actionEvent = getActionEvent(e);
 			if (actionEvent != null)
@@ -435,6 +421,40 @@ public class CVBaseServerNode : CVDeviceNode
 			}
 		}
 	}
+
+	private CVTransAction GetOrAdmitTransaction(CVStartCFC action)
+	{
+		string serialNumber = action.SerialNumber;
+		CVTransAction candidate = null;
+		while (!action.IsRunning || !IsRetiredRun(action))
+		{
+			m_trans_action.TryGetValue(serialNumber, out CVTransAction current);
+			if (current != null && OwnsRun(current, action))
+			{
+				current.trans_action = action;
+				return current;
+			}
+			if (!action.IsRunning && (!_ignoreErrors || current != null)) return null;
+			if (current != null && !IsRetiredRun(current.trans_action)) return null;
+
+			candidate ??= new CVTransAction(action);
+			if (current == null)
+			{
+				if (m_trans_action.TryAdd(serialNumber, candidate)) return candidate;
+			}
+			else if (m_trans_action.TryUpdate(serialNumber, candidate, current))
+			{
+				CancelStoppedTransaction(current);
+				return candidate;
+			}
+		}
+		return null;
+	}
+
+	private static bool IsRetiredRun(CVStartCFC action) => action.HasFinished || action.RuntimeResources.IsDisposed;
+
+	private static bool OwnsRun(CVTransAction transaction, CVStartCFC action) =>
+		ReferenceEquals(transaction.trans_action.RuntimeResources, action.RuntimeResources);
 
 	protected void DoTransferToServer(
 		CVTransAction trans,
@@ -750,6 +770,15 @@ public class CVBaseServerNode : CVDeviceNode
 					logger.DebugFormat("[{0}]DoServerTransfer => {1}", ToShortString(), cVStartCFC.ToShortString());
 				}
 				cVStartCFC.NormalizeStopStatus();
+				if (cVStartCFC.IsRunning && IsRetiredRun(cVStartCFC)) return;
+				if (cVTransByEvent != null && !OwnsRun(cVTransByEvent, cVStartCFC))
+				{
+					if (cVStartCFC.FlowStatus == StatusTypeEnum.Completed || ShouldEndFlowImmediately(cVStartCFC))
+						m_op_end.TransferData(cVStartCFC);
+					// A retry can reach this node before the retired run's stop is forwarded.
+					if (!cVStartCFC.IsRunning || !IsRetiredRun(cVTransByEvent.trans_action)) return;
+					cVTransByEvent = null;
+				}
 				if (cVStartCFC.FlowStatus == StatusTypeEnum.Completed)
 				{
 					DoTransCompleted(cVTransByEvent, cVStartCFC);
@@ -768,17 +797,9 @@ public class CVBaseServerNode : CVDeviceNode
 				{
 					if (cVTransByEvent != null)
 					{
-						m_trans_action.TryRemove(
-							new KeyValuePair<string, CVTransAction>(
-								cVTransByEvent.trans_action.SerialNumber,
-								cVTransByEvent));
-						cVTransByEvent.Cancel();
-						CompleteCanceledPendingAttempts(
-							cVTransByEvent,
-							"Flow stopped before the node attempt completed.");
-						Reset(cVTransByEvent);
+						if (RemoveTransaction(cVTransByEvent)) CancelStoppedTransaction(cVTransByEvent);
 					}
-					else
+					else if (!m_trans_action.ContainsKey(serialNumber))
 					{
 						Reset(cVStartCFC);
 					}
@@ -849,6 +870,16 @@ public class CVBaseServerNode : CVDeviceNode
 	{
 	}
 
+	private bool RemoveTransaction(CVTransAction transaction) =>
+		m_trans_action.TryRemove(new KeyValuePair<string, CVTransAction>(transaction.trans_action.SerialNumber, transaction));
+
+	private void CancelStoppedTransaction(CVTransAction transaction)
+	{
+		transaction.Cancel();
+		CompleteCanceledPendingAttempts(transaction, "Flow stopped before the node attempt completed.");
+		Reset(transaction);
+	}
+
 	protected CVBaseEventCmd AddActionCmd(
 		CVTransAction trans,
 		CVMQTTRequest sendEvent)
@@ -878,7 +909,8 @@ public class CVBaseServerNode : CVDeviceNode
 	protected virtual void DoTransCompleted(CVTransAction trans, CVStartCFC action)
 	{
 		logger.DebugFormat("[{0}]DoTransCompleted => {1}", ToShortString(), action.SerialNumber);
-		release(action.SerialNumber);
+		if (trans != null ? RemoveTransaction(trans) : !m_trans_action.ContainsKey(action.SerialNumber))
+			ResetReleasedTransaction(trans);
 		m_op_end.TransferData(action);
 	}
 
@@ -1064,18 +1096,23 @@ public class CVBaseServerNode : CVDeviceNode
 	protected virtual void release(string serialNumber)
 	{
 		m_trans_action.TryRemove(serialNumber, out var cVTransAction);
-		if (cVTransAction != null)
+		ResetReleasedTransaction(cVTransAction);
+	}
+
+	private void ResetReleasedTransaction(CVTransAction transaction)
+	{
+		if (transaction != null)
 		{
 			if (logger.IsDebugEnabled)
 			{
-				logger.DebugFormat("{0} release => {1}", ToShortString(), cVTransAction.trans_action.SerialNumber);
+				logger.DebugFormat("{0} release => {1}", ToShortString(), transaction.trans_action.SerialNumber);
 			}
 		}
 		if (m_op_svr_out_act != null)
 		{
 			m_op_svr_out_act.TransferData(null);
 		}
-		Reset(cVTransAction);
+		Reset(transaction);
 	}
 
 	protected virtual CVMQTTRequest getActionEvent(STNodeOptionEventArgs e)
@@ -1169,7 +1206,7 @@ public class CVBaseServerNode : CVDeviceNode
 		if (m_is_out_release)
 		{
 			logger.DebugFormat("[{0}]Remove request => {1}/{2}", ToShortString(), trans.trans_action.SerialNumber, cmd.cmd.MsgID);
-			m_trans_action.TryRemove(trans.trans_action.SerialNumber, out _);
+			RemoveTransaction(trans);
 		}
 		else
 		{
