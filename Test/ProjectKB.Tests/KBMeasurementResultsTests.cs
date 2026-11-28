@@ -34,6 +34,9 @@ public sealed class KBMeasurementResultsTests
     [Theory]
     [InlineData(ViewResultAlgType.POI_Y, "{\"Y\":0,\"y\":0.42}", 0)]
     [InlineData(ViewResultAlgType.POI_Y_V2, "[{\"Y\":3,\"y\":0.42,\"pixNumber\":2},null]", 6)]
+    [InlineData(ViewResultAlgType.POI_Y, "{\"Y\":0.125,\"PixNumber\":2147483647}", 268435455.875)]
+    [InlineData(ViewResultAlgType.POI_Y_V2, "[{\"y\":0.42,\"Y\":2.125},{\"Y\":5,\"PixNumber\":2}]", 2.125)]
+    [InlineData(ViewResultAlgType.POI_Y, "{\"$id\":\"measurement\",\"Y\":3,\"PixNumber\":2}", 6)]
     [InlineData(ViewResultAlgType.POI_Y, "{\"y\":\"5\"}", 5)]
     public void CanonicalLuminanceWinsOverChromaticityAndLegacyLowercaseStillWorks(ViewResultAlgType type, string payload, double expected)
     {
@@ -62,6 +65,9 @@ public sealed class KBMeasurementResultsTests
     [InlineData(ViewResultAlgType.POI_Y, "invalid JSON")]
     [InlineData(ViewResultAlgType.POI_Y_V2, "[{\"Y\":0}]")]
     [InlineData(ViewResultAlgType.POI_Y_V2, "[null,{\"Y\":0}]")]
+    [InlineData(ViewResultAlgType.POI_Y_V2, "[{\"Y\":3},{\"Y\":2,\"Y\":9}]")]
+    [InlineData(ViewResultAlgType.POI_Y_V2, "[{\"Y\":3},null,null]")]
+    [InlineData(ViewResultAlgType.POI_Y, "{\"$ref\":\"missing\",\"Y\":3}")]
     public void MissingOrMalformedBrightnessRemainsUnmeasured(ViewResultAlgType type, string payload)
     {
         KBItem key = MakeKey("A", 30);

@@ -85,19 +85,40 @@ internal static class KBMeasurementResults
             };
             if (measurement == null) return null;
 
-            // Uppercase Y is luminance. Lowercase y can be chromaticity or a legacy name when Y is absent.
-            if (measurement.Property(nameof(LuminanceReading.Y)) != null)
-                measurement.Remove("y");
-
-            bool foundPixelCount = false;
+            JToken? canonicalY = measurement.Property(nameof(LuminanceReading.Y))?.Value;
+            JToken? pixelCount = null;
+            bool hasMetadata = false;
             foreach (JProperty property in measurement.Properties())
             {
+                hasMetadata |= property.Name.StartsWith('$');
                 if (!string.Equals(property.Name, PixelCountProperty, StringComparison.OrdinalIgnoreCase)) continue;
                 // Json.NET rounds floating-point JSON numbers when converting them to Int32.
-                if (foundPixelCount || (property.Value.Type == JTokenType.Float && !double.IsInteger(property.Value.Value<double>())))
+                if (pixelCount != null || (property.Value.Type == JTokenType.Float && !double.IsInteger(property.Value.Value<double>())))
                     return null;
-                foundPixelCount = true;
+                pixelCount = property.Value;
             }
+
+            // Reuse validated numeric tokens while leaving legacy coercion and metadata handling to Json.NET.
+            if (JsonConvert.DefaultSettings == null && !hasMetadata && canonicalY is JValue y)
+            {
+                double? luminance = y.Value switch
+                {
+                    double number => number,
+                    long number => number,
+                    _ => null,
+                };
+                if (luminance is double numericY)
+                {
+                    if (pixelCount == null)
+                        return new LuminanceReading { Y = numericY };
+                    if (pixelCount is JValue { Value: long count } && count is >= int.MinValue and <= int.MaxValue)
+                        return new LuminanceReading { Y = numericY, PixelCount = (int)count };
+                }
+            }
+
+            // Uppercase Y is luminance. Lowercase y can be chromaticity or a legacy name when Y is absent.
+            if (canonicalY != null)
+                measurement.Remove("y");
             return measurement.ToObject<LuminanceReading>();
         }
         catch (JsonException)
