@@ -1,4 +1,5 @@
 using ColorVision.Database;
+using log4net;
 using Microsoft.Data.Sqlite;
 using System.Globalization;
 using System.IO;
@@ -10,6 +11,7 @@ namespace ProjectARVRPro.Offline;
 /// <summary>One imported set of diagnostic files; never changes live database paths or configuration.</summary>
 public sealed class ArvrOfflineDataSource
 {
+    private static readonly ILog Log = LogManager.GetLogger(typeof(ArvrOfflineDataSource));
     private const long ParallelArchiveEntryMinimumBytes = 32 * 1024 * 1024;
     private static readonly string[] DatabaseNames = ["ProjectARVRPro.db", "FlowNodeRecords.db", "SocketMessages.db", "MsgRecords.db"];
     public string SourcePath { get; }
@@ -65,6 +67,23 @@ public sealed class ArvrOfflineDataSource
         string sourcePath = Path.GetFullPath(path);
         string root = Path.GetFullPath(cacheRoot ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ColorVision", "OfflineData"));
         string directory = Path.Combine(root, Guid.NewGuid().ToString("N"));
+        if (Path.Exists(directory) || Path.Exists(directory + ".owner.json"))
+            throw new IOException($"现场数据副本目录已存在：{directory}");
+
+        bool ownsDirectory = false;
+        try
+        {
+            return CopyAndOpen(sourcePath, directory, ref ownsDirectory);
+        }
+        catch
+        {
+            if (ownsDirectory) DiscardFailedImport(directory);
+            throw;
+        }
+    }
+
+    private static ArvrOfflineDataSource CopyAndOpen(string sourcePath, string directory, ref bool ownsDirectory)
+    {
         string? aggregateLabel = null;
         if (Path.GetExtension(sourcePath).Equals(".zip", StringComparison.OrdinalIgnoreCase))
         {
@@ -80,6 +99,7 @@ public sealed class ArvrOfflineDataSource
                 files.Add((name, matching.SingleOrDefault(), archive.GetEntry(prefix + name + ".export.json")));
             }
             OfflineFileMaintenanceProvider.CreateImportDirectory(directory);
+            ownsDirectory = true;
             ExtractArchiveFiles(sourcePath, directory, files);
         }
         else
@@ -99,6 +119,7 @@ public sealed class ArvrOfflineDataSource
             string projectSource = isDirectory ? Path.Combine(sourceDirectory, DatabaseNames[0]) : sourcePath;
             if (!File.Exists(projectSource)) throw new FileNotFoundException("所选资料中没有 ProjectARVRPro.db。", projectSource);
             OfflineFileMaintenanceProvider.CreateImportDirectory(directory);
+            ownsDirectory = true;
             foreach (string name in DatabaseNames)
             {
                 string original = name == DatabaseNames[0] ? projectSource : Path.Combine(sourceDirectory, name);
@@ -120,6 +141,39 @@ public sealed class ArvrOfflineDataSource
             }
         }
         return new ArvrOfflineDataSource(sourcePath, directory, aggregateLabel);
+    }
+
+    private static void DiscardFailedImport(string directory)
+    {
+        try
+        {
+            try
+            {
+                if (System.IO.Directory.Exists(directory) && (File.GetAttributes(directory) & FileAttributes.ReparsePoint) == 0)
+                {
+                    foreach (string name in DatabaseNames)
+                    {
+                        string database = Path.Combine(directory, name);
+                        File.Delete(database + "-wal");
+                        File.Delete(database + "-shm");
+                        File.Delete(database + "-journal");
+                        File.Delete(database + ".export.json");
+                        File.Delete(database);
+                    }
+                    System.IO.Directory.Delete(directory);
+                }
+            }
+            finally
+            {
+                // If a copy cannot be removed now, release its ownership for future cache maintenance.
+                string marker = directory + ".owner.json";
+                if (File.Exists(marker)) File.Delete(marker);
+            }
+        }
+        catch (Exception cleanupError) when (cleanupError is IOException or UnauthorizedAccessException)
+        {
+            Log.Warn($"清理未完成的现场数据副本失败：{directory}", cleanupError);
+        }
     }
 
     private static void ExtractArchiveFiles(string sourcePath, string directory,

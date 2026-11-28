@@ -1,5 +1,7 @@
+using Microsoft.Data.Sqlite;
 using ProjectARVRPro.Offline;
 using System.IO;
+using System.IO.Compression;
 using System.Text.Json;
 
 namespace ProjectARVRPro.Tests;
@@ -49,6 +51,55 @@ public sealed class OfflineFileMaintenanceTests : IDisposable
         Assert.Equal(0, result.DeletedCount);
         Assert.Equal(1, result.SkippedCount);
         Assert.True(File.Exists(Path.Combine(directory, "ProjectARVRPro.db")));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void InvalidImportDiscardsOnlyItsOwnCacheCopy(bool isArchive)
+    {
+        Directory.CreateDirectory(_root);
+        string cache = Path.Combine(_root, "cache");
+        string valid = Path.Combine(_root, "valid.db");
+        string invalid = Path.Combine(_root, "invalid.db");
+        CreateDatabase(valid, """
+            CREATE TABLE ObjectiveTestResultRecord(Id INTEGER PRIMARY KEY, SN TEXT, ResultId INTEGER, BatchId INTEGER, CreateTime TEXT, UpdateTime TEXT, TotalResult INTEGER);
+            CREATE TABLE ARVRReuslt(Id INTEGER PRIMARY KEY, SN TEXT, BatchId INTEGER, Model TEXT, CreateTime TEXT, RunTime INTEGER);
+            INSERT INTO ObjectiveTestResultRecord VALUES(1,'valid serial',1,1,'2026-09-10','2026-09-11',1);
+            """);
+        CreateDatabase(invalid, "CREATE TABLE Unrelated(Id INTEGER PRIMARY KEY);");
+        File.WriteAllText(invalid + ".export.json", "{}");
+        var opened = ArvrOfflineDataSource.Open(valid, cache);
+        string owner = opened.DirectoryPath + ".owner.json";
+        byte[] ownerBytes = File.ReadAllBytes(owner);
+
+        string source = invalid;
+        if (isArchive)
+        {
+            source = Path.Combine(_root, "invalid.zip");
+            using var archive = ZipFile.Open(source, ZipArchiveMode.Create);
+            archive.CreateEntryFromFile(invalid, "Database/ProjectARVRPro.db");
+            archive.CreateEntryFromFile(invalid + ".export.json", "Database/ProjectARVRPro.db.export.json");
+        }
+        byte[] sourceBytes = File.ReadAllBytes(source);
+
+        var error = Assert.Throws<InvalidDataException>(() => ArvrOfflineDataSource.Open(source, cache));
+
+        Assert.Contains("ObjectiveTestResultRecord", error.Message, StringComparison.Ordinal);
+        Assert.Equal(sourceBytes, File.ReadAllBytes(source));
+        Assert.Equal(opened.DirectoryPath, Assert.Single(Directory.EnumerateDirectories(cache)));
+        Assert.Equal(owner, Assert.Single(Directory.EnumerateFiles(cache)));
+        Assert.Equal(ownerBytes, File.ReadAllBytes(owner));
+        Assert.Equal("valid serial", opened.Statistics.GetRecord(1)?.SN);
+
+        static void CreateDatabase(string path, string sql)
+        {
+            using var db = new SqliteConnection($"Data Source={path};Pooling=False");
+            db.Open();
+            using var command = db.CreateCommand();
+            command.CommandText = sql;
+            command.ExecuteNonQuery();
+        }
     }
 
     private string CreateCopy(string name, bool active = false)
