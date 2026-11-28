@@ -308,7 +308,7 @@ public sealed class FlowAnalysisLoadingTests : IDisposable
                 int runId = db.Insertable(new FlowRunRecord
                 {
                     BatchId = batchId, SerialNumber = serial, TemplateId = 1, FlowKey = flowKey, RunKey = flowKey + serial,
-                    Status = FlowStatus.Failed, StartedTimeUtc = time, CompletedTime = time.AddSeconds(1),
+                    Status = FlowStatus.Failed, StartedTimeUtc = batchId.HasValue ? time : null, CompletedTime = time.AddSeconds(1),
                 }).ExecuteReturnIdentity();
                 db.Insertable(new FlowExecutionEvent
                 {
@@ -497,12 +497,14 @@ public sealed class FlowAnalysisLoadingTests : IDisposable
         };
     }
 
-    [Fact]
-    public void TemplateAnalysisCanNavigateDistinctJournalRunsWithTheSameBatchAndSerial()
+    [Theory]
+    [InlineData(201, "same-product")]
+    [InlineData(0, "same-product")]
+    [InlineData(0, "\t\u3000")]
+    public void TemplateAnalysisCanNavigateDistinctJournalRunsWithTheSameBatchAndSerial(int batchId, string serial)
     {
         string path = CreateDatabase();
-        const int batchId = 201;
-        const string serial = "same-product";
+        int? businessBatch = batchId == 0 ? null : batchId;
         DateTime start = new(2026, 10, 4, 8, 0, 0, DateTimeKind.Utc);
         int firstId, middleId, lastId;
 
@@ -516,7 +518,7 @@ public sealed class FlowAnalysisLoadingTests : IDisposable
 
             int foreignId = db.Insertable(new FlowRunRecord
             {
-                BatchId = batchId, SerialNumber = serial, TemplateId = 2, FlowKey = "another-flow", RunKey = "foreign-run",
+                BatchId = businessBatch, SerialNumber = serial, TemplateId = 2, FlowKey = "another-flow", RunKey = "foreign-run",
                 Status = FlowStatus.Completed, StartedTimeUtc = start.AddMinutes(3), CompletedTime = start.AddMinutes(4).ToLocalTime(),
             }).ExecuteReturnIdentity();
             int foreignNodeId = db.Insertable(new FlowNodeRecord
@@ -539,7 +541,7 @@ public sealed class FlowAnalysisLoadingTests : IDisposable
                 DateTime begin = start.AddMinutes(minute);
                 FlowRunRecord run = journal.BeginRun(snapshot, new FlowRunRecord
                 {
-                    RunKey = runKey, BatchId = batchId, SerialNumber = serial, TemplateId = 1, FlowKey = "flow", StartedTimeUtc = begin,
+                    RunKey = runKey, BatchId = businessBatch, SerialNumber = serial, TemplateId = 1, FlowKey = "flow", StartedTimeUtc = begin,
                 });
                 if (reason != null)
                     journal.AppendEvent(new FlowExecutionEvent
@@ -564,6 +566,8 @@ public sealed class FlowAnalysisLoadingTests : IDisposable
 
             previous.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             AssertRun(middleId, null);
+            Assert.IsType<Button>(window.FindName("RefreshButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            AssertRun(middleId, null);
             Assert.True(previous.IsEnabled);
             Assert.True(next.IsEnabled);
             previous.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -587,11 +591,12 @@ public sealed class FlowAnalysisLoadingTests : IDisposable
         }, () => new FlowExecutionAnalysisWindow(new FlowIdentity(1, "flow", "Test flow"), _ => false, new FlowAnalysisDataSource(path, "Offline journal")));
     }
 
-    [Fact]
-    public void AllFlowNavigationCanOpenAndTraverseJournalOnlyRunsAcrossTemplates()
+    [Theory]
+    [InlineData(202)]
+    [InlineData(0)]
+    public void AllFlowNavigationCanOpenAndTraverseJournalOnlyRunsAcrossTemplates(int batch)
     {
         string path = CreateDatabase();
-        const int batch = 202;
         const string serial = "reused-product";
         DateTime start = new(2026, 10, 4, 8, 0, 0, DateTimeKind.Local);
         int firstRunId, middleRunId, lastRunId, middleNodeId;
@@ -613,7 +618,7 @@ public sealed class FlowAnalysisLoadingTests : IDisposable
 
             int AddRun(string flowKey, DateTime time, FlowStatus status) => db.Insertable(new FlowRunRecord
             {
-                BatchId = batch, SerialNumber = serial, FlowKey = flowKey, RunKey = $"{flowKey}-{status}",
+                BatchId = batch == 0 ? null : batch, SerialNumber = serial, FlowKey = flowKey, RunKey = $"{flowKey}-{status}",
                 StartedTimeUtc = time.ToUniversalTime(), CompletedTime = time.AddSeconds(1), Status = status,
             }).ExecuteReturnIdentity();
         }
@@ -913,7 +918,7 @@ public sealed class FlowAnalysisLoadingTests : IDisposable
         {
             string serial = i == 0 ? "first" : "second";
             DateTime start = time.AddMinutes(i);
-            db.Insertable(new FlowRunRecord { BatchId = i == 0 ? null : 101, SerialNumber = serial, TemplateId = 1, FlowKey = "flow", FlowName = "Test flow", RunKey = serial, StartedTimeUtc = start, CompletedTime = start.AddSeconds(1) }).ExecuteCommand();
+            db.Insertable(new FlowRunRecord { BatchId = i == 0 ? null : 101, SerialNumber = serial, TemplateId = 1, FlowKey = "flow", FlowName = "Test flow", RunKey = serial, StartedTimeUtc = i == 0 ? null : start.ToUniversalTime(), CompletedTime = start.AddSeconds(1) }).ExecuteCommand();
             db.Insertable(new FlowNodeRecord { BatchId = 100 + i, SerialNumber = serial, NodeId = "node", NodeName = "Camera", NodeType = "Camera", StartTime = start, EndTime = start.AddSeconds(1), ElapsedMs = 1000 }).ExecuteCommand();
         }
         return path;

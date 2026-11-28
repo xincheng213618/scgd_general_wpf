@@ -9,20 +9,15 @@ internal sealed record FlowNodeComparisonHistory(
     IReadOnlyList<FlowNodeMessage> Messages,
     bool HasFlowIdentity)
 {
-    // Shared journal runs without a business batch use zero on legacy node rows.
-    // A pre-journal summary has no such mapping and can only fall back to SN.
-    internal static int? GetNodeBatchId(FlowRunRecord run) => run.BatchId
-        ?? (run.StartedTimeUtc.HasValue || run.SnapshotId.HasValue ? 0 : (int?)null);
-
     internal static (int BatchId, string SerialNumber) RunPair(int batchId, string? serialNumber)
         => (batchId, string.IsNullOrWhiteSpace(serialNumber) ? string.Empty : serialNumber);
 
     internal static FlowNodeRecord[] SelectRunRecords(string nodeId, IEnumerable<FlowRunRecord> runs,
         IEnumerable<FlowNodeRecord> records)
     {
-        var runKeys = runs.Where(run => GetNodeBatchId(run).HasValue)
-            .Select(run => RunPair(GetNodeBatchId(run)!.Value, run.SerialNumber)).ToHashSet();
-        var legacySerials = runs.Where(run => !GetNodeBatchId(run).HasValue && !string.IsNullOrWhiteSpace(run.SerialNumber))
+        var runKeys = runs.Where(run => run.NodeBatchId.HasValue)
+            .Select(run => RunPair(run.NodeBatchId!.Value, run.SerialNumber)).ToHashSet();
+        var legacySerials = runs.Where(run => !run.NodeBatchId.HasValue && !string.IsNullOrWhiteSpace(run.SerialNumber))
             .Select(run => run.SerialNumber!).ToHashSet(StringComparer.Ordinal);
         return records.Where(record => record.NodeId == nodeId
                 && (runKeys.Contains(RunPair(record.BatchId, record.SerialNumber))

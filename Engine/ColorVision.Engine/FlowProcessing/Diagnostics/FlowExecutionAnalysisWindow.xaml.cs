@@ -207,16 +207,11 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             {
                 IReadOnlyList<FlowRunNavigationItem> runs = LoadFlowRunOrder(
                     _dataSource.GetFlowRuns(flowIdentity), cancellationToken);
-                FlowRunNavigationItem latestRun = runs.Count > 0
-                    ? runs[^1]
-                    : default;
-                return latestRun.BatchId > 0
-                    ? new InitialRunSelection(
-                        latestRun.BatchId,
-                        latestRun.SerialNumber,
-                        null,
-                        latestRun.RunRecordId)
-                    : new InitialRunSelection(null, string.Empty, null);
+                if (runs.Count == 0)
+                    return new InitialRunSelection(null, string.Empty, null);
+
+                FlowRunNavigationItem latestRun = runs[^1];
+                return new InitialRunSelection(latestRun.BatchId, latestRun.SerialNumber, null, latestRun.RunRecordId);
             }
 
             FlowNodeRecord? runRecord =
@@ -224,7 +219,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             if (string.IsNullOrWhiteSpace(_initialNodeId))
             {
                 FlowRunRecord? latestJournal = _dataSource.GetRecentJournalRuns(1).FirstOrDefault();
-                if (latestJournal?.BatchId is int batchId
+                if (latestJournal?.NodeBatchId is int batchId
                     && (runRecord == null || latestJournal.CompletedTime >= runRecord.StartTime))
                 {
                     return new InitialRunSelection(batchId, NormalizeRunSerialNumber(latestJournal.SerialNumber),
@@ -1077,7 +1072,8 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             if (flowRuns.Count == 0)
                 return Array.Empty<FlowRunNavigationItem>();
 
-            List<FlowRunNavigationSummary> runs = _dataSource.GetRunSummariesForFlowRuns(flowRuns, cancellationToken);
+            FlowRunRecord[] runsNeedingNodeMatch = flowRuns.Where(run => !run.NodeBatchId.HasValue || run.Id <= 0).ToArray();
+            List<FlowRunNavigationSummary> runs = _dataSource.GetRunSummariesForFlowRuns(runsNeedingNodeMatch, cancellationToken);
             return BuildSameFlowRunOrder(flowRuns, runs);
         }
 
@@ -1096,15 +1092,14 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             var matchedRunIds = new HashSet<int>();
             var matchedPairs = new HashSet<(int BatchId, string SerialNumber)>();
             // An identified journal run takes precedence over a legacy match to the same node group.
-            foreach (FlowRunRecord run in flowRuns.OrderByDescending(run => run.BatchId.HasValue)
+            foreach (FlowRunRecord run in flowRuns.OrderByDescending(run => run.NodeBatchId.HasValue)
                 .ThenByDescending(run => run.Id > 0)
                 .ThenByDescending(run => run.CompletedTime).ThenByDescending(run => run.Id))
             {
                 string serialNumber = NormalizeRunSerialNumber(run.SerialNumber);
-                if (run.BatchId is int batchId)
+                if (run.NodeBatchId is int batchId)
                 {
-                    bool hasNodeRun = serialNumber.Length > 0 && nodeRunsByKey.ContainsKey((batchId, serialNumber));
-                    if (!hasNodeRun && (batchId <= 0 || GetTerminalFailureStatusKey(run.Status) == null))
+                    if (batchId < 0 || (run.Id <= 0 && !nodeRunsByKey.ContainsKey((batchId, serialNumber))))
                         continue;
 
                     bool firstMatch = matchedPairs.Add((batchId, serialNumber));
@@ -1163,10 +1158,10 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             var nodeItemsByPair = nodeItems.ToDictionary(item => (item.BatchId, item.SerialNumber));
             var journalPairs = new HashSet<(int BatchId, string SerialNumber)>();
             var journalItems = new List<FlowRunNavigationItem>();
-            foreach (FlowRunRecord run in journalRuns.Where(run => run.Id > 0 && run.BatchId > 0)
+            foreach (FlowRunRecord run in journalRuns.Where(run => run.Id > 0 && run.NodeBatchId >= 0)
                 .DistinctBy(run => run.Id).OrderBy(run => run.Id))
             {
-                int batchId = run.BatchId!.Value;
+                int batchId = run.NodeBatchId!.Value;
                 string serialNumber = NormalizeRunSerialNumber(run.SerialNumber);
                 journalPairs.Add((batchId, serialNumber));
                 DateTime executedTime = run.StartedTimeUtc?.ToLocalTime()

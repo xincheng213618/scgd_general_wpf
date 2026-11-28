@@ -134,12 +134,13 @@ internal sealed class FlowAnalysisDataSource
     internal List<FlowNodeRecord> GetByNodeId(string nodeId, int limit) => Read<FlowNodeRecord>(
         q => q.Where(x => x.NodeId == nodeId).OrderByDescending(x => x.StartTime).Take(limit), () => FlowNodeRecordDataBaseHelper.GetByNodeId(nodeId, limit));
     internal List<FlowRunRecord> GetRecentJournalRuns(int limit) => ReadJournal<FlowRunRecord>(
-        q => q.Where(run => run.BatchId > 0)
+        q => q.Where(run => run.BatchId >= 0
+                || (run.BatchId == null && (run.StartedTimeUtc != null || run.SnapshotId != null)))
             .OrderByDescending(run => run.CompletedTime).OrderByDescending(run => run.Id).Take(limit)
             .Select(run => new FlowRunRecord
             {
                 Id = run.Id, BatchId = run.BatchId, SerialNumber = run.SerialNumber,
-                StartedTimeUtc = run.StartedTimeUtc, CompletedTime = run.CompletedTime,
+                StartedTimeUtc = run.StartedTimeUtc, CompletedTime = run.CompletedTime, SnapshotId = run.SnapshotId,
             }), null);
 
     internal List<FlowRunNavigationSummary> GetRecentRunSummaries(int batchLimit, CancellationToken cancellationToken)
@@ -191,7 +192,7 @@ internal sealed class FlowAnalysisDataSource
         FlowRunRecord? run = session.Run;
         if (run == null && !string.IsNullOrWhiteSpace(record.SerialNumber))
             run = GetUniqueLegacyFlowRun(record.SerialNumber);
-        int? nodeBatchId = run == null ? null : GetNodeBatchId(run);
+        int? nodeBatchId = run?.NodeBatchId;
         bool isCurrentRun = run != null && (!nodeBatchId.HasValue || nodeBatchId == record.BatchId)
             && RunPair(record.BatchId, run.SerialNumber) == RunPair(record.BatchId, record.SerialNumber);
         var identity = !isCurrentRun ? default : new FlowIdentity(run!.TemplateId, run.FlowKey, run.FlowName);
@@ -201,8 +202,8 @@ internal sealed class FlowAnalysisDataSource
         // Keep Batch + SN together: batch numbers and SNs can each be reused.
         List<FlowRunRecord> runs = GetFlowRuns(identity);
         runs.Add(run!); // Include the opened run even when it is outside the recent-history limit.
-        int[] batchIds = runs.Select(GetNodeBatchId).Where(id => id.HasValue).Select(id => id!.Value).Distinct().ToArray();
-        string[] legacySerials = runs.Where(item => !GetNodeBatchId(item).HasValue && !string.IsNullOrWhiteSpace(item.SerialNumber))
+        int[] batchIds = runs.Select(run => run.NodeBatchId).Where(id => id.HasValue).Select(id => id!.Value).Distinct().ToArray();
+        string[] legacySerials = runs.Where(item => !item.NodeBatchId.HasValue && !string.IsNullOrWhiteSpace(item.SerialNumber))
             .Select(item => item.SerialNumber!).Distinct(StringComparer.Ordinal).ToArray();
         List<FlowNodeRecord> records = Read<FlowNodeRecord>(
             q => FlowNodeRecordDataBaseHelper.SelectNodeRecordsForRuns(q, record.NodeId, batchIds, legacySerials),
@@ -242,7 +243,7 @@ internal sealed class FlowAnalysisDataSource
                 Id = row.Id, BatchId = row.BatchId, SerialNumber = row.SerialNumber,
                 StartedTimeUtc = row.StartedTimeUtc, SnapshotId = row.SnapshotId,
             }), readClient)
-            .GroupBy(row => RunPair(GetNodeBatchId(row)!.Value, row.SerialNumber))
+            .GroupBy(row => RunPair(row.NodeBatchId!.Value, row.SerialNumber))
             .Where(group => candidatePairs.Contains(group.Key)
                 && (group.Key.BatchId == 0 || group.Count() > 1 || !flowRunIds.Contains(group.First().Id)))
             .ToArray();
@@ -263,7 +264,13 @@ internal sealed class FlowAnalysisDataSource
         if (run == null)
             return [];
         var identity = new FlowIdentity(run.TemplateId, run.FlowKey, run.FlowName);
-        return identity.IsEmpty ? [] : GetFlowRuns(identity);
+        if (identity.IsEmpty)
+            return [];
+
+        List<FlowRunRecord> runs = GetFlowRuns(identity);
+        if (!runs.Any(candidate => candidate.Id == run.Id))
+            runs.Add(run);
+        return runs;
     }
 
     private FlowRunRecord? GetUniqueLegacyFlowRun(string? serialNumber)

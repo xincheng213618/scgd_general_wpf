@@ -893,7 +893,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         }
 
         internal static ISugarQueryable<FlowRunRecord> SelectLegacyFlowRuns(ISugarQueryable<FlowRunRecord> runs, string serialNumber)
-            => runs.Where(item => item.BatchId == null)
+            => runs.Where(item => item.BatchId == null && item.StartedTimeUtc == null && item.SnapshotId == null)
                 .Where("serial_number COLLATE BINARY = @runSerialNumber", new { runSerialNumber = serialNumber })
                 .Take(2);
 
