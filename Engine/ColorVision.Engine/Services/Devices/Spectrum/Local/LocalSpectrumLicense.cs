@@ -2,6 +2,7 @@ using ColorVision.Database;
 using ColorVision.Engine.Services.PhyCameras.Licenses;
 using System;
 using System.IO;
+using System.Linq;
 using System.Text;
 
 namespace ColorVision.Engine.Services.Devices.Spectrum.Local;
@@ -27,7 +28,7 @@ internal static class LocalSpectrumLicense
             LicenseModel? FindOnline(string serialNumber)
             {
                 using var db = endpoint!.CreateDbClient();
-                return PhyLicenseDao.GetByMAC(db, serialNumber);
+                return db.Queryable<LicenseModel>().Where(row => row.LiceType == 1 && row.MacAddress == serialNumber).First();
             }
             return new(OwnsEndpoint, FindOnline, skipValidation, directory);
         }
@@ -36,7 +37,8 @@ internal static class LocalSpectrumLicense
         SysResourceDao? localDao = attachedDao ?? (SysResourceDao.IsLocalId(resourceId) ? SysResourceDao.Instance : null);
         PhyLicenseDao licenses = localDao == null ? PhyLicenseDao.Instance : new PhyLicenseDao(localDao.LocalResourceStore);
         return new(() => ownsConfiguration() && ReferenceEquals(owner.LocalConfigurationResourceDao, attachedDao),
-            serialNumber => licenses.GetByMAC(serialNumber, local: true), skipValidation, directory);
+            serialNumber => licenses.GetLocal().FirstOrDefault(row => row.LiceType == 1
+                && string.Equals(row.MacAddress, serialNumber, StringComparison.OrdinalIgnoreCase)), skipValidation, directory);
     }
 
     internal static void ValidateSerialNumber(string serialNumber)

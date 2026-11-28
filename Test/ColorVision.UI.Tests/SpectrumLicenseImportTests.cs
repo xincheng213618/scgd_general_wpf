@@ -2,6 +2,7 @@ using ColorVision.Database;
 using ColorVision.Engine;
 using ColorVision.Engine.Services.Devices.Spectrum;
 using ColorVision.Engine.Services.Devices.Spectrum.Configs;
+using ColorVision.Engine.Services.Devices.Spectrum.Local;
 using ColorVision.Engine.Services.PhyCameras.Licenses;
 using ColorVision.Engine.Services.PhySpectrums;
 using ColorVision.Engine.Services.Types;
@@ -9,6 +10,7 @@ using ColorVision.Themes;
 using SqlSugar;
 using System.IO;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
@@ -18,6 +20,63 @@ namespace ColorVision.UI.Tests;
 
 public sealed class SpectrumLicenseImportTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RuntimeLicensePreparationSelectsTheSpectrumRecordForASharedSerial(bool useLocalStore)
+    {
+        const string serial = "SHARED-SN";
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("spectrum-runtime-license-");
+        string databasePath = Path.Combine(directory.FullName, "licenses.db");
+        var spectrumExpiry = new DateTime(2030, 7, 9);
+        LicenseModel[] licenses =
+        [
+            new() { MacAddress = serial, LiceType = 0, LicenseValue = "camera-license", ExpiryDate = new DateTime(2020, 7, 9) },
+            new() { MacAddress = serial, LiceType = 1, LicenseValue = "spectrum-license", ExpiryDate = spectrumExpiry },
+        ];
+
+        try
+        {
+            var device = (DeviceSpectrum)RuntimeHelpers.GetUninitializedObject(typeof(DeviceSpectrum));
+            device.SysResourceModel = new() { Id = useLocalStore ? -2 : 2, Code = "test-spectrum" };
+            if (useLocalStore)
+            {
+                var store = new LocalTemplateStore(databasePath);
+                var dao = new PhyLicenseDao(store, () => false);
+                foreach (var license in licenses)
+                    dao.Save(license, local: true);
+                device.LocalConfigurationResourceDao = new SysResourceDao(store, () => false);
+            }
+            else
+            {
+                using var db = OpenBoundDatabase();
+                db.CodeFirst.InitTables<LicenseModel>();
+                db.Insertable(licenses).ExecuteCommand();
+                device.ResultDatabaseEndpoint = new MySqlConnectedEndpoint(_ => true, OpenBoundDatabase);
+            }
+
+            var source = LocalSpectrumLicense.Capture(device, () => true, directory.FullName);
+
+            Assert.Equal(spectrumExpiry, source.Prepare(serial));
+            Assert.Equal("spectrum-license", File.ReadAllText(Path.Combine(directory.FullName, serial + ".lic")));
+        }
+        finally
+        {
+            foreach (FileInfo file in directory.EnumerateFiles())
+                file.Delete();
+            directory.Delete();
+        }
+
+        SqlSugarClient OpenBoundDatabase() => new(new ConnectionConfig
+        {
+            ConnectionString = $"Data Source={databasePath};Pooling=False", DbType = DbType.Sqlite, IsAutoCloseConnection = true,
+            ConfigureExternalServices = new ConfigureExternalServices
+            {
+                EntityService = (_, column) => { if (!column.IsPrimarykey) column.IsNullable = true; }
+            }
+        });
+    }
+
     [Fact]
     public void DatabaseRemovalKeepsRenewedLicensesAndRollsBackWhenTheSourceChanges()
     {
