@@ -8,6 +8,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Spectrum.Models;
 using SqlSugar;
+using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -155,6 +156,7 @@ namespace Spectrum.Data
         private static bool _dbInitialized;
         private static long _databaseGeneration;
         private static int _activeQuerySessions;
+        private readonly ConcurrentDictionary<int, ViewResultSpectrum> _pendingResultsToPublish = new();
         public static ViewResultManager GetInstance() { lock (_locker) { _instance ??= new ViewResultManager(); return _instance; } }
         public static string DirectoryPath { get; set; } = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData) + $"\\Spectromer\\Config\\";
 
@@ -292,20 +294,7 @@ namespace Spectrum.Data
         public void Delete(int index)
         {
             if (index >= 0 && index < ViewResluts.Count)
-            {
-                var item = ViewResluts[index];
-                lock (_databaseGate)
-                {
-                    EnsureDatabaseInitialized();
-                    using var db = CreateDb();
-                    ExecuteTransaction(db, () =>
-                    {
-                        db.Deleteable<SpectrumMeasurementProfile>().Where(x => x.SpectrumId == item.Id).ExecuteCommand();
-                        db.Deleteable<SprectrumModel>().Where(x => x.Id == item.Id).ExecuteCommand();
-                    });
-                }
-                ViewResluts.RemoveAt(index);
-            }
+                DeleteSelected([ViewResluts[index]]);
         }
 
         /// <summary>
@@ -314,18 +303,24 @@ namespace Spectrum.Data
         public void DeleteSelected(IList<ViewResultSpectrum> items)
         {
             List<ViewResultSpectrum> selectedItems = items.ToList();
+            if (selectedItems.Count == 0)
+                return;
+
+            int[] ids = selectedItems.Select(item => item.Id).Distinct().ToArray();
             lock (_databaseGate)
             {
                 EnsureDatabaseInitialized();
                 using var db = CreateDb();
                 ExecuteTransaction(db, () =>
                 {
-                    foreach (var item in selectedItems)
+                    foreach (int id in ids)
                     {
-                        db.Deleteable<SpectrumMeasurementProfile>().Where(x => x.SpectrumId == item.Id).ExecuteCommand();
-                        db.Deleteable<SprectrumModel>().Where(x => x.Id == item.Id).ExecuteCommand();
+                        db.Deleteable<SpectrumMeasurementProfile>().Where(x => x.SpectrumId == id).ExecuteCommand();
+                        db.Deleteable<SprectrumModel>().Where(x => x.Id == id).ExecuteCommand();
                     }
                 });
+                foreach (int id in ids)
+                    _pendingResultsToPublish.TryRemove(id, out _);
             }
 
             foreach (var item in selectedItems)
@@ -346,6 +341,7 @@ namespace Spectrum.Data
                     db.Deleteable<SprectrumModel>().ExecuteCommand();
                     db.Deleteable<SpectrumMeasurementProfile>().ExecuteCommand();
                 });
+                _pendingResultsToPublish.Clear();
                 Interlocked.Increment(ref _databaseGeneration);
             }
             ViewReslutsClear();
@@ -366,6 +362,7 @@ namespace Spectrum.Data
                     File.Delete(SqliteDbPath);
                 _dbInitialized = false;
                 EnsureDatabaseInitialized();
+                _pendingResultsToPublish.Clear();
                 Interlocked.Increment(ref _databaseGeneration);
             }
             ViewReslutsClear();
@@ -518,6 +515,8 @@ namespace Spectrum.Data
                     throw;
                 }
                 generation = Volatile.Read(ref _databaseGeneration);
+                // A query can surface this row before the dispatcher publishes the captured result.
+                _pendingResultsToPublish[viewResultSpectrum.Id] = viewResultSpectrum;
             }
 
             PublishResult(viewResultSpectrum, generation);
@@ -526,9 +525,10 @@ namespace Spectrum.Data
 
         private void PublishResult(ViewResultSpectrum viewResultSpectrum, long generation)
         {
+            var pending = KeyValuePair.Create(viewResultSpectrum.Id, viewResultSpectrum);
             void Publish()
             {
-                if (generation != Volatile.Read(ref _databaseGeneration))
+                if (!_pendingResultsToPublish.TryRemove(pending) || generation != Volatile.Read(ref _databaseGeneration))
                     return;
 
                 ViewResultSpectrum? publishedResult = ViewResluts.FirstOrDefault(item => item.Id == viewResultSpectrum.Id);
@@ -555,10 +555,13 @@ namespace Spectrum.Data
             {
                 try
                 {
-                    _ = dispatcher.BeginInvoke(Publish);
+                    var operation = dispatcher.BeginInvoke(Publish);
+                    if (operation.Status == System.Windows.Threading.DispatcherOperationStatus.Aborted)
+                        _pendingResultsToPublish.TryRemove(pending);
                 }
                 catch (Exception ex)
                 {
+                    _pendingResultsToPublish.TryRemove(pending);
                     Debug.WriteLine($"发布光谱结果到界面失败: {ex.Message}");
                 }
             }

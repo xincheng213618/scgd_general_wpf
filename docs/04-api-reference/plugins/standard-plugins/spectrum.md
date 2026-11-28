@@ -148,6 +148,8 @@ EQE 测量先取 `MainWindowConfig.EqeVoltage` / `EqeCurrentMA`。源表已打�
 
 保存前 `ViewResultSpectrum.NormalizeColorParam` 会规范化波长元数据并裁剪 `fPL`。有效起止波长和间隔下，点数按 `round((fSpect2 - fSpect1) / fInterval) + 1` 计算并限制在实际数组容量内；旧数据元信息无效时另有起点、间隔和最多 `4001` 点的初始回退规则，不能一律保存 native 数组全部容量。历史明细和曲线按需生成；`ViewResultManagerConfig.Count` 只限制内存显示集合，不删除 SQLite 历史记录，且 `Count <= 0` 不做该集合裁剪。
 
+结果列表中按 Delete 会按所选 ID 在同一事务中删除测量记录及对应画像。全选查询或筛选结果时，删除范围仍是当前所选记录。事务提交后才更新列表，失败时保留当前选择并提示用户。工具栏“清空记录”经单独确认后删除整个结果库中的记录和画像。
+
 两种耗时终点不同：结果列表的“结果就绪耗时”累计到结果构造和 EQE 计算完成；`SpectrumMeasurementProfile.TotalDurationMs` 再累计到结果行插入完成，不包含测量画像行插入、事务提交和异步 UI 投影。不要用任一数值代替请求端到端耗时。
 
 ## Socket 和调度
