@@ -143,18 +143,18 @@ public sealed class FlowIncidentInspectionReader
         using var reader = command.ExecuteReader();
         var rows = new List<Projected<FlowIncident>>();
         var fingerprints = new Dictionary<long, string>();
+        var hasMore = false;
         while (reader.Read())
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (rows.Count == maxResults)
+            {
+                hasMore = true;
+                break;
+            }
             var incident = ReadIncident(reader);
             rows.Add(incident);
             fingerprints[incident.Value.Id] = Fingerprint(reader.GetValue(8));
-        }
-        var hasMore = rows.Count > maxResults;
-        if (hasMore)
-        {
-            fingerprints.Remove(rows[maxResults].Value.Id);
-            rows.RemoveAt(maxResults);
         }
         cancellationToken.ThrowIfCancellationRequested();
         return new FlowIncidentQueryPage(Array.AsReadOnly(rows.Select(item => item.Value).ToArray()), hasMore,
@@ -268,7 +268,9 @@ public sealed class FlowIncidentInspectionReader
             "state", "summary", "detected_time_utc", "acknowledged_time_utc", "resolved_time_utc");
     private static string IncidentColumns => $"""
         id,run_record_id,attempt_id,{Identifier("node_id")},{Identifier("kind")},{Identifier("severity")},
-        {Identifier("state")},{Diagnostic("summary")},detected_time_utc,acknowledged_time_utc,resolved_time_utc
+        {Identifier("state")},{Diagnostic("summary")},detected_time_utc,acknowledged_time_utc,resolved_time_utc,
+        CASE WHEN typeof(run_record_id)='integer' AND run_record_id BETWEEN 1 AND {int.MaxValue}
+              AND typeof(attempt_id) IN ('null','integer') THEN 1 ELSE 0 END
         """;
     private static string AttemptColumns => $"""
         id,run_record_id,{Identifier("node_id")},attempt_no,{Identifier("invocation_id")},started_time_utc,
@@ -300,6 +302,9 @@ public sealed class FlowIncidentInspectionReader
 
     private static Projected<FlowIncident> ReadIncident(SqliteDataReader reader)
     {
+        if (reader.GetInt32(11) == 0)
+            throw new InvalidDataException("The retained incident contains an invalid run or attempt reference.");
+
         var truncated = false;
         var value = new FlowIncident
         {

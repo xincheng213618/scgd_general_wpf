@@ -52,7 +52,7 @@ namespace ColorVision.Copilot
             }
             catch (InvalidDataException)
             {
-                return Failure(CopilotToolFailureKind.Validation, "The local journal does not contain the required incident evidence schema. No migration was performed.");
+                return Failure(CopilotToolFailureKind.Validation, "The local journal lacks the required incident schema or contains invalid incident evidence. No migration was performed.");
             }
             catch (UnauthorizedAccessException)
             {

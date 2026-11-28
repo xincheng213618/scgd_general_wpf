@@ -164,6 +164,48 @@ public sealed class CopilotFlowIncidentReadSourceTests
     }
 
     [Theory]
+    [InlineData("run_record_id", "real")]
+    [InlineData("attempt_id", "real")]
+    [InlineData("run_record_id", "integer")]
+    public async Task InvalidIncidentAssociationsCannotIdentifyARunOrAttempt(string column, string storageClass)
+    {
+        using var fixture = new DatabaseFixture();
+        FlowIncident malformed;
+        FlowIncident newest;
+        using (var db = fixture.CreateDatabase())
+        {
+            var unrelatedRun = InsertRun(db, "unrelated-run");
+            var intendedRun = InsertRun(db, "intended-run");
+            var unrelatedAttempt = InsertAttempt(db, intendedRun.Id, 1);
+            var intendedAttempt = InsertAttempt(db, intendedRun.Id, 2);
+            malformed = InsertIncident(db, intendedRun.Id, intendedAttempt.Id, detectedTimeUtc: StartedAt.AddMinutes(-1));
+            newest = InsertIncident(db, intendedRun.Id, intendedAttempt.Id);
+            long unrelatedId = column == "run_record_id" ? unrelatedRun.Id : unrelatedAttempt.Id;
+            object invalidValue = storageClass == "real" ? (object)(unrelatedId + 0.25) : unrelatedId + (1L << 32);
+            db.Ado.ExecuteCommand($"UPDATE FlowIncident SET {column}=@value WHERE id=@id",
+                new SugarParameter("@value", invalidValue), new SugarParameter("@id", malformed.Id));
+            Assert.Equal(storageClass, db.Ado.GetString($"SELECT typeof({column}) FROM FlowIncident WHERE id=@id",
+                new SugarParameter("@id", malformed.Id)));
+        }
+        var listService = new CopilotFlowIncidentQueryService(fixture.Reader.QueryAsync);
+        var inspectService = new CopilotFlowIncidentInspectionService(fixture.Reader.ReadAsync);
+
+        var detail = await inspectService.InspectAsync(malformed.Id, 10, CancellationToken.None);
+        Assert.False(detail.Success);
+        Assert.Equal(CopilotToolFailureKind.Validation, detail.FailureKind);
+
+        var page = await listService.QueryAsync("active", 1, null, CancellationToken.None);
+        Assert.True(page.Success, page.ErrorMessage);
+        using var document = JsonDocument.Parse(page.Content);
+        Assert.Equal(newest.Id, Assert.Single(document.RootElement.GetProperty("incidents").EnumerateArray()).GetProperty("incident_id").GetInt64());
+        var cursor = document.RootElement.GetProperty("next_cursor").GetString();
+        Assert.NotNull(cursor);
+        var continued = await listService.QueryAsync("active", 1, cursor, CancellationToken.None);
+        Assert.False(continued.Success);
+        Assert.Equal(CopilotToolFailureKind.Validation, continued.FailureKind);
+    }
+
+    [Theory]
     [InlineData(" ACTIVE ", "FutureState,Acknowledged,Open")]
     [InlineData("open", "Open")]
     [InlineData("acknowledged", "Acknowledged")]
