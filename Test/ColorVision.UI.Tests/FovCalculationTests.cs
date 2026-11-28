@@ -18,6 +18,8 @@ using System.Diagnostics;
 using System.IO;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace ColorVision.UI.Tests;
 
@@ -357,6 +359,103 @@ public sealed class FovCalculationTests
         Assert.Equal(0, services.CornerReads);
         Assert.Throws<InvalidOperationException>(() => node.ResolveInput(action, FovMeasurementMode.FourCorners, endpoint));
         Assert.Equal(1, services.CornerReads);
+    }
+
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, null)]
+    [InlineData(false, 0)]
+    [InlineData(false, -1)]
+    public void DirectCameraResultUsesTheImageNamedByNodeFinished(bool replacesLocalFrame, int? memoryOnlyId)
+    {
+        string directory = Directory.CreateTempSubdirectory("cv-fov-camera-source-").FullName;
+        string dbPath = Path.Combine(directory, "results.db");
+        string localPath = Path.Combine(directory, "previous.png");
+        string remotePath = Path.Combine(directory, "camera.png");
+        string resultsDirectory = Path.Combine(directory, "fov");
+        try
+        {
+            StaTest.Run(() =>
+            {
+                WriteImage(localPath, 60);
+                WriteImage(remotePath, 100);
+                var endpoint = new MySqlConnectedEndpoint(_ => true, () => new SqlSugarClient(new ConnectionConfig
+                {
+                    ConnectionString = $"Data Source={dbPath};Pooling=False", DbType = DbType.Sqlite,
+                    IsAutoCloseConnection = true, InitKeyType = InitKeyType.Attribute,
+                }));
+                var original = new CVStartCFC("fov-new-camera-frame");
+                using var resources = original.RuntimeResources;
+                using var db = endpoint.CreateDbClient();
+                db.CodeFirst.InitTables(typeof(MeasureBatchModel), typeof(MeasureResultImgModel), typeof(AlgResultMasterModel), typeof(DetailCommonModel));
+                var batch = new MeasureBatchModel { Code = original.SerialNumber, Name = original.SerialNumber };
+                FlowMeasurementBatch.Insert(batch, endpoint).Bind(resources);
+                int localId = InsertImage(localPath);
+                int remoteId = InsertImage(remotePath);
+
+                LocalFlowFrame local = LocalFrameFileService.Load(localPath);
+                local.MasterId = memoryOnlyId ?? localId;
+                original.SetCurrentFrame(local);
+                original.MasterValue(null!, local.MasterId, (int)CVCommCore.CVResultType.Camera_Img);
+                int selectedId = replacesLocalFrame ? remoteId : local.MasterId;
+                var cameraResult = new CVStartCFC(original);
+                new CVTransAction(cameraResult).NodeFinished("Camera", JObject.FromObject(new
+                {
+                    MasterId = selectedId, MasterResultType = (int)CVCommCore.CVResultType.Camera_Img,
+                }));
+                Assert.Equal(selectedId, cameraResult.Data["MasterId"]);
+                if (!replacesLocalFrame)
+                    File.Delete(localPath);
+
+                var node = new LocalFovNode(new LocalFovNodeServices(resultsDirectory)) { MeasurementMode = FovMeasurementMode.CurvedBoundary };
+                LocalFovNodeResultData result = node.ExecuteSynchronously(cameraResult);
+
+                string expectedPath = replacesLocalFrame ? remotePath : localPath;
+                double expectedWidth = replacesLocalFrame ? 200 : 120;
+                Assert.Equal(expectedPath, result.ImageFilePath);
+                Assert.Equal(selectedId, result.SourceMasterId);
+                var boundary = Assert.IsType<FovBoundaryGeometry>(result.Calculation.Measurement.Boundary);
+                Assert.InRange(boundary.Right.X - boundary.Left.X, expectedWidth - 2, expectedWidth + 2);
+                AlgResultMasterModel persisted = Assert.Single(db.Queryable<AlgResultMasterModel>().ToList());
+                Assert.Equal(expectedPath, persisted.ImgFile);
+                Assert.Equal(selectedId, JObject.Parse(persisted.Params!).Value<int>("SourceMasterId"));
+
+                int InsertImage(string path) => db.Insertable(new MeasureResultImgModel
+                {
+                    BatchId = batch.Id, FileUrl = path, RawFile = Path.GetFileName(path), CreateDate = DateTime.Now,
+                }).ExecuteReturnIdentity();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(resultsDirectory))
+            {
+                foreach (string file in Directory.EnumerateFiles(resultsDirectory)) File.Delete(file);
+                Directory.Delete(resultsDirectory);
+            }
+            File.Delete(localPath);
+            File.Delete(remotePath);
+            File.Delete(dbPath);
+            Directory.Delete(directory);
+        }
+
+        static void WriteImage(string path, int halfWidth)
+        {
+            const int width = 300, height = 260;
+            byte[] pixels = new byte[width * height];
+            for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+            {
+                double nx = (x - 150d) / halfWidth;
+                double ny = (y - 130d) / 70;
+                pixels[y * width + x] = nx * nx + ny * ny <= 1 ? (byte)200 : (byte)10;
+            }
+            var bitmap = BitmapSource.Create(width, height, 96, 96, PixelFormats.Gray8, null, pixels, width);
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(bitmap));
+            using var output = File.Create(path);
+            encoder.Save(output);
+        }
     }
 
     [Fact]

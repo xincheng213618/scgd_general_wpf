@@ -429,8 +429,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                 Guid? frameId = null;
                 if (input.Corners == null || selectedMode == FovMeasurementMode.CurvedBoundary)
                 {
-                    LocalFlowFrame frame = ResolveFrame(action, input, out ownedFrame, out imageFile,
-                        requireSourceMatch: input.LightAreaMasterId != null);
+                    LocalFlowFrame frame = ResolveFrame(action, input, out ownedFrame, out imageFile);
                     lease = frame.Acquire();
                     if (!lease.IsFlipApplied)
                         throw new InvalidOperationException("当前图像的方向变换尚未完成，无法计算 FOV。");
@@ -620,15 +619,14 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             CVStartCFC action,
             LocalFovInputContext input,
             out LocalFlowFrame? ownedFrame,
-            out string? imageFile,
-            bool requireSourceMatch = false)
+            out string? imageFile)
         {
             ownedFrame = null;
             imageFile = null;
             if (action.TryGetCurrentFrame(out LocalFlowFrame? currentFrame) && currentFrame != null
-                && (!requireSourceMatch || (input.SourceMasterId > 0
+                && (input.SourceMasterId > 0
                     ? currentFrame.MasterId == input.SourceMasterId
-                    : ResolveImageFile(input) is string sourcePath
+                    : input.LightAreaMasterId == null || (ResolveImageFile(input) is string sourcePath
                         && string.Equals(sourcePath, currentFrame.ResolveResultImageFilePath(), StringComparison.OrdinalIgnoreCase))))
             {
                 FlowNodeTiming.Skip("OpenImage");
