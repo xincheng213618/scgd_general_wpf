@@ -1,5 +1,7 @@
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using ProjectARVRPro.Process;
+using System.IO;
 
 namespace ProjectARVRPro
 {
@@ -10,9 +12,36 @@ namespace ProjectARVRPro
             if (string.IsNullOrWhiteSpace(json))
                 return Array.Empty<ObjectiveTestItem>();
 
+            // Every display row requires the exact Name property. An escape can spell Name without the literal text.
+            if (!json.Contains("Name", StringComparison.Ordinal) && !json.Contains('\\') && IsCompleteContainer(json))
+                return Array.Empty<ObjectiveTestItem>();
+
             var items = new List<ObjectiveTestItem>();
             CollectToken(JToken.Parse(json), items);
             return items;
+        }
+
+        private static bool IsCompleteContainer(string json)
+        {
+            using var reader = new JsonTextReader(new StringReader(json));
+            try
+            {
+                if (!reader.Read() || reader.TokenType is not (JsonToken.StartObject or JsonToken.StartArray))
+                    return false;
+
+                reader.Skip();
+                if (reader.Depth != 0 || reader.TokenType is not (JsonToken.EndObject or JsonToken.EndArray))
+                    return false;
+
+                // Validate trailing content just as JToken.Parse does.
+                while (reader.Read()) { }
+                return true;
+            }
+            catch (JsonException)
+            {
+                // Let the usual parser report invalid input.
+                return false;
+            }
         }
 
         private static void CollectToken(JToken token, ICollection<ObjectiveTestItem> items)
