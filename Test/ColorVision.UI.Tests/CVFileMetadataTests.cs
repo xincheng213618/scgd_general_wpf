@@ -13,9 +13,11 @@ public sealed class CVFileMetadataTests
         bool wasEnabled = CVFileReadCache.IsEnabled;
         try
         {
+            CVFileReadCache.Release();
             CVFileReadCache.IsEnabled = true;
             CVFileMetadata.SetProperty(path, "color", 1, [17]);
             using Stream original = CVFileReadCache.OpenRead(path);
+            Assert.True(CVFileReadCache.TryUseCachedRange(original, 0, 1, bytes => Assert.Equal((byte)'C', bytes[0])));
             original.Position = 7;
             CVFileMetadata.SetProperty(path, "color", 1, [71]);
 

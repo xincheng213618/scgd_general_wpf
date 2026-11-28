@@ -291,6 +291,7 @@ public sealed class ExportCieTests
         }
         finally
         {
+            if (memoryOnly) CVFileReadCache.Release();
             CVFileReadCache.IsEnabled = previousCacheEnabled;
             Assert.StartsWith(Path.GetTempPath(), Path.GetFullPath(root), StringComparison.OrdinalIgnoreCase);
             Directory.Delete(root, recursive: true);

@@ -27,6 +27,7 @@ public sealed class ImageAcquisitionMetadataTests
         bool previousCache = CVFileReadCache.IsEnabled;
         try
         {
+            CVFileReadCache.Release();
             CVFileReadCache.IsEnabled = true;
             using CVCIEFile raw = RawColorCalibrationTests.CreateRaw(3, 2, 16, 1);
             Assert.True(CVFileUtil.WriteCVRaw(path, raw, saveMode));
@@ -48,6 +49,7 @@ public sealed class ImageAcquisitionMetadataTests
         }
         finally
         {
+            CVFileReadCache.Release();
             CVFileReadCache.IsEnabled = previousCache;
             File.Delete(path);
         }
@@ -71,6 +73,7 @@ public sealed class ImageAcquisitionMetadataTests
         bool previousCache = CVFileReadCache.IsEnabled;
         try
         {
+            CVFileReadCache.Release();
             CVFileReadCache.IsEnabled = initiallyCached;
             const int width = 1025, height = 513;
             using CVCIEFile raw = RawColorCalibrationTests.CreateRaw(width, height, 16, 1);
@@ -100,6 +103,7 @@ public sealed class ImageAcquisitionMetadataTests
         }
         finally
         {
+            CVFileReadCache.Release();
             CVFileReadCache.IsEnabled = previousCache;
             File.Delete(path);
         }
