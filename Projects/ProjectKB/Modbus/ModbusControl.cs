@@ -13,6 +13,11 @@ namespace ProjectKB.Modbus
         internal static ModbusTarget Capture(ModbusConfig config) => new(config.Host, config.Port, config.RegisterAddress);
     }
 
+    internal readonly record struct ModbusStation(ModbusControl Controller, ModbusTarget Target)
+    {
+        internal Task<bool> WriteAsync(ushort value) => Controller.WriteStationRegisterAsync(value, Target);
+    }
+
     public class ModbusControl : ViewModelBase
     {
         private static ILog log = LogManager.GetLogger(typeof(ModbusControl));
@@ -232,17 +237,25 @@ namespace ProjectKB.Modbus
             }
         }
 
-        public async Task<bool> SetRegisterValue(ushort value)
+        internal ModbusStation CaptureStation()
+        {
+            lock (_connectionGate)
+                return new(this, _connectedTarget ?? _configuredTarget());
+        }
+
+        public Task<bool> SetRegisterValue(ushort value) => WriteStationRegisterAsync(value, target: null);
+
+        internal async Task<bool> WriteStationRegisterAsync(ushort value, ModbusTarget? target)
         {
             try
             {
-                ModbusTarget target;
+                ModbusTarget writeTarget;
                 lock (_connectionGate)
                 {
                     IsRun = true;
-                    target = _connectedTarget ?? _configuredTarget();
+                    writeTarget = target ?? _connectedTarget ?? _configuredTarget();
                 }
-                await _writeRegister(target, value);
+                await _writeRegister(writeTarget, value);
                 Console.WriteLine($"Register value set to: {value}");
                 return true;
             }

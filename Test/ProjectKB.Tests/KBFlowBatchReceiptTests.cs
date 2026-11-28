@@ -1,5 +1,6 @@
 using ColorVision.Engine;
 using ColorVision.Engine.FlowProcessing;
+using ProjectKB.Modbus;
 using SqlSugar;
 using System.IO;
 using Xunit;
@@ -8,6 +9,50 @@ namespace ProjectKB.Tests;
 
 public sealed class KBFlowBatchReceiptTests
 {
+    [Fact]
+    public async Task CompletedRunKeepsItsTriggerStationAfterReconnectAndNextRunUsesNewStation()
+    {
+        var first = new ModbusTarget("station-a", 502, 11);
+        var second = new ModbusTarget("station-b", 503, 22);
+        var writes = new List<(ModbusTarget Target, ushort Value)>();
+        var control = new ModbusControl((target, _) => Task.FromResult<ushort[]>(target == first ? [1] : [0]),
+            publish => publish(), _ => Task.CompletedTask, (target, value) =>
+            {
+                writes.Add((target, value));
+                return Task.CompletedTask;
+            }, () => first);
+        ModbusStation? triggerStation = null;
+        control.StatusChanged += (sender, _) =>
+        {
+            if (sender is ModbusControl source && source.CurrentValue == 1)
+                triggerStation = source.CaptureStation();
+        };
+
+        Assert.True(await control.ConnectToAsync(first));
+        Assert.Equal(first, Assert.IsType<ModbusStation>(triggerStation).Target);
+
+        using var databases = new TestDatabases();
+        var firstBatch = new MeasureBatchModel { Code = "first-run", Name = "same-serial" };
+        databases.Insert("first", firstBatch);
+        var firstReceipt = new KBFlowBatchReceipt(firstBatch, databases.Capture("first"), station: triggerStation);
+        Assert.True(await control.ConnectToAsync(second));
+
+        Assert.False(firstReceipt.TryClaimCompletion("different-run"));
+        Assert.Empty(writes);
+        Assert.True(firstReceipt.TryClaimCompletion(firstBatch.Code));
+        Assert.True(await Assert.IsType<ModbusStation>(firstReceipt.Station).WriteAsync(0));
+        Assert.False(firstReceipt.TryClaimCompletion(firstBatch.Code));
+        Assert.Equal((first, (ushort)0), Assert.Single(writes));
+
+        var nextBatch = new MeasureBatchModel { Code = "next-run", Name = "same-serial" };
+        databases.Insert("second", nextBatch);
+        var nextReceipt = new KBFlowBatchReceipt(nextBatch, databases.Capture("second"), station: control.CaptureStation());
+        Assert.False(nextReceipt.TryClaimCompletion(firstBatch.Code));
+        Assert.True(nextReceipt.TryClaimCompletion(nextBatch.Code));
+        Assert.True(await Assert.IsType<ModbusStation>(nextReceipt.Station).WriteAsync(0));
+        Assert.Equal([(first, (ushort)0), (second, (ushort)0)], writes);
+    }
+
     [Fact]
     public void TerminalWriteUsesTheInsertedDatabaseEvenWhenTheActiveDatabaseChanges()
     {

@@ -265,8 +265,9 @@ namespace ProjectKB
 
         private void ProjectKBWindow_StatusChanged(object? sender, EventArgs e)
         {
-            if (ModbusControl.GetInstance().CurrentValue == 1)
+            if (sender is ModbusControl controller && controller.CurrentValue == 1)
             {
+                ModbusStation station = controller.CaptureStation();
                 Application.Current.Dispatcher.BeginInvoke(async () =>
                 {
                     if (ProjectKBConfig.Instance.IgnoreAutoRunWhenSnEmpty && string.IsNullOrWhiteSpace(SNtextBox.Text))
@@ -274,12 +275,12 @@ namespace ProjectKB
                         const string message = "PLC自动触发已忽略：SN为空，未执行流程。";
                         log.Warn(message);
                         ExecutionStatus.Status = FlowExecutionStatusInfo.Notice(message);
-                        _ = ModbusControl.GetInstance().SetRegisterValue(0);
+                        _ = station.WriteAsync(0);
                         return;
                     }
 
                     log.Info("触发拍照，执行流程");
-                    await RunTemplate();
+                    await RunTemplateAsync(station);
                 });
             }
         }
@@ -601,14 +602,16 @@ namespace ProjectKB
             await RunTemplate();
         }
 
-        public async Task RunTemplate()
+        public Task RunTemplate() => RunTemplateAsync(triggerStation: null);
+
+        private async Task RunTemplateAsync(ModbusStation? triggerStation)
         {
             if (_isDisposed)
                 return;
 
             if (!Dispatcher.CheckAccess())
             {
-                Task dispatchedTask = await Dispatcher.InvokeAsync(RunTemplate);
+                Task dispatchedTask = await Dispatcher.InvokeAsync(() => RunTemplateAsync(triggerStation));
                 await dispatchedTask;
                 return;
             }
@@ -624,6 +627,7 @@ namespace ProjectKB
             _isFlowStartPending = true;
             try
             {
+                ModbusStation station = triggerStation ?? ModbusControl.GetInstance().CaptureStation();
                 int templateId = template.Id;
                 string flowName = template.Key;
                 string graphData = template.Value.DataBase64;
@@ -674,7 +678,7 @@ namespace ProjectKB
                 stopwatch.Reset();
                 stopwatch.Start();
                 _hasExecutionTiming = true;
-                KBFlowBatchReceipt receipt = CreateCurrentFlowBatch();
+                KBFlowBatchReceipt receipt = CreateCurrentFlowBatch(station);
                 _isFlowLifecycleActive = true;
 
                 CancellationToken lifetime = _lifetimeCancellation.Token;
@@ -755,7 +759,7 @@ namespace ProjectKB
         }
 
         private KBFlowBatchReceipt? _currentFlowBatch;
-        private KBFlowBatchReceipt CreateCurrentFlowBatch()
+        private KBFlowBatchReceipt CreateCurrentFlowBatch(ModbusStation station)
         {
             var batch = new MeasureBatchModel
             {
@@ -764,7 +768,7 @@ namespace ProjectKB
                 Code = CurrentFlowResult.Code,
                 CreateDate = DateTime.Now,
             };
-            KBFlowBatchReceipt receipt = KBFlowBatchReceipt.Insert(batch);
+            KBFlowBatchReceipt receipt = KBFlowBatchReceipt.Insert(batch, station);
             _currentFlowBatch = receipt;
             CurrentFlowResult.BatchId = receipt.BatchId;
             _flowNodeExecutionRecorder.StartRun(receipt.BatchId, receipt.Code);
@@ -960,7 +964,7 @@ namespace ProjectKB
                     await FinalizeCurrentFlowRunAsync(flowControlData, receipt);
                     try
                     {
-                        await Dispatcher.InvokeAsync(() => ProcessResultAsync(source)).Task.Unwrap();
+                        await Dispatcher.InvokeAsync(() => ProcessResultAsync(receipt)).Task.Unwrap();
                     }
                     catch (Exception ex)
                     {
@@ -984,17 +988,18 @@ namespace ProjectKB
         KBItemMaster CurrentFlowResult { get; set; }
 
         #endregion
-        private async Task ProcessResultAsync(KBFlowResultSource? source)
+        private async Task ProcessResultAsync(KBFlowBatchReceipt receipt)
         {
+            KBFlowResultSource source = receipt.Source;
             KBItemMaster KBItemMaster = CurrentFlowResult;
             KBRecipeConfig resultRecipe = KBItemMaster.RecipeSnapshot?.Recipe ?? RecipeConfig;
             KBItemMaster.CreateTime = DateTime.Now;
-            IReadOnlyList<MeasureResultImgModel> ReadImages(int batchId) => source?.GetImages(batchId) ?? [];
+            IReadOnlyList<MeasureResultImgModel> ReadImages(int batchId) => source.GetImages(batchId);
 
             KBFlowMeasurements? measurements;
             try
             {
-                measurements = source == null ? null : await Task.Run(source.ReadMeasurements);
+                measurements = await Task.Run(source.ReadMeasurements);
             }
             catch (InvalidDataException ex)
             {
@@ -1196,11 +1201,14 @@ namespace ProjectKB
                 }
 
             }
-            Application.Current.Dispatcher.BeginInvoke(() =>
+            if (receipt.Station is ModbusStation station)
             {
-                log.Debug("流程执行结束，设置寄存器为0，触发移动");
-                ModbusControl.GetInstance().SetRegisterValue(0);
-            });
+                Application.Current.Dispatcher.BeginInvoke(() =>
+                {
+                    log.Debug($"流程执行结束，设置 {station.Target.Host}:{station.Target.Port} 寄存器 {station.Target.RegisterAddress} 为0");
+                    _ = station.WriteAsync(0);
+                });
+            }
 
             if (_isDisposed)
                 return;
