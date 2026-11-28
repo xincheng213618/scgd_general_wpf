@@ -705,8 +705,9 @@ namespace ColorVision.Engine.FlowProcessing
                     _runningNodeNames.TryRemove(algorithmNode.NodeID, out _);
 
                 FlowNodeRecord record = execution.Record;
-                record.EndTime = DateTime.Now;
-                record.ElapsedMs = (long)(record.EndTime.Value - record.StartTime).TotalMilliseconds;
+                DateTime endedAt = DateTime.Now;
+                record.EndTime = endedAt;
+                record.ElapsedMs = (long)(endedAt - record.StartTime).TotalMilliseconds;
                 if (record.ElapsedMs > 0)
                 {
                     _nodeExpectedDurations[algorithmNode.NodeID] = record.ElapsedMs;
@@ -775,13 +776,15 @@ namespace ColorVision.Engine.FlowProcessing
                     attemptErrorMessage = e.RecvStatusMessage;
                 }
 
-                Task completionWrite = PersistNodeCompletionAsync(
-                    execution,
-                    algorithmNode,
-                    e,
+                Action<FlowNodeAttempt?>? completeJournal = execution.JournalScope?.CaptureObservedNodeCompletion(
+                    execution.InvocationId,
+                    record.NodeId,
+                    record.NodeName,
+                    endedAt.ToUniversalTime(),
                     attemptOutcome,
                     attemptErrorCode,
                     attemptErrorMessage);
+                Task completionWrite = PersistNodeCompletionAsync(execution, completeJournal);
                 FlowNodeRecordDataBaseHelper.TrackPendingWrite(
                     completionWrite);
 
@@ -832,62 +835,20 @@ namespace ColorVision.Engine.FlowProcessing
             execution.Attempt = execution.JournalScope?.TryBeginAttempt(
                 nodeId,
                 execution.InvocationId,
-                insertId > 0 ? insertId : null);
+                insertId > 0 ? insertId : null,
+                execution.Record.StartTime.ToUniversalTime());
         }
 
         private static async Task PersistNodeCompletionAsync(
             PendingNodeExecution execution,
-            CVCommonNode node,
-            FlowEngineNodeEndEventArgs? e,
-            string attemptOutcome,
-            string? attemptErrorCode,
-            string? attemptErrorMessage)
+            Action<FlowNodeAttempt?>? completeJournal)
         {
             await execution.StartWriteTask.ConfigureAwait(false);
             await FlowNodeRecordDataBaseHelper.UpdateNodeExecutionAsync(
                     execution.Record,
                     execution.Message)
                 .ConfigureAwait(false);
-            WriteNodeCompletionJournal(
-                execution,
-                node,
-                attemptOutcome,
-                attemptErrorCode,
-                attemptErrorMessage);
-        }
-
-        private static void WriteNodeCompletionJournal(
-            PendingNodeExecution execution,
-            CVCommonNode node,
-            string attemptOutcome,
-            string? attemptErrorCode,
-            string? attemptErrorMessage)
-        {
-            execution.JournalScope?.TryCompleteAttempt(
-                execution.Attempt,
-                attemptOutcome,
-                attemptErrorCode,
-                attemptErrorMessage);
-            if (!string.Equals(
-                attemptOutcome,
-                "Succeeded",
-                StringComparison.Ordinal)
-                && !string.Equals(
-                    attemptOutcome,
-                    "Canceled",
-                    StringComparison.Ordinal))
-            {
-                execution.JournalScope?.TryCreateIncident(
-                    $"node-failure:{execution.InvocationId}",
-                    attemptOutcome == "TimedOut"
-                        ? "NodeTimeout"
-                        : "NodeExecutionFailed",
-                    "Error",
-                    $"{node.OnGetDrawTitle()} {attemptOutcome}",
-                    node.NodeID,
-                    execution.Attempt?.Id,
-                    attemptErrorMessage);
-            }
+            completeJournal?.Invoke(execution.Attempt);
         }
 
         private void NodeRunEvent(object sender, FlowEngineNodeRunEventArgs e)

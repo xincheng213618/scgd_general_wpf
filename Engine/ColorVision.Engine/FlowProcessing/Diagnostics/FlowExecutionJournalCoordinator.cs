@@ -114,14 +114,16 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             long attemptId,
             string outcome,
             string? errorCode,
-            string? errorMessage)
+            string? errorMessage,
+            DateTime completedTimeUtc)
         {
             return TryInvoke(
                 activeJournal => activeJournal.CompleteAttempt(
                     attemptId,
                     outcome,
                     errorCode,
-                    errorMessage),
+                    errorMessage,
+                    completedTimeUtc),
                 $"完成节点 attempt {attemptId} 失败。");
         }
 
@@ -303,7 +305,8 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             long? attemptId = null,
             string? code = null,
             string? message = null,
-            string? dataJson = null)
+            string? dataJson = null,
+            DateTime? occurredTimeUtc = null)
         {
             if (!CanWrite)
                 return false;
@@ -313,7 +316,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 RunRecordId = RunRecordId,
                 EventKey = eventKey,
                 EventType = eventType,
-                OccurredTimeUtc = DateTime.UtcNow,
+                OccurredTimeUtc = occurredTimeUtc ?? DateTime.UtcNow,
                 NodeId = nodeId,
                 AttemptId = attemptId,
                 Code = code,
@@ -325,7 +328,8 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         public FlowNodeAttempt? TryBeginAttempt(
             string nodeId,
             string invocationId,
-            int? legacyNodeRecordId = null)
+            int? legacyNodeRecordId = null,
+            DateTime? startedTimeUtc = null)
         {
             if (!CanWrite)
                 return null;
@@ -337,7 +341,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                     LegacyNodeRecordId = legacyNodeRecordId,
                     NodeId = nodeId,
                     InvocationId = invocationId,
-                    StartedTimeUtc = DateTime.UtcNow,
+                    StartedTimeUtc = startedTimeUtc ?? DateTime.UtcNow,
                 });
             if (attempt != null)
             {
@@ -346,36 +350,67 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                     "NodeStarted",
                     nodeId,
                     attempt.Id,
-                    message: $"节点第 {attempt.AttemptNo} 次尝试已开始。");
+                    message: $"节点第 {attempt.AttemptNo} 次尝试已开始。",
+                    occurredTimeUtc: attempt.StartedTimeUtc);
             }
             return attempt;
         }
 
-        public void TryCompleteAttempt(
-            FlowNodeAttempt? attempt,
+        internal Action<FlowNodeAttempt?>? CaptureObservedNodeCompletion(
+            string invocationId,
+            string nodeId,
+            string nodeName,
+            DateTime completedTimeUtc,
             string outcome,
-            string? errorCode = null,
-            string? errorMessage = null)
+            string? errorCode,
+            string? errorMessage)
         {
-            if (!CanWrite || attempt == null || attempt.Id <= 0)
-                return;
+            if (!CanWrite)
+                return null;
 
-            if (!coordinator.TryCompleteAttempt(
-                    attempt.Id,
-                    outcome,
-                    errorCode,
-                    errorMessage))
+            return attempt =>
             {
-                return;
-            }
+                if (attempt != null && (attempt.RunRecordId != RunRecordId
+                    || !string.Equals(attempt.NodeId, nodeId, StringComparison.Ordinal)
+                    || !string.Equals(attempt.InvocationId, invocationId, StringComparison.Ordinal)))
+                    return;
 
-            TryAppendEvent(
-                $"node-completed:{attempt.InvocationId}",
-                "NodeCompleted",
-                attempt.NodeId,
-                attempt.Id,
-                errorCode,
-                outcome);
+                // A completion observed while the scope was open can outlive the legacy write queue.
+                long? attemptId = attempt is { Id: > 0 } ? attempt.Id : null;
+                bool completed = attemptId is long id && coordinator.TryCompleteAttempt(
+                    id, outcome, errorCode, errorMessage, completedTimeUtc);
+                if (completed)
+                {
+                    coordinator.TryAppendEvent(new FlowExecutionEvent
+                    {
+                        RunRecordId = RunRecordId,
+                        EventKey = $"node-completed:{invocationId}",
+                        EventType = "NodeCompleted",
+                        OccurredTimeUtc = completedTimeUtc,
+                        NodeId = nodeId,
+                        AttemptId = attemptId,
+                        Code = errorCode,
+                        Message = outcome,
+                    });
+                }
+
+                if (outcome is not ("Succeeded" or "Canceled") && (completed || CanWrite))
+                {
+                    coordinator.TryCreateIncident(new FlowIncident
+                    {
+                        RunRecordId = RunRecordId,
+                        IncidentKey = $"node-failure:{invocationId}",
+                        Kind = outcome == "TimedOut" ? "NodeTimeout" : "NodeExecutionFailed",
+                        Severity = "Error",
+                        State = "Open",
+                        NodeId = nodeId,
+                        AttemptId = attemptId,
+                        Summary = $"{nodeName} {outcome}",
+                        DetailsJson = errorMessage,
+                        DetectedTimeUtc = completedTimeUtc,
+                    });
+                }
+            };
         }
 
         public void TryCreateIncident(

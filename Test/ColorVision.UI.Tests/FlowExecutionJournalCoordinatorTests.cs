@@ -37,18 +37,10 @@ public sealed class FlowExecutionJournalCoordinatorTests
                 "node-a",
                 "invocation-a",
                 legacyNodeRecordId: 17));
-        scope.TryCompleteAttempt(
-            attempt,
-            "Failed",
-            "NODE_FAILURE",
-            "simulated");
-        scope.TryCreateIncident(
-            "node-a-failure",
-            "NodeExecutionFailed",
-            "Error",
-            "simulated",
-            "node-a",
-            attempt.Id);
+        var complete = Assert.IsType<Action<FlowNodeAttempt?>>(
+            scope.CaptureObservedNodeCompletion(
+                "invocation-a", "node-a", "node-a", DateTime.UtcNow, "Failed", "NODE_FAILURE", "simulated"));
+        complete(attempt);
 
         Assert.True(scope.TryCompleteRun(
             FlowStatus.Failed,
