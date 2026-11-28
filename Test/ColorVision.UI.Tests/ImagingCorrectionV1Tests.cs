@@ -180,6 +180,34 @@ public sealed class ImagingCorrectionV1Tests
         Assert.Equal(clippedSamples, Measurement(result, "imaging-correction.clipped_low_samples"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DarkReferenceRejectsTheExactSaturationCodeUnlessThresholdIsHigher(bool thresholdAboveCode)
+    {
+        using AlgorithmImageBuffer source = UShortBuffer(3, 1, [60000, 60000, 60000]);
+        using AlgorithmImageBuffer dark = UShortBuffer(3, 1, [30000, 30001, 30002]);
+        double boundary = 30001 / 65535d;
+        using AlgorithmResult result = await RunAsync(source, new ImagingCorrectionParameters
+        {
+            EnableDarkFrame = true,
+            ReferenceSaturationThresholdNormalized = thresholdAboveCode ? Math.BitIncrement(boundary) : boundary,
+            MinimumValidReferenceFraction = 0,
+            InvalidReferencePolicy = InvalidReferencePixelPolicy.PreserveSource,
+        }, [Input("dark-frame", dark)]);
+
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        Assert.Equal(new ushort[] { 30000, thresholdAboveCode ? (ushort)29999 : (ushort)60000, 60000 },
+            ReadUShorts(Image(result, "corrected-image")));
+        Assert.Equal(new byte[] { 255, thresholdAboveCode ? (byte)255 : (byte)0, 0 },
+            Image(result, "correction-validity-mask").Data.ToArray());
+        var stage = Assert.Single(result.GetArtifact<AlgorithmTableArtifact>("imaging-correction-stages")!.Rows,
+            row => row["Stage"].GetString() == "dark-frame");
+        Assert.Equal(thresholdAboveCode ? 2 : 1, stage["ValidSamples"].GetInt64());
+        double lower = 30000 / 65535d;
+        Assert.Equal(thresholdAboveCode ? (lower + boundary) / 2 : lower, stage["Target0"].GetDouble());
+    }
+
     [Fact]
     public async Task ZeroAndSaturatedReferencesFollowStructuredPoliciesAndRangeRules()
     {

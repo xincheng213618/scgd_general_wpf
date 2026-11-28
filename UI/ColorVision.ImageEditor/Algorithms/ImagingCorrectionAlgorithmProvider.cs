@@ -21,6 +21,8 @@ namespace ColorVision.ImageEditor.Algorithms
         private const string FlatName = "flat-field";
         private const string ShadingName = "shading-reference";
         private const string BadPixelName = "bad-pixel-map";
+        private static readonly double[] ByteDarkLevels = CreateDarkLevels(byte.MaxValue);
+        private static readonly Lazy<double[]> WordDarkLevels = new(() => CreateDarkLevels(ushort.MaxValue));
 
         private static readonly IReadOnlySet<AlgorithmImageFormat> Formats = new HashSet<AlgorithmImageFormat>
         {
@@ -76,7 +78,7 @@ namespace ColorVision.ImageEditor.Algorithms
             int correctedChannels = sourceChannels == 4 && !parameters.CorrectAlpha ? 3 : sourceChannels;
             StageStatistics darkStatistics = dark == null
                 ? StageStatistics.Disabled("dark-frame", correctedChannels)
-                : ScanDark(source, dark, correctedChannels, parameters, cancellationToken);
+                : ScanDark(dark, correctedChannels, parameters, cancellationToken);
             StageStatistics flatStatistics = flat == null
                 ? StageStatistics.Disabled("flat-field", correctedChannels)
                 : ScanFlat(source, dark, flat, correctedChannels, parameters, cancellationToken);
@@ -299,7 +301,6 @@ namespace ColorVision.ImageEditor.Algorithms
         }
 
         private static StageStatistics ScanDark(
-            AlgorithmImageBuffer source,
             AlgorithmImageBuffer dark,
             int channels,
             ImagingCorrectionParameters parameters,
@@ -307,41 +308,96 @@ namespace ColorVision.ImageEditor.Algorithms
         {
             int pixelChannels = dark.Format.Channels();
             int sampleBits = dark.Format.BitsPerChannel();
-            long validPixels = 0;
-            long invalidPixels = 0;
-            long validSamples = 0;
-            long invalidSamples = 0;
             long[] channelValid = new long[channels];
             double[] sums = new double[channels];
-            for (int y = 0; y < source.Height; y++)
+            long validPixels = 0;
+            if (BitConverter.IsLittleEndian && sampleBits is 8 or 16)
             {
-                if ((y & 31) == 0) cancellationToken.ThrowIfCancellationRequested();
-                ReadOnlySpan<byte> row = dark.Data.Span.Slice(y * dark.Stride, dark.Stride);
-                for (int x = 0; x < source.Width; x++)
+                validPixels = sampleBits == 8
+                    ? ScanIntegerDark<byte>(dark, channelValid, sums, ByteDarkLevels, parameters, cancellationToken)
+                    : ScanIntegerDark<ushort>(dark, channelValid, sums, WordDarkLevels.Value, parameters, cancellationToken);
+            }
+            else
+            {
+                for (int y = 0; y < dark.Height; y++)
                 {
-                    bool pixelValid = true;
-                    for (int channel = 0; channel < channels; channel++)
+                    if ((y & 31) == 0) cancellationToken.ThrowIfCancellationRequested();
+                    ReadOnlySpan<byte> row = dark.Data.Span.Slice(y * dark.Stride, dark.Stride);
+                    for (int x = 0; x < dark.Width; x++)
                     {
-                        double value = ReadSample(row, sampleBits, x * pixelChannels + channel);
-                        if (ValidDarkReference(value, parameters))
+                        bool pixelValid = true;
+                        for (int channel = 0; channel < channels; channel++)
                         {
-                            validSamples++;
-                            channelValid[channel]++;
-                            sums[channel] += value;
+                            double value = ReadSample(row, sampleBits, x * pixelChannels + channel);
+                            if (ValidDarkReference(value, parameters))
+                            {
+                                channelValid[channel]++;
+                                sums[channel] += value;
+                            }
+                            else pixelValid = false;
                         }
-                        else
-                        {
-                            invalidSamples++;
-                            pixelValid = false;
-                        }
+                        if (pixelValid) validPixels++;
                     }
-                    if (pixelValid) validPixels++;
-                    else invalidPixels++;
                 }
             }
-            double[] targets = new double[channels];
-            for (int channel = 0; channel < channels; channel++) targets[channel] = channelValid[channel] == 0 ? 0 : sums[channel] / channelValid[channel];
-            return new StageStatistics("dark-frame", true, validPixels, invalidPixels, validSamples, invalidSamples, targets);
+
+            long totalPixels = (long)dark.Width * dark.Height;
+            long validSamples = 0;
+            for (int channel = 0; channel < channels; channel++)
+            {
+                long count = channelValid[channel];
+                validSamples += count;
+                sums[channel] = count == 0 ? 0 : sums[channel] / count;
+            }
+            return new StageStatistics("dark-frame", true, validPixels, totalPixels - validPixels, validSamples,
+                totalPixels * channels - validSamples, sums);
+        }
+
+        private static double[] CreateDarkLevels(int peak)
+        {
+            double[] levels = new double[peak + 1];
+            for (int code = 0; code < levels.Length; code++)
+                levels[code] = code / (double)peak;
+            return levels;
+        }
+
+        private static long ScanIntegerDark<T>(AlgorithmImageBuffer dark, long[] channelValid, double[] sums, double[] levels,
+            ImagingCorrectionParameters parameters, CancellationToken cancellationToken)
+            where T : unmanaged, IBinaryInteger<T>, IUnsignedNumber<T>
+        {
+            int firstRejectedCode = levels.Length;
+            if (parameters.RejectSaturatedReferencePixels)
+            {
+                // Search the original normalized values so codes on the strict boundary round the same way.
+                int position = Array.BinarySearch(levels, parameters.ReferenceSaturationThresholdNormalized);
+                firstRejectedCode = position < 0 ? ~position : position;
+            }
+
+            int pixelChannels = dark.Format.Channels();
+            int rowBytes = dark.Width * dark.Format.BytesPerPixel();
+            int correctedChannels = sums.Length;
+            long validPixels = 0;
+            for (int y = 0; y < dark.Height; y++)
+            {
+                if ((y & 31) == 0) cancellationToken.ThrowIfCancellationRequested();
+                ReadOnlySpan<T> row = MemoryMarshal.Cast<byte, T>(dark.Data.Span.Slice(y * dark.Stride, rowBytes));
+                for (int index = 0; index < row.Length; index += pixelChannels)
+                {
+                    bool pixelValid = true;
+                    for (int channel = 0; channel < correctedChannels; channel++)
+                    {
+                        int code = int.CreateChecked(row[index + channel]);
+                        if (code < firstRejectedCode)
+                        {
+                            channelValid[channel]++;
+                            sums[channel] += levels[code];
+                        }
+                        else pixelValid = false;
+                    }
+                    if (pixelValid) validPixels++;
+                }
+            }
+            return validPixels;
         }
 
         private static StageStatistics ScanFlat(
