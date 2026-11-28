@@ -749,18 +749,41 @@ namespace ProjectARVRPro
                 : ResultFlowBoundaries.PreviousResultIdSql(row, includeRetired: HasFlowBoundaryTable);
         }
 
-        private static string FlowAggregateSql(string source, string row, SessionSchema schema, string aggregate, bool exists = false)
+        private static string FlowAggregateSql(string source, string row, SessionSchema schema, string aggregate,
+            bool exists = false, string startTimeColumn = "StartTime", string endTimeColumn = "EndTime")
         {
             string prefix = $"{(exists ? "EXISTS " : string.Empty)}(SELECT {aggregate} FROM {source} AS F WHERE";
-            string legacy = $"{prefix} F.\"SN\" = {row}.\"SN\" AND F.\"Id\" > {row}.\"PreviousResultId\" AND F.\"Id\" <= {row}.\"ResultId\"";
+            string legacyPrefix = $"{prefix} F.\"SN\" = {row}.\"SN\"";
             if (schema.HasFlowKey)
-                legacy += $" AND {ResultFlowBoundaries.LegacyRowSql("F")}";
-            legacy += ")";
+                legacyPrefix += $" AND {ResultFlowBoundaries.LegacyRowSql("F")}";
+
+            string startTime = $"COALESCE({DateTimeParameterTextSql(row, startTimeColumn)}, '0001-01-01 00:00:00')";
+            string endTime = DateTimeParameterTextSql(row, endTimeColumn);
+            // Match the historical detail query's bounds for records without a usable ID range.
+            // SQLite's default TRIM removes only spaces. Include the Unicode whitespace recognized by .NET.
+            const string whitespace = "char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)";
+            string legacy = $$"""
+                CASE WHEN {{row}}."ResultId" > {{row}}."PreviousResultId"
+                    THEN {{legacyPrefix}} AND F."Id" > {{row}}."PreviousResultId" AND F."Id" <= {{row}}."ResultId")
+                    ELSE {{legacyPrefix}} AND TRIM({{row}}."SN", {{whitespace}}) <> ''
+                         AND F."CreateTime" >= {{startTime}}
+                         AND F."CreateTime" <= CASE WHEN {{endTime}} >= {{startTime}} THEN {{endTime}} ELSE {{startTime}} END
+                         AND (COALESCE({{row}}."ResultId", 0) <= 0 OR F."Id" <= {{row}}."ResultId"))
+                END
+                """;
             if (!schema.HasObjectiveKey)
                 return legacy;
 
             string keyed = schema.HasFlowKey ? $"{prefix} {ExactFlowOwnerSql("F", row)})" : "NULL";
             return $"CASE WHEN {ResultFlowBoundaries.LegacyRowSql(row)} THEN {legacy} ELSE {keyed} END";
+        }
+
+        private static string DateTimeParameterTextSql(string row, string column)
+        {
+            // Bulk-inserted SQLite dates can have padded fractional seconds. Microsoft.Data.Sqlite
+            // binds the DateTime used by the detail query without those trailing zeroes.
+            string value = $"{row}.\"{column}\"";
+            return $"(CASE WHEN substr({value}, 20, 1) = '.' AND substr({value}, 21) NOT GLOB '*[^0-9]*' THEN rtrim(rtrim({value}, '0'), '.') ELSE {value} END)";
         }
 
         private static string ExactFlowOwnerSql(string flow, string objective) =>
@@ -882,7 +905,7 @@ namespace ProjectARVRPro
                     ),
                     TimedRecords AS
                     (
-                        SELECT R.*, {{FlowAggregateSql(flowSource, "R", schema, "SUM(F.\"RunTime\")")}} AS "FlowRunTimeMilliseconds"
+                        SELECT R.*, {{FlowAggregateSql(flowSource, "R", schema, "SUM(F.\"RunTime\")", startTimeColumn: "CreateTime", endTimeColumn: "UpdateTime")}} AS "FlowRunTimeMilliseconds"
                         FROM RecordFlowBoundaries AS R
                         WHERE {{resultFilter}}
                     )
@@ -1466,7 +1489,7 @@ namespace ProjectARVRPro
             return ("SelectedFlowRows", $$"""
                 SelectedFlowRows AS MATERIALIZED
                 (
-                    SELECT "Id", "SN", "RunTime"{{sessionKey}}
+                    SELECT "Id", "SN", "CreateTime", "RunTime"{{sessionKey}}
                     FROM {{table}}
                     WHERE "SN" IN ({{serialNumbersSql}})
                 ),

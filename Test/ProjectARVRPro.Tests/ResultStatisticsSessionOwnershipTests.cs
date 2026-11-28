@@ -72,7 +72,7 @@ public sealed class ResultStatisticsSessionOwnershipTests
         }
 
         var store = readOnly ? new ResultStatisticsDataStore(database.Path, readOnly: true) : local;
-        byte[] original = SHA256.HashData(File.ReadAllBytes(database.Path));
+        byte[]? original = readOnly ? ReadDatabaseHash(database.Path) : null;
         var query = new ResultStatisticsQuery { From = Day, ToExclusive = Day.AddDays(1), PageSize = 10 };
         var page = store.QueryRecordPage(query);
         Assert.Equal(3, page.TotalCount);
@@ -123,8 +123,8 @@ public sealed class ResultStatisticsSessionOwnershipTests
             File.Delete(csv);
         }
 
-        if (readOnly)
-            Assert.Equal(original, SHA256.HashData(File.ReadAllBytes(database.Path)));
+        if (original != null)
+            Assert.Equal(original, ReadDatabaseHash(database.Path));
     }
 
     [Theory]
@@ -151,7 +151,7 @@ public sealed class ResultStatisticsSessionOwnershipTests
                 """);
         }
 
-        byte[] original = SHA256.HashData(File.ReadAllBytes(database.Path));
+        byte[] original = ReadDatabaseHash(database.Path);
         var store = new ResultStatisticsDataStore(database.Path, readOnly: true);
         var query = new ResultStatisticsQuery { From = Day, ToExclusive = Day.AddDays(1) };
         ResultStatisticsRecordRow row = Assert.Single(store.QueryRecords(query));
@@ -159,6 +159,12 @@ public sealed class ResultStatisticsSessionOwnershipTests
         Assert.Equal(ownedCount, store.QueryFlowDetails(row).Count);
         Assert.Equal(ownedCount, store.QueryFlowDetailsForBatchExport([row])[row.Id].Count);
         Assert.Equal(ownedCount, store.QueryDashboard(query, ResultStatisticsPeriodMode.Day, Day).Summary.FlowRunTimeSampleCount);
-        Assert.Equal(original, SHA256.HashData(File.ReadAllBytes(database.Path)));
+        Assert.Equal(original, ReadDatabaseHash(database.Path));
+    }
+
+    private static byte[] ReadDatabaseHash(string path)
+    {
+        using var input = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        return SHA256.HashData(input);
     }
 }

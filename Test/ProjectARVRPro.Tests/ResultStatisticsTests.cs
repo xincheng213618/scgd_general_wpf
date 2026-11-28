@@ -1098,6 +1098,73 @@ public sealed class ResultStatisticsTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void LegacyTimeBoundedStepsContributeToSingleAndCombinedStatistics(bool readOnly)
+    {
+        using var database = new TemporaryResultDatabase();
+        new ResultStatisticsDataStore(database.Path).InitializeSchema();
+        DateTime day = new(2026, 11, 25);
+        DateTime leftStart = day.AddSeconds(-40);
+        DateTime rightEnd = day.AddMilliseconds(20_120);
+        const string left = "FRAME_L_235920";
+        const string right = "FRAME_R_000000";
+
+        int leftFirst = Step(left, leftStart, 2_000);
+        int leftLast = Step(left, leftStart.AddSeconds(20), 500);
+        Step(left, leftStart.AddSeconds(21), 90_000);
+        Step(left, leftStart.AddSeconds(1), 91_000, Guid.NewGuid().ToString("N"));
+        Step("other SN", leftStart.AddSeconds(1), 92_000);
+
+        Step(right, day.AddTicks(-1), 93_000);
+        int rightFirst = Step(right, day, 5_000);
+        Step(right, day.AddSeconds(1), 94_000, Guid.NewGuid().ToString("N"));
+        Step(right, rightEnd.AddTicks(1), 95_000);
+        int rightLast = Step(right, rightEnd, 1_000);
+        Step(right, day.AddSeconds(1), 96_000);
+        DateTime earlier = day.AddDays(-3);
+        int predecessorId = Step(right, earlier.AddSeconds(1), 9_000);
+
+        var predecessor = CreateRecord(right, true, earlier, 20_000, "old right", true);
+        predecessor.ResultId = predecessorId;
+        var leftRecord = CreateRecord(left, true, leftStart, 20_000, "left", true);
+        var rightRecord = CreateRecord(right, true, day, 20_120, "right", true);
+        rightRecord.ResultId = rightLast;
+        database.Insert(predecessor, leftRecord, rightRecord);
+        if (readOnly)
+            database.DropFlowSerialIndexes();
+
+        var store = new ResultStatisticsDataStore(database.Path, readOnly);
+        var bothDays = new ResultStatisticsQuery { From = day.AddDays(-1), ToExclusive = day.AddDays(1) };
+        var midnight = new ResultStatisticsQuery { From = day, ToExclusive = day.AddDays(1) };
+        var rows = store.QueryRecords(bothDays).ToDictionary(row => row.SN);
+        Assert.Equal(0, rows[left].ResultId);
+        Assert.Equal(predecessorId, rows[right].PreviousResultId);
+        Assert.Equal([leftFirst, leftLast], store.QueryFlowDetails(rows[left]).Select(step => step.Id));
+        Assert.Equal([rightFirst, rightLast], store.QueryFlowDetails(rows[right]).Select(step => step.Id));
+        Assert.Equal(2, rows[left].FlowCount);
+        Assert.Equal(2_500, rows[left].FlowRunTimeMilliseconds);
+        Assert.Equal(2, rows[right].FlowCount);
+        Assert.Equal(6_000, rows[right].FlowRunTimeMilliseconds);
+
+        var dashboard = store.QueryDashboard(bothDays, ResultStatisticsPeriodMode.Week, day);
+        Assert.Equal(2, dashboard.Summary.FlowRunTimeSampleCount);
+        Assert.Equal(4_250, dashboard.Summary.AverageFlowRunTimeMilliseconds);
+
+        var pair = Assert.Single(store.QueryCombinedRecords(midnight).Rows);
+        Assert.Equal(4, pair.FlowCount);
+        Assert.Equal(8_500, pair.FlowRunTimeMilliseconds);
+        var combined = store.QueryCombinedDashboard(midnight, ResultStatisticsPeriodMode.Day, day);
+        Assert.Equal(1, combined.Summary.FlowRunTimeSampleCount);
+        Assert.Equal(8_500, combined.Summary.AverageFlowRunTimeMilliseconds);
+
+        int Step(string sn, DateTime time, long runTime, string? sessionKey = null) => database.InsertFlow(new()
+        {
+            SN = sn, CreateTime = time, RunTime = runTime, ObjectiveSessionKey = sessionKey,
+        }).Id;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void CombinedDashboardSumsBothSidesAcrossMidnightAndExcludesIncompleteFlowData(bool readOnly)
     {
         using var database = new TemporaryResultDatabase();
