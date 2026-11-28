@@ -299,7 +299,8 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             object sender,
             RoutedEventArgs e)
         {
-            if (selectedDetail?.Run?.BatchId is not > 0)
+            FlowIncidentDetail? detail = selectedDetail;
+            if (detail?.Run is not { Id: > 0, NodeBatchId: int batchId } run || batchId < 0)
             {
                 MessageBox.Show(
                     this,
@@ -314,11 +315,13 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 
             try
             {
+                FlowNodeAttempt? attempt = detail.LinkedAttempt;
                 var window = new FlowExecutionAnalysisWindow(
-                    selectedDetail.Run.BatchId.Value,
-                    selectedDetail.Run.SerialNumber,
-                    selectedDetail.Incident.NodeId,
-                    runRecordId: selectedDetail.Run.Id)
+                    batchId,
+                    run.SerialNumber,
+                    detail.Incident.NodeId ?? attempt?.NodeId,
+                    runRecordId: run.Id,
+                    nodeRecordId: attempt?.LegacyNodeRecordId)
                 {
                     Owner = this,
                     WindowStartupLocation = WindowStartupLocation.CenterOwner,

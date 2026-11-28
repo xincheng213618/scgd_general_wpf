@@ -31,6 +31,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         private readonly MeasureBatchModel? _initialBatch;
         private readonly int? _initialBatchId;
         private readonly int? _initialRunRecordId;
+        private readonly int? _initialRecordId;
         private readonly string? _initialSerialNumber;
         private readonly string? _initialNodeId;
         private readonly string? _initialNodeName;
@@ -95,7 +96,8 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             string? serialNumber,
             string? nodeId,
             FlowAnalysisDataSource? dataSource = null,
-            int? runRecordId = null)
+            int? runRecordId = null,
+            int? nodeRecordId = null)
             : this(
                 null,
                 batchId,
@@ -105,7 +107,8 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 null,
                 null,
                 dataSource,
-                runRecordId)
+                runRecordId,
+                nodeRecordId)
         {
         }
 
@@ -118,12 +121,14 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             FlowIdentity? initialFlowIdentity,
             Func<FlowNodeRecord, bool>? focusFlowNode,
             FlowAnalysisDataSource? dataSource = null,
-            int? runRecordId = null)
+            int? runRecordId = null,
+            int? nodeRecordId = null)
         {
             _dataSource = dataSource ?? new FlowAnalysisDataSource();
             _initialBatch = batch;
             _initialBatchId = batchId;
             _initialRunRecordId = runRecordId;
+            _initialRecordId = nodeRecordId;
             _initialSerialNumber = serialNumber;
             _initialNodeId = initialNodeId;
             _initialNodeName = initialNodeName;
@@ -185,9 +190,9 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 
         private InitialRunSelection ResolveInitialRun(CancellationToken cancellationToken)
         {
-            if (_initialBatchId is > 0)
+            if (_initialBatchId is > 0 || (_initialBatchId == 0 && _initialRunRecordId is > 0))
             {
-                return new InitialRunSelection(_initialBatchId, _initialSerialNumber ?? string.Empty, null, _initialRunRecordId);
+                return new InitialRunSelection(_initialBatchId, _initialSerialNumber ?? string.Empty, _initialRecordId, _initialRunRecordId);
             }
 
             FlowNodeRecord? requestedNodeRecord = null;

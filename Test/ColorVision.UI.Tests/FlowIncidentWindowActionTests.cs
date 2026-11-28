@@ -4,6 +4,7 @@ using ColorVision.Themes;
 using ColorVision.UI;
 using SqlSugar;
 using System.IO;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
@@ -95,23 +96,37 @@ public sealed class FlowIncidentWindowActionTests
         }).ExecuteReturnBigIdentity();
     }
 
-    [Fact]
-    public void OpenRunAnalysisButtonOpensTheSelectedIncidentRunWhenBatchAndSerialAreReused()
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public void OpenRunAnalysisButtonOpensTheSelectedIncidentRunWhenBatchAndSerialAreReused(bool hasBusinessBatch, bool pointsToAttempt)
     {
         using var db = OpenTestDatabase();
         string serial = Guid.NewGuid().ToString("N");
-        const int batchId = int.MaxValue - 764;
+        int? batchId = hasBusinessBatch ? int.MaxValue - 764 : null;
+        string nodeId = $"incident-node-{serial}";
         const string selectedReason = "Selected incident failure.";
         const string otherReason = "Newer run failure.";
         DateTime start = new(2026, 10, 3, 8, 0, 0, DateTimeKind.Utc);
         var runIds = new List<int>();
+        var nodeRecordIds = new List<int>();
         try
         {
             int selectedRunId = AddFailedRun("selected", start, selectedReason);
-            AddFailedRun("newer", start.AddMinutes(1), otherReason);
+            int newerRunId = AddFailedRun("newer", start.AddMinutes(1), otherReason);
+            FlowNodeAttempt? selectedAttempt = null;
+            if (pointsToAttempt)
+            {
+                selectedAttempt = AddAttempt(selectedRunId, 1, start);
+                AddAttempt(selectedRunId, 2, start.AddSeconds(5));
+                AddAttempt(newerRunId, 1, start.AddMinutes(1));
+            }
             long incidentId = db.Insertable(new FlowIncident
             {
                 RunRecordId = selectedRunId,
+                AttemptId = selectedAttempt?.Id,
+                NodeId = selectedAttempt?.NodeId,
                 IncidentKey = "selected",
                 Kind = "NodeFailure",
                 Severity = "Error",
@@ -150,10 +165,26 @@ public sealed class FlowIncidentWindowActionTests
                     Assert.Null(error);
                     var analysis = Assert.Single(window.OwnedWindows.OfType<FlowExecutionAnalysisWindow>());
                     var frame = Assert.IsType<Frame>(analysis.FindName("AnalysisFrame"));
-                    PumpUntil(() => frame.Content is Page { Content: Border });
-                    var subtitle = Assert.IsType<TextBlock>(analysis.FindName("HeaderSubtitleText"));
-                    Assert.Contains(selectedReason, subtitle.Text);
-                    Assert.DoesNotContain(otherReason, subtitle.Text);
+                    const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
+                    var navigationLoading = typeof(FlowExecutionAnalysisWindow).GetField("_isNavigationLoading", fields)!;
+                    PumpUntil(() => frame.Content is Page && !(bool)navigationLoading.GetValue(analysis)!);
+                    var session = Assert.IsType<FlowExecutionAnalysisSession>(typeof(FlowExecutionAnalysisWindow)
+                        .GetField("_session", fields)!.GetValue(analysis));
+                    Assert.Equal(selectedRunId, session.Run?.Id);
+                    Assert.Equal(selectedReason, Assert.Single(session.Events).Message);
+                    if (selectedAttempt != null)
+                    {
+                        Assert.IsType<FlowNodeAnalysisPage>(frame.Content);
+                        var state = (FlowAnalysisNavigationState?)typeof(FlowExecutionAnalysisWindow).GetField("_currentState", fields)!.GetValue(analysis);
+                        Assert.Equal(selectedAttempt.LegacyNodeRecordId, state?.RecordId);
+                        Assert.Equal(2, session.Records.Count);
+                    }
+                    else
+                    {
+                        var subtitle = Assert.IsType<TextBlock>(analysis.FindName("HeaderSubtitleText"));
+                        Assert.Contains(selectedReason, subtitle.Text);
+                        Assert.DoesNotContain(otherReason, subtitle.Text);
+                    }
 
                     FlowIncidentListItem? FindIncident() =>
                         grid.Items.OfType<FlowIncidentListItem>().FirstOrDefault(item => item.IncidentId == incidentId);
@@ -172,8 +203,29 @@ public sealed class FlowIncidentWindowActionTests
             {
                 db.Deleteable<FlowIncident>().Where(item => item.RunRecordId == runId).ExecuteCommand();
                 db.Deleteable<FlowExecutionEvent>().Where(item => item.RunRecordId == runId).ExecuteCommand();
+                db.Deleteable<FlowNodeAttempt>().Where(item => item.RunRecordId == runId).ExecuteCommand();
                 db.Deleteable<FlowRunRecord>().Where(item => item.Id == runId).ExecuteCommand();
             }
+            if (nodeRecordIds.Count > 0)
+                db.Deleteable<FlowNodeRecord>().Where(item => nodeRecordIds.Contains(item.Id)).ExecuteCommand();
+        }
+
+        FlowNodeAttempt AddAttempt(int runId, int number, DateTime time)
+        {
+            var row = new FlowNodeRecord
+            {
+                BatchId = batchId ?? 0, SerialNumber = serial, NodeId = nodeId, NodeName = "Inspection", StartTime = time.ToLocalTime(),
+                EndTime = time.AddSeconds(1).ToLocalTime(), ElapsedMs = 1000,
+            };
+            int recordId = db.Insertable(row).ExecuteReturnIdentity();
+            nodeRecordIds.Add(recordId);
+            var attempt = new FlowNodeAttempt
+            {
+                RunRecordId = runId, LegacyNodeRecordId = recordId, NodeId = nodeId, InvocationId = $"attempt-{number}",
+                AttemptNo = number, StartedTimeUtc = time, CompletedTimeUtc = time.AddSeconds(1),
+            };
+            attempt.Id = db.Insertable(attempt).ExecuteReturnBigIdentity();
+            return attempt;
         }
 
         int AddFailedRun(string key, DateTime time, string reason)
