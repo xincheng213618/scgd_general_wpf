@@ -498,13 +498,26 @@ namespace ColorVision.ImageEditor.Algorithms
 
         private sealed class CsvFieldBuffer(StreamWriter writer)
         {
+            private const int MaximumDirectStringMisses = 32;
             // Bound memory independently of field or row length.
             private readonly char[] _buffer = new char[CsvCharacterBufferSize];
             private int _count;
+            private int _directStringMisses;
 
             public ValueTask WriteTableFieldAsync(JsonElement value, bool first, CancellationToken cancellationToken)
             {
-                if (value.ValueKind != JsonValueKind.Number)
+                JsonValueKind kind = value.ValueKind;
+                // Stop probing tables after sustained misses from escaped or non-ASCII text.
+                if (kind == JsonValueKind.String && _directStringMisses < MaximumDirectStringMisses)
+                {
+                    if (TryAppendAsciiString(value, first, cancellationToken))
+                    {
+                        _directStringMisses = 0;
+                        return ValueTask.CompletedTask;
+                    }
+                    _directStringMisses++;
+                }
+                if (kind != JsonValueKind.Number)
                     return WriteFieldAsync(JsonText(value), first, cancellationToken);
 
                 cancellationToken.ThrowIfCancellationRequested();
@@ -516,6 +529,24 @@ namespace ColorVision.ImageEditor.Algorithms
                 if (!first) _buffer[_count++] = ',';
                 _count += Encoding.UTF8.GetChars(number, _buffer.AsSpan(_count));
                 return ValueTask.CompletedTask;
+            }
+
+            private bool TryAppendAsciiString(JsonElement value, bool first, CancellationToken cancellationToken)
+            {
+                // Quotes and line breaks in JSON strings are escaped. A literal comma still needs CSV quotes.
+                ReadOnlySpan<byte> text = JsonMarshal.GetRawUtf8Value(value)[1..^1];
+                int start = _count + (first ? 0 : 1);
+                if (text.Length > _buffer.Length - start || (!text.IsEmpty && text[0] == (byte)'\\')
+                    || text.IndexOfAny((byte)'\\', (byte)',') >= 0)
+                    return false;
+
+                cancellationToken.ThrowIfCancellationRequested();
+                if (Ascii.ToUtf16(text, _buffer.AsSpan(start), out int written) != OperationStatus.Done)
+                    return false;
+
+                if (!first) _buffer[_count] = ',';
+                _count = start + written;
+                return true;
             }
 
             public ValueTask WriteFieldAsync(string? value, bool first, CancellationToken cancellationToken)
