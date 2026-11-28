@@ -1219,13 +1219,29 @@ namespace ProjectKB
 
         private void SaveResultProcessingFailure(KBItemMaster result, string message, Func<int, IReadOnlyList<MeasureResultImgModel>> readImages)
         {
+            Exception? historyError = PublishResultProcessingFailure(result, message,
+                reason => ShowExecutionResult("Failed", reason), item => ViewResultManager.Save(item, readMeasureResults: readImages));
+            log.Warn(message);
+            if (_isDisposed)
+                return;
+
+            if (historyError != null)
+            {
+                string historyMessage = LocalizedText.Get("本地检测历史写入失败");
+                ExecutionStatus.Status = ExecutionStatus.Status.WithAdditionalMessage(historyMessage, historyError.Message);
+                message = $"{message}{Environment.NewLine}{historyMessage}{Environment.NewLine}{historyError.Message}";
+            }
+            MessageBox.Show(Application.Current.GetActiveWindow(), message, "ColorVision");
+        }
+
+        internal static Exception? PublishResultProcessingFailure(KBItemMaster result, string message,
+            Action<string> showFailure, Action<KBItemMaster> saveHistory)
+        {
             result.FlowStatus = FlowStatus.Failed;
             result.Result = false;
             result.Msg = message;
-            ViewResultManager.Save(result, readMeasureResults: readImages);
-            ShowExecutionResult("Failed", message);
-            log.Warn(message);
-            MessageBox.Show(Application.Current.GetActiveWindow(), message, "ColorVision");
+            showFailure(message);
+            return TrySaveFailedFlowHistory(() => saveHistory(result));
         }
 
         public static bool IsPointInCircle(double px, double py, double centerX, double centerY, double r)

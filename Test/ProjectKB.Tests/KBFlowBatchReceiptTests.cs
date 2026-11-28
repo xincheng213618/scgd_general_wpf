@@ -210,6 +210,51 @@ public sealed class KBFlowBatchReceiptTests
     }
 
     [Fact]
+    public void ResultProcessingFailureIsReportedEvenWhenLocalHistoryCannotBeWritten()
+    {
+        const string reason = "Missing valid luminance from POI_Y";
+        using var databases = new TestDatabases();
+        var originalBatch = new MeasureBatchModel { Code = "completed-engine-flow", Name = "SN-A", FlowStatus = FlowStatus.Completed };
+        databases.Insert("batch", originalBatch);
+        var attempt = new KBItemMaster { BatchId = originalBatch.Id, Code = originalBatch.Code, SN = originalBatch.Name, Result = true };
+        using var history = new ViewResultManager(new ViewResultManagerConfig { AutoRefresh = false }, databases.Capture("history")());
+        using var historyDb = databases.Capture("history")();
+        historyDb.Ado.ExecuteCommand("""
+            CREATE TRIGGER reject_result_processing_history BEFORE INSERT ON "KBItemMaster"
+            BEGIN
+                SELECT RAISE(ABORT, 'KB processing failure history rejected');
+            END;
+            """);
+
+        string? shownReason = null;
+        Exception? historyError = ProjectKBWindow.PublishResultProcessingFailure(attempt, reason, value => shownReason = value, Save);
+
+        Assert.Equal(reason, shownReason);
+        Assert.NotNull(historyError);
+        Assert.Contains("KB processing failure history rejected", historyError.ToString());
+        Assert.Equal(0, attempt.Id);
+        Assert.Empty(historyDb.Queryable<KBItemMaster>().ToList());
+
+        historyDb.Ado.ExecuteCommand("DROP TRIGGER reject_result_processing_history;");
+        Assert.Null(ProjectKBWindow.PublishResultProcessingFailure(attempt, reason, value => shownReason = value, Save));
+
+        var saved = Assert.Single(historyDb.Queryable<KBItemMaster>().ToList());
+        Assert.Equal(originalBatch.Id, saved.BatchId);
+        Assert.Equal(FlowStatus.Failed, saved.FlowStatus);
+        Assert.Equal(reason, saved.Msg);
+        Assert.Equal(FlowStatus.Completed, databases.Read("batch", originalBatch.Id).FlowStatus);
+
+        void Save(KBItemMaster item)
+        {
+            Assert.Equal(reason, shownReason);
+            Assert.Equal(FlowStatus.Failed, item.FlowStatus);
+            Assert.False(item.Result);
+            Assert.Equal(reason, item.Msg);
+            history.Save(item, readMeasureResults: _ => []);
+        }
+    }
+
+    [Fact]
     public void PreprocessingFailureIsRecordedOnceAsAnExecutionFailureWithoutABatch()
     {
         const string reason = "PreProcessFailed";
