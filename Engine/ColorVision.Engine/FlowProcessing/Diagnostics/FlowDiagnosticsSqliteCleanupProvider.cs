@@ -148,6 +148,12 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 ];
                 SugarParameter[] CreateLegacyCleanupParameters() =>
                     CreateOldRunParameters();
+                const string protectedRunCondition =
+                    "(protected_run.\"status\" = @running " +
+                    "OR EXISTS (SELECT 1 FROM \"FlowIncident\" AS protected_incident " +
+                    "WHERE protected_incident.\"run_record_id\" = protected_run.\"id\" " +
+                    "AND (protected_incident.\"state\" <> @resolved " +
+                    "OR protected_incident.\"resolved_time_utc\" IS NULL)))";
                 static string HasProtectedRun(string legacyAlias) =>
                     "EXISTS (SELECT 1 FROM \"FlowRunRecord\" AS protected_run " +
                     $"WHERE protected_run.\"batch_id\" = {legacyAlias}.\"batch_id\" " +
@@ -155,11 +161,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                     $"{legacyAlias}.\"serial_number\" OR " +
                     "(protected_run.\"serial_number\" IS NULL AND " +
                     $"{legacyAlias}.\"serial_number\" IS NULL)) " +
-                    "AND (protected_run.\"status\" = @running " +
-                    "OR EXISTS (SELECT 1 FROM \"FlowIncident\" AS protected_incident " +
-                    "WHERE protected_incident.\"run_record_id\" = protected_run.\"id\" " +
-                    "AND (protected_incident.\"state\" <> @resolved " +
-                    "OR protected_incident.\"resolved_time_utc\" IS NULL))))";
+                    $"AND {protectedRunCondition})";
                 db.Ado.BeginTran();
                 try
                 {
@@ -184,11 +186,21 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                         $"DELETE FROM \"FlowRunRecord\" WHERE \"id\" IN ({oldRuns});",
                         CreateOldRunParameters());
 
-                    string deletableLegacyRecords =
-                        "SELECT legacy_record.\"id\" FROM \"FlowNodeRecord\" AS legacy_record " +
-                        "WHERE legacy_record.\"end_time\" IS NOT NULL " +
-                        "AND legacy_record.\"end_time\" < @cutoff " +
-                        $"AND NOT {HasProtectedRun("legacy_record")}";
+                    // Local runs may have no business batch ID. The attempt can still own an exact node record.
+                    string deletableLegacyRecords = $"""
+                        SELECT legacy_record."id" FROM "FlowNodeRecord" AS legacy_record
+                        WHERE legacy_record."end_time" IS NOT NULL
+                            AND legacy_record."end_time" < @cutoff
+                            AND NOT {HasProtectedRun("legacy_record")}
+                            AND legacy_record."id" NOT IN (
+                                SELECT protected_attempt."legacy_node_record_id"
+                                FROM "FlowNodeAttempt" AS protected_attempt
+                                JOIN "FlowRunRecord" AS protected_run
+                                    ON protected_run."id" = protected_attempt."run_record_id"
+                                WHERE protected_attempt."legacy_node_record_id" IS NOT NULL
+                                    AND {protectedRunCondition}
+                            )
+                        """;
                     messageCount = db.Ado.ExecuteCommand(
                         "DELETE FROM \"FlowNodeMessage\" AS legacy_message WHERE " +
                         "legacy_message.\"node_record_id\" IN (" +
