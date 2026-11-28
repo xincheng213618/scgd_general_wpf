@@ -77,6 +77,7 @@ public sealed class FlowRunHistoryReader
         }
         var basis = anchor.HasFlowKey ? "flow_key" : anchor.Run.TemplateId > 0 ? "legacy_template_id" : "unavailable";
         var previous = new List<ProjectedRun>();
+        var historyTruncated = false;
         if (basis != "unavailable")
         {
             var historyKey = FlowRunIdentitySql.TrimmedKey("h.flow_key");
@@ -92,12 +93,14 @@ public sealed class FlowRunHistoryReader
             while (reader.Read())
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (previous.Count == maxRuns)
+                {
+                    historyTruncated = true;
+                    break;
+                }
                 previous.Add(ReadRun(reader));
             }
         }
-        var historyTruncated = previous.Count > maxRuns;
-        if (historyTruncated)
-            previous.RemoveAt(maxRuns);
         var attemptsAvailable = nodeId != null && database.HasTable("FlowNodeAttempt")
             && AttemptColumns.All(column => database.HasColumn("FlowNodeAttempt", column));
         var batchedAttempts = attemptsAvailable && previous.Count > 0 && !HasAttemptRunIndex(connection, transaction)
@@ -134,13 +137,19 @@ public sealed class FlowRunHistoryReader
         {alias}.completed_time_utc,{alias}.recovered_time_utc,{alias}.template_revision,
         {FlowJournalHashSql.Value(alias + ".content_hash")},{alias}.snapshot_id,
         CASE WHEN {alias}.flow_key IS NOT NULL AND {FlowRunIdentitySql.TrimmedKey(alias + ".flow_key")}<>'' THEN 1 ELSE 0 END,
-        {FlowJournalHashSql.Invalid(alias + ".content_hash")}
+        {FlowJournalHashSql.Invalid(alias + ".content_hash")},
+        CASE WHEN typeof({alias}.status)='integer' AND {alias}.status BETWEEN {int.MinValue} AND {int.MaxValue}
+              AND ({alias}.final_outcome IS NULL OR (typeof({alias}.final_outcome)='integer' AND {alias}.final_outcome BETWEEN {int.MinValue} AND {int.MaxValue}))
+              AND typeof({alias}.elapsed_ms)='integer' THEN 1 ELSE 0 END
         """;
 
     private sealed record ProjectedRun(FlowRunRecord Run, bool HasFlowKey, bool TextWasTruncated);
 
     private static ProjectedRun ReadRun(SqliteDataReader reader)
     {
+        if (reader.GetInt32(16) == 0)
+            throw new InvalidDataException("The retained run contains invalid status, final outcome, or elapsed time metadata.");
+
         var truncated = reader.GetInt32(15) == 1;
         var run = new FlowRunRecord
         {
