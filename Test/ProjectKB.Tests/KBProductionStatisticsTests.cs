@@ -289,6 +289,35 @@ public class KBProductionStatisticsTests
     }
 
     [Fact]
+    public void DataStoreSerialSuggestionsPreserveCanonicalValuesAndMostRecentOrder()
+    {
+        string databasePath = Path.Combine(Path.GetTempPath(), $"ProjectKB-SerialSuggestions-{Guid.NewGuid():N}.db");
+        try
+        {
+            var store = new KBProductionDataStore(databasePath);
+            Assert.Empty(store.QuerySerialNumbers());
+            using var db = new SqlSugarClient(new ConnectionConfig
+            {
+                ConnectionString = $"Data Source={databasePath};Pooling=False",
+                DbType = DbType.Sqlite,
+                IsAutoCloseConnection = true,
+                InitKeyType = InitKeyType.Attribute
+            });
+            DateTime day = new(2026, 8, 5);
+            string[] serialNumbers = [" SN-A ", "sn-b", "Sn-C", " sn-a ", "   ", "SN-B ", " Ä-Z", "ä-z "];
+            db.Insertable(serialNumbers.Select(sn => CreateResult(0, null, day, FlowStatus.Completed, true, 1000, sn)).ToArray())
+                .ExecuteCommand();
+
+            Assert.Equal(new[] { "ä-z", "Ä-Z", "SN-B", "SN-A", "Sn-C" }, store.QuerySerialNumbers());
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            File.Delete(databasePath);
+        }
+    }
+
+    [Fact]
     public void DataStoreFiltersAndPagesIndividualDetectionRecordsWithoutGrouping()
     {
         string databasePath = Path.Combine(Path.GetTempPath(), $"ProjectKB-Records-{Guid.NewGuid():N}.db");

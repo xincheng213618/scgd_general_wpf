@@ -625,16 +625,20 @@ namespace ProjectKB
         {
             InitializeSchema();
             using SqlSugarClient db = CreateClient();
-            System.Data.DataTable table = db.Ado.GetDataTable(
+            using var reader = db.Ado.GetDataReader(
                 "SELECT MIN(TRIM(\"SN\")) AS \"Value\" " +
                 "FROM \"KBItemMaster\" " +
                 "WHERE \"SN\" IS NOT NULL AND TRIM(\"SN\") <> '' " +
                 "GROUP BY TRIM(\"SN\") COLLATE NOCASE " +
                 "ORDER BY MAX(\"Id\") DESC;");
-            return table.Rows.Cast<System.Data.DataRow>()
-                .Select(row => Convert.ToString(row["Value"]) ?? string.Empty)
-                .Where(sn => sn.Length > 0)
-                .ToList();
+            List<string> serialNumbers = [];
+            while (reader.Read())
+            {
+                string serialNumber = reader.GetString(0);
+                if (serialNumber.Length > 0)
+                    serialNumbers.Add(serialNumber);
+            }
+            return serialNumbers;
         }
 
         public KBProductionStatistics QueryStatistics(KBProductionQuery query, DateTime now)
