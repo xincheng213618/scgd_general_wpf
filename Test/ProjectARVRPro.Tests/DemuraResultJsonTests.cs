@@ -6,6 +6,7 @@ using ProjectARVRPro.IntegrationDemo;
 using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.Demura;
 using SqlSugar;
+using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Threading;
@@ -73,7 +74,9 @@ public class DemuraResultJsonTests
     [InlineData("-Infinity", true, false, false, false)]
     [InlineData("1e999", false, false, true, false)]
     [InlineData("0", true, false, true, true)]
+    [InlineData("1e39", true, false, true, true)]
     [InlineData("NaN", true, true, true, true)]
+    [InlineData("1e39", true, true, true, true)]
     public async Task ExecuteRejectsNonfiniteDemuraPixelsOnlyInFullMode(
         string pixel, bool useW128, bool csvOnly, bool validateInputSize, bool expectedPass)
     {
@@ -137,6 +140,79 @@ public class DemuraResultJsonTests
                 Assert.Equal(source, context.ObjectiveTestResult.DemuraTestResults[process.Config.Name].Data);
                 Assert.Equal(source, snapshot.Data);
             }
+        }
+        finally
+        {
+            foreach (FileInfo file in files.EnumerateFiles()) file.Delete();
+            files.Delete();
+        }
+    }
+
+    [Theory]
+    [InlineData("1e200", 1e-200, true)]
+    [InlineData("1e39", 1d, false)]
+    [InlineData("-1e39", 1d, true)]
+    [InlineData("1e38", 0.1d, false)]
+    public void RejectsUnrepresentableCalibratedCsvAndPreservesBothPreviousFiles(string pixel, double exposure, bool useW128)
+    {
+        DirectoryInfo files = Directory.CreateTempSubdirectory("cv-demura-calibration-");
+        string w128 = Path.Combine(files.FullName, "W128.csv");
+        string w255 = Path.Combine(files.FullName, "W255.csv");
+        string g128 = Path.Combine(files.FullName, "G128.csv");
+        string g255 = Path.Combine(files.FullName, "G255.csv");
+        string badInput = $"0\r\n{pixel}\r\n";
+
+        try
+        {
+            File.WriteAllText(w128, useW128 ? badInput : "4,5\r\n");
+            File.WriteAllText(w255, useW128 ? "4,5\r\n" : badInput);
+            File.WriteAllText(g128, "2,3\r\n");
+            File.WriteAllText(g255, "6,7\r\n");
+            var result = new DemuraViewTestResult();
+            result.W128.SourceFile = w128;
+            result.W128.ExposureTime = useW128 ? exposure : 1;
+            result.W255.SourceFile = w255;
+            result.W255.ExposureTime = useW128 ? 1 : exposure;
+
+            Assert.False(DemuraProcess.TryPrepareCalibratedCsv(result, files.FullName, null));
+            Assert.Contains(useW128 ? "W128" : "W255", result.Message);
+            Assert.Contains("第 2 行", result.Message);
+            Assert.Contains(pixel, result.Message);
+            Assert.Empty(result.W128.PreparedFile);
+            Assert.Empty(result.W255.PreparedFile);
+            Assert.Equal("2,3\r\n", File.ReadAllText(g128));
+            Assert.Equal("6,7\r\n", File.ReadAllText(g255));
+            Assert.Equal(4, files.EnumerateFiles().Count());
+        }
+        finally
+        {
+            foreach (FileInfo file in files.EnumerateFiles()) file.Delete();
+            files.Delete();
+        }
+    }
+
+    [Fact]
+    public void PrepareCalibratedCsvRetainsExposureAndGeneratorRounding()
+    {
+        DirectoryInfo files = Directory.CreateTempSubdirectory("cv-demura-calibration-valid-");
+        var result = new DemuraViewTestResult();
+        result.W128.SourceFile = Path.Combine(files.FullName, "W128.csv");
+        result.W128.ExposureTime = 10;
+        result.W255.SourceFile = Path.Combine(files.FullName, "W255.csv");
+
+        try
+        {
+            File.WriteAllText(result.W128.SourceFile, "80;2.5\t-10,0,1e39\r\n");
+            File.WriteAllText(result.W255.SourceFile, "3.40282355e38,1e-99\r\n");
+
+            Assert.True(DemuraProcess.TryPrepareCalibratedCsv(result, files.FullName, null));
+
+            Assert.Equal("8;0.25\t-1,0,9.9999999999999998E+37", File.ReadLines(result.W128.PreparedFile).Single());
+            var finite = File.ReadLines(result.W255.PreparedFile).Single().Split(',');
+            Assert.Equal("3.4028235499999999E+38", finite[0]);
+            Assert.True(double.Parse(finite[0], CultureInfo.InvariantCulture) > float.MaxValue);
+            Assert.Equal(float.MaxValue, float.Parse(finite[0], CultureInfo.InvariantCulture));
+            Assert.Equal(0f, float.Parse(finite[1], CultureInfo.InvariantCulture));
         }
         finally
         {

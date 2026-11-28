@@ -298,21 +298,18 @@ namespace ProjectARVRPro.Process.Demura
 
             string workDirectory = BuildWorkDirectory();
             log?.Info($"Demura准备工具目录: source={bundledToolDir}, work={workDirectory}");
-            CopyMissingDirectoryFiles(bundledToolDir, workDirectory);
 
             string csvDirectory = Path.Combine(workDirectory, "csv");
-            Directory.CreateDirectory(csvDirectory);
-
-            string g128 = Path.Combine(csvDirectory, Prepared128FileName);
-            string g255 = Path.Combine(csvDirectory, Prepared255FileName);
             double w128ExposureTime = ValidateExposureTime(Config.W128ExposureTime, "W128");
             double w255ExposureTime = ValidateExposureTime(Config.W255ExposureTime, "W255");
             testResult.W128.ExposureTime = w128ExposureTime;
             testResult.W255.ExposureTime = w255ExposureTime;
-            WriteExposureCalibratedCsv(testResult.W128.SourceFile, g128, w128ExposureTime, "W128", log);
-            WriteExposureCalibratedCsv(testResult.W255.SourceFile, g255, w255ExposureTime, "W255", log);
-            testResult.W128.PreparedFile = g128;
-            testResult.W255.PreparedFile = g255;
+            if (!TryPrepareCalibratedCsv(testResult, csvDirectory, log))
+                return;
+
+            string g128 = testResult.W128.PreparedFile;
+            string g255 = testResult.W255.PreparedFile;
+            CopyMissingDirectoryFiles(bundledToolDir, workDirectory);
 
             string configFile = Path.Combine(workDirectory, "DemuraConfig.ini");
             File.WriteAllText(configFile, BuildDemuraConfig(), Encoding.UTF8);
@@ -602,28 +599,62 @@ namespace ProjectARVRPro.Process.Demura
             return exposureTime;
         }
 
-        private static void WriteExposureCalibratedCsv(string sourceFile, string targetFile, double exposureTime, string name, ILog? log)
+        internal static bool TryPrepareCalibratedCsv(DemuraViewTestResult testResult, string csvDirectory, ILog? log)
+        {
+            string g128 = Path.Combine(csvDirectory, Prepared128FileName);
+            string g255 = Path.Combine(csvDirectory, Prepared255FileName);
+            try
+            {
+                int w128Count = 0;
+                int w255Count = 0;
+                // Both input files must validate before either prepared CSV replaces a prior file.
+                AtomicResultFile.Write(g128, staged128 =>
+                {
+                    w128Count = WriteExposureCalibratedCsv(testResult.W128, staged128);
+                    AtomicResultFile.Write(g255, staged255 => w255Count = WriteExposureCalibratedCsv(testResult.W255, staged255));
+                });
+                testResult.W128.PreparedFile = g128;
+                testResult.W255.PreparedFile = g255;
+                log?.Info($"Demura W128 CSV曝光校准完成: source={testResult.W128.SourceFile}, target={g128}, exposure={testResult.W128.ExposureTime}, numericCount={w128Count}");
+                log?.Info($"Demura W255 CSV曝光校准完成: source={testResult.W255.SourceFile}, target={g255}, exposure={testResult.W255.ExposureTime}, numericCount={w255Count}");
+                return true;
+            }
+            catch (InvalidDataException ex)
+            {
+                testResult.Message = ex.Message;
+                log?.Warn(ex.Message);
+                return false;
+            }
+        }
+
+        private static int WriteExposureCalibratedCsv(DemuraCsvFileResult file, string targetFile)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(targetFile) ?? ".");
-            int numericCount = 0;
-            using StreamReader reader = new(sourceFile, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            using StreamReader reader = new(file.SourceFile, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
             using StreamWriter writer = new(targetFile, false, new UTF8Encoding(false));
 
+            int numericCount = 0;
+            int lineNumber = 0;
             string? line;
             while ((line = reader.ReadLine()) != null)
             {
+                lineNumber++;
                 string calibratedLine = Regex.Replace(line, @"(?<![A-Za-z0-9_+\-.])[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?", match =>
                 {
                     if (!TryParseDouble(match.Value, out double value))
                         return match.Value;
 
+                    double calibrated = value / file.ExposureTime;
+                    string output = calibrated.ToString("G17", CultureInfo.InvariantCulture);
+                    if (!double.IsFinite(calibrated) || !TryParseFloat(output, out float generatorValue) || !float.IsFinite(generatorValue))
+                        throw new InvalidDataException($"W{file.Gray} CSV 第 {lineNumber} 行的数值 {match.Value} 经曝光校准后超出生成器的有限数值范围。");
+
                     numericCount++;
-                    return (value / exposureTime).ToString("G17", CultureInfo.InvariantCulture);
+                    return output;
                 });
                 writer.WriteLine(calibratedLine);
             }
-
-            log?.Info($"Demura {name} CSV曝光校准完成: source={sourceFile}, target={targetFile}, exposure={exposureTime}, numericCount={numericCount}");
+            return numericCount;
         }
 
         private DeviceSensor? FindGeneralSensor()
@@ -964,6 +995,14 @@ flash_address = 0x00003000
             return double.TryParse(token, NumberStyles.Float, CultureInfo.CurrentCulture, out value);
         }
 
+        private static bool TryParseFloat(string token, out float value)
+        {
+            if (float.TryParse(token, NumberStyles.Float, CultureInfo.InvariantCulture, out value))
+                return true;
+
+            return float.TryParse(token, NumberStyles.Float, CultureInfo.CurrentCulture, out value);
+        }
+
         private static string? ResolveBundledToolDirectory()
         {
             string? assemblyDirectory = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
@@ -1279,14 +1318,6 @@ flash_address = 0x00003000
                     throw new InvalidOperationException($"{Path.GetFileName(filePath)}数据不足，需要{expectedCount}个数值，实际解析{index}个。");
 
                 return values;
-            }
-
-            private static bool TryParseFloat(string token, out float value)
-            {
-                if (float.TryParse(token, NumberStyles.Float, CultureInfo.InvariantCulture, out value))
-                    return true;
-
-                return float.TryParse(token, NumberStyles.Float, CultureInfo.CurrentCulture, out value);
             }
 
             private static float[] PadData(float[] data, int sourceWidth, int sourceHeight, int targetWidth, int targetHeight, int paddingMode)
