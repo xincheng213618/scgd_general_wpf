@@ -66,7 +66,7 @@ internal sealed class EditorCodeAnalysis(string? language)
             "JavaScript" or "PHP" => FunctionSymbol.Match(code),
             _ => null
         };
-        if (declaration is { Success: false } && language is "C#" or "C++" or "Java")
+        if (declaration is { Success: false } && language is ("C#" or "C++" or "Java") && code.Contains('('))
         {
             var identifiers = Identifier.EnumerateMatches(code);
             ReadOnlySpan<char> firstWord = identifiers.MoveNext()
