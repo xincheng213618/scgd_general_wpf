@@ -300,8 +300,9 @@ public sealed class LocalPoiPersistenceTests
     [InlineData(typeof(LocalCalibrationRealPoiNode), true)]
     [InlineData(typeof(LocalPoiNode), false)]
     [InlineData(typeof(LocalRealPoiNode), true)]
-    public void CalibrationAndPoiFollowTheSelectedImageInput(Type nodeType, bool usesLayoutPort) => StaTest.Run(() =>
+    public void CalibrationAndPoiFollowTheSelectedImageInput(Type nodeType, bool usesLayoutPort) => WpfTestHost.Invoke(() =>
     {
+        // Other tests bind TemplatePoi.Params to controls on the shared WPF dispatcher.
         DirectoryInfo folder = Directory.CreateTempSubdirectory("cv-poi-image-input-");
         var template = new TemplateModel<PoiParam>("selected-image-test", new PoiParam());
         template.Value.PoiPoints.Add(new PoiPoint { Id = 1, Name = "center", PointType = PoiShape.Point });
