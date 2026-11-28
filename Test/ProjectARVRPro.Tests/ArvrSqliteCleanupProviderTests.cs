@@ -173,6 +173,98 @@ public sealed class ArvrSqliteCleanupProviderTests
         Assert.Equal(3_000, offline.QueryDashboard(query, ResultStatisticsPeriodMode.Day, day).Summary.AverageFlowRunTimeMilliseconds);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void UnknownPredecessorCannotEraseKnownOwnershipDuringCleanupOrHistory(bool archiveUnknown)
+    {
+        using var database = new ResultJsonPayloadStorageTests.TemporaryPayloadDatabase();
+        var local = new ResultStatisticsDataStore(database.Path);
+        local.InitializeSchema();
+        DateTime cutoff = DateTime.Now.AddMonths(-1);
+        const string sn = "same serial";
+        int expiredStep, recentOldStep, currentEarlyStep, currentStep, currentObjectiveId;
+        using (var db = database.CreateClient())
+        {
+            expiredStep = InsertStep(-11, 7_000);
+            recentOldStep = InsertStep(5, 8_000);
+            currentEarlyStep = InsertStep(-6, 1_000);
+            currentStep = InsertStep(8, 2_000);
+            InsertBatch(recentOldStep, -7);
+            int unknownId = InsertBatch(0, 6);
+            currentObjectiveId = InsertBatch(currentStep, 9);
+            if (archiveUnknown)
+            {
+                // A historical snapshot can carry a SQL NULL in the optional archived endpoint.
+                db.Ado.ExecuteCommand($$"""
+                    INSERT INTO "{{ResultFlowBoundaries.TableName}}" ("Id", "SN", "ResultId")
+                    SELECT "Id", "SN", NULL FROM "ObjectiveTestResultRecord" WHERE "Id" = @id;
+                    DELETE FROM "ObjectiveTestResultRecord" WHERE "Id" = @id;
+                    """, new SqlSugar.SugarParameter("@id", unknownId));
+            }
+
+            int InsertStep(int days, int runtime) => db.Insertable(new ProjectARVRReuslt
+            {
+                SN = sn, Model = "PG", CreateTime = cutoff.AddDays(days), RunTime = runtime,
+            }).ExecuteReturnIdentity();
+
+            int InsertBatch(int resultId, int day) => db.Insertable(new ObjectiveTestResultRecord
+            {
+                SN = sn, ResultId = resultId, CreateTime = cutoff.AddDays(day).AddHours(-1),
+                UpdateTime = cutoff.AddDays(day), IsFinalized = true, TotalResult = true,
+            }).ExecuteReturnIdentity();
+        }
+
+        new ArvrSqliteCleanupProvider(database.Path).CleanupHistory(1);
+
+        using (var db = database.CreateClient())
+        {
+            Assert.False(db.Queryable<ProjectARVRReuslt>().Any(row => row.Id == expiredStep));
+            Assert.True(db.Queryable<ProjectARVRReuslt>().Any(row => row.Id == recentOldStep));
+        }
+        using (var manager = new ViewResultManager(database.Path, new ViewResultManagerConfig()))
+            Assert.Equal([currentEarlyStep, currentStep], manager.GetObjectiveTestFlowResults(currentObjectiveId).Select(step => step.Id));
+
+        var query = new ResultStatisticsQuery { From = cutoff.AddDays(8), ToExclusive = cutoff.AddDays(10) };
+        foreach (var store in new[] { local, new ResultStatisticsDataStore(database.Path, readOnly: true) })
+        {
+            var row = Assert.Single(store.QueryRecords(query));
+            Assert.Equal(recentOldStep, row.PreviousResultId);
+            Assert.Equal(2, row.FlowCount);
+            Assert.Equal([currentEarlyStep, currentStep], store.QueryFlowDetails(row).Select(step => step.Id));
+            Assert.Equal(3_000, store.QueryDashboard(query, ResultStatisticsPeriodMode.Day, cutoff.AddDays(10)).Summary.AverageFlowRunTimeMilliseconds);
+        }
+    }
+
+    [Fact]
+    public void OldOfflineDatabaseSkipsNullPredecessorWithoutChangingItsTimeFallback()
+    {
+        using var database = new ResultJsonPayloadStorageTests.TemporaryPayloadDatabase();
+        using (var db = database.CreateClient())
+        {
+            db.Ado.ExecuteCommand("""
+                CREATE TABLE ARVRReuslt (Id INTEGER PRIMARY KEY, SN TEXT, BatchId INTEGER, Model TEXT, CreateTime TEXT, RunTime INTEGER);
+                CREATE TABLE ObjectiveTestResultRecord (Id INTEGER PRIMARY KEY, SN TEXT, ResultId INTEGER, BatchId INTEGER,
+                    CreateTime TEXT, UpdateTime TEXT, TotalResult INTEGER);
+                INSERT INTO ARVRReuslt VALUES (1,'same',1,'old','2026-09-10 12:00:00',1000),
+                    (2,'same',2,'current','2026-09-11 12:00:00',2000), (3,'legacy',3,'timed','2026-09-11 12:00:00',3000);
+                INSERT INTO ObjectiveTestResultRecord VALUES (1,'same',1,1,'2026-09-10 11:00:00','2026-09-10 12:00:00',1),
+                    (2,'same',NULL,2,'2026-09-10 13:00:00','2026-09-10 14:00:00',0),
+                    (3,'same',2,3,'2026-09-11 11:00:00','2026-09-11 12:00:00',1),
+                    (4,'legacy',NULL,4,'2026-09-11 11:00:00','2026-09-11 12:00:00',1);
+                """);
+        }
+
+        var store = new ResultStatisticsDataStore(database.Path, readOnly: true);
+        var query = new ResultStatisticsQuery { From = new DateTime(2026, 9, 10), ToExclusive = new DateTime(2026, 9, 12) };
+        var records = store.QueryRecords(query);
+        var latest = Assert.Single(records, row => row.Id == 3);
+        var legacy = Assert.Single(records, row => row.Id == 4);
+        Assert.Equal(1, latest.PreviousResultId);
+        Assert.Equal(2, Assert.Single(store.QueryFlowDetails(latest)).Id);
+        Assert.Equal(3, Assert.Single(store.QueryFlowDetails(legacy)).Id);
+    }
+
     [Fact]
     public void HistoryCleanupRetainsIdBoundStepsOfLegacyHeadersWithoutCompletionTime()
     {

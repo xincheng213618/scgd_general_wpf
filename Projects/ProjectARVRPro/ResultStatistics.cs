@@ -811,7 +811,7 @@ namespace ProjectARVRPro
                 var (flowSource, flowCte) = GetStatisticsFlowSource(db, $$"""
                     SELECT DISTINCT "SN" FROM "ObjectiveTestResultRecord" WHERE {{resultFilter}}
                     """);
-                string visibleBounds = ResultFlowBoundaries.PreviousVisibleBoundsSql("SerialNumberHistory", HasFlowBoundaryTable);
+                string visibleBounds = ResultFlowBoundaries.PreviousVisibleBoundsSql("SerialNumberHistory");
                 string previousResultId = ResultFlowBoundaries.IncludeRetiredBoundsSql("W", HasFlowBoundaryTable);
                 string flowBoundaries = seekHistory ? $$"""
                     SELECT O."SN", O."ResultId", O."CreateTime", O."UpdateTime", O."TotalResult", O."IsFinalized",
@@ -960,7 +960,7 @@ namespace ProjectARVRPro
                        OR (TRIM(H."SN") IS NULL AND EXISTS (SELECT 1 FROM PageRecords WHERE "SN" IS NULL)))
                 """;
             var (flowSource, flowCte) = GetStatisticsFlowSource(db, """SELECT DISTINCT "SN" FROM PageRecords""");
-            string visibleBounds = ResultFlowBoundaries.PreviousVisibleBoundsSql("SerialNumberHistory", HasFlowBoundaryTable);
+            string visibleBounds = ResultFlowBoundaries.PreviousVisibleBoundsSql("SerialNumberHistory");
             string previousResultId = ResultFlowBoundaries.IncludeRetiredBoundsSql("P", HasFlowBoundaryTable);
             string sql = $$"""
                 WITH PageRecords AS
@@ -1303,7 +1303,7 @@ namespace ProjectARVRPro
                 // The global predecessor lookup still sees every row.
                 historyFilter = """WHERE instr(upper("SN"), '_L_') > 0 OR instr(upper("SN"), '_R_') > 0""";
             }
-            string visibleBounds = ResultFlowBoundaries.PreviousVisibleBoundsSql("SerialNumberHistory", HasFlowBoundaryTable);
+            string visibleBounds = ResultFlowBoundaries.PreviousVisibleBoundsSql("SerialNumberHistory");
             string previousResultId = ResultFlowBoundaries.IncludeRetiredBoundsSql("W", HasFlowBoundaryTable);
             string flowBoundaries = seekHistory ? $$"""
                     SELECT O."Id", O."SN", O."ResultId", O."CreateTime", O."UpdateTime", O."TotalResult", O."IsFinalized",
