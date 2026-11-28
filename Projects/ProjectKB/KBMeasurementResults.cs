@@ -11,6 +11,10 @@ internal sealed record KBLuminanceAssignment(IReadOnlyList<KBItem> UnmeasuredKey
 internal static class KBMeasurementResults
 {
     private const string PixelCountProperty = "PixNumber";
+    private static readonly JsonLoadSettings MeasurementJsonSettings = new()
+    {
+        DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error,
+    };
 
     internal static KBLuminanceAssignment ApplyLuminance(
         IReadOnlyList<KBItem> keys,
@@ -72,22 +76,29 @@ internal static class KBMeasurementResults
 
         try
         {
-            JToken value = JToken.Parse(payload);
+            JToken value = JToken.Parse(payload, MeasurementJsonSettings);
             JObject? measurement = type switch
             {
                 ViewResultAlgType.POI_Y => value as JObject,
                 ViewResultAlgType.POI_Y_V2 when value is JArray { Count: 2 } pair => pair[0] as JObject,
                 _ => null,
             };
-            // Json.NET rounds floating-point JSON numbers when converting them to Int32.
-            if (measurement?.Properties().Any(property =>
-                property.Value.Type == JTokenType.Float
-                && string.Equals(property.Name, PixelCountProperty, StringComparison.OrdinalIgnoreCase)
-                && !double.IsInteger(property.Value.Value<double>())) == true)
+            if (measurement == null) return null;
+
+            // Uppercase Y is luminance. Lowercase y can be chromaticity or a legacy name when Y is absent.
+            if (measurement.Property(nameof(LuminanceReading.Y)) != null)
+                measurement.Remove("y");
+
+            bool foundPixelCount = false;
+            foreach (JProperty property in measurement.Properties())
             {
-                return null;
+                if (!string.Equals(property.Name, PixelCountProperty, StringComparison.OrdinalIgnoreCase)) continue;
+                // Json.NET rounds floating-point JSON numbers when converting them to Int32.
+                if (foundPixelCount || (property.Value.Type == JTokenType.Float && !double.IsInteger(property.Value.Value<double>())))
+                    return null;
+                foundPixelCount = true;
             }
-            return measurement?.ToObject<LuminanceReading>();
+            return measurement.ToObject<LuminanceReading>();
         }
         catch (JsonException)
         {

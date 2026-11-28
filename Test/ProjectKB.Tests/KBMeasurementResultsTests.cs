@@ -32,8 +32,26 @@ public sealed class KBMeasurementResultsTests
     }
 
     [Theory]
+    [InlineData(ViewResultAlgType.POI_Y, "{\"Y\":0,\"y\":0.42}", 0)]
+    [InlineData(ViewResultAlgType.POI_Y_V2, "[{\"Y\":3,\"y\":0.42,\"pixNumber\":2},null]", 6)]
+    [InlineData(ViewResultAlgType.POI_Y, "{\"y\":\"5\"}", 5)]
+    public void CanonicalLuminanceWinsOverChromaticityAndLegacyLowercaseStillWorks(ViewResultAlgType type, string payload, double expected)
+    {
+        KBItem key = MakeKey("A", 30);
+
+        var result = KBMeasurementResults.ApplyLuminance([key], [(type, MakePoint("A", 30, payload))], luminanceScale: 1);
+
+        Assert.Empty(result.UnmeasuredKeys);
+        Assert.Equal(expected, key.Lv);
+    }
+
+    [Theory]
     [InlineData(ViewResultAlgType.POI_Y, "{}")]
     [InlineData(ViewResultAlgType.POI_Y, "{\"Y\":null}")]
+    [InlineData(ViewResultAlgType.POI_Y, "{\"Y\":null,\"y\":0.42}")]
+    [InlineData(ViewResultAlgType.POI_Y, "{\"Y\":2,\"Y\":9}")]
+    [InlineData(ViewResultAlgType.POI_Y, "{\"Y\":2,\"PixNumber\":3,\"PixNumber\":9}")]
+    [InlineData(ViewResultAlgType.POI_Y_V2, "[{\"Y\":2,\"PixNumber\":3,\"pixNumber\":9},null]")]
     [InlineData(ViewResultAlgType.POI_Y, "{\"Y\":\"NaN\"}")]
     [InlineData(ViewResultAlgType.POI_Y, "{\"Y\":true}")]
     [InlineData(ViewResultAlgType.POI_Y, "{\"Y\":3,\"PixNumber\":true}")]
