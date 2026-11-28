@@ -263,34 +263,35 @@ namespace Pattern.LinePairMTF
             Cv2.Ellipse(mat, new Point(cx, cy), new Size(size, size), angle, 180, 270, color, -1, LineTypes.AntiAlias);
         }
 
-        // 绘制指定位置的四线对
+        // Draw the filled bands of each quadrant in the original phase.
         private static void DrawFourLinePair(Mat mat, int width, int height, int lineLength, int lineThickness, Scalar lineColor, int xpoint, int ypoint)
         {
-            for (int i = 0; i < lineLength; i++)
-            {
-                for (int j = 0; j < lineLength; j++)
-                {
-                    // 横线对
-                    if ((i / lineThickness) % 2 == 0)
-                    {
-                        SetPixelSafe(mat, ypoint - lineLength + i, xpoint - lineLength + j, lineColor); // 左上
-                        SetPixelSafe(mat, ypoint + i, xpoint + j, lineColor); // 右下
-                    }
-                    // 竖线对
-                    if ((j / lineThickness) % 2 == 0)
-                    {
-                        SetPixelSafe(mat, ypoint - lineLength + i, xpoint + j, lineColor); // 右上
-                        SetPixelSafe(mat, ypoint + i, xpoint - lineLength + j, lineColor); // 左下
-                    }
-                }
-            }
-        }
+            if (lineLength <= 0)
+                return;
+            if (lineThickness == 0)
+                throw new DivideByZeroException();
 
-        // 边界安全设置像素
-        private static void SetPixelSafe(Mat mat, int y, int x, Scalar color)
-        {
-            if (x >= 0 && x < mat.Width && y >= 0 && y < mat.Height)
-                mat.Set<Vec3b>(y, x, new Vec3b((byte)color.Val0, (byte)color.Val1, (byte)color.Val2));
+            long bandWidth = Math.Abs((long)lineThickness);
+            long left = unchecked(xpoint - lineLength);
+            long top = unchecked(ypoint - lineLength);
+            for (long offset = 0; offset < lineLength; offset += 2 * bandWidth)
+            {
+                long visibleBandWidth = Math.Min(bandWidth, lineLength - offset);
+                FillClippedRectangle(left, top + offset, lineLength, visibleBandWidth);
+                FillClippedRectangle(xpoint, ypoint + offset, lineLength, visibleBandWidth);
+                FillClippedRectangle(xpoint + offset, top, visibleBandWidth, lineLength);
+                FillClippedRectangle(left + offset, ypoint, visibleBandWidth, lineLength);
+            }
+
+            void FillClippedRectangle(long x, long y, long rectWidth, long rectHeight)
+            {
+                int x1 = (int)Math.Clamp(x, 0, width);
+                int y1 = (int)Math.Clamp(y, 0, height);
+                int x2 = (int)Math.Clamp(x + rectWidth, 0, width);
+                int y2 = (int)Math.Clamp(y + rectHeight, 0, height);
+                if (x2 > x1 && y2 > y1)
+                    Cv2.Rectangle(mat, new Rect(x1, y1, x2 - x1, y2 - y1), lineColor, -1, LineTypes.Link8);
+            }
         }
     }
 
