@@ -80,28 +80,28 @@ namespace ProjectARVRPro.Process.Chessboard
                 .SelectMany(row => row.OrderBy(point => point.Point.PixelX))
                 .ToList();
 
-            var indexedPoints = new List<(PoiResultCIExyuvData Point, int Row, int Column, bool UsesFirstPattern)>();
-            var firstPatternPoints = new List<PoiResultCIExyuvData>();
-            var secondPatternPoints = new List<PoiResultCIExyuvData>();
+            LuminanceMetrics firstPattern = default;
+            LuminanceMetrics secondPattern = default;
             for (int row = 0; row < rowCount; row++)
             {
                 for (int column = 0; column < columnCount; column++)
                 {
-                    var point = spatiallyOrderedPoints[row * columnCount + column];
-                    bool usesFirstPattern = ((row + column) & 1) == 0;
-                    indexedPoints.Add((point, row, column, usesFirstPattern));
-                    (usesFirstPattern ? firstPatternPoints : secondPatternPoints).Add(point);
+                    double luminance = spatiallyOrderedPoints[row * columnCount + column].Y;
+                    if (((row + column) & 1) == 0)
+                        firstPattern.Add(luminance);
+                    else
+                        secondPattern.Add(luminance);
                 }
             }
 
-            if (firstPatternPoints.Count == 0 || secondPatternPoints.Count == 0)
+            if (firstPattern.Count == 0 || secondPattern.Count == 0)
                 return Fail("棋盘格必须同时包含黑格和白格。");
 
             ChessboardCellColor resolvedFirstPointColor;
             if (firstPointColor == ChessboardFirstPointColor.Auto)
             {
-                double firstAverage = firstPatternPoints.Average(point => point.Y);
-                double secondAverage = secondPatternPoints.Average(point => point.Y);
+                double firstAverage = firstPattern.Average;
+                double secondAverage = secondPattern.Average;
                 if (AreNearlyEqual(firstAverage, secondAverage))
                     return Fail("Auto无法根据亮度判断左上角黑白属性，请检查POI数据或手动指定左上角颜色。");
 
@@ -117,28 +117,14 @@ namespace ProjectARVRPro.Process.Chessboard
             }
 
             bool firstPatternIsBlack = resolvedFirstPointColor == ChessboardCellColor.Black;
-            var darkPoints = new List<PoiResultCIExyuvData>();
-            var brightPoints = new List<PoiResultCIExyuvData>();
-            var classifiedPoints = new List<ChessboardPoiClassification>(indexedPoints.Count);
-            foreach (var indexedPoint in indexedPoints)
-            {
-                bool isBlack = indexedPoint.UsesFirstPattern == firstPatternIsBlack;
-                (isBlack ? darkPoints : brightPoints).Add(indexedPoint.Point);
-                classifiedPoints.Add(new ChessboardPoiClassification
-                {
-                    Point = indexedPoint.Point,
-                    RowIndex = indexedPoint.Row,
-                    ColumnIndex = indexedPoint.Column,
-                    CellColor = isBlack ? ChessboardCellColor.Black : ChessboardCellColor.White
-                });
-            }
-
-            double brightLuminance = brightPoints.Average(point => point.Y);
-            double rawDarkLuminance = darkPoints.Average(point => point.Y);
-            double brightMinLuminance = brightPoints.Min(point => point.Y);
-            double brightMaxLuminance = brightPoints.Max(point => point.Y);
-            double darkMinLuminance = darkPoints.Min(point => point.Y);
-            double darkMaxLuminance = darkPoints.Max(point => point.Y);
+            LuminanceMetrics dark = firstPatternIsBlack ? firstPattern : secondPattern;
+            LuminanceMetrics bright = firstPatternIsBlack ? secondPattern : firstPattern;
+            double brightLuminance = bright.Average;
+            double rawDarkLuminance = dark.Average;
+            double brightMinLuminance = bright.Minimum;
+            double brightMaxLuminance = bright.Maximum;
+            double darkMinLuminance = dark.Minimum;
+            double darkMaxLuminance = dark.Maximum;
             double offset = brightLuminance * strayLightCoefficient;
             if (!double.IsFinite(brightLuminance) || !double.IsFinite(rawDarkLuminance) || !double.IsFinite(offset))
                 return Fail("棋盘格亮暗区均值或补偿量无效。");
@@ -152,6 +138,22 @@ namespace ProjectARVRPro.Process.Chessboard
             double correctedContrast = brightLuminance / correctedDarkLuminance;
             if (!double.IsFinite(correctedContrast))
                 return Fail("修正后的棋盘格对比度无效。");
+
+            var classifiedPoints = new List<ChessboardPoiClassification>(spatiallyOrderedPoints.Count);
+            for (int row = 0; row < rowCount; row++)
+            {
+                for (int column = 0; column < columnCount; column++)
+                {
+                    bool usesFirstPattern = ((row + column) & 1) == 0;
+                    classifiedPoints.Add(new ChessboardPoiClassification
+                    {
+                        Point = spatiallyOrderedPoints[row * columnCount + column],
+                        RowIndex = row,
+                        ColumnIndex = column,
+                        CellColor = usesFirstPattern == firstPatternIsBlack ? ChessboardCellColor.Black : ChessboardCellColor.White
+                    });
+                }
+            }
 
             return new ChessboardContrastCalculationResult
             {
@@ -175,6 +177,35 @@ namespace ProjectARVRPro.Process.Chessboard
                 CorrectedContrast = correctedContrast,
                 AllowNegativeCorrectedDarkLuminance = allowNegativeCorrectedDarkLuminance
             };
+        }
+
+        private struct LuminanceMetrics
+        {
+            private double _sum;
+
+            internal int Count { get; private set; }
+            internal double Average => _sum / Count;
+            internal double Minimum { get; private set; }
+            internal double Maximum { get; private set; }
+
+            internal void Add(double value)
+            {
+                if (Count == 0)
+                {
+                    _sum = value;
+                    Minimum = value;
+                    Maximum = value;
+                }
+                else
+                {
+                    _sum += value;
+                    if (value < Minimum)
+                        Minimum = value;
+                    if (value > Maximum)
+                        Maximum = value;
+                }
+                Count++;
+            }
         }
 
         private static bool AreNearlyEqual(double left, double right)
