@@ -130,6 +130,60 @@ public class FlowNodeExecutionRecorderTests
     }
 
     [Fact]
+    public async Task PartsOfDifferentRunKeysDoNotShareAWriteQueue()
+    {
+        const string previousSerial = "previous|run";
+        const string messageId = "msg";
+        var previousNode = new CVDeviceNode("Camera", "Type", "CameraNode", "Device");
+        var nextNode = new CVDeviceNode("Algorithm", "Type", "AlgorithmNode", "Device");
+        string nextSerial = $"{previousSerial}|{previousNode.NodeID}";
+        var previousInsertStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releasePreviousInsert = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var nextInsert = new TaskCompletionSource<FlowNodeRecord>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var recorder = new FlowNodeExecutionRecorder(async (record, _) =>
+        {
+            if (record.BatchId == 100)
+            {
+                previousInsertStarted.SetResult();
+                await releasePreviousInsert.Task;
+            }
+            else
+            {
+                nextInsert.SetResult(record);
+            }
+            record.Id = record.BatchId;
+            return record.Id;
+        }, (_, _) => Task.CompletedTask, _ => true, _ => { });
+        recorder.AttachNodes([previousNode, nextNode]);
+
+        recorder.StartRun(100, previousSerial);
+        try
+        {
+            previousNode.nodeRunEvent.Invoke(previousNode, new FlowEngineNodeRunEventArgs
+            {
+                SerialNumber = previousSerial,
+                SendMsgId = $"{nextNode.NodeID}|{messageId}",
+            });
+            await previousInsertStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(await recorder.CompleteRunAsync(previousSerial, TimeSpan.Zero));
+
+            recorder.StartRun(101, nextSerial);
+            nextNode.nodeRunEvent.Invoke(nextNode,
+                new FlowEngineNodeRunEventArgs { SerialNumber = nextSerial, SendMsgId = messageId });
+            FlowNodeRecord record = await nextInsert.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(101, record.BatchId);
+            Assert.Equal(nextSerial, record.SerialNumber);
+            Assert.Equal(nextNode.NodeID, record.NodeId);
+        }
+        finally
+        {
+            releasePreviousInsert.TrySetResult();
+        }
+
+        Assert.True(await recorder.CompleteRunAsync(nextSerial));
+    }
+
+    [Fact]
     public async Task CompletionDeadlineAlsoBoundsTheFinalFlush()
     {
         var flushStarted = new TaskCompletionSource<TimeSpan?>(TaskCreationOptions.RunContinuationsAsynchronously);

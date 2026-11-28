@@ -19,7 +19,26 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(FlowNodeExecutionRecorder));
 
-        private sealed record PendingNodeExecution(string WriteKey, FlowNodeRecord Record, FlowNodeMessage? Message);
+        private readonly record struct NodeExecutionKey
+        {
+            private readonly int _hashCode;
+
+            public NodeExecutionKey(string serialNumber, Guid nodeGuid, string? messageId)
+            {
+                SerialNumber = serialNumber;
+                NodeGuid = nodeGuid;
+                MessageId = messageId ?? string.Empty;
+                _hashCode = HashCode.Combine(SerialNumber, NodeGuid, MessageId);
+            }
+
+            public string SerialNumber { get; }
+            public Guid NodeGuid { get; }
+            public string MessageId { get; }
+
+            public override int GetHashCode() => _hashCode;
+        }
+
+        private sealed record PendingNodeExecution(NodeExecutionKey WriteKey, FlowNodeRecord Record, FlowNodeMessage? Message);
 
         private readonly Func<FlowNodeRecord, FlowNodeMessage?, Task<int>> _insertExecution;
         private readonly Func<FlowNodeRecord, FlowNodeMessage?, Task> _updateExecution;
@@ -29,8 +48,8 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         private readonly object _lifecycleSync = new object();
         private readonly object _writeSync = new object();
         private readonly List<CVCommonNode> _attachedNodes = new List<CVCommonNode>();
-        private readonly Dictionary<string, Queue<PendingNodeExecution>> _pendingExecutions = new();
-        private readonly Dictionary<string, Task> _writeTasks = new();
+        private readonly Dictionary<NodeExecutionKey, Queue<PendingNodeExecution>> _pendingExecutions = new();
+        private readonly Dictionary<NodeExecutionKey, Task> _writeTasks = new();
 
         private string? _activeSerialNumber;
         private int _activeBatchId;
@@ -180,7 +199,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                     if (sender is not CVCommonNode node || e == null || !CanRecord(e.SerialNumber))
                         return;
 
-                    string writeKey = GetNodeExecutionKey(node, e.SendMsgId, e.SerialNumber);
+                    NodeExecutionKey writeKey = new(e.SerialNumber, node.Guid, e.SendMsgId);
                     string nodeName = node.OnGetDrawTitle();
                     var record = new FlowNodeRecord
                     {
@@ -197,7 +216,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                         {
                             BatchId = record.BatchId,
                             SerialNumber = e.SerialNumber,
-                            NodeId = node.NodeID,
+                            NodeId = record.NodeId,
                             NodeName = nodeName,
                             MsgId = e.SendMsgId,
                             EventName = e.SendEventName,
@@ -271,19 +290,18 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 
         private PendingNodeExecution? TakePendingExecution(CVCommonNode node, string serialNumber, string? receivedMessageId)
         {
-            string writeKey = GetNodeExecutionKey(node, receivedMessageId, serialNumber);
+            NodeExecutionKey writeKey = new(serialNumber, node.Guid, receivedMessageId);
             _pendingExecutions.TryGetValue(writeKey, out var pending);
-            if (pending == null && !string.IsNullOrEmpty(receivedMessageId))
+            if (pending == null && writeKey.MessageId.Length != 0)
             {
-                writeKey = GetNodeExecutionKey(node, null, serialNumber);
+                writeKey = new(serialNumber, writeKey.NodeGuid, null);
                 _pendingExecutions.TryGetValue(writeKey, out pending);
             }
             else if (pending == null)
             {
-                string prefix = $"{serialNumber}|{node.NodeID}|";
                 foreach (var (key, queue) in _pendingExecutions)
                 {
-                    if (key.StartsWith(prefix, StringComparison.Ordinal)
+                    if (key.SerialNumber == writeKey.SerialNumber && key.NodeGuid == writeKey.NodeGuid
                         && (pending == null || queue.Peek().Record.StartTime < pending.Peek().Record.StartTime))
                     {
                         writeKey = key;
@@ -328,7 +346,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             _pendingExecutions.Clear();
         }
 
-        private void QueueWrite(string writeKey, Func<Task> write)
+        private void QueueWrite(NodeExecutionKey writeKey, Func<Task> write)
         {
             lock (_writeSync)
             {
@@ -369,14 +387,6 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             {
                 log.Warn("等待流程节点统计写入失败。", ex);
             }
-        }
-
-        private static string GetNodeExecutionKey(
-            CVCommonNode node,
-            string? messageId,
-            string? serialNumber)
-        {
-            return $"{serialNumber}|{node.NodeID}|{messageId}";
         }
 
         private void DetachNodesCore()
