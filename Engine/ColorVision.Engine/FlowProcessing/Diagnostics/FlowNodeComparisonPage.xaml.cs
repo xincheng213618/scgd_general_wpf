@@ -37,9 +37,8 @@ internal partial class FlowNodeComparisonPage : Page
             FlowNodeComparisonHistory history = await Task.Run(() => _session.DataSource.GetNodeComparisonHistory(_session, _record));
             if (version != _lifetimeVersion) return;
             _rows = history.BuildRows();
-            int runCount = history.Records.Select(item => (item.BatchId, item.SerialNumber)).Distinct().Count();
             HintText.Text = history.HasFlowIdentity
-                ? EngineLocalization.Format($"同流程、同节点 · {runCount} 次运行 · {history.Messages.Count} 条消息 · 查询最近 500 次流程运行及当前运行；选择一行查看，设为基准后并排比对。")
+                ? EngineLocalization.Format($"同流程、同节点 · {history.Records.Count} 次节点执行 · {history.Messages.Count} 条消息 · 查询最近 500 次流程运行及当前运行。选择一行查看，设为基准后并排比对。")
                 : EngineLocalization.Get("当前记录缺少流程身份或节点 ID，仅显示本次执行，无法可靠关联其他批次。");
             FlowNodeComparisonRow? initial = _rows.FirstOrDefault(row => row.Record.Id == _record.Id && row.Message != null);
             _baseline = initial ?? _rows.FirstOrDefault(row => row.Message != null);

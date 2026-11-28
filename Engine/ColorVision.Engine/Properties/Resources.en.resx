@@ -6098,7 +6098,7 @@ Active cache operations will finish first. Disk files will be kept, and the cach
   <data name="未记录正文" xml:space="preserve"><value>No Payload Recorded</value></data>
   <data name="{0} · 跨批次比对" xml:space="preserve"><value>{0} · Compare Batches</value></data>
   <data name="正在加载同流程、同节点的消息…" xml:space="preserve"><value>Loading messages for the same flow and node…</value></data>
-  <data name="同流程、同节点 · {0} 次运行 · {1} 条消息 · 查询最近 500 次流程运行及当前运行；选择一行查看，设为基准后并排比对。" xml:space="preserve"><value>Same flow and node · {0} runs · {1} messages · Latest 500 flow runs plus the opened run; select a row, then set a baseline to compare side by side.</value></data>
+  <data name="同流程、同节点 · {0} 次节点执行 · {1} 条消息 · 查询最近 500 次流程运行及当前运行。选择一行查看，设为基准后并排比对。" xml:space="preserve"><value>Same flow and node · {0} node executions · {1} messages · Latest 500 flow runs plus the opened run. Select a row, then set a baseline to compare side by side.</value></data>
   <data name="当前记录缺少流程身份或节点 ID，仅显示本次执行，无法可靠关联其他批次。" xml:space="preserve"><value>The record has no flow identity or node ID. Only this execution is shown; other batches cannot be reliably linked.</value></data>
   <data name="流程概览 / 节点分析 / 跨批次比对" xml:space="preserve"><value>Flow Overview / Node Analysis / Compare Batches</value></data>
   <data name="勾选" xml:space="preserve"><value>Check</value></data>

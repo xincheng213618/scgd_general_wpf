@@ -2716,7 +2716,7 @@
   <data name="未记录正文" xml:space="preserve"><value>未记录正文</value></data>
   <data name="{0} · 跨批次比对" xml:space="preserve"><value>{0} · 跨批次比对</value></data>
   <data name="正在加载同流程、同节点的消息…" xml:space="preserve"><value>正在加载同流程、同节点的消息…</value></data>
-  <data name="同流程、同节点 · {0} 次运行 · {1} 条消息 · 查询最近 500 次流程运行及当前运行；选择一行查看，设为基准后并排比对。" xml:space="preserve"><value>同流程、同节点 · {0} 次运行 · {1} 条消息 · 查询最近 500 次流程运行及当前运行；选择一行查看，设为基准后并排比对。</value></data>
+  <data name="同流程、同节点 · {0} 次节点执行 · {1} 条消息 · 查询最近 500 次流程运行及当前运行。选择一行查看，设为基准后并排比对。" xml:space="preserve"><value>同流程、同节点 · {0} 次节点执行 · {1} 条消息 · 查询最近 500 次流程运行及当前运行。选择一行查看，设为基准后并排比对。</value></data>
   <data name="当前记录缺少流程身份或节点 ID，仅显示本次执行，无法可靠关联其他批次。" xml:space="preserve"><value>当前记录缺少流程身份或节点 ID，仅显示本次执行，无法可靠关联其他批次。</value></data>
   <data name="流程概览 / 节点分析 / 跨批次比对" xml:space="preserve"><value>流程概览 / 节点分析 / 跨批次比对</value></data>
   <data name="勾选" xml:space="preserve"><value>勾选</value></data>

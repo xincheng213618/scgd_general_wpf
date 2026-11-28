@@ -7048,7 +7048,7 @@
   <data name="未记录正文" xml:space="preserve"><value>未記錄正文</value></data>
   <data name="{0} · 跨批次比对" xml:space="preserve"><value>{0} · 跨批次比對</value></data>
   <data name="正在加载同流程、同节点的消息…" xml:space="preserve"><value>正在載入同流程、同節點的訊息…</value></data>
-  <data name="同流程、同节点 · {0} 次运行 · {1} 条消息 · 查询最近 500 次流程运行及当前运行；选择一行查看，设为基准后并排比对。" xml:space="preserve"><value>同流程、同節點 · {0} 次執行 · {1} 條訊息 · 查詢最近 500 次流程執行及目前執行；選擇一列查看，設為基準後並排比對。</value></data>
+  <data name="同流程、同节点 · {0} 次节点执行 · {1} 条消息 · 查询最近 500 次流程运行及当前运行。选择一行查看，设为基准后并排比对。" xml:space="preserve"><value>同流程、同節點 · {0} 次節點執行 · {1} 條訊息 · 查詢最近 500 次流程執行及目前執行。選擇一列查看，設為基準後並排比對。</value></data>
   <data name="当前记录缺少流程身份或节点 ID，仅显示本次执行，无法可靠关联其他批次。" xml:space="preserve"><value>目前記錄缺少流程身分或節點 ID，僅顯示本次執行，無法可靠關聯其他批次。</value></data>
   <data name="流程概览 / 节点分析 / 跨批次比对" xml:space="preserve"><value>流程概覽 / 節點分析 / 跨批次比對</value></data>
   <data name="勾选" xml:space="preserve"><value>勾選</value></data>

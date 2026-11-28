@@ -105,6 +105,53 @@ public sealed class FlowNodeComparisonTests : IDisposable
         Assert.Equal(before, File.ReadAllBytes(path));
     }
 
+    [Theory]
+    [InlineData("same-product")]
+    [InlineData("\t\u3000")]
+    public void UnbatchedJournalComparisonUsesAttemptsInsteadOfReusedSerials(string serial)
+    {
+        string path = Path.Combine(_directory, "unbatched-run-pair.db");
+        const string node = "fov";
+        FlowRunRecord currentRun;
+        FlowNodeRecord current, previous;
+        FlowNodeMessage currentMessage, previousMessage;
+        using (SqlSugarClient db = CreateDatabase(path))
+        {
+            string previousSerial = string.IsNullOrWhiteSpace(serial) ? string.Empty : serial;
+            currentRun = AddLocalRun(serial, "flow-a");
+            (current, currentMessage) = AddLinkedNode(currentRun, serial);
+            (previous, previousMessage) = AddLinkedNode(AddLocalRun(previousSerial, "flow-a"), previousSerial);
+            AddLinkedNode(AddLocalRun(serial, "flow-b"), serial);
+            AddNode(db, 0, serial, node, "unowned local node");
+
+            AddRun(db, null, serial, "flow-a"); // Old SN-only summaries must yield to exact runs.
+            AddRun(db, 27, serial, "flow-b");
+            AddNode(db, 27, serial, node, "unrelated business batch");
+
+            FlowRunRecord AddLocalRun(string runSerial, string key) => AddRun(db, null, runSerial, key, _time.ToUniversalTime());
+
+            (FlowNodeRecord Record, FlowNodeMessage Message) AddLinkedNode(FlowRunRecord run, string runSerial)
+            {
+                var data = AddNode(db, 0, runSerial, node, "recorded node");
+                db.Insertable(new FlowNodeAttempt
+                {
+                    RunRecordId = run.Id, LegacyNodeRecordId = data.Item1.Id, NodeId = node,
+                    InvocationId = Guid.NewGuid().ToString("N"), AttemptNo = 1, StartedTimeUtc = _time,
+                }).ExecuteCommand();
+                return data;
+            }
+        }
+
+        byte[] before = File.ReadAllBytes(path);
+        var source = new FlowAnalysisDataSource(path);
+        FlowNodeComparisonHistory history = source.GetNodeComparisonHistory(Session(source, current, currentMessage, currentRun), current);
+        Assert.True(history.HasFlowIdentity);
+        Assert.Equal(new[] { current.Id, previous.Id }, history.Records.Select(row => row.Id).Order());
+        Assert.Equal(new[] { currentMessage.Id, previousMessage.Id }, history.Messages.Select(row => row.Id).Order());
+        Assert.All(history.BuildRows(), row => Assert.Equal(row.Record.Id, row.Message?.NodeRecordId));
+        Assert.Equal(before, File.ReadAllBytes(path));
+    }
+
     [Fact]
     public void OfflineRunHistoryKeepsLocalKeysAndPositiveLegacyFallbackSeparate()
     {
@@ -485,9 +532,13 @@ public sealed class FlowNodeComparisonTests : IDisposable
         return db;
     }
 
-    private FlowRunRecord AddRun(SqlSugarClient db, int? batch, string serial, string key)
+    private FlowRunRecord AddRun(SqlSugarClient db, int? batch, string serial, string key, DateTime? startedTimeUtc = null)
     {
-        var run = new FlowRunRecord { BatchId = batch, SerialNumber = serial, TemplateId = 1, FlowKey = key, FlowName = "same-name", CompletedTime = _time, RunKey = Guid.NewGuid().ToString() };
+        var run = new FlowRunRecord
+        {
+            BatchId = batch, SerialNumber = serial, TemplateId = 1, FlowKey = key, FlowName = "same-name",
+            StartedTimeUtc = startedTimeUtc, CompletedTime = _time, RunKey = Guid.NewGuid().ToString(),
+        };
         run.Id = db.Insertable(run).ExecuteReturnIdentity();
         return run;
     }
