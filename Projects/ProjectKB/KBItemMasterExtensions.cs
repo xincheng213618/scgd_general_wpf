@@ -303,7 +303,27 @@ namespace ProjectKB
             using var reader = new StreamReader(input, encoding, detectEncodingFromByteOrderMarks: false);
             try
             {
-                return reader.ReadToEnd();
+                const int minPooledBytes = 64 * 1024;
+                const int maxPooledBytes = 4 * 1024 * 1024;
+                long byteLength = input.Length;
+                if (byteLength is < minPooledBytes or > maxPooledBytes)
+                    return reader.ReadToEnd();
+
+                // UTF-8, UTF-16 and UTF-32 produce at most one UTF-16 character per input byte.
+                int capacity = (int)byteLength;
+                char[] buffer = ArrayPool<char>.Shared.Rent(capacity);
+                try
+                {
+                    int count = reader.ReadBlock(buffer, 0, capacity);
+                    if (count < capacity || reader.Peek() < 0)
+                        return new string(buffer, 0, count);
+
+                    return string.Concat(buffer.AsSpan(0, count), reader.ReadToEnd().AsSpan());
+                }
+                finally
+                {
+                    ArrayPool<char>.Shared.Return(buffer, clearArray: true);
+                }
             }
             catch (DecoderFallbackException ex)
             {

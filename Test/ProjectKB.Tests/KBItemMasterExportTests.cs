@@ -246,13 +246,19 @@ public class KBItemMasterExportTests
     }
 
     [Theory]
-    [InlineData("UTF-8")]
-    [InlineData("UTF-8 BOM")]
-    [InlineData("UTF-16 LE")]
-    [InlineData("UTF-16 BE")]
-    [InlineData("UTF-32 LE")]
-    [InlineData("UTF-32 BE")]
-    public void CsvAppendRejectsInvalidEncodingAndCanRetryAfterRepair(string encodingName)
+    [InlineData("UTF-8", false)]
+    [InlineData("UTF-8 BOM", false)]
+    [InlineData("UTF-16 LE", false)]
+    [InlineData("UTF-16 BE", false)]
+    [InlineData("UTF-32 LE", false)]
+    [InlineData("UTF-32 BE", false)]
+    [InlineData("UTF-8", true)]
+    [InlineData("UTF-8 BOM", true)]
+    [InlineData("UTF-16 LE", true)]
+    [InlineData("UTF-16 BE", true)]
+    [InlineData("UTF-32 LE", true)]
+    [InlineData("UTF-32 BE", true)]
+    public void CsvAppendRejectsInvalidEncodingAndCanRetryAfterRepair(string encodingName, bool largeReport)
     {
         (Encoding encoding, byte[] invalidBytes) = encodingName switch
         {
@@ -273,10 +279,15 @@ public class KBItemMasterExportTests
             first.FlowStatus = FlowStatus.Completed;
             first.SaveCsv(path, KBCsvDataType.Lv, appendFalloutSummary: true);
             string validCsv = File.ReadAllText(path);
+            if (largeReport)
+                validCsv += new string(' ', 70 * 1024);
+
             int serialStart = validCsv.IndexOf(oldSerialNumber, StringComparison.Ordinal);
             Assert.True(serialStart >= 0);
-            byte[] invalidCsv = [.. encoding.GetPreamble(), .. encoding.GetBytes(validCsv[..serialStart]),
-                .. invalidBytes, .. encoding.GetBytes(validCsv[(serialStart + 1)..])];
+            byte[] invalidCsv = largeReport
+                ? [.. encoding.GetPreamble(), .. encoding.GetBytes(validCsv), .. invalidBytes]
+                : [.. encoding.GetPreamble(), .. encoding.GetBytes(validCsv[..serialStart]),
+                    .. invalidBytes, .. encoding.GetBytes(validCsv[(serialStart + 1)..])];
             File.WriteAllBytes(path, invalidCsv);
 
             var second = CreateResult("NEW-键盘", "A", result: false);
