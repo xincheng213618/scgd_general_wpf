@@ -8,6 +8,42 @@ namespace ProjectARVRPro.Tests;
 public sealed class ArvrBatchHistoryTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ExactFlowHistoryCanUseMessagesWithoutAMatchingJournalRun(bool hasJournal)
+    {
+        var directory = Directory.CreateTempSubdirectory("cv-arvr-flow-lookup-");
+        try
+        {
+            string path = Path.Combine(directory.FullName, "FlowNodeRecords.db");
+            using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                CREATE TABLE FlowNodeMessage(id INTEGER PRIMARY KEY, batch_id INTEGER, serial_number TEXT COLLATE NOCASE);
+                INSERT INTO FlowNodeMessage VALUES(1, 7, 'Exact-Code'), (2, 7, 'Exact-Code'), (3, 8, 'other-code');
+                """;
+            command.ExecuteNonQuery();
+            if (hasJournal)
+            {
+                command.CommandText = """
+                    CREATE TABLE FlowRunRecord(id INTEGER PRIMARY KEY, batch_id INTEGER, serial_number TEXT COLLATE NOCASE);
+                    INSERT INTO FlowRunRecord VALUES(1, 7, 'exact-code'), (2, 7, 'exact-code');
+                    """;
+                command.ExecuteNonQuery();
+            }
+
+            Assert.Equal("Exact-Code", ArvrFlowAnalysisHistory.ResolveSerialNumber(path, new() { BatchId = 7, Code = "Exact-Code" }));
+            Assert.Contains("没有", Assert.Throws<InvalidDataException>(
+                () => ArvrFlowAnalysisHistory.ResolveSerialNumber(path, new() { BatchId = 8, Code = "Exact-Code" })).Message);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
     [InlineData("expected-code", "expected-code", "expected-name", true)]
     [InlineData("expected-code", "stale-code", "expected-name", false)]
     [InlineData("", "stored-code", "expected-name", true)]
