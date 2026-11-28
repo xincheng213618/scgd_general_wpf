@@ -14,9 +14,16 @@
 
         public string Unit { get; set; }         // 单位
 
+        [Newtonsoft.Json.JsonProperty(DefaultValueHandling = Newtonsoft.Json.DefaultValueHandling.Ignore)]
+        public bool UseExplicitLimits { get; set; }
+
         public bool TestResult {
             get
             {
+                if (UseExplicitLimits)
+                    return double.IsFinite(Value) && double.IsFinite(LowLimit) && double.IsFinite(UpLimit)
+                        && Value >= LowLimit && Value <= UpLimit;
+
                 // 判断是否低于下限
                 bool isAboveLowLimit = LowLimit == 0 || Value >= LowLimit;
                 // 判断是否高于上限
