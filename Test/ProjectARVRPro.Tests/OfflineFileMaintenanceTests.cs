@@ -44,13 +44,24 @@ public sealed class OfflineFileMaintenanceTests : IDisposable
     public void OwnershipIsRecheckedWhenTheConfirmedFilesAreCleaned()
     {
         string directory = CreateCopy(Guid.NewGuid().ToString("N"));
+        string[] knownFiles = new[] { "ProjectARVRPro.db", "FlowNodeRecords.db", "SocketMessages.db", "MsgRecords.db" }
+            .SelectMany(name => new[] { name, name + ".export.json" })
+            .Select(name => Path.Combine(directory, name)).ToArray();
+        string unrelated = Path.Combine(directory, "unrelated.db");
+        foreach (string path in knownFiles.Append(unrelated))
+        {
+            File.WriteAllText(path, "isolated offline file");
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-30));
+        }
         var category = Assert.Single(new OfflineFileMaintenanceProvider(_root).GetCategories());
         var scan = category.Scan(7, null, CancellationToken.None);
+        Assert.Equal(knownFiles, scan.Files.Select(file => file.FullPath));
         OfflineFileMaintenanceProvider.CreateImportDirectory(directory);
+        Assert.Empty(category.Scan(7, scan, CancellationToken.None).Files);
         var result = category.Cleanup(scan, CancellationToken.None);
         Assert.Equal(0, result.DeletedCount);
-        Assert.Equal(1, result.SkippedCount);
-        Assert.True(File.Exists(Path.Combine(directory, "ProjectARVRPro.db")));
+        Assert.Equal(knownFiles.Length, result.SkippedCount);
+        Assert.All(knownFiles.Append(unrelated), path => Assert.True(File.Exists(path)));
     }
 
     [Theory]

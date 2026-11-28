@@ -52,7 +52,8 @@ public sealed class OfflineFileMaintenanceProvider : IFileMaintenanceProvider
 
     private sealed class Category(string root) : FileMaintenanceCategory
     {
-        private static readonly string[] Names = ["ProjectARVRPro.db", "FlowNodeRecords.db", "SocketMessages.db", "MsgRecords.db"];
+        private static readonly string[] Names = new[] { "ProjectARVRPro.db", "FlowNodeRecords.db", "SocketMessages.db", "MsgRecords.db" }
+            .SelectMany(name => new[] { name, name + ".export.json" }).ToArray();
         public override string Id => "ProjectARVRPro.OfflineData";
         public override string Title => DisplayText.Get("现场数据副本");
         public override string Description => DisplayText.Get("清理已结束应用会话的过期只读副本，原始反馈资料保留；本次运行导入的副本受保护。");
@@ -62,17 +63,31 @@ public sealed class OfflineFileMaintenanceProvider : IFileMaintenanceProvider
         public override FileMaintenanceSnapshot Scan(int retentionDays, FileMaintenanceSnapshot? previous, CancellationToken cancellationToken)
         {
             var rules = new List<MaintenanceFileCleanupRule>();
+            bool scanning = true;
             if (Directory.Exists(root) && (File.GetAttributes(root) & FileAttributes.ReparsePoint) == 0)
             {
                 foreach (string directory in Directory.EnumerateDirectories(root))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     if (!Guid.TryParseExact(Path.GetFileName(directory), "N", out _) || (File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) continue;
-                    foreach (string name in Names.SelectMany(name => new[] { name, name + ".export.json" }))
-                        rules.Add(new(Id, directory, name, RetentionDays: retentionDays, IsProtected: _ => IsProtected(directory, retentionDays)));
+                    bool? protectedDuringScan = null;
+                    bool CheckProtection(string _) => scanning
+                        ? protectedDuringScan ??= IsProtected(directory, retentionDays)
+                        : IsProtected(directory, retentionDays);
+                    Func<string, bool> checkProtection = CheckProtection;
+                    foreach (string name in Names)
+                        rules.Add(new(Id, directory, name, RetentionDays: retentionDays, IsProtected: checkProtection));
                 }
             }
-            return FileMaintenanceSnapshot.FromFiles(MaintenanceFileCleanup.Scan(rules, cancellationToken, previous?.Token as MaintenanceFileCleanupScanResult));
+            try
+            {
+                return FileMaintenanceSnapshot.FromFiles(MaintenanceFileCleanup.Scan(rules, cancellationToken, previous?.Token as MaintenanceFileCleanupScanResult));
+            }
+            finally
+            {
+                // The confirmed snapshot retains these rules. Cleanup must read current ownership for each file.
+                scanning = false;
+            }
         }
 
         public override FileMaintenanceCleanupResult Cleanup(FileMaintenanceSnapshot confirmed, CancellationToken cancellationToken)
