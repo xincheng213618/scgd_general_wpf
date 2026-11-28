@@ -131,50 +131,71 @@ namespace Pattern.Cross
                 fovHeight = (int)(height * fovy);
             }
 
-            // Generate cross pattern within FOV dimensions
-            Mat cross = new Mat(fovHeight, fovWidth, MatType.CV_8UC3, Config.MainBrush.ToScalar());
-
-            if (Config.FieldX.Count == 0 || Config.FieldY.Count == 0)
-            {
-                // 居中全宽全高十字
-                DrawCross(cross, fovWidth / 2, fovHeight / 2, Config.HorizontalWidth, fovWidth, Config.VerticalWidth, fovHeight, Config.AltBrush.ToScalar());
-            }
-            else
-            {
-                int coordCount = Math.Min(Config.FieldX.Count, Config.FieldY.Count);
-                int cent_x = fovWidth / 2;
-                int cent_y = fovHeight / 2;
-                for (int j = 0; j < coordCount; j++)
-                {
-                    double fx = Config.FieldX[j];
-                    double fy = Config.FieldY[j];
-
-                    // 左上右上左下右下
-                    DrawCross(cross, (int)(cent_x - cent_x * fx), (int)(cent_y - cent_y * fy), Config.HorizontalWidth, Config.HorizontalLength, Config.VerticalWidth, Config.VerticalLength, Config.AltBrush.ToScalar());
-                    DrawCross(cross, (int)(cent_x + cent_x * fx), (int)(cent_y - cent_y * fy), Config.HorizontalWidth, Config.HorizontalLength, Config.VerticalWidth, Config.VerticalLength, Config.AltBrush.ToScalar());
-                    DrawCross(cross, (int)(cent_x - cent_x * fx), (int)(cent_y + cent_y * fy), Config.HorizontalWidth, Config.HorizontalLength, Config.VerticalWidth, Config.VerticalLength, Config.AltBrush.ToScalar());
-                    DrawCross(cross, (int)(cent_x + cent_x * fx), (int)(cent_y + cent_y * fy), Config.HorizontalWidth, Config.HorizontalLength, Config.VerticalWidth, Config.VerticalLength, Config.AltBrush.ToScalar());
-                }
-            }
-
-            // If dimensions match the entire image, return directly
+            Scalar background = Config.MainBrush.ToScalar();
             if (fovWidth == width && fovHeight == height)
+                return DrawInto(new Mat(height, width, MatType.CV_8UC3, background), null);
+
+            var area = new Rect((width - fovWidth) / 2, (height - fovHeight) / 2, fovWidth, fovHeight);
+            if (fovWidth > 0 && fovHeight > 0)
+                return DrawInto(new Mat(height, width, MatType.CV_8UC3, background), area);
+
+            // Preserve the original drawing and ROI validation for nonpositive field extents.
+            using Mat emptyField = DrawInto(new Mat(fovHeight, fovWidth, MatType.CV_8UC3, background), null);
+            var image = new Mat(height, width, MatType.CV_8UC3, background);
+            try
             {
-                return cross;
+                using Mat target = image[area];
+                emptyField.CopyTo(target);
+                return image;
             }
-            else
+            catch
             {
-                // Create background mat and paste cross in center
-                var mat = new Mat(height, width, MatType.CV_8UC3, Config.MainBrush.ToScalar());
-                int startX = (width - fovWidth) / 2;
-                int startY = (height - fovHeight) / 2;
-
-                cross.CopyTo(mat[new Rect(startX, startY, fovWidth, fovHeight)]);
-                cross.Dispose();
-
-                return mat;
+                image.Dispose();
+                throw;
             }
         }
+
+        private Mat DrawInto(Mat image, Rect? area)
+        {
+            try
+            {
+                using Mat? field = area is Rect region ? image[region] : null;
+                Mat cross = field ?? image;
+                int fovWidth = cross.Width;
+                int fovHeight = cross.Height;
+
+                if (Config.FieldX.Count == 0 || Config.FieldY.Count == 0)
+                {
+                    // 居中全宽全高十字
+                    DrawCross(cross, fovWidth / 2, fovHeight / 2, Config.HorizontalWidth, fovWidth, Config.VerticalWidth, fovHeight, Config.AltBrush.ToScalar());
+                }
+                else
+                {
+                    int coordCount = Math.Min(Config.FieldX.Count, Config.FieldY.Count);
+                    int cent_x = fovWidth / 2;
+                    int cent_y = fovHeight / 2;
+                    for (int j = 0; j < coordCount; j++)
+                    {
+                        double fx = Config.FieldX[j];
+                        double fy = Config.FieldY[j];
+
+                        // 左上右上左下右下
+                        DrawCross(cross, (int)(cent_x - cent_x * fx), (int)(cent_y - cent_y * fy), Config.HorizontalWidth, Config.HorizontalLength, Config.VerticalWidth, Config.VerticalLength, Config.AltBrush.ToScalar());
+                        DrawCross(cross, (int)(cent_x + cent_x * fx), (int)(cent_y - cent_y * fy), Config.HorizontalWidth, Config.HorizontalLength, Config.VerticalWidth, Config.VerticalLength, Config.AltBrush.ToScalar());
+                        DrawCross(cross, (int)(cent_x - cent_x * fx), (int)(cent_y + cent_y * fy), Config.HorizontalWidth, Config.HorizontalLength, Config.VerticalWidth, Config.VerticalLength, Config.AltBrush.ToScalar());
+                        DrawCross(cross, (int)(cent_x + cent_x * fx), (int)(cent_y + cent_y * fy), Config.HorizontalWidth, Config.HorizontalLength, Config.VerticalWidth, Config.VerticalLength, Config.AltBrush.ToScalar());
+                    }
+                }
+
+                return image;
+            }
+            catch
+            {
+                image.Dispose();
+                throw;
+            }
+        }
+
 
         private static void DrawCross(Mat mat, int xCenter, int yCenter, int horizontalThickness, int horizontalLength, int verticalThickness, int verticalLength, Scalar altColor)
         {
@@ -184,10 +205,11 @@ namespace Pattern.Cross
             int hlStart = Math.Max(0, xCenter - horizontalLength / 2);
             int hlEnd = Math.Min(mat.Width, xCenter + (horizontalLength + 1) / 2);
 
-            for (int y = hStart; y < hEnd; y++)
+            if (hStart < hEnd)
             {
-                // 横线只画 length 范围
-                mat.Row(y).ColRange(hlStart, hlEnd).SetTo(altColor);
+                using Mat rows = mat.RowRange(hStart, hEnd);
+                using Mat horizontal = rows.ColRange(hlStart, hlEnd);
+                horizontal.SetTo(altColor);
             }
 
             // 竖线：x 范围在(xCenter - verticalThickness/2, xCenter + verticalThickness/2)
@@ -196,10 +218,11 @@ namespace Pattern.Cross
             int vlStart = Math.Max(0, yCenter - verticalLength / 2);
             int vlEnd = Math.Min(mat.Height, yCenter + (verticalLength + 1) / 2);
 
-            for (int x = vStart; x < vEnd; x++)
+            if (vStart < vEnd)
             {
-                // 竖线只画 length 范围
-                mat.Col(x).RowRange(vlStart, vlEnd).SetTo(altColor);
+                using Mat columns = mat.ColRange(vStart, vEnd);
+                using Mat vertical = columns.RowRange(vlStart, vlEnd);
+                vertical.SetTo(altColor);
             }
         }
     }
