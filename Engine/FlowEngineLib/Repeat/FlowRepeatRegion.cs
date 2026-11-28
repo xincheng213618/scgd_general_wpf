@@ -204,6 +204,7 @@ public sealed class FlowRepeatRegion
         if (action.RuntimeResources.IsDisposed) return false;
         if (action.RepeatRun?.Region.Id == node.RepeatRegionId)
             return action.RepeatRun.AcceptInput(node, input, e.TargetOption, action);
+        if (e.TargetOption.Owner != null && !input.ConnectedOption.Contains(e.TargetOption)) return false;
         if (!TryCreate(ConnectedMembers(node), out FlowRepeatRegion region, out string error) || !region.HasConsistentSettings() || region.Input != input)
         {
             Fail(action, node, string.IsNullOrEmpty(error) ? Text("重复框的节点或次数已改变，请取消该框后重新框选。") : error);
@@ -215,11 +216,31 @@ public sealed class FlowRepeatRegion
             return false;
         }
         var run = new FlowRepeatRegionRun(region, action, parameters);
-        action.RuntimeResources.Set("RepeatRegion:" + region.Id, run);
-        action.RepeatRun = run;
-        action.RepeatRound = 1;
+        if (!TryRegisterRun(action.RuntimeResources, region.Id, run)) return false;
+        var first = new CVStartCFC(action) { RepeatRun = run, RepeatRound = 1, WasDispatched = action.WasDispatched };
         run.Start();
-        return run.AcceptInput(node, input, e.TargetOption, action);
+        // Use the same delivery path as later rounds without stamping the source's shared action.
+        input.ReceiveData(first);
+        return false;
+    }
+
+    private static bool TryRegisterRun(FlowRuntimeResources resources, string id, FlowRepeatRegionRun run)
+    {
+        string key = "RepeatRegion:" + id;
+        lock (resources)
+        {
+            if (resources.IsDisposed) return false;
+            if (resources.TryGet<FlowRepeatRegionRun>(key, out FlowRepeatRegionRun previous) && !previous.CanBeReplacedBy(run)) return false;
+            try
+            {
+                resources.Set(key, run);
+                return true;
+            }
+            catch (ObjectDisposedException) when (resources.IsDisposed)
+            {
+                return false;
+            }
+        }
     }
 
     internal static bool BeforeOutput(CVCommonNode node, STNodeOption output)
@@ -268,8 +289,10 @@ internal sealed class FlowRepeatRegionRun : IDisposable
     private readonly HashSet<STNodeOption> arrivals = new();
     private readonly HashSet<STNodeOption> outputs = new();
     private readonly int requiredInputs;
+    private readonly long loopVisitId;
     private int round = 1;
     private bool finished;
+    private bool completed;
     private CVStartCFC batchOwner;
     private bool batchCompleted;
     private readonly HashSet<string> resources = new(StringComparer.Ordinal);
@@ -279,10 +302,16 @@ internal sealed class FlowRepeatRegionRun : IDisposable
     {
         Region = region;
         input = new CVStartCFC(action);
+        loopVisitId = input.Data.Values.OfType<LoopDataInfo>().Select(info => info.VisitId).DefaultIfEmpty().Max();
         count = region.Count;
         this.parameters = parameters;
         inputs = region.Nodes.ToDictionary(node => node, node => node.GetAllInputOptions().Where(port => port.DataType == typeof(CVStartCFC)).ToArray());
         requiredInputs = inputs.Values.Sum(ports => ports.Length);
+    }
+
+    internal bool CanBeReplacedBy(FlowRepeatRegionRun next)
+    {
+        lock (sync) return completed && next.loopVisitId > loopVisitId;
     }
 
     internal static void ResetPortStates(CVCommonNode node, FlowRepeatRegionRun owner, bool requireOwner = false)
@@ -484,10 +513,18 @@ internal sealed class FlowRepeatRegionRun : IDisposable
                 round = count;
                 action.RepeatRound = count;
             }
-            if (!RememberPort(Region.Output, action)) return false;
-            outputs.Add(Region.Output);
-            if (round == count)
+            bool finalRound = round == count;
+            CVStartCFC output = finalRound ? new CVStartCFC(action)
             {
+                RepeatRun = input.RepeatRun,
+                RepeatRound = input.RepeatRound,
+                WasDispatched = action.WasDispatched,
+            } : action;
+            if (!RememberPort(Region.Output, output)) return false;
+            outputs.Add(Region.Output);
+            if (finalRound)
+            {
+                completed = true;
                 finished = true;
                 ShowState(STNodeGroupState.Completed);
                 return true;

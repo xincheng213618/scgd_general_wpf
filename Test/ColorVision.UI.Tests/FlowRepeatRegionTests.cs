@@ -299,8 +299,8 @@ public sealed class FlowRepeatRegionTests
         using var old = new RunAction();
         graph.Nodes[1].Input.ReceiveData(old.Value);
         graph.Nodes[1].Output.TransferData(graph.Nodes[1].Pending.Dequeue());
-        graph.Nodes[1].Pending.Dequeue();
-        object oldRun = typeof(CVStartCFC).GetProperty("RepeatRun", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(old.Value)!;
+        CVStartCFC oldSecondRound = graph.Nodes[1].Pending.Dequeue();
+        object oldRun = typeof(CVStartCFC).GetProperty("RepeatRun", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(oldSecondRound)!;
 
         // Keep the old resource cleanup pending while a new accepted start clears all display owners.
         using var current = new RunAction();

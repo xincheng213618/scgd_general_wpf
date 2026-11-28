@@ -194,29 +194,13 @@ public class LoopNode : CVDeviceNode
 
 	private void doOutput(LoopDataModel loopData)
 	{
-		LoopDataInfo loopDataInfo = null;
 		updateUI(loopData);
-		if (loopData.startCFC.Data.ContainsKey(base.NodeName))
-		{
-			loopDataInfo = loopData.startCFC.Data[base.NodeName] as LoopDataInfo;
-		}
-		else
-		{
-			loopDataInfo = new LoopDataInfo();
-			loopData.startCFC.Data.Add(base.NodeName, loopDataInfo);
-		}
-		loopDataInfo.Step = loopData.m_cur_step;
-		loopData.startCFC.AddTTL(loopData.startTime);
-		if (loopData.IsEnd())
-		{
-			loopDataInfo.HasNext = false;
-			m_op_end.TransferData(loopData.startCFC);
-			stop(loopData.startCFC, clearLabel: false);
-		}
-		else
-		{
-			loopDataInfo.HasNext = true;
-			m_op_end.TransferData(loopData.startCFC);
-		}
+		bool hasNext = !loopData.IsEnd();
+		CVStartCFC action = loopData.startCFC;
+		action.Data[base.NodeName] = new LoopDataInfo(loopData.m_cur_step, hasNext);
+		action.AddTTL(loopData.startTime);
+		// A downstream action retained from an earlier visit must still identify that visit.
+		m_op_end.TransferData(new CVStartCFC(action) { WasDispatched = action.WasDispatched });
+		if (!hasNext) stop(action, clearLabel: false);
 	}
 }
