@@ -448,6 +448,82 @@ public class KBResultPayloadStorageTests
         }
     }
 
+    [Fact]
+    public void BackupsAtTheSameTimestampPreserveEarlierSnapshotsAndFailedAttemptsLeaveNoFiles()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("ProjectKB-Backup-");
+        string sourcePath = Path.Combine(directory.FullName, "ProjectKB.db");
+        string backupDirectory = Path.Combine(directory.FullName, "ProjectKB.Backups");
+        var clock = new BackupClock();
+        try
+        {
+            using var source = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = sourcePath, Pooling = false }.ToString());
+            source.Open();
+            using var command = source.CreateCommand();
+            command.CommandText = "PRAGMA journal_mode=WAL; CREATE TABLE Result (Sn TEXT); INSERT INTO Result VALUES ('FIRST');";
+            command.ExecuteNonQuery();
+            Assert.True(File.Exists(sourcePath + "-wal"));
+
+            var first = new KbSqliteCleanupProvider(sourcePath, clock).CreateBackup();
+            byte[] firstBytes = File.ReadAllBytes(first.FilePath);
+            command.CommandText = "UPDATE Result SET Sn = 'SECOND';";
+            command.ExecuteNonQuery();
+
+            var second = new KbSqliteCleanupProvider(sourcePath, clock).CreateBackup();
+            Assert.NotEqual(first.FilePath, second.FilePath);
+            Assert.Equal(firstBytes, File.ReadAllBytes(first.FilePath));
+            Assert.Equal("FIRST", ReadBackedUpSerial(first.FilePath));
+            Assert.Equal("SECOND", ReadBackedUpSerial(second.FilePath));
+            byte[] secondBytes = File.ReadAllBytes(second.FilePath);
+
+            string invalidPath = Path.Combine(directory.FullName, "invalid.db");
+            File.WriteAllText(invalidPath, new string('x', 1024));
+            bool cleanupInvoked = false;
+            var invalid = new KbSqliteCleanupProvider(invalidPath, clock);
+            Assert.Throws<SqliteException>(() => invalid.ExecuteCleanupWithBackup(() =>
+            {
+                cleanupInvoked = true;
+                return new();
+            }));
+
+            Assert.False(cleanupInvoked);
+            Assert.Equal(firstBytes, File.ReadAllBytes(first.FilePath));
+            Assert.Equal(secondBytes, File.ReadAllBytes(second.FilePath));
+            Assert.Equal(new[] { first.FilePath, second.FilePath }.Order(), Directory.EnumerateFileSystemEntries(backupDirectory).Order());
+        }
+        finally
+        {
+            if (Directory.Exists(backupDirectory))
+            {
+                foreach (string file in Directory.EnumerateFiles(backupDirectory))
+                    File.Delete(file);
+                Directory.Delete(backupDirectory);
+            }
+            foreach (FileInfo file in directory.EnumerateFiles())
+                file.Delete();
+            directory.Delete();
+        }
+
+        static string? ReadBackedUpSerial(string path)
+        {
+            using var backup = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false,
+            }.ToString());
+            backup.Open();
+            using var command = backup.CreateCommand();
+            command.CommandText = "PRAGMA journal_mode;";
+            Assert.Equal("delete", command.ExecuteScalar());
+            command.CommandText = "SELECT Sn FROM Result;";
+            return command.ExecuteScalar() as string;
+        }
+    }
+
+    private sealed class BackupClock : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(2026, 11, 28, 12, 0, 0, TimeSpan.Zero);
+    }
+
     private static string CreateDatabasePath()
     {
         return Path.Combine(Path.GetTempPath(), $"ProjectKB-Payload-{Guid.NewGuid():N}.db");
