@@ -267,6 +267,7 @@ namespace ColorVision.UI.Desktop.Marketplace
             var operationCancellation = new CancellationTokenSource();
             _loadDetailCancellation = operationCancellation;
             CancellationToken cancellationToken = operationCancellation.Token;
+            MarketplaceDetailContext? detailContext = null;
             try
             {
                 IsLoadingDetail = true;
@@ -279,10 +280,9 @@ namespace ColorVision.UI.Desktop.Marketplace
                 }
 
                 PluginInfoVM? installedPlugin = _installedPluginLookup(summary.PluginId);
-                var detailContext = new MarketplaceDetailContext(detail, installedPlugin);
-                await detailContext.InitializeAsync();
-                cancellationToken.ThrowIfCancellationRequested();
-                SelectedDetailContext = detailContext;
+                var context = new MarketplaceDetailContext(detail, installedPlugin);
+                SelectedDetailContext = context;
+                detailContext = context;
             }
             catch (OperationCanceledException)
             {
@@ -301,6 +301,19 @@ namespace ColorVision.UI.Desktop.Marketplace
                     _loadDetailCancellation = null;
                     operationCancellation.Dispose();
                 }
+            }
+
+            if (detailContext == null)
+                return;
+
+            // The detail already has a default icon. Its optional image can arrive after the panel is usable.
+            try
+            {
+                await detailContext.InitializeAsync();
+            }
+            catch (Exception ex)
+            {
+                log.Debug($"LoadSelectedDetailAsync icon failed for {summary.PluginId}: {ex.Message}");
             }
         }
 
