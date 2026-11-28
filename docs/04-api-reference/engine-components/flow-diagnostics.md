@@ -28,7 +28,7 @@ related: ["flow.session","flow.templates","flow.headless","operations.data","ui.
 | 状态：待处置 | 默认值 `Active`，排除 `Resolved`；包含未确认和已确认，不是只查 `Open` |
 | 状态：未确认 / 已确认 / 已关闭 / 全部 | 分别对应 `Open` / `Acknowledged` / `Resolved` / `All` |
 | 严重级别 | 留空查全部，否则按字段等值匹配，如 `Error`、`Warning` |
-| 类型 | 留空查全部，否则按字段等值匹配。运行链使用 `NodeExecutionFailed`、`NodeTimeout`、`PostProcessFailed`、`UnhandledRunException`、`ProcessInterrupted` 等值 |
+| 类型 | 留空查全部，否则按字段等值匹配。运行链使用 `PreProcessFailed`、`NodeExecutionFailed`、`NodeTimeout`、`PostProcessFailed`、`UnhandledRunException`、`ProcessInterrupted` 等值 |
 | 搜索 | 在摘要、NodeId、DetailsJson 中包含匹配，不自动搜索流程名称、SN、RunKey 或 FlowKey |
 
 列表按发现时间和 ID 从新到旧排列，发现时间标为 UTC。服务 API 的 `PageNumber` 最小为1，`PageSize` 限制为1–200、默认50；这些参数不是窗口里的可编辑选项。查不到记录时先清除筛选或选择“全部”，再核对诊断库位置、运行标识与记录写入错误。
@@ -155,6 +155,8 @@ journal 会校验重复键对应的内容，不是拿相同键就能覆盖旧事
 ## 记录失败不应改写业务结果
 
 `FlowExecutionSession` 创建业务批次后尝试创建快照和 journal scope，再记录前处理、节点事件和最终化。快照非法或诊断库不可用时可以退回 legacy 记录路径；这个容错不承诺 MySQL 批次写入、节点动作或后处理也会被忽略。
+
+前处理失败导致流程未启动时，journal 为同一次运行登记 `PreProcessFailed`，摘要记录阻止启动的原因。
 
 `FlowExecutionJournalCoordinator.Shared` 默认每5秒更新 scope 心跳。首次初始化失败后，30秒内的后续访问不再重试工厂；到期后由新的访问触发重试，不是每30秒自动重新连接。成功创建 journal 时尝试一次 abandoned-run recovery；恢复查询失败会记日志，但不禁用新运行记录。
 

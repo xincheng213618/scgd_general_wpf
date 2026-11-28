@@ -1320,6 +1320,11 @@ namespace ColorVision.Engine.FlowProcessing
                 if (preProcessFailure != null)
                 {
                     unstartedBatchResult = preProcessFailure;
+                    journalScope?.TryCreateIncident(
+                        "pre-process-failed",
+                        "PreProcessFailed",
+                        "Error",
+                        preProcessFailure);
                     View.ShowExecutionSummary(preProcessFailure);
                     return new FlowRunCoreResult(null, null, StartupFailureReason: preProcessFailure);
                 }

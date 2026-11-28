@@ -405,6 +405,7 @@ public sealed class FlowExecutionEditingTests
                 Assert.All(journal.CompletionRequests, request => Assert.Equal(expected, request));
                 Assert.Equal(FlowFinalOutcome.Succeeded, journal.CompletedRun?.FinalOutcome);
                 Assert.DoesNotContain(journal.Events, item => item.EventType == "RunEndedBeforeFinalization");
+                Assert.Empty(journal.Incidents);
             }
             else
             {
@@ -417,6 +418,13 @@ public sealed class FlowExecutionEditingTests
                 Assert.Equal(nameof(FlowStatus.Failed), ended.Code);
                 Assert.Contains(PreProcessManager.GetProcessDisplayName(fixture.PreProcess), ended.Message);
                 Assert.Equal(ended.Message, fixture.View.logTextBox.Text);
+                var incident = Assert.Single(journal.Incidents);
+                Assert.Equal(ended.RunRecordId, incident.RunRecordId);
+                Assert.Equal("PreProcessFailed", incident.Kind);
+                Assert.Equal("Error", incident.Severity);
+                Assert.Equal(FlowIncidentStates.Open, incident.State);
+                Assert.Equal(ended.Message, incident.Summary);
+                Assert.Null(incident.AttemptId);
             }
         });
     }
