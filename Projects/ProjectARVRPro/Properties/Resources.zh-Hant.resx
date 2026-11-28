@@ -1120,6 +1120,9 @@
   <data name="视图刷新（已关闭）" xml:space="preserve">
     <value>視圖刷新（已關閉）</value>
   </data>
+  <data name="请求时间 {0} · 响应时间 {1}" xml:space="preserve">
+    <value>請求時間 {0} · 回應時間 {1}</value>
+  </data>
   <data name="记录 {0} · {1}&#10;&#10;{2}" xml:space="preserve">
     <value>記錄 {0} · {1}
 

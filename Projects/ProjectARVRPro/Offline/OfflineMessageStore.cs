@@ -7,6 +7,8 @@ public sealed class OfflineMessageRow
 {
     public int Id { get; set; }
     public DateTime Time { get; set; }
+    public DateTime? RequestTime { get; set; }
+    public DateTime? ResponseTime { get; set; }
     public string Direction { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
     public string Correlation { get; set; } = string.Empty;
@@ -29,12 +31,28 @@ public sealed class OfflineMessageStore
         if (page < 1 || to < from) throw new ArgumentOutOfRangeException(nameof(page));
         using var db = _database.OpenClient();
         string table = _socket ? "SocketMessage" : "MsgRecord";
-        string filter = _socket ? "MessageTime >= @From AND MessageTime <= @To"
-            : "(SendTime >= @From AND SendTime <= @To) OR (ReciveTime >= @From AND ReciveTime <= @To)";
+        string filter;
+        string projection;
+        if (_socket)
+        {
+            filter = "MessageTime BETWEEN @From AND @To";
+            projection = "id AS Id, MessageTime AS Time, CASE Direction WHEN 0 THEN '接收' ELSE '发送' END AS Direction, EventName AS Name, MsgID AS Correlation, ClientEndPoint AS Endpoint";
+        }
+        else
+        {
+            string responseTime = _database.HasColumn(table, "ReciveTime") ? "ReciveTime" : "NULL";
+            const string requestInRange = "(SendTime BETWEEN @From AND @To)";
+            string responseInRange = $"({responseTime} BETWEEN @From AND @To)";
+            filter = $"{requestInRange} OR {responseInRange}";
+            projection = $"""
+                id AS Id, CASE WHEN {requestInRange} THEN SendTime ELSE {responseTime} END AS Time,
+                SendTime AS RequestTime, {responseTime} AS ResponseTime,
+                CASE WHEN {requestInRange} AND {responseInRange} THEN '请求/响应'
+                     WHEN {requestInRange} THEN '发送' ELSE '接收' END AS Direction,
+                SendTopic AS Name, MsgID AS Correlation, SubscribeTopic AS Endpoint
+                """;
+        }
         SugarParameter[] parameters = [new("@From", from), new("@To", to), new("@Skip", checked((page - 1) * 200))];
-        string projection = _socket
-            ? "id AS Id, MessageTime AS Time, CASE Direction WHEN 0 THEN '接收' ELSE '发送' END AS Direction, EventName AS Name, MsgID AS Correlation, ClientEndPoint AS Endpoint"
-            : "id AS Id, SendTime AS Time, '请求/响应' AS Direction, SendTopic AS Name, MsgID AS Correlation, SubscribeTopic AS Endpoint";
         int count = db.Ado.GetInt($"SELECT COUNT(*) FROM {table} WHERE {filter}", parameters);
         return (db.Ado.SqlQuery<OfflineMessageRow>($"SELECT {projection} FROM {table} WHERE {filter} ORDER BY Id LIMIT 200 OFFSET @Skip", parameters), count);
     }

@@ -1120,6 +1120,9 @@ Each database is an independent snapshot; images are not automatically imported 
   <data name="视图刷新（已关闭）" xml:space="preserve">
     <value>View Refresh (Disabled)</value>
   </data>
+  <data name="请求时间 {0} · 响应时间 {1}" xml:space="preserve">
+    <value>Request time {0} · Response time {1}</value>
+  </data>
   <data name="记录 {0} · {1}&#10;&#10;{2}" xml:space="preserve">
     <value>Record {0} · {1}
 

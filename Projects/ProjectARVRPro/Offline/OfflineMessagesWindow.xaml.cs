@@ -68,10 +68,18 @@ public partial class OfflineMessagesWindow : Window
             string payload = await Task.Run(() => store.LoadPayload(row.Id));
             if (version != _payloadVersion) return;
             try { payload = JToken.Parse(payload).ToString(Formatting.Indented); } catch (JsonException) { }
+            if (KindBox.SelectedIndex != 0)
+            {
+                string timestamps = LocalizedText.Format($"请求时间 {FormatTimestamp(row.RequestTime)} · 响应时间 {FormatTimestamp(row.ResponseTime)}");
+                payload = $"{timestamps}\n\n{payload}";
+            }
             PayloadText.Text = LocalizedText.Format($"记录 {row.Id} · {row.Endpoint}\n\n{payload}");
         }
         catch (Exception ex) { if (version == _payloadVersion) PayloadText.Text = LocalizedText.Format($"正文读取失败：{ex.Message}"); }
     }
+    private static string FormatTimestamp(DateTime? time) =>
+        time is DateTime value && value != DateTime.MinValue ? $"{value:yyyy-MM-dd HH:mm:ss.fff}" : "-";
+
     private async void Previous_Click(object sender, RoutedEventArgs e) { --_page; await ReloadAsync(); }
     private async void Next_Click(object sender, RoutedEventArgs e) { ++_page; await ReloadAsync(); }
     protected override void OnClosed(EventArgs e) { ++_loadVersion; ++_payloadVersion; base.OnClosed(e); }
