@@ -15,6 +15,44 @@ namespace ProjectARVRPro.Tests;
 public sealed class ResultJsonPayloadStorageTests
 {
     [Fact]
+    public void TimedOutAttemptDoesNotPassWhileItsSuccessfulRetryCanPassTheBatch()
+    {
+        using var database = new TemporaryPayloadDatabase();
+        using var manager = new ViewResultManager(database.Path, new ViewResultManagerConfig());
+        using var db = database.CreateClient();
+        var objective = ObjectiveTestResult.StartSession(DateTime.Now.AddMinutes(-1));
+        ProjectARVRReuslt timedOut = OwnedStep(objective, "inspection");
+        timedOut.MarkTimedOutAttempt("synthetic timeout");
+        manager.Save(timedOut);
+        int objectiveId = manager.SaveObjectiveTestResult(0, timedOut, objective);
+
+        ProjectARVRReuslt saved = db.Queryable<ProjectARVRReuslt>().InSingle(timedOut.Id);
+        Assert.Equal(FlowStatus.OverTime, saved.FlowStatus);
+        Assert.Equal("synthetic timeout", saved.Msg);
+        Assert.False(saved.Result);
+        ObjectiveTestResultRecord interim = db.Queryable<ObjectiveTestResultRecord>().InSingle(objectiveId);
+        Assert.False(interim.LastResult);
+        Assert.True(interim.TotalResult);
+        Assert.False(interim.IsFinalized);
+
+        ProjectARVRReuslt retry = OwnedStep(objective, timedOut.Model);
+        retry.FlowStatus = FlowStatus.Completed;
+        manager.Save(retry);
+        objective.TotalResult &= retry.Result;
+        Assert.Equal(objectiveId, manager.SaveObjectiveTestResult(objectiveId, retry, objective));
+        ObjectiveTestResultRecord terminal = ObjectiveTestResultRecord.Create(retry, objective);
+        terminal.Id = objectiveId;
+        Assert.Equal(1, manager.FinalizeObjectiveTestResult(terminal, DateTime.Now));
+
+        IReadOnlyList<ProjectARVRReuslt> attempts = manager.GetObjectiveTestFlowResults(objectiveId);
+        Assert.Collection(attempts, first => Assert.False(first.Result), second => Assert.True(second.Result));
+        ObjectiveTestResultRecord final = db.Queryable<ObjectiveTestResultRecord>().InSingle(objectiveId);
+        Assert.Equal(retry.Id, final.ResultId);
+        Assert.True(final.IsFinalized);
+        Assert.True(final.TotalResult);
+    }
+
+    [Fact]
     public void PreparedPayloadKeepsMetadataUpdatesAndRollbackAtomic()
     {
         using var database = new TemporaryPayloadDatabase();

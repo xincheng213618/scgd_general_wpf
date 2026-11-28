@@ -1619,8 +1619,7 @@ namespace ProjectARVRPro
             else if (FlowControlData.EventName == "OverTime")
             {
                 log.Warn("流程运行超时，正在重新尝试");
-                CurrentFlowResult.FlowStatus = FlowStatus.OverTime;
-                CurrentFlowResult.Msg = FlowControlData.Params;
+                CurrentFlowResult.MarkTimedOutAttempt(FlowControlData.Params);
                 TryAttachCapturedImage(CurrentFlowResult, receipt);
                 SaveFlowResult(CurrentFlowResult, receipt);
                 SaveObjectiveTestResultRecord(CurrentFlowResult);
