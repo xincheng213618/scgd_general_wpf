@@ -5,12 +5,15 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace ColorVision.ImageEditor.Algorithms;
 
 public sealed partial class DisplayMetrologyProvider
 {
     private const int RingAngles = 720;
+    private const int MinimumParallelRingRadii = 640;
+    private const int MaximumRingProfileWorkers = 4;
     private sealed record RingBand(int Peak, int Left, int Right, int LeftBase, int RightBase, double Prominence);
     private sealed record RingReading(RingBand Band, double Mean, double Background, double Coverage, RotatedRect? Region = null);
 
@@ -26,13 +29,11 @@ public sealed partial class DisplayMetrologyProvider
         double[] polar = SampleRing(signal, width, height, ellipse, step, length, token);
         var median = new double[length];
         var mean = new double[length];
-        var scratch = new double[RingAngles];
-        for (int r = 0; r < length; r++)
-        {
-            for (int a = 0; a < RingAngles; a++) scratch[a] = polar[a * length + r];
-            mean[r] = scratch.Average();
-            median[r] = RingMedian(scratch);
-        }
+        int profileWorkers = RingProfileWorkerCount(length);
+        if (profileWorkers == 1)
+            FillRingProfiles(polar, median, mean, token, 0, length);
+        else
+            FillRingProfilesInParallel(polar, median, mean, token, profileWorkers);
         double[] profile = SmoothRingProfile(median, Math.Max(1, radius * 0.0025 / step));
         double[] coarseProfile = SmoothRingProfile(median, Math.Max(2, radius * .01 / step));
         int main = Enumerable.Range((int)(radius * .85 / step), (int)(radius * .3 / step))
@@ -62,7 +63,7 @@ public sealed partial class DisplayMetrologyProvider
         foreach (var proposal in proposals)
         {
             token.ThrowIfCancellationRequested();
-            traceBands ??= FindRingTraceBands(polar, length, radius, start, step, requiredProminence, mainBand.Left * step, token);
+            traceBands ??= FindRingTraceBands(polar, length, radius, start, step, requiredProminence, mainBand.Left * step, profileWorkers, token);
             var reading = RefineGhostRing(signal, width, height, ellipse, polar, length,
                 proposal.Band, traceBands, step, requiredProminence, mainBand.Left * step, token);
             if (proposal.RequiresFit && !reading.Region.HasValue) continue;
@@ -184,6 +185,37 @@ public sealed partial class DisplayMetrologyProvider
             new Size2f((float)(chosen.Size.Width * sx), (float)(chosen.Size.Height * sy)), chosen.Angle);
     }
 
+    private static int RingProfileWorkerCount(int radialLength)
+        => radialLength < MinimumParallelRingRadii ? 1 : Math.Min(MaximumRingProfileWorkers, Environment.ProcessorCount);
+
+    private static void FillRingProfilesInParallel(double[] polar, double[] median, double[] mean, CancellationToken token, int workers)
+        => ProcessRingRanges(median.Length, workers, token, (first, end) => FillRingProfiles(polar, median, mean, token, first, end));
+
+    private static void FillRingProfiles(double[] polar, double[] median, double[] mean, CancellationToken token, int first, int end)
+    {
+        int length = median.Length;
+        var scratch = new double[RingAngles];
+        for (int r = first; r < end; r++)
+        {
+            if ((r & 31) == 0) token.ThrowIfCancellationRequested();
+            for (int a = 0, offset = r; a < RingAngles; a++, offset += length)
+                scratch[a] = polar[offset];
+            mean[r] = scratch.Average();
+            median[r] = RingMedian(scratch);
+        }
+    }
+
+    private static void ProcessRingRanges(int count, int workers, CancellationToken token, Action<int, int> process)
+    {
+        // Each range owns its scratch buffers and its output indices.
+        Parallel.For(0, workers, new ParallelOptions
+        {
+            CancellationToken = token,
+            MaxDegreeOfParallelism = workers,
+            TaskScheduler = TaskScheduler.Default,
+        }, worker => process(count * worker / workers, count * (worker + 1) / workers));
+    }
+
     private static double[] SampleRing(float[] signal, int width, int height, RotatedRect ellipse, double step, int length, CancellationToken token)
     {
         var samples = new double[RingAngles * length];
@@ -293,7 +325,8 @@ public sealed partial class DisplayMetrologyProvider
 
     private static int RingSmoothingRadius(double sigma) => (int)Math.Ceiling(sigma * 3);
 
-    private static double[] SmoothRingProfile(double[] profile, double sigma, int start = 0, int? endExclusive = null)
+    private static double[] SmoothRingProfile(double[] profile, double sigma, int start = 0, int? endExclusive = null,
+        double[]? destination = null)
     {
         int half = RingSmoothingRadius(sigma);
         Span<double> kernel = stackalloc double[2 * half + 1];
@@ -304,7 +337,7 @@ public sealed partial class DisplayMetrologyProvider
             kernel[d + half] = w;
             weight += w;
         }
-        var result = new double[profile.Length];
+        double[] result = destination ?? new double[profile.Length];
         int end = endExclusive ?? result.Length;
         for (int i = start; i < end; i++)
         {

@@ -27,22 +27,34 @@ public sealed partial class DisplayMetrologyProvider
     }
 
     private static RingBand[][] FindRingTraceBands(double[] polar, int length, double primaryRadius,
-        int start, double step, double requiredProminence, double primaryInnerRadius, CancellationToken token)
+        int start, double step, double requiredProminence, double primaryInnerRadius, int workers, CancellationToken token)
     {
         int traceEnd = Math.Min(length - 2, (int)(primaryInnerRadius / step) - 1);
-        const int anglesPerSector = RingAngles / RingTraceSectors;
         var result = new RingBand[RingTraceSectors][];
+        double sigma = Math.Max(1, primaryRadius * .0025 / step);
+        if (workers == 1)
+            FillRingTraceBandRange(result, polar, length, start, traceEnd, sigma, requiredProminence, token, 0, result.Length);
+        else
+            ProcessRingRanges(result.Length, workers, token, (first, end) =>
+                FillRingTraceBandRange(result, polar, length, start, traceEnd, sigma, requiredProminence, token, first, end));
+        return result;
+    }
+
+    private static void FillRingTraceBandRange(RingBand[][] result, double[] polar, int length, int start, int traceEnd,
+        double sigma, double requiredProminence, CancellationToken token, int first, int end)
+    {
+        const int anglesPerSector = RingAngles / RingTraceSectors;
         var sectorProfile = new double[length];
+        var smooth = new double[length];
         var samples = new double[anglesPerSector];
         var bands = new List<RingBand>();
-        double sigma = Math.Max(1, primaryRadius * .0025 / step);
         // Peak detection reads the adjacent lower radius, and band extrema include traceEnd.
         int profileStart = start - 1, profileEnd = traceEnd + 1;
-        for (int sector = 0; sector < result.Length; sector++)
+        for (int sector = first; sector < end; sector++)
         {
             token.ThrowIfCancellationRequested();
             FillRingMedianWindow(polar, sectorProfile, samples, sector * anglesPerSector, profileStart, profileEnd, sigma);
-            double[] smooth = SmoothRingProfile(sectorProfile, sigma, profileStart, profileEnd);
+            SmoothRingProfile(sectorProfile, sigma, profileStart, profileEnd, smooth);
             // Follow all inner peaks so both horns of a displaced ring can
             // support a trace. Every proposed ring uses these same bands.
             bands.Clear();
@@ -55,7 +67,6 @@ public sealed partial class DisplayMetrologyProvider
             }
             result[sector] = bands.ToArray();
         }
-        return result;
     }
 
     private static RingReading RefineGhostRing(float[] signal, int width, int height, RotatedRect primary,

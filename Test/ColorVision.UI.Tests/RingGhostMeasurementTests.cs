@@ -45,6 +45,7 @@ public sealed class RingGhostMeasurementTests
     [InlineData(100, 1, 1, 0)]
     [InlineData(180, .25, .8, .5)]
     [InlineData(180, 1, .8, .5)]
+    [InlineData(650, .25, .8, .5)]
     public async Task AutomaticMeasurementHandlesScaleExposureAndEllipticity(int radius, double exposure, double aspect, double rotation)
     {
         using var image = Pattern(radius, exposure, aspect, rotation);
