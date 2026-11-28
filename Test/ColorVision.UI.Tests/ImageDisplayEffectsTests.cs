@@ -13,6 +13,48 @@ namespace ColorVision.UI.Tests;
 
 public sealed class ImageDisplayEffectsTests
 {
+    [Theory]
+    [InlineData(true, 5, 3)]
+    [InlineData(false, 9, 3)]
+    [InlineData(true, 1783, 1181)]
+    [InlineData(false, 1153, 913)]
+    public async Task PackedColorRenderProxyPreservesChannelsAcrossRows(bool rgb, int width, int height)
+    {
+        int inputStride = width * 3 + 2;
+        byte[] input = new byte[inputStride * height];
+        new Random(632).NextBytes(input);
+        WriteableBitmap source = WpfTestHost.Invoke(() =>
+        {
+            WriteableBitmap bitmap = new(width, height, 110, 120, rgb ? PixelFormats.Rgb24 : PixelFormats.Bgr24, null);
+            bitmap.WritePixels(new Int32Rect(0, 0, width, height), input, inputStride, 0);
+            bitmap.Freeze();
+            return bitmap;
+        });
+
+        var proxy = Assert.IsType<WriteableBitmap>(await Task.Run(() => ImageRenderProxy.TryCreate(source)));
+
+        Assert.True(proxy.IsFrozen);
+        Assert.Equal(PixelFormats.Bgr32, proxy.Format);
+        Assert.Equal((width, height, source.DpiX, source.DpiY), (proxy.PixelWidth, proxy.PixelHeight, proxy.DpiX, proxy.DpiY));
+        int outputStride = width * 4;
+        byte[] expected = new byte[outputStride * height];
+        byte[] actual = new byte[expected.Length];
+        proxy.CopyPixels(actual, outputStride, 0);
+        for (int y = 0; y < height; y++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                int from = y * inputStride + x * 3;
+                int to = y * outputStride + x * 4;
+                expected[to] = input[from + (rgb ? 2 : 0)];
+                expected[to + 1] = input[from + 1];
+                expected[to + 2] = input[from + (rgb ? 0 : 2)];
+                expected[to + 3] = 255;
+            }
+        }
+        Assert.Equal(expected, actual);
+    }
+
     [Fact]
     public void PseudoColorRequestRequiresEnabledEffectSourceAndLiveOwner()
     {

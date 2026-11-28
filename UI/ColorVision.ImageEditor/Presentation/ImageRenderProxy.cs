@@ -63,25 +63,41 @@ internal static class ImageRenderProxy
 
     private static unsafe void Copy24(WriteableBitmap source, WriteableBitmap target, bool sourceIsRgb)
     {
-        byte* sourceBase = (byte*)source.BackBuffer;
-        byte* targetBase = (byte*)target.BackBuffer;
+        nint sourceBase = source.BackBuffer;
+        nint targetBase = target.BackBuffer;
         int sourceStride = source.BackBufferStride;
         int targetStride = target.BackBufferStride;
         int width = source.PixelWidth;
         int height = source.PixelHeight;
-        if (sourceIsRgb)
+        Vector128<byte> shuffle = sourceIsRgb
+            ? Vector128.Create((byte)2, 1, 0, 128, 5, 4, 3, 128, 8, 7, 6, 128, 11, 10, 9, 128)
+            : Vector128.Create((byte)0, 1, 2, 128, 3, 4, 5, 128, 6, 7, 8, 128, 9, 10, 11, 128);
+        int redOffset = sourceIsRgb ? 0 : 2;
+        const int PixelsPerBand = 512 * 1024;
+        int workers = Math.Min(height, Environment.ProcessorCount);
+        long pixels = (long)width * height;
+        int minimumParallelPixels = (sourceIsRgb ? 4 : 2) * PixelsPerBand;
+        if (pixels < minimumParallelPixels || workers == 1)
+            CopyRows(0, height);
+        else if (sourceIsRgb)
         {
-            Vector128<byte> shuffle = Vector128.Create((byte)2, 1, 0, 128, 5, 4, 3, 128, 8, 7, 6, 128, 11, 10, 9, 128);
-            for (int y = 0; y < height; y++)
-                Copy24Row(sourceBase + (long)y * sourceStride, targetBase + (long)y * targetStride, width, shuffle, redOffset: 0);
+            int bands = Math.Min((int)(pixels / PixelsPerBand), Math.Min(workers, 8));
+            Parallel.For(0, bands, new ParallelOptions { MaxDegreeOfParallelism = bands, TaskScheduler = TaskScheduler.Default },
+                band => CopyRows((int)((long)band * height / bands), (int)((long)(band + 1) * height / bands)));
         }
         else
         {
-            Vector128<byte> shuffle = Vector128.Create((byte)0, 1, 2, 128, 3, 4, 5, 128, 6, 7, 8, 128, 9, 10, 11, 128);
+            // Large BGR frames already benefit from the row scheduler's higher concurrency.
             Parallel.For(0, height, y =>
-                Copy24Row(sourceBase + (long)y * sourceStride, targetBase + (long)y * targetStride, width, shuffle, redOffset: 2));
+                Copy24Row((byte*)(sourceBase + (long)y * sourceStride), (byte*)(targetBase + (long)y * targetStride), width, shuffle, redOffset: 2));
         }
         GC.KeepAlive(source);
+
+        void CopyRows(int first, int end)
+        {
+            for (int y = first; y < end; y++)
+                Copy24Row((byte*)(sourceBase + (long)y * sourceStride), (byte*)(targetBase + (long)y * targetStride), width, shuffle, redOffset);
+        }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
