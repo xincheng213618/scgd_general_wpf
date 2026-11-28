@@ -1,6 +1,7 @@
 using FlowEngineLib;
 using FlowEngineLib.Base;
 using FlowEngineLib.End;
+using FlowEngineLib.Logical;
 using FlowEngineLib.Start;
 using Newtonsoft.Json.Linq;
 using ST.Library.UI.NodeContainer;
@@ -109,6 +110,38 @@ public sealed class LegacyLoopFeedbackTests
         Assert.Equal(2, ReadStep(loop));
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ThreeArgumentFeedbackBindsToTheActualLoopSource(bool throughCopyingNode) => StaTest.Run(() =>
+    {
+        const string serialNumber = "legacy-loop-constructor";
+        using var graph = new LoopGraph();
+        LoopNode loop = graph.AddLoop("constructor-loop", throughCopyingNode);
+        using var control = graph.CreateControl();
+        StatusTypeEnum? outcome = null;
+        control.Finished += (_, args) => outcome = args.Status;
+        Assert.True(control.TryStartNode(graph.Start.NodeName, serialNumber));
+        CVStartCFC root = Assert.IsType<CVStartCFC>(graph.Start.GetCFC(serialNumber));
+        Assert.Equal(!throughCopyingNode, root.Data.ContainsKey(loop.NodeName));
+        var next = new CVLoopCFC(graph.Start, serialNumber, loop.NodeName);
+        var duplicate = new CVLoopCFC(graph.Start, serialNumber, loop.NodeName);
+
+        Deliver(next);
+        Assert.Equal(2, ReadStep(loop));
+        Deliver(duplicate);
+        Assert.Equal(2, ReadStep(loop));
+        Assert.Null(outcome);
+        Deliver(new CVLoopCFC(graph.Start, serialNumber, loop.NodeName));
+        Assert.Equal(StatusTypeEnum.Completed, outcome);
+
+        void Deliver(CVLoopCFC feedback)
+        {
+            graph.Start.DoLoopNextAction(feedback);
+            Assert.Single(graph.Start.Feedback, item => ReferenceEquals(item.Packet, feedback)).Deliver();
+        }
+    });
+
     private static CVStartCFC ReadOutput(LoopNode loop) => Assert.IsType<CVStartCFC>(loop.GetAllOutputOptions().Single().Data);
 
     private static int ReadStep(LoopNode loop) => Assert.IsType<LoopDataInfo>(ReadOutput(loop).Data[loop.NodeName]).Step;
@@ -144,7 +177,7 @@ public sealed class LegacyLoopFeedbackTests
 
         internal LoopGraph() => AddNode(Start);
 
-        internal LoopNode AddLoop(string name)
+        internal LoopNode AddLoop(string name, bool throughCopyingNode = false)
         {
             var loop = new LoopNode();
             var next = new LoopNextNode();
@@ -152,7 +185,15 @@ public sealed class LegacyLoopFeedbackTests
             foreach (STNode node in new STNode[] { loop, next, end }) AddNode(node);
             loop.NodeName = next.NodeName = name;
             loop.EndVal = 3;
-            Connect(Start.m_op_start, loop.GetAllInputOptions().Single(port => port.DataType == typeof(CVStartCFC)));
+            STNodeOption source = Start.m_op_start;
+            if (throughCopyingNode)
+            {
+                var join = new LogicalANDNode();
+                AddNode(join);
+                Connect(source, join.GetAllInputOptions().Single());
+                source = join.GetAllOutputOptions().Single();
+            }
+            Connect(source, loop.GetAllInputOptions().Single(port => port.DataType == typeof(CVStartCFC)));
             Connect(loop.GetAllOutputOptions().Single(), next.GetAllInputOptions().Single());
             Connect(next.GetAllOutputOptions().Single(port => port.DataType == typeof(CVStartCFC)), end.m_in_start);
             Connect(next.GetAllOutputOptions().Single(port => port.DataType == typeof(CVLoopCFC)),

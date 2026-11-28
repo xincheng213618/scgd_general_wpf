@@ -168,6 +168,14 @@ public class LoopNode : CVDeviceNode
 		}
 	}
 
+	internal LoopDataInfo GetLoopVisit(CVStartCFC source)
+	{
+		if (!m_actionBegin.TryGetValue(source.SerialNumber, out LoopDataModel loop)) return null;
+		CVStartCFC action = loop.startCFC;
+		return action is { IsRunning: true, HasFinished: false } && ReferenceEquals(action.RuntimeResources, source.RuntimeResources)
+			&& action.Data.TryGetValue(NodeName, out object marker) ? marker as LoopDataInfo : null;
+	}
+
 	private void doOutput(LoopDataModel loopData)
 	{
 		CVStartCFC action = loopData.startCFC;

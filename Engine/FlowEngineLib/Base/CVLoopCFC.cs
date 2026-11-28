@@ -1,5 +1,4 @@
 using System;
-using System.Threading;
 using FlowEngineLib.Start;
 using Newtonsoft.Json;
 
@@ -9,7 +8,6 @@ public class CVLoopCFC
 {
 	private readonly FlowRuntimeResources runtime;
 	private readonly LoopDataInfo visit;
-	private int accepted;
 
 	[JsonIgnore]
 	public BaseStartNode StartNode;
@@ -24,17 +22,22 @@ public class CVLoopCFC
 	}
 
 	public CVLoopCFC(BaseStartNode startNode, string serialNumber, string nodeName)
-		: this(startNode, serialNumber, nodeName, startNode?.GetCFC(serialNumber))
+		: this(startNode, serialNumber, nodeName, startNode?.GetCFC(serialNumber), resolveTargetVisit: true)
 	{
 	}
 
-	private CVLoopCFC(BaseStartNode startNode, string serialNumber, string nodeName, CVStartCFC source)
+	private CVLoopCFC(BaseStartNode startNode, string serialNumber, string nodeName, CVStartCFC source, bool resolveTargetVisit = false)
 	{
 		StartNode = startNode;
 		SerialNumber = serialNumber;
 		NodeName = nodeName;
 		runtime = source?.RuntimeResources;
-		if (nodeName != null && source?.Data.TryGetValue(nodeName, out object marker) == true)
+		if (resolveTargetVisit)
+		{
+			if (source is { IsRunning: true, HasFinished: false } && !runtime.IsDisposed)
+				visit = startNode.FindLoopVisit(source, nodeName);
+		}
+		else if (nodeName != null && source?.Data.TryGetValue(nodeName, out object marker) == true)
 			visit = marker as LoopDataInfo;
 	}
 
@@ -45,8 +48,7 @@ public class CVLoopCFC
 	{
 		return MatchesActiveRun(action) && string.Equals(NodeName, loopName, StringComparison.Ordinal)
 			&& action.Data.TryGetValue(loopName, out object marker) && marker is LoopDataInfo { HasNext: true } current
-			&& (visit == null || ReferenceEquals(visit, current))
-			&& Interlocked.Exchange(ref accepted, 1) == 0 && current.TryAcceptFeedback();
+			&& ReferenceEquals(visit, current) && current.TryAcceptFeedback();
 	}
 
 	internal void DoLoopNextAction()

@@ -324,6 +324,15 @@ public class SMUBaseNode : CVBaseServerNode, ICVLoopNextNode
 		start.Data[loopName] = new LoopDataInfo(m_step_idx, HasNext());
 	}
 
+	internal LoopDataInfo GetLoopVisit(CVStartCFC source)
+	{
+		CVTransAction trans = null;
+		if (!HasTransAction(source.SerialNumber, ref trans) || trans.IsCanceled) return null;
+		CVStartCFC action = trans.trans_action;
+		return action is { IsRunning: true, HasFinished: false } && ReferenceEquals(action.RuntimeResources, source.RuntimeResources)
+			&& action.Data.TryGetValue(loopName, out object marker) ? marker as LoopDataInfo : null;
+	}
+
 	private MQActionEvent DoNextActionEvent(CVTransAction trans)
 	{
 		CVStartCFC trans_action = trans.trans_action;

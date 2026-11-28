@@ -107,41 +107,33 @@ public abstract class BaseStartNode : CVDeviceNode, IDisposable
 		if (!next.MatchesActiveRun(cFC)) return;
 		string msg = cFC.BuildStatusMsg(base.NodeName, base.DeviceCode, -1);
 		DoPublishStatus(msg);
-		STNodeOption[] op_loop = m_op_loop;
-		foreach (STNodeOption sTNodeOption in op_loop)
-		{
-			if (IsEqualsNodeName(sTNodeOption, next.NodeName))
-			{
-				DoLoopTransferData(sTNodeOption, next);
-				break;
-			}
-		}
+		STNodeOption output = FindLoopOutput(next.NodeName);
+		if (output != null) DoLoopTransferData(output, next);
 	}
 
-	private bool IsEqualsNodeName(STNodeOption opst, string nodeName)
+	internal LoopDataInfo FindLoopVisit(CVStartCFC action, string nodeName)
 	{
-		for (int i = 0; i < opst.ConnectionCount; i++)
+		STNodeOption output = FindLoopOutput(nodeName);
+		if (output == null) return null;
+		STNodeOption[] targets = output.ConnectedOption.Where(input => MatchesLoopTarget(input, nodeName)).Take(2).ToArray();
+		if (targets.Length != 1) return null;
+		return targets[0].Owner switch
 		{
-			STNodeOption sTNodeOption = opst.ConnectedOption.ElementAt(i);
-			if (typeof(LoopNode).IsAssignableFrom(sTNodeOption.Owner.GetType()))
-			{
-				LoopNode loopNode = sTNodeOption.Owner as LoopNode;
-				if (nodeName.Equals(loopNode.NodeName))
-				{
-					return true;
-				}
-			}
-			else if (typeof(ICVLoopNextNode).IsAssignableFrom(sTNodeOption.Owner.GetType()))
-			{
-				ICVLoopNextNode iCVLoopNextNode = sTNodeOption.Owner as ICVLoopNextNode;
-				if (nodeName.Equals(iCVLoopNextNode.LoopName))
-				{
-					return true;
-				}
-			}
-		}
-		return false;
+			LoopNode loop => loop.GetLoopVisit(action),
+			SMUBaseNode smu => smu.GetLoopVisit(action),
+			_ => null,
+		};
 	}
+
+	private STNodeOption FindLoopOutput(string nodeName) => nodeName == null ? null
+		: m_op_loop?.FirstOrDefault(output => output.ConnectedOption.Any(input => MatchesLoopTarget(input, nodeName)));
+
+	private static bool MatchesLoopTarget(STNodeOption input, string nodeName) => input.Owner switch
+	{
+		LoopNode loop => string.Equals(loop.NodeName, nodeName, StringComparison.Ordinal),
+		ICVLoopNextNode loop => string.Equals(loop.LoopName, nodeName, StringComparison.Ordinal),
+		_ => false,
+	};
 
 	protected void m_op_loop_DisConnected(object sender, STNodeOptionEventArgs e)
 	{
