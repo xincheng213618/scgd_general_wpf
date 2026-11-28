@@ -2,6 +2,7 @@ using ColorVision.Database;
 using ColorVision.Engine.FlowProcessing;
 using Microsoft.Data.Sqlite;
 using SqlSugar;
+using System.Runtime.InteropServices;
 
 namespace ProjectKB
 {
@@ -251,10 +252,19 @@ namespace ProjectKB
                 .OrderBy(item => item.CreateTime)
                 .ThenBy(item => item.Id)
                 .ToList();
-            Dictionary<int, ProductionMetrics> metricsBySession = results
-                .Where(item => item.ProductionSessionId > 0)
-                .GroupBy(item => item.ProductionSessionId!.Value)
-                .ToDictionary(group => group.Key, CalculateMetrics);
+            Dictionary<int, ProductionMetricsAccumulator> metricsBySession = [];
+            Dictionary<DateTime, ProductionMetricsAccumulator> metricsByHour = [];
+            Dictionary<DateTime, ProductionMetricsAccumulator> metricsByDate = [];
+            ProductionMetricsAccumulator overallMetrics = default;
+            foreach (IKBProductionStatisticsInput item in results)
+            {
+                overallMetrics.Add(item);
+                if (item.ProductionSessionId is int sessionId && sessionId > 0)
+                    AddMetrics(metricsBySession, sessionId, item);
+                DateTime time = item.CreateTime;
+                AddMetrics(metricsByHour, new DateTime(time.Year, time.Month, time.Day, time.Hour, 0, 0), item);
+                AddMetrics(metricsByDate, time.Date, item);
+            }
             bool BeganInPeriod(KBProductionSession session) => session.StartTime >= from && session.StartTime < toExclusive;
             List<KBProductionSession> sessions = sourceSessions
                 .Where(item => BeganInPeriod(item) || metricsBySession.ContainsKey(item.Id))
@@ -263,16 +273,15 @@ namespace ProjectKB
                 .ToList();
             List<KBProductionSession> sessionsStartedInPeriod = sessions.Where(BeganInPeriod).ToList();
 
-            ProductionMetrics overall = CalculateMetrics(results);
-            List<KBHourlyProductionRow> hourlyRows = results
-                .GroupBy(item => new DateTime(item.CreateTime.Year, item.CreateTime.Month, item.CreateTime.Day, item.CreateTime.Hour, 0, 0))
-                .OrderByDescending(group => group.Key)
-                .Select(group =>
+            ProductionMetrics overall = overallMetrics.ToMetrics();
+            List<KBHourlyProductionRow> hourlyRows = metricsByHour
+                .OrderByDescending(pair => pair.Key)
+                .Select(pair =>
                 {
-                    ProductionMetrics metrics = CalculateMetrics(group);
+                    ProductionMetrics metrics = pair.Value.ToMetrics();
                     return new KBHourlyProductionRow
                     {
-                        Hour = group.Key,
+                        Hour = pair.Key,
                         ProductionCount = metrics.ProductionCount,
                         GoodCount = metrics.GoodCount,
                         DefectiveCount = metrics.DefectiveCount,
@@ -286,9 +295,6 @@ namespace ProjectKB
             Dictionary<DateTime, int> dailyTargets = sessionsStartedInPeriod
                 .GroupBy(item => item.StartTime.Date)
                 .ToDictionary(group => group.Key, group => group.Sum(item => Math.Max(0, item.TargetProduction)));
-            Dictionary<DateTime, ProductionMetrics> metricsByDate = results
-                .GroupBy(item => item.CreateTime.Date)
-                .ToDictionary(group => group.Key, CalculateMetrics);
             IEnumerable<DateTime> dailyKeys = metricsByDate.Keys
                 .Concat(dailyTargets.Keys)
                 .Distinct()
@@ -296,7 +302,7 @@ namespace ProjectKB
             List<KBDailyProductionRow> dailyRows = dailyKeys
                 .Select(date =>
                 {
-                    ProductionMetrics metrics = metricsByDate.GetValueOrDefault(date);
+                    ProductionMetrics metrics = metricsByDate.GetValueOrDefault(date).ToMetrics();
                     int target = dailyTargets.GetValueOrDefault(date);
                     return new KBDailyProductionRow
                     {
@@ -316,7 +322,7 @@ namespace ProjectKB
             var sessionRows = new List<KBProductionSessionRow>();
             foreach (KBProductionSession session in sessions.OrderByDescending(item => item.StartTime))
             {
-                ProductionMetrics metrics = metricsBySession.GetValueOrDefault(session.Id);
+                ProductionMetrics metrics = metricsBySession.GetValueOrDefault(session.Id).ToMetrics();
                 sessionRows.Add(CreateSessionRow(session, metrics));
             }
 
@@ -396,45 +402,61 @@ namespace ProjectKB
             };
         }
 
+        private static void AddMetrics<TKey>(Dictionary<TKey, ProductionMetricsAccumulator> metrics, TKey key, IKBProductionStatisticsInput item)
+            where TKey : notnull
+        {
+            ref ProductionMetricsAccumulator bucket = ref CollectionsMarshal.GetValueRefOrAddDefault(metrics, key, out _);
+            bucket.Add(item);
+        }
+
         private static ProductionMetrics CalculateMetrics(IEnumerable<IKBProductionStatisticsInput> source)
         {
-            int completedCount = 0;
-            int goodCount = 0;
-            int executionFailureCount = 0;
-            int cycleTimeCount = 0;
-            long cycleTimeSum = 0;
-            long minimumCycleTime = long.MaxValue;
-            long maximumCycleTime = 0;
+            ProductionMetricsAccumulator metrics = default;
             foreach (IKBProductionStatisticsInput item in source)
+                metrics.Add(item);
+            return metrics.ToMetrics();
+        }
+
+        private struct ProductionMetricsAccumulator
+        {
+            private int _completedCount;
+            private int _goodCount;
+            private int _executionFailureCount;
+            private int _cycleTimeCount;
+            private long _cycleTimeSum;
+            private long _minimumCycleTime;
+            private long _maximumCycleTime;
+
+            internal void Add(IKBProductionStatisticsInput item)
             {
                 if (item.FlowStatus == FlowStatus.Completed)
                 {
-                    completedCount++;
-                    if (item.Result) goodCount++;
+                    _completedCount++;
+                    if (item.Result) _goodCount++;
                     long cycleTime = item.RunTime;
                     if (cycleTime > 0)
                     {
-                        cycleTimeCount++;
-                        cycleTimeSum = checked(cycleTimeSum + cycleTime);
-                        minimumCycleTime = Math.Min(minimumCycleTime, cycleTime);
-                        maximumCycleTime = Math.Max(maximumCycleTime, cycleTime);
+                        _minimumCycleTime = _cycleTimeCount == 0 ? cycleTime : Math.Min(_minimumCycleTime, cycleTime);
+                        _maximumCycleTime = Math.Max(_maximumCycleTime, cycleTime);
+                        _cycleTimeCount++;
+                        _cycleTimeSum = checked(_cycleTimeSum + cycleTime);
                     }
                 }
                 else if (item.FlowStatus is FlowStatus.Failed or FlowStatus.OverTime or FlowStatus.Canceled)
                 {
-                    executionFailureCount++;
+                    _executionFailureCount++;
                 }
             }
 
-            return new ProductionMetrics(
-                completedCount,
-                goodCount,
-                completedCount - goodCount,
-                executionFailureCount,
-                completedCount > 0 ? goodCount / (double)completedCount : 0,
-                cycleTimeCount > 0 ? (double)cycleTimeSum / cycleTimeCount : 0,
-                cycleTimeCount > 0 ? minimumCycleTime : 0,
-                maximumCycleTime);
+            internal readonly ProductionMetrics ToMetrics() => new(
+                _completedCount,
+                _goodCount,
+                _completedCount - _goodCount,
+                _executionFailureCount,
+                _completedCount > 0 ? _goodCount / (double)_completedCount : 0,
+                _cycleTimeCount > 0 ? (double)_cycleTimeSum / _cycleTimeCount : 0,
+                _minimumCycleTime,
+                _maximumCycleTime);
         }
 
         private static List<KBProductionTrendPoint> BuildTrendRows(
@@ -444,16 +466,21 @@ namespace ProjectKB
             IEnumerable<IKBProductionStatisticsInput> completed = orderedResults.Where(item => item.FlowStatus == FlowStatus.Completed);
             if (periodMode == KBProductionPeriodMode.All)
             {
-                // Group keys follow the first appearance in the chronological input.
-                return completed
-                    .GroupBy(item => new DateTime(item.CreateTime.Year, item.CreateTime.Month, 1))
-                    .Select(group =>
+                Dictionary<DateTime, ProductionMetricsAccumulator> metricsByMonth = [];
+                foreach (IKBProductionStatisticsInput item in completed)
+                {
+                    DateTime time = item.CreateTime;
+                    AddMetrics(metricsByMonth, new DateTime(time.Year, time.Month, 1), item);
+                }
+
+                return metricsByMonth.OrderBy(pair => pair.Key)
+                    .Select(pair =>
                     {
-                        ProductionMetrics metrics = CalculateMetrics(group);
+                        ProductionMetrics metrics = pair.Value.ToMetrics();
                         return new KBProductionTrendPoint
                         {
-                            Time = group.Key,
-                            Label = group.Key.ToString("yyyy/MM"),
+                            Time = pair.Key,
+                            Label = pair.Key.ToString("yyyy/MM"),
                             ProductionCount = metrics.ProductionCount,
                             AverageCtMilliseconds = metrics.AverageCtMilliseconds
                         };
