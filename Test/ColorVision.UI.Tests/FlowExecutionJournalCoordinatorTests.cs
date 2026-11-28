@@ -11,10 +11,13 @@ public sealed class FlowExecutionJournalCoordinatorTests
     [Fact]
     public void ScopeRecordsHeartbeatAttemptIncidentAndFinalOutcome()
     {
+        TimeSpan heartbeatInterval = TimeSpan.FromSeconds(5);
+        var clock = new ManualHeartbeatTimeProvider();
         var journal = new RecordingJournal();
         using var coordinator = new FlowExecutionJournalCoordinator(
             () => journal,
-            TimeSpan.FromMilliseconds(10));
+            heartbeatInterval,
+            clock);
         FlowTemplateSnapshot snapshot =
             FlowTemplateSnapshotFactory.Create(42, [83, 84, 78, 68, 1]);
 
@@ -28,9 +31,21 @@ public sealed class FlowExecutionJournalCoordinatorTests
                     RunKey = "coordinator-run",
                 }));
 
-        Assert.True(SpinWait.SpinUntil(
-            () => Volatile.Read(ref journal.HeartbeatCount) > 0,
-            TimeSpan.FromSeconds(1)));
+        ManualHeartbeatTimer timer = Assert.IsType<ManualHeartbeatTimer>(clock.Timer);
+        Assert.Equal(Timeout.InfiniteTimeSpan, timer.InitialDueTime);
+        Assert.Equal(Timeout.InfiniteTimeSpan, timer.InitialPeriod);
+        Assert.Equal(heartbeatInterval, timer.DueTime);
+        Assert.Equal(heartbeatInterval, timer.Period);
+        TimeSpan finalTick = TimeSpan.FromTicks(1);
+        timer.AdvanceBy(heartbeatInterval - finalTick);
+        Assert.Equal(0, journal.HeartbeatCount);
+        timer.AdvanceBy(finalTick);
+        Assert.Equal(1, journal.HeartbeatCount);
+
+        Action? queuedHeartbeat = null;
+        timer.AdvanceBy(heartbeatInterval, callback => queuedHeartbeat = callback);
+        Action lateHeartbeat = Assert.IsType<Action>(queuedHeartbeat);
+        Assert.Equal(1, journal.HeartbeatCount);
 
         FlowNodeAttempt attempt = Assert.IsType<FlowNodeAttempt>(
             scope.TryBeginAttempt(
@@ -46,13 +61,11 @@ public sealed class FlowExecutionJournalCoordinatorTests
             FlowStatus.Failed,
             321,
             FlowFinalOutcome.Failed));
-        int heartbeatCountAtCompletion =
-            Volatile.Read(ref journal.HeartbeatCount);
-        Thread.Sleep(40);
-
-        Assert.Equal(
-            heartbeatCountAtCompletion,
-            Volatile.Read(ref journal.HeartbeatCount));
+        Assert.Equal(Timeout.InfiniteTimeSpan, timer.DueTime);
+        Assert.Equal(Timeout.InfiniteTimeSpan, timer.Period);
+        timer.AdvanceBy(heartbeatInterval);
+        lateHeartbeat();
+        Assert.Equal(1, journal.HeartbeatCount);
         Assert.Equal("invocation-a", journal.StartedAttempt?.InvocationId);
         Assert.Equal(17, journal.StartedAttempt?.LegacyNodeRecordId);
         Assert.Equal("Failed", journal.CompletedAttempt?.Outcome);
@@ -201,6 +214,63 @@ public sealed class FlowExecutionJournalCoordinatorTests
                 SerialNumber = "SN-COMPLETION",
                 RunKey = runKey,
             }));
+    }
+
+    private sealed class ManualHeartbeatTimeProvider : TimeProvider
+    {
+        public ITimer? Timer { get; private set; }
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Timer = new ManualHeartbeatTimer(callback, state, dueTime, period);
+            return Timer;
+        }
+    }
+
+    private sealed class ManualHeartbeatTimer(
+        TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) : ITimer
+    {
+        private bool disposed;
+        public TimeSpan InitialDueTime { get; } = dueTime;
+        public TimeSpan InitialPeriod { get; } = period;
+        public TimeSpan DueTime { get; private set; } = dueTime;
+        public TimeSpan Period { get; private set; } = period;
+
+        public bool Change(TimeSpan due, TimeSpan interval)
+        {
+            if (disposed)
+                return false;
+            DueTime = due;
+            Period = interval;
+            return true;
+        }
+
+        public void AdvanceBy(TimeSpan elapsed, Action<Action>? queue = null)
+        {
+            while (!disposed && DueTime != Timeout.InfiniteTimeSpan)
+            {
+                if (elapsed < DueTime)
+                {
+                    DueTime -= elapsed;
+                    return;
+                }
+
+                elapsed -= DueTime;
+                DueTime = Period > TimeSpan.Zero ? Period : Timeout.InfiniteTimeSpan;
+                if (queue == null)
+                    callback(state);
+                else
+                    queue(() => callback(state));
+            }
+        }
+
+        public void Dispose() => disposed = true;
+
+        public ValueTask DisposeAsync()
+        {
+            Dispose();
+            return ValueTask.CompletedTask;
+        }
     }
 
     internal sealed class RecordingJournal : IFlowExecutionJournal

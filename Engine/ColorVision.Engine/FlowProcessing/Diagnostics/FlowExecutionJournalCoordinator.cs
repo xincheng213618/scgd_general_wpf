@@ -19,6 +19,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 
         private readonly Func<IFlowExecutionJournal> journalFactory;
         private readonly TimeSpan heartbeatInterval;
+        private readonly TimeProvider heartbeatTimeProvider;
         private readonly object sync = new();
         private IFlowExecutionJournal? journal;
         private DateTime nextInitializationAttemptUtc;
@@ -30,11 +31,13 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 
         internal FlowExecutionJournalCoordinator(
             Func<IFlowExecutionJournal> journalFactory,
-            TimeSpan? heartbeatInterval = null)
+            TimeSpan? heartbeatInterval = null,
+            TimeProvider? heartbeatTimeProvider = null)
         {
             this.journalFactory =
                 journalFactory ?? throw new ArgumentNullException(nameof(journalFactory));
             this.heartbeatInterval = heartbeatInterval ?? TimeSpan.FromSeconds(5);
+            this.heartbeatTimeProvider = heartbeatTimeProvider ?? TimeProvider.System;
             if (this.heartbeatInterval <= TimeSpan.Zero)
                 throw new ArgumentOutOfRangeException(nameof(heartbeatInterval));
         }
@@ -74,7 +77,8 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 var scope = new FlowExecutionJournalScope(
                     this,
                     persistedRun.Id,
-                    heartbeatInterval);
+                    heartbeatInterval,
+                    heartbeatTimeProvider);
                 scope.TryAppendEvent(
                     "run-started",
                     "RunStarted",
@@ -260,7 +264,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
     {
         private readonly FlowExecutionJournalCoordinator coordinator;
         private readonly TimeSpan heartbeatInterval;
-        private readonly Timer heartbeatTimer;
+        private readonly ITimer heartbeatTimer;
         private readonly object completionSync = new();
         private CompletionRequest? completionRequest;
         private bool completionPersisted;
@@ -275,13 +279,14 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         internal FlowExecutionJournalScope(
             FlowExecutionJournalCoordinator coordinator,
             int runRecordId,
-            TimeSpan heartbeatInterval)
+            TimeSpan heartbeatInterval,
+            TimeProvider heartbeatTimeProvider)
         {
             this.coordinator =
                 coordinator ?? throw new ArgumentNullException(nameof(coordinator));
             RunRecordId = runRecordId;
             this.heartbeatInterval = heartbeatInterval;
-            heartbeatTimer = new Timer(
+            heartbeatTimer = heartbeatTimeProvider.CreateTimer(
                 Heartbeat,
                 null,
                 Timeout.InfiniteTimeSpan,
