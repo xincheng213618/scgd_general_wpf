@@ -16,8 +16,10 @@ namespace ProjectARVRPro.Process.POI
             if (ctx?.Batch == null || ctx.Result == null || ctx.ObjectiveTestResult == null) return false;
 
             var log = ctx.Log;
+            string outputName = GetOutputName();
+            string templateName = Config.TemplateName ?? string.Empty;
+            bool filterByTemplate = !string.IsNullOrWhiteSpace(templateName);
             var testResult = new PoiDynamicTestResult();
-            var sourcePoixyuvDatas = new List<PoiResultCIExyuvData>();
 
             try
             {
@@ -28,41 +30,51 @@ namespace ProjectARVRPro.Process.POI
                 var masters = ctx.ReadMasterResults();
                 foreach (var master in masters)
                 {
-                    if (master.ImgFileType == ViewResultAlgType.POI_XYZ)
-                    {
-                        //if (File.Exists(master.ImgFile))
-                        //{
-                        //    ctx.Result.FileName = master.ImgFile;
-                        //}
-                        var poiPoints = ctx.ReadDetails(PoiPointResultDao.Instance, master.Id);
-                        if (poiPoints.Count == 0) continue;
-                        int id = sourcePoixyuvDatas.Count;
-                        foreach (var item in poiPoints)
-                        {
-                            var poi = new PoiResultCIExyuvData(item) { Id = id++ };
-                            sourcePoixyuvDatas.Add(poi);
-                            testResult.ViewPoixyuvDatas.Add(poi);
-                            testResult.PoixyuvDatas.Add(ToPoixyuvData(poi));
-                        }
-                    }
+                    if (master.ImgFileType != ViewResultAlgType.POI_XYZ
+                        || (filterByTemplate && master.TName?.Contains(templateName, StringComparison.OrdinalIgnoreCase) != true))
+                        continue;
 
+                    foreach (var item in ctx.ReadDetails(PoiPointResultDao.Instance, master.Id))
+                    {
+                        var poi = new PoiResultCIExyuvData(item) { Id = testResult.ViewPoixyuvDatas.Count };
+                        testResult.ViewPoixyuvDatas.Add(poi);
+                        testResult.PoixyuvDatas.Add(ToPoixyuvData(poi));
+                    }
                 }
 
-                string outputName = GetOutputName();
+                if (Config.FailWhenEmpty && testResult.PoixyuvDatas.Count == 0)
+                {
+                    string message = filterByTemplate
+                        ? $"当前批次没有模板名称包含“{templateName}”的 POI_XYZ 点位。"
+                        : "当前批次没有 POI_XYZ 点位。";
+                    log?.Warn(message);
+                    return Fail(ctx, outputName, message);
+                }
+
                 ctx.Result.ViewResultJson = JsonConvert.SerializeObject(testResult);
                 ctx.ObjectiveTestResult.DynamicPoixyuvDatas ??= new Dictionary<string, ObservableCollection<PoixyuvData>>();
                 ctx.ObjectiveTestResult.DynamicPoixyuvDatas[outputName] = new ObservableCollection<PoixyuvData>(testResult.PoixyuvDatas);
 
                 if (Config.SaveCsv)
-                    SavePoixyuvDatas(sourcePoixyuvDatas, ctx, outputName);
+                    SavePoixyuvDatas(testResult.ViewPoixyuvDatas, ctx, outputName);
 
                 return true;
             }
             catch (Exception ex)
             {
                 log?.Error(ex);
-                return false;
+                return Fail(ctx, outputName, ex.Message);
             }
+        }
+
+        private static bool Fail(IProcessExecutionContext ctx, string outputName, string message)
+        {
+            ctx.ObjectiveTestResult.DynamicPoixyuvDatas?.Remove(outputName);
+            ctx.ObjectiveTestResult.TotalResult = false;
+            ctx.Result.ViewResultJson = null;
+            ctx.Result.Result = false;
+            ctx.Result.Msg = message;
+            return false;
         }
 
         public override IReadOnlyList<ObjectiveTestCsvRow> GetObjectiveCsvRows(ProjectARVRReuslt result) =>
