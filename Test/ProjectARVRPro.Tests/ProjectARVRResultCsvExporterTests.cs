@@ -66,8 +66,8 @@ public sealed class ProjectARVRResultCsvExporterTests
         string exactType = typeof(PoiDynamicProcess).FullName!;
         const string firstConfig = """{"Name":"First"}""";
 
-        IProcess? Resolve(string type, string config) => ResultProcessResolver.Resolve(
-            new ProjectARVRReuslt { ProcessTypeFullName = type, ProcessConfigJson = config }, [template], [], snapshots);
+        IProcess? Resolve(string type, string config) => ResultProcessResolver.ResolveSavedForCsv(
+            new ProjectARVRReuslt { ProcessTypeFullName = type, ProcessConfigJson = config }, [template], snapshots);
 
         var first = Assert.IsType<PoiDynamicProcess>(Resolve(exactType, firstConfig));
         var second = Assert.IsType<PoiDynamicProcess>(Resolve(exactType, """{"Name":"Second"}"""));

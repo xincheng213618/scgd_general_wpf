@@ -57,8 +57,7 @@ public static class ProjectARVRResultCsvExporter
         {
             ArgumentNullException.ThrowIfNull(results);
 
-            ProcessManager processManager = ProcessManager.GetInstance();
-            IEnumerable<IProcess> processTemplates = templates ?? (IEnumerable<IProcess>)processManager.Processes;
+            IEnumerable<IProcess> processTemplates = templates ?? (IEnumerable<IProcess>)ProcessManager.GetInstance().Processes;
             var rows = new List<ObjectiveTestCsvRow>();
             foreach (ProjectARVRReuslt result in results.OrderBy(item => item.Id))
             {
@@ -69,7 +68,7 @@ public static class ProjectARVRResultCsvExporter
                     string.IsNullOrWhiteSpace(result.ProcessConfigJson))
                     continue;
 
-                IProcess? process = ResultProcessResolver.Resolve(result, processTemplates, processManager.GetResultProcessMappings(), snapshots);
+                IProcess? process = ResultProcessResolver.ResolveSavedForCsv(result, processTemplates, snapshots);
                 if (process != null)
                     rows.AddRange(process.GetObjectiveCsvRows(result));
             }

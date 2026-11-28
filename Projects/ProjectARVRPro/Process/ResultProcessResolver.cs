@@ -39,13 +39,6 @@ namespace ProjectARVRPro.Process
             ProjectARVRReuslt result,
             IEnumerable<IProcess> processTemplates,
             IEnumerable<ProcessMeta> legacyProcessMetas)
-            => Resolve(result, processTemplates, legacyProcessMetas, csvSnapshots: null);
-
-        internal static IProcess? Resolve(
-            ProjectARVRReuslt result,
-            IEnumerable<IProcess> processTemplates,
-            IEnumerable<ProcessMeta> legacyProcessMetas,
-            Dictionary<(string ProcessType, string? ConfigJson), IProcess>? csvSnapshots)
         {
             ArgumentNullException.ThrowIfNull(result);
             ArgumentNullException.ThrowIfNull(processTemplates);
@@ -53,7 +46,7 @@ namespace ProjectARVRPro.Process
 
             if (!string.IsNullOrWhiteSpace(result.ProcessTypeFullName))
             {
-                IProcess? process = CreateProcess(result.ProcessTypeFullName, result.ProcessConfigJson, processTemplates, csvSnapshots);
+                IProcess? process = CreateProcess(result.ProcessTypeFullName, result.ProcessConfigJson, processTemplates, csvSnapshots: null);
                 if (process != null)
                     return process;
 
@@ -61,6 +54,21 @@ namespace ProjectARVRPro.Process
             }
 
             return FindMapping(result.Model, legacyProcessMetas)?.Process;
+        }
+
+        internal static IProcess? ResolveSavedForCsv(
+            ProjectARVRReuslt result,
+            IEnumerable<IProcess> processTemplates,
+            Dictionary<(string ProcessType, string? ConfigJson), IProcess> csvSnapshots)
+        {
+            string? processType = result.ProcessTypeFullName;
+            if (string.IsNullOrWhiteSpace(processType) || string.IsNullOrWhiteSpace(result.ProcessConfigJson))
+                return null;
+
+            IProcess? process = CreateProcess(processType, result.ProcessConfigJson, processTemplates, csvSnapshots);
+            if (process == null)
+                log.Warn($"历史步骤 {result.Id}（{result.Model}）的解析器不可用，跳过该步骤的 CSV 指标：{processType}");
+            return process;
         }
 
         /// <summary>
