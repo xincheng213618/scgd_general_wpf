@@ -4,7 +4,7 @@ knowledge_type: "topic"
 status: "current"
 summary: "从工作流程面板或流程编辑器开始执行；流程停止请求与结果返回按启动准备、引擎和前后处理收尾分阶段判断，区分当前画布、诊断快照、执行耗时和结果落库；停止请求不保证设备停稳。"
 aliases: ["工作流程","流程编辑器","流程启动","流程运行","流程卡住","流程没结束","执行流程","停止流程","已经取消执行","执行耗时","流程后处理","RunFlowCommand","StopFlowCommand","RunFinalized","执行调试","StopFlow","CVBaseServerNode","FlowExecutionSession","FlowJob"]
-code_paths: ["Engine/ColorVision.Engine/FlowProcessing/Runtime/DisplayFlow.xaml","Engine/ColorVision.Engine/FlowProcessing/Runtime/ViewFlow.xaml","Engine/ColorVision.Engine/FlowProcessing/Runtime/ViewFlow.xaml.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowExecutionSession.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowRunExecutor.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowRunFinalizer.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowControl.cs","Engine/ColorVision.Engine/FlowProcessing/PostProcess/PostProcessExecution.cs","Engine/ColorVision.Engine/FlowProcessing/Scheduling/FlowJob.cs"]
+code_paths: ["Engine/ColorVision.Engine/FlowProcessing/Runtime/DisplayFlow.xaml","Engine/ColorVision.Engine/FlowProcessing/Runtime/ViewFlow.xaml","Engine/ColorVision.Engine/FlowProcessing/Runtime/ViewFlow.xaml.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowExecutionSession.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowRunExecutor.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowRunFinalizer.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowControl.cs","Engine/ColorVision.Engine/FlowProcessing/PostProcess/PostProcessExecution.cs","Engine/ColorVision.Engine/FlowProcessing/PostProcess/IVL/IvScanPostProcessor.cs","Engine/ColorVision.Engine/FlowProcessing/PostProcess/IVL/IVPlotWindow.xaml.cs","Engine/ColorVision.Engine/FlowProcessing/Scheduling/FlowJob.cs"]
 related: ["flow.architecture","flow.templates","flow.workspace","flow.headless","flow.diagnostics"]
 ---
 
@@ -106,6 +106,8 @@ related: ["flow.architecture","flow.templates","flow.workspace","flow.headless",
 **源表关闭** 在开始时固定设备和通道。本地通过原生会话关闭一次，依据 SDK 返回判断结果。服务模式在原 MQTT 路由收到首次成功回执后等待 500 毫秒，再核对归属并等待第二次关闭的回执。失败、超时或归属变更按后处理失败记录。已发出的 MQTT 命令可能在等待超时后才被设备处理。
 
 内置 POI、IV Scan 和 IVL 后处理从批次保存时的连接读取结果。通过已验证连接查询到的历史批次也保留来源，因此手动处理先前打开的批次仍读取原库。若原库不可读，处理会报告失败。
+
+IV Scan 按批次和配置的 `ZIndex` 读取成功的源表扫描与旧单点记录，接受旧记录未填写的结果码。扫描电压和电流按较短向量配对，批次 CSV 和曲线显示 mA。每条扫描独立成曲线，连续单点合为一条。曲线窗口另存的 CSV 保留 A 单位。
 
 IVL 光谱 CSV 与曲线共用光谱行的电压和电流，优先采用该行已保存的有限值，其余按 `SmuDataId` 匹配同批次成功的源表记录。旧记录没有关联 ID 且没有电气值时，只在单一源表通道和节点下按唯一的前序测量时间补齐。显式关联缺失时，未记录的值在 CSV 中保留为 `NaN`，曲线仅绘制具有有效电压、电流和正亮度的光谱行。
 

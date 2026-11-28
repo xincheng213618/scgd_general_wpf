@@ -8,6 +8,7 @@ using ColorVision.Engine.FlowProcessing.PostProcess.Poi;
 using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices.Algorithm;
 using ColorVision.Engine.Services.Devices.SMU.Dao;
+using ColorVision.Engine.Services.Devices.SMU.Views;
 using ColorVision.Engine.Services.Devices.Spectrum.Dao;
 using ColorVision.Engine.Services.Results;
 using ColorVision.Engine.Templates.Jsons;
@@ -16,10 +17,13 @@ using ColorVision.Engine.Templates.POI.AlgorithmImp;
 using ColorVision.Themes;
 using ColorVision.UI;
 using Newtonsoft.Json;
+using ScottPlot.Plottables;
+using ScottPlot.WPF;
 using SqlSugar;
 using System.IO;
 using System.Reflection;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Threading;
 
 namespace ColorVision.UI.Tests;
@@ -106,6 +110,111 @@ public sealed partial class PostProcessDatabaseAffinityTests
 
         string[] csv = File.ReadAllLines(Assert.Single(Directory.GetFiles(databases.DirectoryPath, "IV_Scan_*.csv")));
         Assert.Contains(",7,8,", Assert.Single(csv.Skip(1)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void IvScanExportReadsPersistedSweepPointsFromTheBatchDatabase(bool hasLegacyPoints)
+    {
+        using var databases = new ResultDatabases();
+        const int zIndex = 6;
+        DateTime start = new(2026, 11, 25, 11, 0, 0);
+        using (var first = databases.First.CreateDbClient())
+        {
+            if (hasLegacyPoints)
+            {
+                first.Insertable(new SMUResultModel
+                {
+                    BatchId = BatchId, ZIndex = zIndex, CreateDate = start.AddSeconds(3), ResultCode = 0,
+                    VResult = 16, IResult = 17, SrcValue = 7, LimitValue = 8,
+                }).ExecuteCommand();
+            }
+            else
+            {
+                first.DbMaintenance.DropTable<SMUResultModel>();
+            }
+            first.CodeFirst.InitTables<SmuScanModel>();
+            InsertSweep(first, BatchId, zIndex, 0, start, "[1,2,99]", "[0.003,0.007]");
+            InsertSweep(first, BatchId, zIndex, null, start.AddSeconds(1), "[4]", "[0.011]");
+            InsertSweep(first, BatchId, zIndex, 17, start.AddSeconds(2), "[5]", "[0.012]");
+            InsertSweep(first, BatchId, zIndex + 1, 0, start, "[6]", "[0.013]");
+            InsertSweep(first, BatchId + 1, zIndex, 0, start, "[7]", "[0.014]");
+        }
+        using (var second = databases.Second.CreateDbClient())
+        {
+            second.CodeFirst.InitTables<SmuScanModel>();
+            InsertSweep(second, BatchId, zIndex, 0, start, "[8]", "[0.015]");
+        }
+        int replacementReads = databases.SecondReadCount;
+        databases.Current = databases.Second;
+        var context = new PostProcessContext(new PostProcessConfig { SavePath = databases.DirectoryPath })
+        {
+            FlowName = "synthetic-sweep",
+            Batch = new MeasureBatchModel { Id = BatchId, FlowStatus = FlowStatus.Completed, DatabaseEndpoint = databases.First },
+        };
+        var processor = new IvScanPostProcessor();
+        processor.Config.ZIndex = zIndex;
+        processor.Config.ShowPlot = false;
+
+        Assert.True(processor.Process(context));
+
+        string[] csv = File.ReadAllLines(Assert.Single(Directory.GetFiles(databases.DirectoryPath, "IV_Scan_*.csv")));
+        Assert.Equal("Time,Index,Voltage(V),Current(mA),ScanId,SourceMeterType,Recipe,Channel,SrcBegin,SrcEnd", csv[0]);
+        var rows = csv.Skip(1).Select(line => line.Split(',')).ToArray();
+        string[] expectedPairs = hasLegacyPoints ? ["1,3", "2,7", "4,11", "16,17"] : ["1,3", "2,7", "4,11"];
+        string[] expectedRows = hasLegacyPoints ? ["1", "1", "2", "3"] : ["1", "1", "2"];
+        Assert.Equal(expectedPairs, rows.Select(row => string.Join(',', row[2..4])));
+        Assert.Equal(expectedRows, rows.Select(row => row[1]));
+        Assert.All(rows.Take(3), row => Assert.Equal(new[] { "1", "4" }, row[8..10]));
+        if (hasLegacyPoints)
+            Assert.Equal(new[] { "7", "8" }, rows[^1][8..10]);
+        Assert.Equal(replacementReads, databases.SecondReadCount);
+
+        static void InsertSweep(SqlSugarClient db, int batchId, int z, int? status, DateTime createdAt, string voltages, string currents)
+        {
+            db.Insertable(new SmuScanModel
+            {
+                BatchId = batchId, ZIndex = z, CreateDate = createdAt, ResultCode = status, IsSourceV = true,
+                SrcBegin = 1, SrcEnd = 4, VResult = voltages, IResult = currents,
+            }).ExecuteCommand();
+        }
+    }
+
+    [Fact]
+    public void IvScanPlotKeepsSameIdPointAndSweepSeparateAndLabelsCurrentInMilliamps()
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            var resources = Application.Current.Resources.MergedDictionaries;
+            var styles = new ResourceDictionary { ["DataGrid.Small"] = new Style(typeof(DataGrid)) };
+            resources.Add(styles);
+            IVPlotWindow? window = null;
+            try
+            {
+                var point = new ViewResultSMU(new SMUResultModel { Id = 7, VResult = 4, IResult = 8 });
+                var scan = new ViewResultSMU(new SmuScanModel { Id = 7, VResult = "[1,2,99]", IResult = "[0.003,0.007]" });
+                window = new IVPlotWindow([point, scan]);
+
+                var plot = Assert.IsType<WpfPlot>(window.FindName("wpfPlot"));
+                Assert.Equal("Current (mA)", plot.Plot.Axes.Left.Label.Text);
+                var curves = plot.Plot.GetPlottables().OfType<Scatter>().ToDictionary(curve => curve.LegendText);
+                Assert.Equal(2, curves.Count);
+                Assert.Equal(8d, Assert.Single(curves["VI Curve"].Data.GetScatterPoints()).Y);
+                Assert.Equal(new[] { 3d, 7d }, curves["Scan 7"].Data.GetScatterPoints().Select(sample => sample.Y));
+                Assert.Contains(" mA", Assert.IsType<TextBlock>(window.FindName("TxtLegendInfo")).Text);
+
+                string csv = window.BuildSelectedSeriesCsv();
+                Assert.StartsWith("Series,Index,Voltage (V),Current (A)", csv);
+                Assert.Contains("VI Curve,1,4.000000,0.008000", csv);
+                Assert.Contains("Scan 7,2,2.000000,0.007000", csv);
+            }
+            finally
+            {
+                window?.Close();
+                resources.Remove(styles);
+            }
+        });
     }
 
     [Theory]

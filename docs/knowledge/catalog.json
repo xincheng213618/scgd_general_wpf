@@ -5932,6 +5932,8 @@
         "Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowRunFinalizer.cs",
         "Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowControl.cs",
         "Engine/ColorVision.Engine/FlowProcessing/PostProcess/PostProcessExecution.cs",
+        "Engine/ColorVision.Engine/FlowProcessing/PostProcess/IVL/IvScanPostProcessor.cs",
+        "Engine/ColorVision.Engine/FlowProcessing/PostProcess/IVL/IVPlotWindow.xaml.cs",
         "Engine/ColorVision.Engine/FlowProcessing/Scheduling/FlowJob.cs"
       ],
       "related": [

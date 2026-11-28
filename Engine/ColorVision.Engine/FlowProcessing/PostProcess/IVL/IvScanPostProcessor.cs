@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel.DataAnnotations;
 using System.IO;
+using System.Linq;
 using System.Text;
 
 namespace ColorVision.Engine.FlowProcessing.PostProcess.IVL
@@ -46,29 +47,41 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess.IVL
 
             try
             {
-                List<SMUResultModel> smuScanResults;
+                var results = new List<ViewResultSMU>();
+                int batchId = ctx.Batch.Id;
+                int zIndex = Config.ZIndex;
                 using (var db = ctx.CreateBatchDatabaseClient())
                 {
-                    // Query SMU scan data by batch ID
-                    smuScanResults = db.Queryable<SMUResultModel>()
-                        .Where(x => x.BatchId == ctx.Batch.Id && x.ZIndex == Config.ZIndex)
-                        .OrderBy(x => x.CreateDate)
-                        .ToList();
+                    bool hasScans = db.DbMaintenance.IsAnyTable(db.EntityMaintenance.GetTableName<SmuScanModel>(), false);
+                    bool hasPoints = db.DbMaintenance.IsAnyTable(db.EntityMaintenance.GetTableName<SMUResultModel>(), false);
+                    if (!hasScans && !hasPoints)
+                        throw new InvalidDataException("批次数据库中没有源表扫描或单点结果表。");
+
+                    if (hasScans)
+                    {
+                        var scans = db.Queryable<SmuScanModel>()
+                            .Where(row => row.BatchId == batchId && row.ZIndex == zIndex && (row.ResultCode == null || row.ResultCode == 0))
+                            .ToList();
+                        results.AddRange(scans.Select(row => new ViewResultSMU(row)).Where(view => view.PointCount > 0));
+                    }
+
+                    // Older recipes can generate the IV curve as repeated single-point measurements.
+                    if (hasPoints)
+                    {
+                        var points = db.Queryable<SMUResultModel>()
+                            .Where(row => row.BatchId == batchId && row.ZIndex == zIndex && (row.ResultCode == null || row.ResultCode == 0))
+                            .ToList();
+                        results.AddRange(points.Select(row => new ViewResultSMU(row)));
+                    }
                 }
 
-                if (smuScanResults.Count == 0)
+                if (results.Count == 0)
                 {
                     log.Info("No SMU scan data found for batch");
                     return true;
                 }
 
-                // Build collection of ViewResultSMU for processing and display
-                ObservableCollection<ViewResultSMU> viewResults = new ObservableCollection<ViewResultSMU>();
-                foreach (var scanModel in smuScanResults)
-                {
-                    ViewResultSMU viewResult = new ViewResultSMU(scanModel);
-                    viewResults.Add(viewResult);
-                }
+                var viewResults = new ObservableCollection<ViewResultSMU>(results.OrderBy(result => result.CreateTime).ThenBy(result => result.Id));
 
                 // Save to CSV if enabled
                 if (Config.SaveToCsv)
@@ -127,7 +140,7 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess.IVL
                 index++;
                 for (int i = 0; i < result.SMUDatas.Count; i++)
                 {
-                    csvBuilder.AppendLine($"{timeStr},{index},{result.SMUDatas[i].Voltage},{result.SMUDatas[i].Current},{result.Id},{measurementTypeStr},{Recipe},{result.ChannelType},{result.LimitEnd}{result.LimitStart},{result.LimitEnd}");
+                    csvBuilder.AppendLine(FormattableString.Invariant($"{timeStr},{index},{result.SMUDatas[i].Voltage},{result.SMUDatas[i].Current},{result.Id},{measurementTypeStr},{Recipe},{result.ChannelType},{result.LimitStart},{result.LimitEnd}"));
                 }
             }
 
