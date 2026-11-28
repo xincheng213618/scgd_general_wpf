@@ -335,6 +335,50 @@ public sealed class KBResultImageDimensionsTests
         }
     }
 
+    [Theory]
+    [InlineData("png")]
+    [InlineData("tiff")]
+    public async Task TryLoadResultBitmapKeepsFirstFramePixelsAfterSourceDeletion(string extension)
+    {
+        string filePath = Path.Combine(Path.GetTempPath(), $"ProjectKB-PixelCopy-{Guid.NewGuid():N}.{extension}");
+        const int width = 2;
+        const int height = 2;
+        const int stride = width * 3;
+        byte[] expectedPixels = [10, 30, 50, 70, 90, 110, 130, 150, 170, 190, 210, 230];
+        try
+        {
+            BitmapEncoder encoder = extension == "png" ? new PngBitmapEncoder() : new TiffBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(width, height, 144, 120, PixelFormats.Bgr24, null, expectedPixels, stride)));
+            if (encoder is TiffBitmapEncoder)
+            {
+                byte[] secondFramePixels = new byte[expectedPixels.Length];
+                encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(width, height, 144, 120, PixelFormats.Bgr24, null, secondFramePixels, stride)));
+            }
+
+            using (FileStream output = new(filePath, FileMode.CreateNew))
+                encoder.Save(output);
+
+            WriteableBitmap? bitmap = await Task.Run(() => ProjectKBWindow.TryLoadResultBitmap(filePath));
+            File.Delete(filePath);
+
+            Assert.NotNull(bitmap);
+            Assert.True(bitmap.IsFrozen);
+            Assert.Equal(width, bitmap.PixelWidth);
+            Assert.Equal(height, bitmap.PixelHeight);
+            Assert.Equal(PixelFormats.Bgr24, bitmap.Format);
+            Assert.InRange(bitmap.DpiX, 143.9, 144.1);
+            Assert.InRange(bitmap.DpiY, 119.9, 120.1);
+
+            byte[] actualPixels = new byte[expectedPixels.Length];
+            bitmap.CopyPixels(actualPixels, stride, 0);
+            Assert.Equal(expectedPixels, actualPixels);
+        }
+        finally
+        {
+            File.Delete(filePath);
+        }
+    }
+
     private static void SavePng(string filePath, int width, int height)
     {
         File.WriteAllBytes(filePath, CreatePng(width, height));

@@ -1857,7 +1857,8 @@ namespace ProjectKB
                         return null;
                     }
 
-                    BitmapDecoder decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+                    // The WriteableBitmap copies the first frame while the source stream is open.
+                    BitmapDecoder decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.None);
                     if (decoder.Frames.Count == 0) return null;
 
                     WriteableBitmap bitmap = new(decoder.Frames[0]);
