@@ -312,6 +312,52 @@ public class KBItemMasterExportTests
     }
 
     [Fact]
+    public void CustomCsvNameWithoutProductionDateStillAcceptsTheSelectedMeasurement()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"ProjectKB-Custom-{Guid.NewGuid():N}-LC.csv");
+        try
+        {
+            CreateResult("ORIGINAL", "A").SaveCsv(path, KBCsvDataType.Lv);
+            CreateResult("NEXT", "A").SaveCsv(path, KBCsvDataType.Lv);
+            Assert.Equal(3, File.ReadAllLines(path).Length);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Theory]
+    [InlineData(KBCsvDataType.Lv, false)]
+    [InlineData(KBCsvDataType.Lc, true)]
+    public void ManualExportCannotMixMeasurementTypesInAProductionNamedCsv(KBCsvDataType savedType, bool usesLayoutSuffix)
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("ProjectKB-ExportUnit-");
+        try
+        {
+            KBItemMaster original = CreateResult("ORIGINAL", "A");
+            string primary = ViewResultManager.BuildCsvPath(original, directory.FullName, savedType);
+            if (usesLayoutSuffix)
+                CreateResult("OTHER-LAYOUT", "B").SaveDailyCsv(primary, savedType, appendFalloutSummary: true);
+            string target = original.SaveDailyCsv(primary, savedType, appendFalloutSummary: true);
+            Assert.Equal(usesLayoutSuffix, target != primary);
+            byte[] before = File.ReadAllBytes(target);
+
+            KBCsvDataType proposedType = savedType == KBCsvDataType.Lv ? KBCsvDataType.Lc : KBCsvDataType.Lv;
+            var error = Assert.Throws<IOException>(() => CreateResult("OPPOSITE", "A")
+                .SaveCsv(target, proposedType, appendFalloutSummary: true));
+            Assert.Contains(target, error.Message);
+            Assert.Equal(before, File.ReadAllBytes(target));
+        }
+        finally
+        {
+            foreach (FileInfo file in directory.EnumerateFiles())
+                file.Delete();
+            directory.Delete();
+        }
+    }
+
+    [Fact]
     public void FailedCsvReplacementLeavesExistingBytesAndRemovesTheStagingFile()
     {
         DirectoryInfo directory = Directory.CreateTempSubdirectory("ProjectKB-FileInUse-");

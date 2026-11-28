@@ -3,6 +3,7 @@ using System.IO;
 using System.Buffers;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using ColorVision.Engine.FlowProcessing;
 
 namespace ProjectKB
@@ -18,6 +19,8 @@ namespace ProjectKB
         private const string FalloutLabel = "Fallout=";
         private static readonly SearchValues<char> RecordDelimiters = SearchValues.Create("\"\r\n");
         private static readonly object CsvWriteGate = new();
+        private static readonly Regex DailyCsvName = new(@"_[0-9]{8}(?:_[0-9A-F]{12})?-(LV|LC)\.csv\z",
+            RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
         public static void SaveCsv(this KBItemMaster KBItems, string FileName, KBCsvDataType dataType, bool appendFalloutSummary = false)
             => WriteCsv(KBItems, FileName, dataType, appendFalloutSummary, automatic: false);
@@ -34,6 +37,12 @@ namespace ProjectKB
         {
             if (item.GetCsvExportBlockReason() is string reason)
                 throw new InvalidDataException(reason);
+
+            string destination = Path.GetFullPath(fileName);
+            string type = dataType == KBCsvDataType.Lv ? "LV" : "LC";
+            Match namedType = DailyCsvName.Match(Path.GetFileName(destination));
+            if (namedType.Success && !string.Equals(namedType.Groups[1].Value, type, StringComparison.OrdinalIgnoreCase))
+                throw new IOException($"目标 CSV 文件名标记为 {namedType.Groups[1].Value}，请选择用于 {type} 导出的文件。{Environment.NewLine}{destination}");
 
             // LvFailures 是单键亮度上下限失败的按键数量
             // LocalContrastFailures 是局部对比度上下限失败的按键数量
@@ -138,7 +147,6 @@ namespace ProjectKB
             values.Add(string.Empty);
             values.Add(string.Empty);
 
-            string destination = Path.GetFullPath(fileName);
             string directory = Path.GetDirectoryName(destination)!;
             // Serialize read, append and replacement across automatic and manual exports.
             lock (CsvWriteGate)
@@ -151,7 +159,7 @@ namespace ProjectKB
                 {
                     string layout = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(newHeaders)))[..12];
                     string stem = Path.GetFileNameWithoutExtension(destination);
-                    string typeSuffix = dataType == KBCsvDataType.Lv ? "-LV" : "-LC";
+                    string typeSuffix = $"-{type}";
                     int suffixStart = stem.EndsWith(typeSuffix, StringComparison.OrdinalIgnoreCase) ? stem.Length - typeSuffix.Length : stem.Length;
                     destination = Path.Combine(directory, $"{stem[..suffixStart]}_{layout}{stem[suffixStart..]}{Path.GetExtension(destination)}");
                     records = LoadAppendableRecords(destination, newHeaders);
