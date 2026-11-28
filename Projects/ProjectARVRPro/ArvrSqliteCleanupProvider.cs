@@ -79,7 +79,7 @@ namespace ProjectARVRPro
             db.Ado.BeginTran();
             try
             {
-                deletedResultRows = db.Deleteable<ProjectARVRReuslt>().Where(item => item.CreateTime < cutoffDate).ExecuteCommand();
+                deletedResultRows = DeleteExpiredSteps(db, cutoffDate);
                 deletedObjectiveRows = db.Deleteable<ObjectiveTestResultRecord>().Where(item => item.UpdateTime < cutoffDate).ExecuteCommand();
                 db.Ado.CommitTran();
             }
@@ -98,6 +98,36 @@ namespace ProjectARVRPro
             result.SummaryLines.Add($"{ResultTableName}: 删除 {deletedResultRows:N0} 行");
             result.SummaryLines.Add($"{ObjectiveResultTableName}: 删除 {deletedObjectiveRows:N0} 行");
             return result;
+        }
+
+        private static int DeleteExpiredSteps(SqlSugarClient db, DateTime cutoffDate)
+        {
+            if (!HasColumns(db, ResultTableName, "Id", "SN", "CreateTime")
+                || !HasColumns(db, ObjectiveResultTableName, "Id", "SN", "ResultId", "UpdateTime"))
+                return db.Deleteable<ProjectARVRReuslt>().Where(item => item.CreateTime < cutoffDate).ExecuteCommand();
+
+            // Evaluate the same SN and preceding-result ID boundary as history before removing any objective rows.
+            // A timestamp-only legacy match can overlap a different run of the same serial number.
+            string sql = $$"""
+                DELETE FROM "ARVRReuslt" AS F
+                WHERE F."CreateTime" < @cutoff
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM "ObjectiveTestResultRecord" AS O
+                      WHERE O."SN" = F."SN" AND TRIM(O."SN") <> ''
+                        AND (O."UpdateTime" >= @cutoff OR O."UpdateTime" IS NULL)
+                        AND F."Id" <= O."ResultId"
+                        AND F."Id" > MAX(0, {{ResultStatisticsDataStore.PreviousResultIdBySerialSql}})
+                  );
+                """;
+            return db.Ado.ExecuteCommand(sql, new SugarParameter("@cutoff", cutoffDate));
+        }
+
+        private static bool HasColumns(SqlSugarClient db, string table, params string[] names)
+        {
+            var columns = db.Ado.SqlQuery<string>("SELECT name FROM temp.pragma_table_info(@tableName, 'main');",
+                new SugarParameter("@tableName", table)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            return names.All(columns.Contains);
         }
 
         public DatabaseCleanupExecutionResult CleanupAll()

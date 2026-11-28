@@ -691,7 +691,7 @@ namespace ProjectARVRPro
             AND NOT EXISTS (SELECT 1 FROM "ObjectiveTestResultRecord" WHERE "UpdateTime" >= @ToExclusive)
             AND NOT EXISTS (SELECT 1 FROM "ObjectiveTestResultRecord" WHERE "UpdateTime" IS NULL)
             """;
-        private const string PreviousResultIdBySerialSql = """
+        internal const string PreviousResultIdBySerialSql = """
             COALESCE((SELECT P."ResultId"
                       FROM "ObjectiveTestResultRecord" AS P
                       WHERE TRIM(P."SN") IS TRIM(O."SN") AND P."Id" < O."Id"
