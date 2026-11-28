@@ -196,12 +196,19 @@ public sealed class LocalPoiPersistenceTests
             Assert.Equal(reuse ? 1 : 2, imageRows.Count);
             Assert.Equal("capture", imageRows[0].Result);
             Assert.Equal(reuse ? -1 : imageRows[1].Id, result.CalibrationMasterId);
-            Assert.Equal(reuse ? captureId : imageRows[1].Id, frame.MasterId);
+            Assert.Equal(captureId, frame.MasterId);
+            Assert.True(action.TryGetCurrentFrame(out LocalFlowFrame? outputFrame));
+            Assert.Equal(reuse ? captureId : imageRows[1].Id, outputFrame!.MasterId);
+            if (reuse) Assert.Same(frame, outputFrame);
+            else Assert.NotEqual(frame.FrameId, outputFrame.FrameId);
+            Assert.Equal(result.FrameId, outputFrame.FrameId.ToString("N"));
             AlgResultMasterModel poi = Assert.Single(db.Queryable<AlgResultMasterModel>().Where(row => row.Id != layoutId).ToList());
             Assert.Equal(result.PoiMasterId, poi.Id);
             Assert.Equal(batch.Id, poi.BatchId);
             Assert.Equal(rawPath, poi.ImgFile);
-            Assert.Equal(frame.MasterId, JObject.Parse(poi.Params!).Value<int>("CieMasterId"));
+            Assert.Equal(outputFrame.MasterId, JObject.Parse(poi.Params!).Value<int>("CieMasterId"));
+            Assert.True(resources.TryGet(LocalPoiCalculator.ResultResourceKey(result.PoiMasterId), out LocalPoiResultSet? measured));
+            Assert.Equal(result.FrameId, measured!.FrameId);
             Assert.Equal(7, Assert.Single(db.Queryable<PoiPointResultModel>().Where(row => row.Pid == poi.Id).ToList()).PoiId);
         }
         finally

@@ -116,6 +116,13 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                 throw new InvalidOperationException("实时 POI 需要 CIE 或带色度校正参数的 RAW，请在校正模板中选择一个亮度或颜色校正文件。");
             }
             LocalRealPoiParameters parameters = layout ?? LocalRealPoiInputResolver.FromPointSet(pointSet!, execution.Frame);
+            bool persist = action.PersistResults && !parameters.MemoryOnly;
+            MySqlConnectedEndpoint? database = persist
+                ? endpoint ?? throw new InvalidOperationException("保存校正与实时 POI 需要连接 MySQL。")
+                : null;
+            bool writeCalibration = database != null && !useInputColor && !HasMatchingRawResult(action, execution.Frame, database);
+            if (writeCalibration)
+                execution.OwnResultFrame();
             Stopwatch stopwatch = Stopwatch.StartNew();
             LocalPoiResultSet result;
             IReadOnlyList<NinePointBlockCalibrationPoint>? calibrationPoints = null;
@@ -140,14 +147,12 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             int calibrationMasterId = -1;
             int poiMasterId = 0;
             string? handle = null;
-            bool persist = action.PersistResults && !parameters.MemoryOnly;
             string algorithmDeviceCode = persist ? GetFirstAvailableDeviceCode<DeviceAlgorithm>() : string.Empty;
             MeasureResultImgModel? persistedCalibration = null;
-            if (persist)
+            if (database != null)
             {
-                MySqlConnectedEndpoint database = endpoint ?? throw new InvalidOperationException("保存校正与实时 POI 需要连接 MySQL。");
                 int inputImageMasterId = execution.Frame.MasterId;
-                if (!useInputColor && !HasMatchingRawResult(action, execution.Frame, database))
+                if (writeCalibration)
                 {
                     persistedCalibration = SaveCalibrationResult(action, execution, database);
                     calibrationMasterId = persistedCalibration.Id;

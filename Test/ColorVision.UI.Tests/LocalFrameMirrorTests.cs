@@ -236,6 +236,51 @@ public sealed class LocalFrameMirrorTests
         Assert.Equal("source.cvraw", after.Metadata.SourceFilePath);
     }
 
+    [Theory]
+    [InlineData("prepare")]
+    [InlineData("apply")]
+    [InlineData("mirror")]
+    public void ChangingAForkedCieFrameLeavesTheOtherOwnersPixelsIntact(string operation)
+    {
+        const int length = 2 * sizeof(float);
+        using LocalFlowFrame source = LocalFlowFrame.Allocate(new LocalFrameMetadata
+        {
+            Width = 2, Height = 1, Channels = 1, SourceBpp = 16, PrimaryBufferKind = LocalFrameBufferKind.CvCie,
+            FlipMode = CVImageFlipMode.Y, IsMirrorReady = true,
+        }, 0, length);
+        using LocalFlowFrameLease original = source.Acquire();
+        Marshal.Copy(new float[] { 1, 2 }, 0, original.CiePointer, 2);
+        using LocalFlowFrame branch = source.ForkForResult();
+        using (LocalFlowFrameLease shared = branch.Acquire())
+            Assert.Equal(original.CiePointer, shared.CiePointer);
+
+        switch (operation)
+        {
+            case "prepare":
+                branch.PrepareForCalibration("color", length, hasBasicCalibration: false);
+                using (LocalFlowFrameLease prepared = branch.Acquire())
+                    Marshal.Copy(new float[] { 2, 1 }, 0, prepared.CiePointer, 2);
+                break;
+            case "apply":
+                branch.ApplyCalibration("color", length, hasBasicCalibration: false, exposure: null, (_, destination) =>
+                {
+                    Marshal.Copy(new float[] { 2, 1 }, 0, destination, 2);
+                    return default;
+                });
+                break;
+            case "mirror":
+                LocalFrameMirrorService.ApplyPending(branch);
+                Assert.True(branch.IsCieFlipApplied);
+                break;
+        }
+
+        using LocalFlowFrameLease changed = branch.Acquire();
+        Assert.NotEqual(original.CiePointer, changed.CiePointer);
+        Assert.Equal(new float[] { 1, 2 }, ReadSingle(original.CiePointer, 2));
+        Assert.Equal(new float[] { 2, 1 }, ReadSingle(changed.CiePointer, 2));
+        Assert.False(source.IsCieFlipApplied);
+    }
+
     [Fact]
     public void ReleasingTheLastFrameReferencePreventsLateCieAllocation()
     {

@@ -59,7 +59,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             TotalTime = totalTime;
         }
 
-        public LocalFlowFrame Frame { get; }
+        public LocalFlowFrame Frame { get; private set; }
         public CalibrationParam? Calibration { get; }
         public string SourceFrameId { get; }
         public bool LoadedFromFile { get; }
@@ -67,6 +67,13 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
         public int TotalTime { get; }
         public string ImageDeviceCode { get; init; } = string.Empty;
         public (DeviceCalibration Device, string Code)? CalibrationOwner { get; init; }
+
+        public void OwnResultFrame()
+        {
+            if (ownsFrame) return;
+            Frame = Frame.ForkForResult();
+            ownsFrame = true;
+        }
 
         public void TransferFrameTo(CVStartCFC action)
         {
@@ -368,6 +375,8 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             MySqlConnectedEndpoint? endpoint = LocalFlowResultPersistence.ResolveEndpoint(action);
             using LocalCalibrationExecution execution = ExecuteCalibrationCore(action, useInputColor: false, endpoint);
             action.RuntimeResources.StopToken.ThrowIfCancellationRequested();
+            if (action.PersistResults || execution.Frame.MasterId != 0)
+                execution.OwnResultFrame();
             MeasureResultImgModel? persistedResult = action.PersistResults
                 ? SaveCalibrationResult(action, execution, endpoint ?? throw new InvalidOperationException("保存本地校正流程结果需要连接 MySQL。"))
                 : null;

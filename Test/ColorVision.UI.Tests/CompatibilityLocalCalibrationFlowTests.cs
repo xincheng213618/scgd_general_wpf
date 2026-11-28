@@ -69,6 +69,65 @@ public sealed class CompatibilityLocalCalibrationFlowTests
     });
 
     [Fact]
+    public void ReusedCieCalibrationKeepsTheSiblingImageIdentity() => WpfTestHost.Invoke(() =>
+    {
+        using var scope = new DeviceScope();
+        string database = Path.GetTempFileName();
+        try
+        {
+            var endpoint = new MySqlConnectedEndpoint(_ => true, () => new SqlSugarClient(new ConnectionConfig
+            {
+                ConnectionString = $"Data Source={database};Pooling=False",
+                DbType = DbType.Sqlite, IsAutoCloseConnection = true, InitKeyType = InitKeyType.Attribute,
+            }));
+            using var db = endpoint.CreateDbClient();
+            db.CodeFirst.InitTables<MeasureBatchModel, MeasureResultImgModel>();
+            var input = new CVStartCFC("calibration-sibling-image") { PersistResults = true };
+            using var resources = input.RuntimeResources;
+            var batch = new MeasureBatchModel { Code = input.SerialNumber };
+            FlowMeasurementBatch.Insert(batch, endpoint).Bind(resources);
+            int cameraImageId = db.Insertable(new MeasureResultImgModel { BatchId = batch.Id, DeviceCode = "camera" }).ExecuteReturnIdentity();
+            LocalFlowFrame sourceFrame = CreateCieFrame(7, channels: 3);
+            sourceFrame.MasterId = cameraImageId;
+            input.SetCurrentFrame(sourceFrame);
+            input.MasterValue(null!, cameraImageId, (int)CVCommCore.CVResultType.Camera_Img);
+            var sibling = new CVStartCFC(input);
+            var calibration = new CVStartCFC(input);
+            var node = new LocalCalibrationNode();
+            LocalCalibrationNodeResultData result;
+            using (var execution = node.CreateCompatibilityExecution(new CVMQTTRequest { SerialNumber = input.SerialNumber }, null, input))
+            {
+                execution.Bind(calibration);
+                execution.Execute();
+                result = Assert.IsType<LocalCalibrationNodeResultData>(execution.Complete(calibration));
+            }
+
+            Assert.NotEqual(cameraImageId, result.MasterId);
+            Assert.Equal(cameraImageId, sibling.Data["MasterId"]);
+            Assert.True(sibling.TryGetCurrentFrame(out LocalFlowFrame? siblingFrame));
+            Assert.Same(sourceFrame, siblingFrame);
+            Assert.Equal(cameraImageId, siblingFrame!.MasterId);
+            Assert.True(calibration.TryGetCurrentFrame(out LocalFlowFrame? calibratedFrame));
+            Assert.Equal(result.MasterId, calibratedFrame!.MasterId);
+            Assert.NotEqual(sourceFrame.FrameId, calibratedFrame.FrameId);
+            Assert.Equal(calibratedFrame.FrameId.ToString("N"), result.FrameId);
+            var saved = db.Queryable<MeasureResultImgModel>().First(row => row.Id == result.MasterId);
+            Assert.Equal(sourceFrame.FrameId.ToString("N"), JObject.Parse(saved!.Params!).Value<string>("SourceFrameId"));
+
+            using (LocalFlowFrameLease original = sourceFrame.Acquire())
+            using (LocalFlowFrameLease calibrated = calibratedFrame.Acquire())
+            {
+                Assert.Equal(original.CiePointer, calibrated.CiePointer);
+                Assert.Equal(original.CopyCieToArray(), calibrated.CopyCieToArray());
+            }
+            calibratedFrame.Dispose();
+            using LocalFlowFrameLease siblingLease = sourceFrame.Acquire();
+            Assert.Equal(7f, Marshal.PtrToStructure<float>(siblingLease.CiePointer));
+        }
+        finally { File.Delete(database); }
+    });
+
+    [Fact]
     public void TemplatePoiFollowsCameraOwnershipAndConsumesItsMemoryFrame() => WpfTestHost.Invoke(() => // TemplatePoi.Params is bound on the shared WPF host thread
     {
         using var scope = new DeviceScope();

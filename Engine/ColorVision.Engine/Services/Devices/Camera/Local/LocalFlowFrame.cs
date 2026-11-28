@@ -122,6 +122,8 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                 LocalFrameMetadata metadata = CreateCalibrationMetadata(calibrationTemplate, cieLength, exposure);
                 if ((cieBuffer?.Length ?? 0) != cieLength)
                     ReplaceCieBuffer(cieLength > 0 ? new CieBuffer(cieLength) : null);
+                else if (cieBuffer?.HasOtherOwners == true)
+                    ReplaceCieBuffer(cieBuffer.Copy());
                 CommitCalibration(metadata, hasBasicCalibration, default);
             }
         }
@@ -165,14 +167,36 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                 }
                 finally
                 {
-                    output?.Dispose();
+                    output?.ReleaseOwner();
                     writableRaw?.ReleaseReference();
                 }
             }
         }
 
         private void ReplaceCieBuffer(CieBuffer? replacement)
-            => Interlocked.Exchange(ref cieBuffer, replacement)?.Dispose();
+            => Interlocked.Exchange(ref cieBuffer, replacement)?.ReleaseOwner();
+
+        internal LocalFlowFrame ForkForResult()
+        {
+            lock (flipSync)
+            {
+                ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
+                // A new image result can reuse the same pixels without changing the input frame's identity.
+                var output = new LocalFlowFrame(storage, Metadata)
+                {
+                    cieBuffer = this.cieBuffer,
+                    MasterId = MasterId,
+                    CvRawFilePath = CvRawFilePath,
+                    CvCieFilePath = CvCieFilePath,
+                    SavedRawFlipApplied = SavedRawFlipApplied,
+                    ColorCalibration = ColorCalibration,
+                    CalibrationProvenance = CalibrationProvenance,
+                };
+                storage.AddReference();
+                cieBuffer?.AddOwner();
+                return output;
+            }
+        }
 
         internal LocalFlowFrame ForkForCalibration()
         {
@@ -285,6 +309,10 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                     storage = shared.Copy();
                     shared.ReleaseReference();
                 }
+                else if (target == LocalFrameBufferKind.CvCie && cieBuffer?.HasOtherOwners == true)
+                {
+                    ReplaceCieBuffer(cieBuffer.Copy());
+                }
                 using LocalFlowFrameLease lease = Acquire();
                 try
                 {
@@ -318,6 +346,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
         internal sealed class CieBuffer : SafeHandleZeroOrMinusOneIsInvalid
         {
             private int flipState;
+            private int owners = 1;
 
             public CieBuffer(int length) : base(ownsHandle: true)
             {
@@ -326,10 +355,27 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
             }
 
             public int Length { get; }
+            internal bool HasOtherOwners => Volatile.Read(ref owners) > 1;
             public bool IsFlipApplied => Volatile.Read(ref flipState) == 1;
             public bool IsFlipFailed => Volatile.Read(ref flipState) < 0;
             public void MarkFlipApplied() => Volatile.Write(ref flipState, 1);
             public void MarkFlipFailed() => Volatile.Write(ref flipState, -1);
+
+            internal void AddOwner() => Interlocked.Increment(ref owners);
+
+            internal void ReleaseOwner()
+            {
+                if (Interlocked.Decrement(ref owners) == 0)
+                    Dispose();
+            }
+
+            internal unsafe CieBuffer Copy()
+            {
+                var result = new CieBuffer(Length);
+                Buffer.MemoryCopy((void*)handle, (void*)result.handle, Length, Length);
+                result.flipState = Volatile.Read(ref flipState);
+                return result;
+            }
 
             protected override bool ReleaseHandle()
             {
