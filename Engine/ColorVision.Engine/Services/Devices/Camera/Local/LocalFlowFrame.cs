@@ -58,6 +58,8 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
 
         public Guid FrameId { get; }
         public LocalFrameMetadata Metadata { get; private set; }
+        // Results forked from the same capture can still update the same RAW file.
+        internal object RawFileUpdateLock => storage;
         public int MasterId { get; set; } = -1;
         public string CvRawFilePath { get; set; } = string.Empty;
         internal bool? SavedRawFlipApplied { get; set; }

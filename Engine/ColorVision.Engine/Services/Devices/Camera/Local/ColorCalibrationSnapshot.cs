@@ -81,17 +81,21 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
         internal void Save(string filePath, bool canReplay)
             => CVFileMetadata.SetProperties(filePath, CreateProperties(canReplay));
 
-        internal void UpdateRawFile(string path, bool canReplay, CVImageFlipMode? resultFlip = null)
-            => CVFileMetadata.UpdateProperties(path, (layout, properties) =>
+        internal ColorCalibrationSnapshot? UpdateRawFile(string path, bool canReplay, CVImageFlipMode? resultFlip = null)
+        {
+            ColorCalibrationSnapshot? previous = null;
+            CVFileMetadata.UpdateProperties(path, (layout, properties) =>
             {
                 if (layout != new CVFilePixelLayout(Width, Height, RawBpp, Channels))
                     throw new InvalidDataException("目标 RAW 的位深、通道或尺寸与本次校正不匹配。");
                 // WPF frames use packed BGR. A metadata-only update follows the target payload's current encoding.
-                var stored = ReadOptionalRaw(path, properties, layout);
-                CVImageFlipMode storedFlip = stored?.AppliedRawFlip ?? CVImageFlipMode.None;
-                var snapshot = this with { InterleavedBgr = stored?.InterleavedBgr ?? true, AppliedRawFlip = storedFlip };
+                previous = ReadOptionalRaw(path, properties, layout);
+                CVImageFlipMode storedFlip = previous?.AppliedRawFlip ?? CVImageFlipMode.None;
+                var snapshot = this with { InterleavedBgr = previous?.InterleavedBgr ?? true, AppliedRawFlip = storedFlip };
                 return snapshot.CreateProperties(canReplay && (!resultFlip.HasValue || resultFlip.Value == storedFlip));
             });
+            return previous;
+        }
 
         internal static ColorCalibrationSnapshot? ReadOptionalRaw(string path, IReadOnlyDictionary<string, CVFileProperty> properties, CVFilePixelLayout layout)
         {
