@@ -354,6 +354,64 @@ public class KBProductionStatisticsTests
     }
 
     [Fact]
+    public void ProductResultFiltersKeepExecutionFailuresSeparate()
+    {
+        string databasePath = Path.Combine(Path.GetTempPath(), $"ProjectKB-ResultFilters-{Guid.NewGuid():N}.db");
+        DateTime day = new(2026, 8, 5);
+        try
+        {
+            var store = new KBProductionDataStore(databasePath);
+            store.InitializeSchema();
+            using (var db = new SqlSugarClient(new ConnectionConfig
+            {
+                ConnectionString = $"Data Source={databasePath}",
+                DbType = DbType.Sqlite,
+                IsAutoCloseConnection = true,
+                InitKeyType = InitKeyType.Attribute
+            }))
+            {
+                db.Insertable(new[]
+                {
+                    CreateResult(0, null, day, FlowStatus.Completed, true, 100, "measured pass"),
+                    CreateResult(0, null, day, FlowStatus.Completed, false, 110, "measured fail"),
+                    CreateResult(0, null, day, FlowStatus.Ready, false, 0, "legacy fail"),
+                    CreateResult(0, null, day, FlowStatus.Failed, false, 80, "execution failed"),
+                    CreateResult(0, null, day, FlowStatus.OverTime, false, 900, "timed out"),
+                    CreateResult(0, null, day, FlowStatus.Canceled, false, 60, "canceled"),
+                }).ExecuteCommand();
+            }
+
+            KBProductionQuery Query(bool? result) => new() { From = day, ToExclusive = day.AddDays(1), Result = result };
+
+            var all = Query(null);
+            Assert.Equal(6, store.QueryRecordCount(all));
+            Assert.Equal(3, store.QueryRecords(all).Count(row => row.ResultText == string.Empty));
+            Assert.Equal(3, store.QueryStatistics(all, day).ExecutionFailureCount);
+
+            var failed = Query(false);
+            Assert.Equal(2, store.QueryRecordCount(failed));
+            var failedRows = store.QueryRecords(failed);
+            Assert.Contains(failedRows, row => row.SN == "measured fail" && row.ResultText == "FAIL");
+            Assert.Contains(failedRows, row => row.SN == "legacy fail" && row.ResultText == "FAIL");
+            var failedStatistics = store.QueryStatistics(failed, day);
+            Assert.Equal(1, failedStatistics.DefectiveCount);
+            Assert.Equal(0, failedStatistics.ExecutionFailureCount);
+
+            var passed = Query(true);
+            Assert.Equal(1, store.QueryRecordCount(passed));
+            var passedRow = Assert.Single(store.QueryRecords(passed));
+            Assert.Equal("measured pass", passedRow.SN);
+            Assert.Equal("PASS", passedRow.ResultText);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(databasePath))
+                File.Delete(databasePath);
+        }
+    }
+
+    [Fact]
     public void DayQueriesIncludeMidnightAndExcludeNextMidnightForRecordsAndProductionTargets()
     {
         string databasePath = Path.Combine(Path.GetTempPath(), $"ProjectKB-Midnight-{Guid.NewGuid():N}.db");

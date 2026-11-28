@@ -136,7 +136,9 @@ namespace ProjectKB
         public int NbrFailPoints { get; set; }
         public string Msg { get; set; } = string.Empty;
 
-        public string ResultText => Result ? "PASS" : "FAIL";
+        public string ResultText => FlowStatus is FlowStatus.Failed or FlowStatus.OverTime or FlowStatus.Canceled
+            ? string.Empty
+            : Result ? "PASS" : "FAIL";
         public string CycleTimeText => KBProductionStatisticsCalculator.FormatMilliseconds(RunTimeMilliseconds);
     }
 
@@ -678,7 +680,10 @@ namespace ProjectKB
             if (query.Result.HasValue)
             {
                 bool result = query.Result.Value;
-                resultQuery = resultQuery.Where(item => item.Result == result);
+                resultQuery = resultQuery.Where(item => item.Result == result
+                    && item.FlowStatus != FlowStatus.Failed
+                    && item.FlowStatus != FlowStatus.OverTime
+                    && item.FlowStatus != FlowStatus.Canceled);
             }
             return resultQuery;
         }
