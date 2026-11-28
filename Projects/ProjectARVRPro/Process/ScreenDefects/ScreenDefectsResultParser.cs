@@ -17,21 +17,21 @@ namespace ProjectARVRPro.Process.ScreenDefects
 
             var resultFile = JsonConvert.DeserializeObject<ResultFile>(resultJson);
             resultFileName = resultFile?.ResultFileName;
+            JToken payload;
             if (!string.IsNullOrWhiteSpace(resultFileName))
             {
                 if (!File.Exists(resultFileName))
                     return null;
 
-                resultJson = File.ReadAllText(resultFileName);
+                using var file = File.OpenText(resultFileName);
+                payload = ReadPayload(file);
+            }
+            else
+            {
+                using var text = new StringReader(resultJson);
+                payload = ReadPayload(text);
             }
 
-            using var text = new StringReader(resultJson);
-            using var reader = new JsonTextReader(text) { DateParseHandling = DateParseHandling.None };
-            var payload = JToken.ReadFrom(reader);
-            while (reader.Read())
-            {
-                // Read through the end so extra JSON content is reported as malformed.
-            }
             if (payload.Type == JTokenType.Null)
                 return null;
 
@@ -49,6 +49,17 @@ namespace ProjectARVRPro.Process.ScreenDefects
                 throw new InvalidDataException("屏幕缺陷检测结果的 DefectCount 与明细矛盾。");
 
             return inspection;
+        }
+
+        private static JToken ReadPayload(TextReader text)
+        {
+            using var reader = new JsonTextReader(text) { DateParseHandling = DateParseHandling.None };
+            JToken payload = JToken.ReadFrom(reader);
+            while (reader.Read())
+            {
+                // Read through the end so extra JSON content is reported as malformed.
+            }
+            return payload;
         }
     }
 }
