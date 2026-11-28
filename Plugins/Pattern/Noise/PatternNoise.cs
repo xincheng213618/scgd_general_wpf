@@ -166,27 +166,21 @@ namespace Pattern.Noise
 
         private void GenerateGaussianNoise(Mat mat, Random random)
         {
-            // Get background and noise colors
             var bgColor = Config.BackgroundBrush.ToScalar();
             double intensity = Math.Max(0, Math.Min(Config.Intensity, 255));
 
-            // Generate Gaussian noise for each pixel
-            for (int y = 0; y < mat.Height; y++)
+            // Gen supplies a continuous BGR matrix. Visiting its pixels in order preserves the random sequence.
+            foreach (ref Vec3b pixel in mat.AsSpan<Vec3b>())
             {
-                for (int x = 0; x < mat.Width; x++)
-                {
-                    // Generate Gaussian random values for each channel
-                    double noise_b = GenerateGaussianRandom(random) * intensity;
-                    double noise_g = GenerateGaussianRandom(random) * intensity;
-                    double noise_r = GenerateGaussianRandom(random) * intensity;
+                double noise_b = GenerateGaussianRandom(random) * intensity;
+                double noise_g = GenerateGaussianRandom(random) * intensity;
+                double noise_r = GenerateGaussianRandom(random) * intensity;
 
-                    // Add noise to background color and clamp
-                    byte b = (byte)Math.Max(0, Math.Min(255, bgColor.Val0 + noise_b));
-                    byte g = (byte)Math.Max(0, Math.Min(255, bgColor.Val1 + noise_g));
-                    byte r = (byte)Math.Max(0, Math.Min(255, bgColor.Val2 + noise_r));
+                byte b = (byte)Math.Max(0, Math.Min(255, bgColor.Val0 + noise_b));
+                byte g = (byte)Math.Max(0, Math.Min(255, bgColor.Val1 + noise_g));
+                byte r = (byte)Math.Max(0, Math.Min(255, bgColor.Val2 + noise_r));
 
-                    mat.Set(y, x, new Vec3b(b, g, r));
-                }
+                pixel = new Vec3b(b, g, r);
             }
         }
 
@@ -195,28 +189,13 @@ namespace Pattern.Noise
             double density = Math.Max(0, Math.Min(Config.Density, 1.0));
             var noiseColor = Config.NoiseBrush.ToScalar();
 
-            // Apply salt and pepper noise
-            for (int y = 0; y < mat.Height; y++)
+            foreach (ref Vec3b pixel in mat.AsSpan<Vec3b>())
             {
-                for (int x = 0; x < mat.Width; x++)
+                if (random.NextDouble() < density)
                 {
-                    if (random.NextDouble() < density)
-                    {
-                        // Randomly choose between salt (white) or pepper (noise color)
-                        if (random.NextDouble() < 0.5)
-                        {
-                            // Salt - white
-                            mat.Set(y, x, new Vec3b(255, 255, 255));
-                        }
-                        else
-                        {
-                            // Pepper - noise color
-                            mat.Set(y, x, new Vec3b(
-                                (byte)noiseColor.Val0,
-                                (byte)noiseColor.Val1,
-                                (byte)noiseColor.Val2));
-                        }
-                    }
+                    pixel = random.NextDouble() < 0.5
+                        ? new Vec3b(255, 255, 255)
+                        : new Vec3b((byte)noiseColor.Val0, (byte)noiseColor.Val1, (byte)noiseColor.Val2);
                 }
             }
         }
@@ -226,23 +205,17 @@ namespace Pattern.Noise
             double intensity = Math.Max(0, Math.Min(Config.Intensity, 255));
             var bgColor = Config.BackgroundBrush.ToScalar();
 
-            // Generate uniform noise for each pixel
-            for (int y = 0; y < mat.Height; y++)
+            foreach (ref Vec3b pixel in mat.AsSpan<Vec3b>())
             {
-                for (int x = 0; x < mat.Width; x++)
-                {
-                    // Generate uniform random values in range [-intensity, +intensity]
-                    double noise_b = (random.NextDouble() * 2 - 1) * intensity;
-                    double noise_g = (random.NextDouble() * 2 - 1) * intensity;
-                    double noise_r = (random.NextDouble() * 2 - 1) * intensity;
+                double noise_b = (random.NextDouble() * 2 - 1) * intensity;
+                double noise_g = (random.NextDouble() * 2 - 1) * intensity;
+                double noise_r = (random.NextDouble() * 2 - 1) * intensity;
 
-                    // Add noise to background color and clamp
-                    byte b = (byte)Math.Max(0, Math.Min(255, bgColor.Val0 + noise_b));
-                    byte g = (byte)Math.Max(0, Math.Min(255, bgColor.Val1 + noise_g));
-                    byte r = (byte)Math.Max(0, Math.Min(255, bgColor.Val2 + noise_r));
+                byte b = (byte)Math.Max(0, Math.Min(255, bgColor.Val0 + noise_b));
+                byte g = (byte)Math.Max(0, Math.Min(255, bgColor.Val1 + noise_g));
+                byte r = (byte)Math.Max(0, Math.Min(255, bgColor.Val2 + noise_r));
 
-                    mat.Set(y, x, new Vec3b(b, g, r));
-                }
+                pixel = new Vec3b(b, g, r);
             }
         }
 
