@@ -585,7 +585,10 @@ public abstract class BaseStartNode : CVDeviceNode, IDisposable
 		{
 			try
 			{
-				handler(this, new FlowStartEventArgs(result.SerialNumber, result.Status, result.TotalTime, result.Message, result.ErrorNodeName, result.ErrorNodeId));
+				handler(this, new FlowStartEventArgs(result.SerialNumber, result.Status, result.TotalTime, result.Message, result.ErrorNodeName, result.ErrorNodeId)
+				{
+					ExecutionId = result.ExecutionId
+				});
 			}
 			catch (Exception error)
 			{
@@ -617,7 +620,10 @@ public abstract class BaseStartNode : CVDeviceNode, IDisposable
 			}
 		}
 		long totalTime = (long)startAction.GetTotalTime().TotalMilliseconds;
-		return new FlowStartEventArgs(startAction.SerialNumber, flowStatus, totalTime, message, errorNodeName, errorNodeId);
+		return new FlowStartEventArgs(startAction.SerialNumber, flowStatus, totalTime, message, errorNodeName, errorNodeId)
+		{
+			ExecutionId = startAction.RuntimeResources.ExecutionId
+		};
 	}
 
 	private static string GetDataString(Dictionary<string, object> data, string key)

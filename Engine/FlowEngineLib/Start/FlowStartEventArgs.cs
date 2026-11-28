@@ -17,6 +17,8 @@ public class FlowStartEventArgs : EventArgs
 
 	public string ErrorNodeId { get; set; }
 
+	internal Guid ExecutionId { get; init; }
+
 	public FlowStartEventArgs(
 		string serialNumber,
 		StatusTypeEnum status,

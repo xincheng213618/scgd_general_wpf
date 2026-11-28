@@ -149,7 +149,10 @@ public sealed class FlowEngineRunner
         }
 
         FlowEngineRunResult Completed(FlowStartEventArgs data) => new(true, FlowEngineRunTermination.Completed,
-            new FlowEngineEventArgs(startNodeName, data.SerialNumber, data.Status, data.TotalTime, data.Message, data.ErrorNodeName, data.ErrorNodeId));
+            new FlowEngineEventArgs(startNodeName, data.SerialNumber, data.Status, data.TotalTime, data.Message, data.ErrorNodeName, data.ErrorNodeId)
+            {
+                ExecutionId = data.ExecutionId
+            });
 
         FlowEngineRunResult FinishInterruptedRun(CVStartCFC action, FlowEngineRunTermination termination)
         {

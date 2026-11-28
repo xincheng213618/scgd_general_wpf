@@ -88,6 +88,7 @@ namespace ColorVision.Engine.FlowProcessing
 
         public string? SerialNumber { get; set; }
         private string? activeStartNodeName;
+        private Guid activeExecutionId;
 
         public FlowControl(MQTTControl mQTTControl)
         {
@@ -150,6 +151,7 @@ namespace ColorVision.Engine.FlowProcessing
                 flowEngine.Finished -= FinishedAsync;
                 SerialNumber = null;
                 activeStartNodeName = null;
+                activeExecutionId = Guid.Empty;
                 IsFlowRun = false;
             }
             if (!string.IsNullOrWhiteSpace(serialNumber))
@@ -255,13 +257,21 @@ namespace ColorVision.Engine.FlowProcessing
                 FlowRuntimeActivityRegistry.MarkStarted(this, sn);
                 try
                 {
-                    flowEngine.PersistResults = PersistResults;
-                    if (!flowEngine.TryStartNode(startNodeName, sn, serviceTokens, PersistResults ? initializeRuntimeResources : null))
+                    bool persistResults = PersistResults;
+                    flowEngine.PersistResults = persistResults;
+                    if (!flowEngine.TryStartNode(startNodeName, sn, serviceTokens, resources =>
+                    {
+                        // A downstream node can finish during the first dispatch.
+                        activeExecutionId = resources.ExecutionId;
+                        if (persistResults)
+                            initializeRuntimeResources?.Invoke(resources);
+                    }))
                     {
                         FlowRuntimeActivityRegistry.MarkCompleted(this, FlowStatus.Failed, 0);
                         flowEngine.Finished -= FinishedAsync;
                         SerialNumber = null;
                         activeStartNodeName = null;
+                        activeExecutionId = Guid.Empty;
                         IsFlowRun = false;
                         return false;
                     }
@@ -273,6 +283,7 @@ namespace ColorVision.Engine.FlowProcessing
                     flowEngine.Finished -= FinishedAsync;
                     SerialNumber = null;
                     activeStartNodeName = null;
+                    activeExecutionId = Guid.Empty;
                     IsFlowRun = false;
                     throw;
                 }
@@ -287,12 +298,14 @@ namespace ColorVision.Engine.FlowProcessing
             {
                 if (!string.Equals(e.SerialNumber, SerialNumber, StringComparison.Ordinal)
                     || (!string.IsNullOrWhiteSpace(activeStartNodeName)
-                        && !string.Equals(e.StartNodeName, activeStartNodeName, StringComparison.Ordinal)))
+                        && !string.Equals(e.StartNodeName, activeStartNodeName, StringComparison.Ordinal))
+                    || (e.ExecutionId != Guid.Empty && e.ExecutionId != activeExecutionId))
                     return;
 
                 flowEngine.Finished -= FinishedAsync;
                 SerialNumber = null;
                 activeStartNodeName = null;
+                activeExecutionId = Guid.Empty;
                 IsFlowRun = false;
                 data = new FlowControlData()
                 {

@@ -654,7 +654,10 @@ public class FlowEngineControl : FlowEngineAPI, IDisposable
 				e.TotalTime,
 				e.Message,
 				e.ErrorNodeName,
-				e.ErrorNodeId);
+				e.ErrorNodeId)
+			{
+				ExecutionId = e.ExecutionId
+			};
 		}
 		Delegate[] handlers = finished?.GetInvocationList() ?? Array.Empty<Delegate>();
 		foreach (FlowEngineEventHandler handler in handlers.Cast<FlowEngineEventHandler>())

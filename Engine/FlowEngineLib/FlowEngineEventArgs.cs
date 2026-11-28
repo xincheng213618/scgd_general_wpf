@@ -19,6 +19,11 @@ public class FlowEngineEventArgs : EventArgs
 
 	public string ErrorNodeId { get; set; }
 
+	/// <summary>The process-local identity of the run producing this event, when supplied by the engine.</summary>
+	[Newtonsoft.Json.JsonIgnore]
+	[System.Text.Json.Serialization.JsonIgnore]
+	public Guid ExecutionId { get; internal init; }
+
 	public FlowEngineEventArgs(
 		string startNodeName,
 		string serialNumber,
