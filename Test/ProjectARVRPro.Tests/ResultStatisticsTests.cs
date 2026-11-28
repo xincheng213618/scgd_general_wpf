@@ -712,6 +712,32 @@ public sealed class ResultStatisticsTests
     }
 
     [Fact]
+    public void SuggestionFilterFillsFromBothSidesOfThePrefixRangeInOrder()
+    {
+        var suggestions = new ResultStatisticsSuggestions(["z-PG", " PG-Z ", "pg-A", "a-PG", "b-PG", "a-other"]);
+
+        Assert.Equal(["pg-A", "PG-Z", "a-PG"], suggestions.Filter(" PG ", 3));
+        Assert.Equal(["pg-A", "PG-Z", "a-PG", "b-PG", "z-PG"], suggestions.Filter("pg", int.MaxValue));
+        Assert.Equal(["a-PG", "b-PG", "z-PG"], suggestions.Filter("-PG", 5));
+        Assert.Empty(suggestions.Filter("missing", 20));
+    }
+
+    [Fact]
+    public void SuggestionFilterMatchesOrdinalSearchDuringSupplementaryCharacterEntry()
+    {
+        string[] names = ["Z-\U00010428", "\U00010400-C", "a-\U00010400", "\U00010428-A", "\uE001", "ascii"];
+        var suggestions = new ResultStatisticsSuggestions(names);
+        string[] ordered = names.OrderBy(name => name, StringComparer.OrdinalIgnoreCase).ToArray();
+        foreach (string filter in new[] { "\uD801", "\U00010428" })
+        {
+            bool IsPrefix(string name) => name.StartsWith(filter, StringComparison.OrdinalIgnoreCase);
+            bool Contains(string name) => name.Contains(filter, StringComparison.OrdinalIgnoreCase);
+            string[] expected = ordered.Where(IsPrefix).Concat(ordered.Where(name => !IsPrefix(name) && Contains(name))).Take(3).ToArray();
+            Assert.Equal(expected, suggestions.Filter(filter, 3));
+        }
+    }
+
+    [Fact]
     public void DataStoreCreatesIndexesAndSeparatesStatisticsFromPagedRecords()
     {
         using var database = new TemporaryResultDatabase();

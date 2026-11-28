@@ -650,19 +650,45 @@ namespace ProjectARVRPro
                 return _recent.Take(limit).ToArray();
 
             // A partial surrogate can split a character while the user is entering a search.
-            if (!char.IsHighSurrogate(filter[^1]))
+            if (char.IsHighSurrogate(filter[^1]))
+                return FilterPartialPrefix(filter, limit);
+
+            int first = Array.BinarySearch(_alphabetical, filter, StringComparer.OrdinalIgnoreCase);
+            if (first < 0)
+                first = ~first;
+
+            // Prefix matches are consecutive in the ordinal sort.
+            if (first <= _alphabetical.Length - limit
+                && _alphabetical[first].StartsWith(filter, StringComparison.OrdinalIgnoreCase)
+                && _alphabetical[first + limit - 1].StartsWith(filter, StringComparison.OrdinalIgnoreCase))
+                return _alphabetical.AsSpan(first, limit).ToArray();
+
+            var matches = new List<string>();
+            int end = first;
+            while (end < _alphabetical.Length && _alphabetical[end].StartsWith(filter, StringComparison.OrdinalIgnoreCase))
+                matches.Add(_alphabetical[end++]);
+
+            AddSubstringMatches(_alphabetical.AsSpan(0, first), filter, limit, matches);
+            if (matches.Count < limit)
+                AddSubstringMatches(_alphabetical.AsSpan(end), filter, limit, matches);
+            return matches;
+        }
+
+        private static void AddSubstringMatches(ReadOnlySpan<string> candidates, string filter, int limit, List<string> matches)
+        {
+            foreach (string candidate in candidates)
             {
-                int first = Array.BinarySearch(_alphabetical, filter, StringComparer.OrdinalIgnoreCase);
-                if (first < 0)
-                    first = ~first;
-
-                // Prefix matches are consecutive in the ordinal sort.
-                if (first <= _alphabetical.Length - limit
-                    && _alphabetical[first].StartsWith(filter, StringComparison.OrdinalIgnoreCase)
-                    && _alphabetical[first + limit - 1].StartsWith(filter, StringComparison.OrdinalIgnoreCase))
-                    return _alphabetical.AsSpan(first, limit).ToArray();
+                if (candidate.Contains(filter, StringComparison.OrdinalIgnoreCase))
+                {
+                    matches.Add(candidate);
+                    if (matches.Count == limit)
+                        return;
+                }
             }
+        }
 
+        private IReadOnlyList<string> FilterPartialPrefix(string filter, int limit)
+        {
             var matches = new List<string>();
             var substringMatches = new List<string>();
             foreach (string item in _alphabetical)
