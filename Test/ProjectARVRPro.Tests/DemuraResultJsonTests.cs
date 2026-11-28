@@ -281,6 +281,32 @@ public class DemuraResultJsonTests
     }
 
     [Fact]
+    public void PrepareCalibratedCsvPreservesNonNumericTextDelimitersAndOutputEncoding()
+    {
+        DirectoryInfo files = Directory.CreateTempSubdirectory("cv-demura-calibration-encoding-");
+        try
+        {
+            var result = new DemuraViewTestResult();
+            result.W128.SourceFile = Path.Combine(files.FullName, "W128.csv");
+            result.W128.ExposureTime = 10;
+            result.W255.SourceFile = Path.Combine(files.FullName, "W255.csv");
+            File.WriteAllText(result.W128.SourceFile, "RGB128:-40e0;A-9 xyz3_4, 2.50, +1.000E+02, １２ 😀\n\n-0", new UTF8Encoding(true));
+            File.WriteAllText(result.W255.SourceFile, "\t+6e0");
+
+            Assert.True(DemuraProcess.TryPrepareCalibratedCsv(result, files.FullName, null));
+
+            string expected = string.Join(Environment.NewLine, "RGB128:-4;A-9 xyz3_4, 0.25, 10, １２ 😀", "", "-0", "");
+            Assert.Equal(Encoding.UTF8.GetBytes(expected), File.ReadAllBytes(result.W128.PreparedFile));
+            Assert.Equal(Encoding.UTF8.GetBytes("\t6" + Environment.NewLine), File.ReadAllBytes(result.W255.PreparedFile));
+        }
+        finally
+        {
+            foreach (FileInfo file in files.EnumerateFiles()) file.Delete();
+            files.Delete();
+        }
+    }
+
+    [Fact]
     public async Task CsvOnlyFlowFailureDoesNotRunPgPowerOffCleanup()
     {
         var process = new DemuraProcess();

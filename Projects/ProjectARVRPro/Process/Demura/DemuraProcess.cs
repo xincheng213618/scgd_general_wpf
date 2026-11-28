@@ -653,30 +653,38 @@ namespace ProjectARVRPro.Process.Demura
 
         private static int WriteExposureCalibratedCsv(DemuraCsvFileResult file, string targetFile)
         {
+            const string numericPattern = @"(?<![A-Za-z0-9_+\-.])[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?";
             Directory.CreateDirectory(Path.GetDirectoryName(targetFile) ?? ".");
             using StreamReader reader = new(file.SourceFile, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
             using StreamWriter writer = new(targetFile, false, new UTF8Encoding(false));
 
+            // G17 needs at most 24 characters with the invariant sign, decimal point and exponent.
+            Span<char> formatted = stackalloc char[32];
             int numericCount = 0;
             int lineNumber = 0;
-            string? line;
-            while ((line = reader.ReadLine()) != null)
+            while (reader.ReadLine() is string line)
             {
                 lineNumber++;
-                string calibratedLine = Regex.Replace(line, @"(?<![A-Za-z0-9_+\-.])[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?", match =>
+                ReadOnlySpan<char> input = line.AsSpan();
+                int previous = 0;
+                foreach (var match in Regex.EnumerateMatches(input, numericPattern))
                 {
-                    if (!TryParseDouble(match.Value, out double value))
-                        return match.Value;
+                    ReadOnlySpan<char> token = input.Slice(match.Index, match.Length);
+                    if (!TryParseDouble(token, out double value))
+                        continue;
 
                     double calibrated = value / file.ExposureTime;
-                    string output = calibrated.ToString("G17", CultureInfo.InvariantCulture);
-                    if (!double.IsFinite(calibrated) || !TryParseFloat(output, out float generatorValue) || !float.IsFinite(generatorValue))
-                        throw new InvalidDataException($"W{file.Gray} CSV 第 {lineNumber} 行的数值 {match.Value} 经曝光校准后超出生成器的有限数值范围。");
+                    if (!double.IsFinite(calibrated)
+                        || !calibrated.TryFormat(formatted, out int written, "G17", CultureInfo.InvariantCulture)
+                        || !TryParseFloat(formatted[..written], out float generatorValue) || !float.IsFinite(generatorValue))
+                        throw new InvalidDataException($"W{file.Gray} CSV 第 {lineNumber} 行的数值 {token.ToString()} 经曝光校准后超出生成器的有限数值范围。");
 
+                    writer.Write(input[previous..match.Index]);
+                    writer.Write(formatted[..written]);
+                    previous = match.Index + match.Length;
                     numericCount++;
-                    return output;
-                });
-                writer.WriteLine(calibratedLine);
+                }
+                writer.WriteLine(input[previous..]);
             }
             return numericCount;
         }
@@ -1011,7 +1019,7 @@ flash_address = 0x00003000
             return summary;
         }
 
-        private static bool TryParseDouble(string token, out double value)
+        private static bool TryParseDouble(ReadOnlySpan<char> token, out double value)
         {
             if (double.TryParse(token, NumberStyles.Float, CultureInfo.InvariantCulture, out value))
                 return true;
@@ -1019,7 +1027,7 @@ flash_address = 0x00003000
             return double.TryParse(token, NumberStyles.Float, CultureInfo.CurrentCulture, out value);
         }
 
-        private static bool TryParseFloat(string token, out float value)
+        private static bool TryParseFloat(ReadOnlySpan<char> token, out float value)
         {
             if (float.TryParse(token, NumberStyles.Float, CultureInfo.InvariantCulture, out value))
                 return true;
