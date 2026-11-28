@@ -215,7 +215,7 @@ namespace ColorVision.ImageEditor.Algorithms
         private static void ExecuteInto(Mat source, Mat destination, AlgorithmId id, IAlgorithmParameters parameters, CancellationToken cancellationToken)
         {
             if (id == StandardAlgorithmIds.Invert) Cv2.BitwiseNot(source, destination);
-            else if (id == StandardAlgorithmIds.Canny) ApplyCanny(source, destination, (CannyParameters)parameters);
+            else if (id == StandardAlgorithmIds.Canny) ApplyCanny(source, destination, (CannyParameters)parameters, cancellationToken);
             else if (id == StandardAlgorithmIds.HistogramEqualization) ApplyHistogramEqualization(source, destination, cancellationToken);
             else if (id == StandardAlgorithmIds.Threshold)
             {
@@ -253,7 +253,7 @@ namespace ColorVision.ImageEditor.Algorithms
             else throw new NotSupportedException($"OpenCV provider does not implement '{id}'.");
         }
 
-        internal static void ApplyCanny(Mat source, Mat destination, CannyParameters parameters)
+        internal static void ApplyCanny(Mat source, Mat destination, CannyParameters parameters, CancellationToken cancellationToken = default)
         {
             MatType depth = source.Depth();
             int channels = source.Channels();
@@ -261,8 +261,18 @@ namespace ColorVision.ImageEditor.Algorithms
             Mat gray8 = source;
             if (depth != MatType.CV_8U)
             {
-                using Mat? convertedGray = channels == 1 ? null : ConvertToGray(source);
-                (convertedGray ?? source).ConvertTo(destination, MatType.CV_8U, GetNominal8BitScale(depth));
+                double scale = GetNominal8BitScale(depth);
+                if (channels != 1 && depth == MatType.CV_16U && source.Total() >= 1_048_576
+                    && source.Data != destination.Data && !OpenCvImageAlgorithms.OverlapsAtDifferentOffsets(source, destination))
+                {
+                    ColorConversionCodes conversion = channels == 4 ? ColorConversionCodes.BGRA2GRAY : ColorConversionCodes.BGR2GRAY;
+                    OpenCvImageAlgorithms.ConvertColorToGrayInBands(source, destination, conversion, MatType.CV_8UC1, scale, cancellationToken);
+                }
+                else
+                {
+                    using Mat? convertedGray = channels == 1 ? null : ConvertToGray(source);
+                    (convertedGray ?? source).ConvertTo(destination, MatType.CV_8U, scale);
+                }
                 gray8 = destination;
             }
             else if (channels != 1)
@@ -277,6 +287,7 @@ namespace ColorVision.ImageEditor.Algorithms
                 gray8 = destination;
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
             Cv2.Canny(gray8, destination, parameters.LowThreshold, parameters.HighThreshold, parameters.ApertureSize, parameters.L2Gradient);
         }
 

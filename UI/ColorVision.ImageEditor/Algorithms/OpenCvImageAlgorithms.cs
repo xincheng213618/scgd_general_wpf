@@ -309,6 +309,29 @@ namespace ColorVision.ImageEditor.Algorithms
             cancellationToken.ThrowIfCancellationRequested();
         }
 
+        internal static void ConvertColorToGrayInBands(Mat source, Mat destination, ColorConversionCodes conversion,
+            MatType destinationType, double scale, CancellationToken cancellationToken)
+        {
+            int height = source.Rows, width = source.Cols;
+            int grayRowBytes = checked(width * (int)source.ElemSize1());
+            int rowsPerBand = Math.Min(height, Math.Max(1, 512 * 1024 / grayRowBytes));
+            destination.Create(height, width, destinationType);
+            using Mat gray = new(rowsPerBand, width, source.Depth());
+            for (int top = 0; top < height;)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                int end = top + Math.Min(rowsPerBand, height - top);
+                using Mat input = source.RowRange(top, end);
+                using Mat output = destination.RowRange(top, end);
+                using Mat? tail = end - top == rowsPerBand ? null : gray.RowRange(0, end - top);
+                Mat band = tail ?? gray;
+                // Preserve the native-depth grayscale rounding before scaling to the destination.
+                Cv2.CvtColor(input, band, conversion);
+                band.ConvertTo(output, destinationType, scale);
+                top = end;
+            }
+        }
+
         internal static bool OverlapsAtDifferentOffsets(Mat source, Mat destination)
         {
             if (ReferenceEquals(source, destination)) return false;

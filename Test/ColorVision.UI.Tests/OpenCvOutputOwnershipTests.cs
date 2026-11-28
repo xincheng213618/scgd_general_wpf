@@ -43,12 +43,11 @@ public sealed class OpenCvOutputOwnershipTests
     }
 
     [Theory]
-    [InlineData(true, AlgorithmImageFormat.Gray8)]
-    [InlineData(false, AlgorithmImageFormat.Bgr24)]
-    public async Task FormatChangingOperationsPublishIndependentPackedPixels(bool canny, AlgorithmImageFormat expectedFormat)
+    [InlineData(true, AlgorithmImageFormat.Gray8, 19, 13)]
+    [InlineData(true, AlgorithmImageFormat.Gray8, 1025, 1027)]
+    [InlineData(false, AlgorithmImageFormat.Bgr24, 19, 13)]
+    public async Task FormatChangingOperationsPublishIndependentPackedPixels(bool canny, AlgorithmImageFormat expectedFormat, int width, int height)
     {
-        const int width = 19;
-        const int height = 13;
         const AlgorithmImageFormat sourceFormat = AlgorithmImageFormat.Bgra64;
         int stride = width * sourceFormat.BytesPerPixel() + 16;
         byte[] padded = new byte[stride * height];

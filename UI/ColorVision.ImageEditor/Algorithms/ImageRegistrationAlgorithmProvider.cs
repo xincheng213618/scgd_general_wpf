@@ -687,7 +687,7 @@ namespace ColorVision.ImageEditor.Algorithms
                     ColorConversionCodes conversion = channels == 3 ? ColorConversionCodes.BGR2GRAY : ColorConversionCodes.BGRA2GRAY;
                     if (!format.IsFloatingPoint() && source.Total() >= 1_048_576)
                     {
-                        NormalizeColorBands(source, normalized, conversion, 1 / peak, cancellationToken);
+                        OpenCvImageAlgorithms.ConvertColorToGrayInBands(source, normalized, conversion, MatType.CV_32FC1, 1 / peak, cancellationToken);
                     }
                     else
                     {
@@ -702,28 +702,6 @@ namespace ColorVision.ImageEditor.Algorithms
             {
                 normalized.Dispose();
                 throw;
-            }
-        }
-
-        private static void NormalizeColorBands(Mat source, Mat normalized, ColorConversionCodes conversion, double scale, CancellationToken cancellationToken)
-        {
-            int height = source.Rows, width = source.Cols;
-            int grayRowBytes = checked(width * (int)source.ElemSize1());
-            int rowsPerBand = Math.Min(height, Math.Max(1, 512 * 1024 / grayRowBytes));
-            normalized.Create(height, width, MatType.CV_32FC1);
-            using Mat gray = new(rowsPerBand, width, source.Depth());
-            for (int top = 0; top < height;)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                int end = top + Math.Min(rowsPerBand, height - top);
-                using Mat input = source.RowRange(top, end);
-                using Mat output = normalized.RowRange(top, end);
-                using Mat? tail = end - top == rowsPerBand ? null : gray.RowRange(0, end - top);
-                Mat band = tail ?? gray;
-                // Preserve the integer grayscale rounding before scaling into the final float image.
-                Cv2.CvtColor(input, band, conversion);
-                band.ConvertTo(output, MatType.CV_32FC1, scale);
-                top = end;
             }
         }
 
