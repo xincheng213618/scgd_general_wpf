@@ -23,7 +23,9 @@ public sealed class KBMeasurementResultsTests
             (ViewResultAlgType.POI_Y, MakePoint("Unrelated", 25, "invalid JSON")),
         ];
 
-        Assert.Empty(KBMeasurementResults.ApplyLuminance([first, second, third], points, luminanceScale: 2));
+        var result = KBMeasurementResults.ApplyLuminance([first, second, third], points, luminanceScale: 2);
+        Assert.Empty(result.UnmeasuredKeys);
+        Assert.Empty(result.ConflictingKeys);
         Assert.Equal(18, first.Lv);
         Assert.Equal(0, second.Lv);
         Assert.Equal(10, third.Lv);
@@ -47,12 +49,14 @@ public sealed class KBMeasurementResultsTests
         KBItem key = MakeKey("A", 30);
         PoiPointResultModel point = MakePoint("A", 30, payload);
 
-        Assert.Same(key, Assert.Single(KBMeasurementResults.ApplyLuminance([key], [(type, point)], luminanceScale: 1)));
+        var result = KBMeasurementResults.ApplyLuminance([key], [(type, point)], luminanceScale: 1);
+        Assert.Same(key, Assert.Single(result.UnmeasuredKeys));
+        Assert.Empty(result.ConflictingKeys);
         Assert.Equal(0, key.Lv);
     }
 
     [Fact]
-    public void UnrelatedOrDuplicateReadingsCannotCoverAnUnmeasuredKey()
+    public void UnrelatedReadingsAndDuplicateTemplateKeysRemainUnmeasured()
     {
         KBItem first = MakeKey("A", 30);
         KBItem duplicateIdentity = MakeKey("A", 30);
@@ -60,14 +64,57 @@ public sealed class KBMeasurementResultsTests
         (ViewResultAlgType Type, PoiPointResultModel Point)[] points =
         [
             (ViewResultAlgType.POI_Y, MakePoint("A", 30, """{"Y":1}""")),
-            (ViewResultAlgType.POI_Y, MakePoint("A", 30, """{"Y":2}""")),
+            (ViewResultAlgType.POI_Y, MakePoint("A", 30, """{"Y":1}""")),
             (ViewResultAlgType.POI_Y, MakePoint("B", 30, """{"Y":2}""")),
         ];
 
-        Assert.Equal(
-            [duplicateIdentity, missing],
-            KBMeasurementResults.ApplyLuminance([first, duplicateIdentity, missing], points, luminanceScale: 1));
-        Assert.Equal([first, duplicateIdentity, missing], KBMeasurementResults.ApplyLuminance([first, duplicateIdentity, missing], [], luminanceScale: 1));
+        var result = KBMeasurementResults.ApplyLuminance([first, duplicateIdentity, missing], points, luminanceScale: 1);
+        Assert.Equal([duplicateIdentity, missing], result.UnmeasuredKeys);
+        Assert.Empty(result.ConflictingKeys);
+        Assert.Equal(1, first.Lv);
+        Assert.Equal([first, duplicateIdentity, missing],
+            KBMeasurementResults.ApplyLuminance([first, duplicateIdentity, missing], [], luminanceScale: 1).UnmeasuredKeys);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ConflictingReadingsAreUnmeasuredInEitherOrder(bool reverse)
+    {
+        KBItem conflicted = MakeKey("A", 30);
+        KBItem otherWidth = MakeKey("A", 31);
+        (ViewResultAlgType Type, PoiPointResultModel Point)[] points =
+        [
+            (ViewResultAlgType.POI_Y, MakePoint("A", 30, """{"Y":2}""")),
+            (ViewResultAlgType.POI_Y_V2, MakePoint("A", 30, """[{"Y":9},null]""")),
+            (ViewResultAlgType.POI_Y, MakePoint("A", 30, """{"Y":9}""")),
+            (ViewResultAlgType.POI_Y, MakePoint("A", 31, """{"Y":6}""")),
+        ];
+        if (reverse) Array.Reverse(points);
+
+        var result = KBMeasurementResults.ApplyLuminance([conflicted, otherWidth], points, luminanceScale: 1);
+
+        Assert.Same(conflicted, Assert.Single(result.UnmeasuredKeys));
+        Assert.Same(conflicted, Assert.Single(result.ConflictingKeys));
+        Assert.Equal(0, conflicted.Lv);
+        Assert.Equal(6, otherWidth.Lv);
+    }
+
+    [Fact]
+    public void EqualMeasuredZeroFromBothSourcesRemainsValid()
+    {
+        KBItem key = MakeKey("A", 30);
+        (ViewResultAlgType Type, PoiPointResultModel Point)[] points =
+        [
+            (ViewResultAlgType.POI_Y, MakePoint("A", 30, """{"Y":0}""")),
+            (ViewResultAlgType.POI_Y_V2, MakePoint("A", 30, """[{"Y":0,"PixNumber":4},null]""")),
+        ];
+
+        var result = KBMeasurementResults.ApplyLuminance([key], points, luminanceScale: 1);
+
+        Assert.Empty(result.UnmeasuredKeys);
+        Assert.Empty(result.ConflictingKeys);
+        Assert.Equal(0, key.Lv);
     }
 
     private static KBItem MakeKey(string name, int width)

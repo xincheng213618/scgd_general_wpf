@@ -559,6 +559,12 @@ Sign in again to edit configuration.</value>
   <data name="重启服务超过 {0:F0} 分钟未完成，请检查服务状态后重试。" xml:space="preserve">
     <value>Service restart has not completed after {0:F0} minutes. Check its status and retry.</value>
   </data>
+  <data name="本地检测历史写入失败" xml:space="preserve">
+    <value>Failed to save local inspection history</value>
+  </data>
+  <data name="此流程未完成检测，无法导出测量 CSV。" xml:space="preserve">
+    <value>This workflow did not complete inspection. Measurement CSV export is unavailable.</value>
+  </data>
   <data name="重新导出 LC CSV..." xml:space="preserve">
     <value>Re-export LC CSV...</value>
   </data>

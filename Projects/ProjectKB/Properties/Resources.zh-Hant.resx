@@ -559,6 +559,12 @@
   <data name="重启服务超过 {0:F0} 分钟未完成，请检查服务状态后重试。" xml:space="preserve">
     <value>重啓服務超過 {0:F0} 分鐘未完成，請檢查服務狀態後重試。</value>
   </data>
+  <data name="本地检测历史写入失败" xml:space="preserve">
+    <value>本機檢測歷程寫入失敗</value>
+  </data>
+  <data name="此流程未完成检测，无法导出测量 CSV。" xml:space="preserve">
+    <value>此流程未完成檢測，無法匯出量測 CSV。</value>
+  </data>
   <data name="重新导出 LC CSV..." xml:space="preserve">
     <value>重新導出 LC CSV...</value>
   </data>

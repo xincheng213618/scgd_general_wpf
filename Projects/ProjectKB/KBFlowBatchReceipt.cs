@@ -25,6 +25,7 @@ internal sealed class KBFlowBatchReceipt
     private readonly Func<SqlSugarClient> _openDatabase;
     private readonly string? _legacyConnectionString;
     private readonly long _batchInsertStartedAt;
+    private int _completionClaimed;
 
     internal KBFlowBatchReceipt(MeasureBatchModel batch, Func<SqlSugarClient> openDatabase, string? legacyConnectionString = null,
         long batchInsertStartedAt = 0)
@@ -44,6 +45,9 @@ internal sealed class KBFlowBatchReceipt
     internal int BatchId { get; }
     internal string Code { get; }
     internal KBFlowResultSource Source { get; }
+
+    internal bool TryClaimCompletion(string? code) =>
+        string.Equals(Code, code, StringComparison.Ordinal) && Interlocked.Exchange(ref _completionClaimed, 1) == 0;
 
     internal static KBFlowBatchReceipt Insert(MeasureBatchModel batch)
     {

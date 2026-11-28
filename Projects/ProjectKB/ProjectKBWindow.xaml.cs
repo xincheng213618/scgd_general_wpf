@@ -25,6 +25,7 @@ using log4net;
 using Newtonsoft.Json;
 using ProjectKB.Auth;
 using ProjectKB.Modbus;
+using SqlSugar;
 using ST.Library.UI.NodeEditor;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
@@ -651,9 +652,9 @@ namespace ProjectKB
                     return;
                 }
 
-                flowControl ??= new FlowControl(MQTTControl.GetInstance(), flowEngine);
-                flowControl.FlowCompleted -= FlowControl_FlowCompleted;
-                flowControl.FlowCompleted += FlowControl_FlowCompleted;
+                FlowControl control = flowControl ??= new FlowControl(MQTTControl.GetInstance(), flowEngine);
+                control.FlowCompleted -= FlowControl_FlowCompleted;
+                control.FlowCompleted += FlowControl_FlowCompleted;
                 Interlocked.Exchange(ref _pendingUiUpdate, 0);
                 stopwatch.Reset();
                 stopwatch.Start();
@@ -661,26 +662,18 @@ namespace ProjectKB
                 KBFlowBatchReceipt receipt = CreateCurrentFlowBatch();
                 _isFlowLifecycleActive = true;
 
-                bool started = await receipt.StartAsync(flowControl, _lifetimeCancellation.Token);
+                CancellationToken lifetime = _lifetimeCancellation.Token;
+                bool started = await StartCapturedFlowAsync(receipt, () => receipt.StartAsync(control, lifetime),
+                    data => HandleOwnedFlowCompletedAsync(control, data), lifetime);
                 if (_isDisposed)
                 {
-                    flowControl.FlowCompleted -= FlowControl_FlowCompleted;
-                    if (started && flowControl.IsFlowRun)
-                        flowControl.Stop();
+                    control.FlowCompleted -= FlowControl_FlowCompleted;
+                    if (started && control.IsFlowRun)
+                        control.Stop();
                     return;
                 }
                 if (!started)
-                {
-                    flowControl.FlowCompleted -= FlowControl_FlowCompleted;
-                    await HandleFlowCompletedAsync(new FlowControlData
-                    {
-                        EventName = "Failed",
-                        Status = StatusTypeEnum.Failed,
-                        SerialNumber = CurrentFlowResult.Code,
-                        Params = "FlowStartRejected"
-                    });
                     return;
-                }
                 if (ReferenceEquals(_currentFlowBatch, receipt))
                     timer.Change(0, 500); // 启动定时器
             }
@@ -715,6 +708,34 @@ namespace ProjectKB
                 if (!_isFlowLifecycleActive)
                     _mesWip.EndRun();
             }
+        }
+
+        internal static async Task<bool> StartCapturedFlowAsync(KBFlowBatchReceipt receipt, Func<Task<bool>> start,
+            Func<FlowControlData, Task> completeFailure, CancellationToken lifetime)
+        {
+            string reason;
+            try
+            {
+                if (await start()) return true;
+                reason = "FlowStartRejected";
+            }
+            catch (Exception ex) when (!lifetime.IsCancellationRequested)
+            {
+                log.Error("运行流程失败", ex);
+                reason = ex.Message;
+            }
+
+            if (!lifetime.IsCancellationRequested)
+            {
+                await completeFailure(new FlowControlData
+                {
+                    EventName = "Failed",
+                    Status = StatusTypeEnum.Failed,
+                    SerialNumber = receipt.Code,
+                    Params = reason,
+                });
+            }
+            return false;
         }
 
         private KBFlowBatchReceipt? _currentFlowBatch;
@@ -769,11 +790,11 @@ namespace ProjectKB
         private Task HandleOwnedFlowCompletedAsync(object? sender, FlowControlData flowControlData)
         {
             if (_isDisposed || flowControl == null || !ReferenceEquals(sender, flowControl) || _currentFlowBatch is not { } receipt ||
-                !string.Equals(receipt.Code, flowControlData.SerialNumber, StringComparison.Ordinal))
+                !receipt.TryClaimCompletion(flowControlData.SerialNumber))
                 return Task.CompletedTask;
 
             flowControl.FlowCompleted -= FlowControl_FlowCompleted;
-            return HandleFlowCompletedAsync(flowControlData);
+            return HandleFlowCompletedAsync(flowControlData, receipt);
         }
 
         private async Task FinalizeCurrentFlowRunAsync(FlowControlData flowControlData, KBFlowBatchReceipt? receipt)
@@ -781,7 +802,6 @@ namespace ProjectKB
             if (receipt == null || !ReferenceEquals(_currentFlowBatch, receipt))
                 return;
 
-            _currentFlowBatch = null;
             string serialNumber = receipt.Code;
             flowControlData.SerialNumber = serialNumber;
             long elapsedMilliseconds = Math.Max(0, stopwatch.ElapsedMilliseconds);
@@ -790,34 +810,67 @@ namespace ProjectKB
 
             try
             {
-                receipt.WriteOutcome(flowControlData.FlowStatus, elapsedMilliseconds,
-                    flowControlData.Params ?? flowControlData.Message ?? flowControlData.EventName);
-            }
-            catch (Exception ex)
-            {
-                log.Error($"回写流程批次失败 => batchId={receipt.BatchId}, serialNumber={serialNumber}", ex);
-            }
+                try
+                {
+                    receipt.WriteOutcome(flowControlData.FlowStatus, elapsedMilliseconds,
+                        flowControlData.Params ?? flowControlData.Message ?? flowControlData.EventName);
+                }
+                catch (Exception ex)
+                {
+                    log.Error($"回写流程批次失败 => batchId={receipt.BatchId}, serialNumber={serialNumber}", ex);
+                }
 
-            FlowNodeRecordDataBaseHelper.RecordFlowRun(_currentFlowTemplateId, FlowName, serialNumber,
-                flowControlData.FlowStatus, elapsedMilliseconds);
+                try
+                {
+                    FlowNodeRecordDataBaseHelper.RecordFlowRun(_currentFlowTemplateId, FlowName, serialNumber,
+                        flowControlData.FlowStatus, elapsedMilliseconds);
+                }
+                catch (Exception ex)
+                {
+                    log.Error($"写入流程运行统计失败 => batchId={receipt.BatchId}, serialNumber={serialNumber}", ex);
+                }
 
-            try
-            {
-                await _flowNodeExecutionRecorder.CompleteRunAsync(
-                    serialNumber,
-                    flushTimeout: TimeSpan.FromSeconds(5));
+                try
+                {
+                    await _flowNodeExecutionRecorder.CompleteRunAsync(serialNumber, flushTimeout: TimeSpan.FromSeconds(5));
+                }
+                catch (Exception ex)
+                {
+                    log.Error($"结束流程节点统计失败 => batchId={receipt.BatchId}, serialNumber={serialNumber}", ex);
+                }
             }
-            catch (Exception ex)
+            finally
             {
-                log.Error($"结束流程节点统计失败 => batchId={receipt.BatchId}, serialNumber={serialNumber}", ex);
+                if (ReferenceEquals(_currentFlowBatch, receipt))
+                    _currentFlowBatch = null;
             }
         }
 
-        private async Task HandleFlowCompletedAsync(FlowControlData flowControlData)
+        internal static async Task<Exception?> SaveFailedFlowHistoryAndFinalizeAsync(Action saveHistory, Func<Task> finalize)
         {
-            var receipt = _currentFlowBatch;
-            var source = receipt?.Source;
-            IReadOnlyList<MeasureResultImgModel> ReadImages(int batchId) => source?.GetImages(batchId) ?? [];
+            Exception? historyError = TrySaveHistory();
+            await finalize();
+            return historyError == null ? null : TrySaveHistory();
+
+            Exception? TrySaveHistory()
+            {
+                try
+                {
+                    saveHistory();
+                    return null;
+                }
+                catch (Exception ex)
+                {
+                    log.Error("写入本地检测历史失败", ex);
+                    return ex;
+                }
+            }
+        }
+
+        private async Task HandleFlowCompletedAsync(FlowControlData flowControlData, KBFlowBatchReceipt receipt)
+        {
+            var source = receipt.Source;
+            IReadOnlyList<MeasureResultImgModel> ReadImages(int batchId) => source.GetImages(batchId);
             bool isCompleted = flowControlData.EventName == "Completed";
             bool isOverTime = flowControlData.EventName == "OverTime";
             try
@@ -838,17 +891,16 @@ namespace ProjectKB
                 {
                     string failureMessage = flowControlData.Params ?? flowControlData.Message ?? flowControlData.EventName;
                     CurrentFlowResult.Msg = failureMessage;
+                    CurrentFlowResult.FlowStatus = flowControlData.FlowStatus;
                     if (isOverTime)
                     {
                         log.Info("流程运行超时，正在重新尝试");
-                        CurrentFlowResult.FlowStatus = FlowStatus.OverTime;
                     }
                     else
                     {
                         log.Error("流程运行失败" + flowControlData.EventName + Environment.NewLine + failureMessage);
-                        CurrentFlowResult.FlowStatus = FlowStatus.Failed;
 
-                        if (source != null && failureMessage.Contains("SDK return failed", StringComparison.Ordinal))
+                        if (failureMessage.Contains("SDK return failed", StringComparison.Ordinal))
                         {
                             try
                             {
@@ -865,20 +917,24 @@ namespace ProjectKB
                     }
 
                     CurrentFlowResult.RunTime = Math.Max(0, stopwatch.ElapsedMilliseconds);
-                    ViewResultManager.Save(CurrentFlowResult, readMeasureResults: ReadImages);
                     ShowExecutionResult(flowControlData.EventName, failureMessage);
 
-                    // 先让失败状态完成一次 UI 渲染，再等待节点统计写入和批次落库。
-                    await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+                    KBItemMaster result = CurrentFlowResult;
+                    Exception? historyError = await SaveFailedFlowHistoryAndFinalizeAsync(
+                        () => ViewResultManager.Save(result, readMeasureResults: ReadImages),
+                        async () =>
+                        {
+                            // 先让失败状态完成一次 UI 渲染，再等待节点统计写入和批次落库。
+                            await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+                            await FinalizeCurrentFlowRunAsync(flowControlData, receipt);
+                        });
+                    if (historyError != null && !_isDisposed)
+                        ExecutionStatus.Status = ExecutionStatus.Status.WithAdditionalMessage(LocalizedText.Get("本地检测历史写入失败"), historyError.Message);
                 }
-
-                await FinalizeCurrentFlowRunAsync(flowControlData, receipt);
-
-                if (!isCompleted)
-                    ViewResultManager.Save(CurrentFlowResult, readMeasureResults: ReadImages);
 
                 if (isCompleted)
                 {
+                    await FinalizeCurrentFlowRunAsync(flowControlData, receipt);
                     try
                     {
                         await Dispatcher.InvokeAsync(() => ProcessResultAsync(source)).Task.Unwrap();
@@ -916,6 +972,11 @@ namespace ProjectKB
             {
                 measurements = source == null ? null : await Task.Run(source.ReadMeasurements);
             }
+            catch (InvalidDataException ex)
+            {
+                SaveResultProcessingFailure(KBItemMaster, ex.Message, ReadImages);
+                return;
+            }
             catch (Exception ex)
             {
                 log.Error($"读取原始批次结果失败，batchId={KBItemMaster.BatchId}", ex);
@@ -927,46 +988,47 @@ namespace ProjectKB
                 SaveResultProcessingFailure(KBItemMaster, LocalizedText.Get("找不到本次流程的原始批次，请检查流程配置。"), ReadImages);
                 return;
             }
-            foreach (var (item, templateJson) in measurements.Keyboards)
+            AlgResultMasterModel keyboardResult = measurements.Keyboard;
+            KBItemMaster.KBTemplate = keyboardResult.TName;
+            KBJson? keyboard = null;
+            try
             {
-                KBItemMaster.KBTemplate = item.TName;
-
-                KBJson? keyboard = null;
-                try
-                {
-                    if (!string.IsNullOrWhiteSpace(templateJson))
-                        keyboard = JsonConvert.DeserializeObject<KBJson>(templateJson);
-                }
-                catch (JsonException ex)
-                {
-                    log.Warn($"无法读取键位模板 {item.TName}", ex);
-                }
-
-                if (keyboard?.KBKeyRects is not { Count: > 0 } keys || keys.Any(key => key == null))
-                {
-                    SaveResultProcessingFailure(KBItemMaster, LocalizedText.Format($"键位模板“{item.TName}”缺失、为空或无法读取，请检查流程配置。"), ReadImages);
-                    return;
-                }
-
-                foreach (var keyRect in keys)
-                    KBItemMaster.Items.Add(new KBItem { Name = keyRect.Name, KBKeyRect = keyRect });
-                KBItemMaster.ResultImagFile = item.ResultImagFile;
+                if (!string.IsNullOrWhiteSpace(measurements.TemplateJson))
+                    keyboard = JsonConvert.DeserializeObject<KBJson>(measurements.TemplateJson);
             }
-
-            if (KBItemMaster.Items.Count == 0)
+            catch (JsonException ex)
             {
-                SaveResultProcessingFailure(KBItemMaster, LocalizedText.Get("找不到对映的按键，请检查流程配置是否计算KB模板"), ReadImages);
+                log.Warn($"无法读取键位模板 {keyboardResult.TName}", ex);
+            }
+            if (keyboard?.KBKeyRects is not { Count: > 0 } keyRects || keyRects.Any(key => key == null))
+            {
+                SaveResultProcessingFailure(KBItemMaster, LocalizedText.Format($"键位模板“{keyboardResult.TName}”缺失、为空或无法读取，请检查流程配置。"), ReadImages);
                 return;
             }
 
-            IReadOnlyList<KBItem> unmeasured = KBMeasurementResults.ApplyLuminance(KBItemMaster.Items, measurements.Points, ProjectKBConfig.Instance.KBLVSacle);
+            foreach (var keyRect in keyRects)
+                KBItemMaster.Items.Add(new KBItem { Name = keyRect.Name, KBKeyRect = keyRect });
+            KBItemMaster.ResultImagFile = keyboardResult.ResultImagFile;
+
+            var luminance = KBMeasurementResults.ApplyLuminance(KBItemMaster.Items, measurements.Points, ProjectKBConfig.Instance.KBLVSacle);
+            var unmeasured = luminance.UnmeasuredKeys;
             if (unmeasured.Count > 0)
             {
                 foreach (KBItem key in unmeasured)
                     key.Result = false;
                 KBItemMaster.NbrFailPoints = unmeasured.Count;
-                string keys = string.Join("、", unmeasured.Take(5).Select(key => key.Name));
-                SaveResultProcessingFailure(KBItemMaster, LocalizedText.Format($"缺少有效的按键亮度数据（{unmeasured.Count}/{KBItemMaster.Items.Count}）。请检查 POI 结果与键位模板的名称及宽度。键位：{keys}"), ReadImages);
+                string message;
+                if (luminance.ConflictingKeys.Count > 0)
+                {
+                    string conflicts = string.Join("、", luminance.ConflictingKeys.Take(5).Select(key => $"{key.Name} ({key.KBKeyRect.Width})"));
+                    message = LocalizedText.Format($"按键亮度实测值冲突（{luminance.ConflictingKeys.Count} 个键位）。请检查本批次同名同宽的 POI 数据。冲突键位：{conflicts}");
+                }
+                else
+                {
+                    string keys = string.Join("、", unmeasured.Take(5).Select(key => key.Name));
+                    message = LocalizedText.Format($"缺少有效的按键亮度数据（{unmeasured.Count}/{KBItemMaster.Items.Count}）。请检查 POI 结果与键位模板的名称及宽度。键位：{keys}");
+                }
+                SaveResultProcessingFailure(KBItemMaster, message, ReadImages);
                 return;
             }
 
@@ -1754,8 +1816,8 @@ namespace ProjectKB
 
         private static bool IsFileSharingViolation(IOException exception) => (exception.HResult & 0xFFFF) is 32 or 33;
 
-        private static (WriteableBitmap? Bitmap, int Width, int Height) LoadResultImagePresentation(KBItemMaster result,
-            Func<int, IReadOnlyList<MeasureResultImgModel>>? readMeasureResults)
+        internal static (WriteableBitmap? Bitmap, int Width, int Height) LoadResultImagePresentation(KBItemMaster result,
+            Func<int, IReadOnlyList<MeasureResultImgModel>>? readMeasureResults, Func<SqlSugarClient>? openHistoricalDatabase = null)
         {
             WriteableBitmap? bitmap = File.Exists(result.ResultImagFile)
                 ? TryLoadResultBitmap(result.ResultImagFile)
@@ -1767,7 +1829,7 @@ namespace ProjectKB
                 return (null, result.ImageWidth!.Value, result.ImageHeight!.Value);
 
             bool found = KBResultImageDimensions.TryReadFromFile(result.ResultImagFile, out int width, out int height)
-                || KBResultImageDimensions.TryReadFromMeasureResults(result.BatchId, result.ResultImagFile, out width, out height, readMeasureResults);
+                || KBResultImageDimensions.TryReadFromMeasureResults(result, out width, out height, readMeasureResults, openHistoricalDatabase);
             return found ? (null, width, height) : (null, 0, 0);
         }
 
@@ -2055,11 +2117,17 @@ namespace ProjectKB
             window.Show();
         }
 
-        private MeasureBatchModel? GetSelectedMeasureBatch()
+        private MeasureBatchModel? GetSelectedMeasureBatch() => ResolveAnalysisBatch(
+            listView1.SelectedItem as KBItemMaster, id => BatchResultMasterDao.Instance.GetById(id));
+
+        internal static MeasureBatchModel? ResolveAnalysisBatch(KBItemMaster? result, Func<int, MeasureBatchModel?> readBatch)
         {
-            return listView1.SelectedItem is KBItemMaster item && item.BatchId > 0
-                ? BatchResultMasterDao.Instance.GetById(item.BatchId)
-                : null;
+            if (result is not { BatchId: > 0 } || string.IsNullOrWhiteSpace(result.Code))
+                return null;
+
+            MeasureBatchModel? batch = readBatch(result.BatchId);
+            // The local analysis store uses the full batch code as the run's serial number.
+            return batch?.Id == result.BatchId && string.Equals(batch.Code, result.Code, StringComparison.Ordinal) ? batch : null;
         }
 
         private void ContextMenu_Opened(object sender, RoutedEventArgs e)

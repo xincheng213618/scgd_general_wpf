@@ -155,6 +155,12 @@ namespace ProjectKB
             {
                 if (ViewResluts[ViewReslutsSelectedIndex] is KBItemMaster kbItemMaster)
                 {
+                    if (kbItemMaster.GetCsvExportBlockReason() is string reason)
+                    {
+                        MessageBox.Show(Application.Current.GetActiveWindow(), reason, "ProjectKB");
+                        return;
+                    }
+
                     try
                     {
                         LoadResultPayload(kbItemMaster);
@@ -179,7 +185,7 @@ namespace ProjectKB
                     {
                         kbItemMaster.SaveCsv(dialog.FileName, dataType, Config.AppendFalloutSummary);
                     }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
                     {
                         MessageBox.Show(
                             Application.Current.GetActiveWindow(),

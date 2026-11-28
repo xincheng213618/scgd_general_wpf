@@ -3,6 +3,7 @@ using System.IO;
 using System.Buffers;
 using System.Security.Cryptography;
 using System.Text;
+using ColorVision.Engine.FlowProcessing;
 
 namespace ProjectKB
 {
@@ -24,8 +25,16 @@ namespace ProjectKB
         internal static string SaveDailyCsv(this KBItemMaster item, string fileName, KBCsvDataType dataType, bool appendFalloutSummary)
             => WriteCsv(item, fileName, dataType, appendFalloutSummary, automatic: true);
 
+        internal static string? GetCsvExportBlockReason(this KBItemMaster item)
+            => item.FlowStatus is FlowStatus.Failed or FlowStatus.OverTime or FlowStatus.Canceled
+                ? DisplayText.Get("此流程未完成检测，无法导出测量 CSV。")
+                : null;
+
         private static string WriteCsv(KBItemMaster item, string fileName, KBCsvDataType dataType, bool appendFalloutSummary, bool automatic)
         {
+            if (item.GetCsvExportBlockReason() is string reason)
+                throw new InvalidDataException(reason);
+
             // LvFailures 是单键亮度上下限失败的按键数量
             // LocalContrastFailures 是局部对比度上下限失败的按键数量
             // DarkKeyLocalContrast 是最暗Key的Lc

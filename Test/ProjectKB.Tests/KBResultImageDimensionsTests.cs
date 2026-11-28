@@ -105,6 +105,92 @@ public sealed class KBResultImageDimensionsTests
     }
 
     [Fact]
+    public void HistoricalPreviewOnlyRecoversAndPersistsDimensionsForTheExactBatch()
+    {
+        DirectoryInfo files = Directory.CreateTempSubdirectory("ProjectKB-HistoryDimensions-");
+        const string recordedCode = "original-run";
+        string missingImage = Path.Combine(files.FullName, "annotation.png");
+        try
+        {
+            int batchId = Seed("original", recordedCode, """{"width":17,"height":11}""");
+            int replacementId = Seed("replacement", "Original-run", """{"width":53,"height":31}""");
+            Assert.Equal(batchId, replacementId);
+
+            using var manager = new ViewResultManager(new ViewResultManagerConfig { AutoRefresh = false }, Open("kb-results"));
+            manager.Save(new KBItemMaster { BatchId = batchId, Code = recordedCode, ResultImagFile = missingImage }, readMeasureResults: _ => []);
+            manager.LoadAll();
+            KBItemMaster history = Assert.Single(manager.ViewResluts);
+
+            var unowned = ProjectKBWindow.LoadResultImagePresentation(history, readMeasureResults: null, openHistoricalDatabase: () => Open("replacement"));
+            Assert.Null(unowned.Bitmap);
+            Assert.Equal((0, 0), (unowned.Width, unowned.Height));
+            Assert.False(manager.UpdateImageDimensions(history, unowned.Width, unowned.Height));
+            manager.LoadAll();
+            history = Assert.Single(manager.ViewResluts);
+            Assert.Null(history.ImageWidth);
+            Assert.Null(history.ImageHeight);
+
+            int opens = 0;
+            var owned = ProjectKBWindow.LoadResultImagePresentation(history, readMeasureResults: null,
+                openHistoricalDatabase: () => Open(++opens == 1 ? "original" : "replacement"));
+            Assert.Equal(1, opens);
+            Assert.Null(owned.Bitmap);
+            Assert.Equal((17, 11), (owned.Width, owned.Height));
+            Assert.True(manager.UpdateImageDimensions(history, owned.Width, owned.Height));
+
+            manager.LoadAll();
+            KBItemMaster recovered = Assert.Single(manager.ViewResluts);
+            Assert.Equal(17, recovered.ImageWidth);
+            Assert.Equal(11, recovered.ImageHeight);
+        }
+        finally
+        {
+            foreach (FileInfo file in files.EnumerateFiles()) file.Delete();
+            files.Delete();
+        }
+
+        SqlSugarClient Open(string name) => new(new ConnectionConfig
+        {
+            ConnectionString = $"Data Source={Path.Combine(files.FullName, name + ".db")};Pooling=False;Default Timeout=5",
+            DbType = SqlSugar.DbType.Sqlite,
+            IsAutoCloseConnection = true,
+            InitKeyType = InitKeyType.Attribute,
+        });
+
+        int Seed(string databaseName, string batchCode, string metadata)
+        {
+            using var db = Open(databaseName);
+            db.CodeFirst.InitTables<MeasureBatchModel>();
+            db.CodeFirst.InitTables<MeasureResultImgModel>();
+            int id = db.Insertable(new MeasureBatchModel { Code = batchCode, Name = batchCode }).ExecuteReturnIdentity();
+            db.Insertable(new MeasureResultImgModel
+            {
+                BatchId = id, FileUrl = missingImage, ImgFrameInfo = metadata, CreateDate = DateTime.Now,
+            }).ExecuteCommand();
+            return id;
+        }
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void HistoricalPreviewWithoutBatchCodeDoesNotOpenTheCurrentDatabase(string? code)
+    {
+        var history = new KBItemMaster { BatchId = 31, Code = code! };
+        int opens = 0;
+        var presentation = ProjectKBWindow.LoadResultImagePresentation(history, readMeasureResults: null, openHistoricalDatabase: () =>
+        {
+            opens++;
+            throw new InvalidOperationException("Historical database should not be opened.");
+        });
+
+        Assert.Equal(0, opens);
+        Assert.Equal((0, 0), (presentation.Width, presentation.Height));
+        Assert.Null(presentation.Bitmap);
+    }
+
+    [Fact]
     public void TryPopulatePreservesPersistedDimensionsAfterImageDeletion()
     {
         KBItemMaster result = new()

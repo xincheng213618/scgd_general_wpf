@@ -6,11 +6,13 @@ using Newtonsoft.Json.Linq;
 
 namespace ProjectKB;
 
+internal sealed record KBLuminanceAssignment(IReadOnlyList<KBItem> UnmeasuredKeys, IReadOnlyList<KBItem> ConflictingKeys);
+
 internal static class KBMeasurementResults
 {
     private const string PixelCountProperty = "PixNumber";
 
-    internal static IReadOnlyList<KBItem> ApplyLuminance(
+    internal static KBLuminanceAssignment ApplyLuminance(
         IReadOnlyList<KBItem> keys,
         IEnumerable<(ViewResultAlgType Type, PoiPointResultModel Point)> points,
         double luminanceScale)
@@ -19,7 +21,8 @@ internal static class KBMeasurementResults
         foreach (KBItem key in keys)
             keysByIdentity.TryAdd((key.Name, key.KBKeyRect.Width), key);
 
-        var measured = new HashSet<KBItem>();
+        // A present null marks conflicting readings. An absent entry means there was no valid reading.
+        var readings = new Dictionary<KBItem, double?>();
         foreach ((ViewResultAlgType type, PoiPointResultModel point) in points)
         {
             if (point.PoiName == null || !keysByIdentity.TryGetValue((point.PoiName, point.PoiWidth), out KBItem? key))
@@ -37,12 +40,29 @@ internal static class KBMeasurementResults
             if (!double.IsFinite(luminance))
                 continue;
 
-            key.Lv = luminance;
-            measured.Add(key);
+            if (!readings.TryAdd(key, luminance) && readings[key] != luminance)
+                readings[key] = null;
         }
 
-        // Keep measurement presence separate from the numeric value, because zero is a valid reading.
-        return keys.Where(key => !measured.Contains(key)).ToArray();
+        List<KBItem> unmeasured = [];
+        List<KBItem> conflicts = [];
+        foreach (KBItem key in keys)
+        {
+            if (!readings.TryGetValue(key, out double? reading))
+            {
+                unmeasured.Add(key);
+            }
+            else if (reading is double luminance)
+            {
+                key.Lv = luminance;
+            }
+            else
+            {
+                unmeasured.Add(key);
+                conflicts.Add(key);
+            }
+        }
+        return new KBLuminanceAssignment(unmeasured, conflicts);
     }
 
     private static LuminanceReading? ReadLuminance(ViewResultAlgType type, string? payload)

@@ -1,6 +1,7 @@
 using ColorVision.Database;
 using ColorVision.Engine;
 using ColorVision.Engine.Services;
+using SqlSugar;
 using System.IO;
 using System.Windows.Media.Imaging;
 
@@ -15,7 +16,7 @@ internal static class KBResultImageDimensions
             return false;
 
         bool found = TryReadFromFile(result.ResultImagFile, out int width, out int height)
-            || TryReadFromMeasureResults(result.BatchId, result.ResultImagFile, out width, out height, readMeasureResults);
+            || TryReadFromMeasureResults(result, out width, out height, readMeasureResults);
         if (!found)
             return false;
 
@@ -54,21 +55,21 @@ internal static class KBResultImageDimensions
         }
     }
 
-    public static bool TryReadFromMeasureResults(int batchId, string? expectedFilePath, out int width, out int height,
-        Func<int, IReadOnlyList<MeasureResultImgModel>>? readMeasureResults = null)
+    public static bool TryReadFromMeasureResults(KBItemMaster result, out int width, out int height,
+        Func<int, IReadOnlyList<MeasureResultImgModel>>? readMeasureResults = null, Func<SqlSugarClient>? openHistoricalDatabase = null)
     {
         width = 0;
         height = 0;
-        if (batchId <= 0)
+        if (result.BatchId <= 0)
             return false;
 
         try
         {
             // An explicit reader owns the source database even when its results are empty.
             IReadOnlyList<MeasureResultImgModel> images = readMeasureResults == null
-                ? MeasureImgResultDao.Instance.GetAllByBatchId(batchId)
-                : readMeasureResults(batchId);
-            MeasureResultImgModel? exact = images.FirstOrDefault(item => PathsEqual(item.FileUrl, expectedFilePath));
+                ? ReadHistoricalImages(result, openHistoricalDatabase)
+                : readMeasureResults(result.BatchId);
+            MeasureResultImgModel? exact = images.FirstOrDefault(item => PathsEqual(item.FileUrl, result.ResultImagFile));
             if (exact != null && ResultImageDimensions.TryReadFrameInfo(exact.ImgFrameInfo, out width, out height))
                 return true;
 
@@ -93,6 +94,15 @@ internal static class KBResultImageDimensions
             height = 0;
             return false;
         }
+    }
+
+    private static IReadOnlyList<MeasureResultImgModel> ReadHistoricalImages(KBItemMaster result, Func<SqlSugarClient>? openDatabase)
+    {
+        if (string.IsNullOrWhiteSpace(result.Code) || (openDatabase == null && !MySqlControl.GetInstance().IsConnect))
+            return [];
+
+        var source = new KBFlowResultSource(openDatabase ?? MySqlControl.CreateDbClient, result.BatchId, result.Code);
+        return source.GetImages(result.BatchId);
     }
 
     private static bool PathsEqual(string? left, string? right)

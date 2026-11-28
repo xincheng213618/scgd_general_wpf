@@ -63,6 +63,152 @@ public sealed class KBFlowBatchReceiptTests
         Assert.Null(untouched.Result);
     }
 
+    [Theory]
+    [InlineData(false, "FlowStartRejected")]
+    [InlineData(true, "Bound database changed before dispatch")]
+    public async Task CapturedBatchStartRejectionOrExceptionCompletesTheOwnedRunOnce(bool throwOnStart, string failureReason)
+    {
+        using var databases = new TestDatabases();
+        var original = new MeasureBatchModel { Code = "owned-flow", Name = "SN-OWNED" };
+        var unrelated = new MeasureBatchModel { Code = "other-flow", Name = "SN-OTHER" };
+        databases.Insert("a", original);
+        databases.Insert("b", unrelated);
+        Assert.Equal(original.Id, unrelated.Id);
+        var receipt = new KBFlowBatchReceipt(original, databases.Capture("a"));
+        Assert.False(receipt.TryClaimCompletion("OWNED-FLOW"));
+        List<FlowControlData> completions = [];
+        var openHistory = databases.Capture("history");
+        using var history = new ViewResultManager(new ViewResultManagerConfig { AutoRefresh = false }, openHistory());
+        var result = new KBItemMaster { BatchId = receipt.BatchId, Code = receipt.Code, SN = original.Name };
+
+        bool started = await ProjectKBWindow.StartCapturedFlowAsync(receipt,
+            () => throwOnStart ? Task.FromException<bool>(new InvalidOperationException(failureReason)) : Task.FromResult(false),
+            data =>
+            {
+                completions.Add(data);
+                Assert.True(receipt.TryClaimCompletion(data.SerialNumber));
+                receipt.WriteOutcome(data.FlowStatus, 75, data.Params);
+                result.FlowStatus = data.FlowStatus;
+                result.Msg = data.Params;
+                history.Save(result);
+                return Task.CompletedTask;
+            }, CancellationToken.None);
+
+        Assert.False(started);
+        var completion = Assert.Single(completions);
+        Assert.Equal("Failed", completion.EventName);
+        Assert.Equal(original.Code, completion.SerialNumber);
+        Assert.False(receipt.TryClaimCompletion(original.Code));
+        var failed = databases.Read("a", original.Id);
+        Assert.Equal(original.Name, failed.Name);
+        Assert.Equal(FlowStatus.Failed, failed.FlowStatus);
+        Assert.Equal(failureReason, failed.Result);
+        Assert.Equal(FlowStatus.Ready, databases.Read("b", unrelated.Id).FlowStatus);
+        using var historyDb = openHistory();
+        var savedResult = Assert.Single(historyDb.Queryable<KBItemMaster>().ToList());
+        Assert.Equal(original.Id, savedResult.BatchId);
+        Assert.Equal(original.Code, savedResult.Code);
+        Assert.Equal(original.Name, savedResult.SN);
+        Assert.Equal(FlowStatus.Failed, savedResult.FlowStatus);
+        Assert.Equal(failureReason, savedResult.Msg);
+    }
+
+    [Fact]
+    public async Task ClosingDuringCapturedBatchStartDoesNotReportAnExecutionFailure()
+    {
+        using var databases = new TestDatabases();
+        var batch = new MeasureBatchModel { Code = "closing-flow", Name = "SN-CLOSING" };
+        databases.Insert("a", batch);
+        var receipt = new KBFlowBatchReceipt(batch, databases.Capture("a"));
+        using CancellationTokenSource lifetime = new();
+        int completions = 0;
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ProjectKBWindow.StartCapturedFlowAsync(receipt,
+            () =>
+            {
+                lifetime.Cancel();
+                return Task.FromCanceled<bool>(lifetime.Token);
+            },
+            _ =>
+            {
+                completions++;
+                return Task.CompletedTask;
+            }, lifetime.Token));
+
+        Assert.Equal(0, completions);
+        Assert.Equal(FlowStatus.Ready, databases.Read("a", batch.Id).FlowStatus);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FailedHistoryInsertStillFinalizesTheBoundBatchAndRetriesOnce(bool storageRecovers)
+    {
+        const string failure = "Camera execution failed";
+        using var databases = new TestDatabases();
+        var batch = new MeasureBatchModel { Code = "failure-flow", Name = "SN-FAILED" };
+        databases.Insert("batch", batch);
+        var receipt = new KBFlowBatchReceipt(batch, databases.Capture("batch"));
+        var openHistory = databases.Capture("history");
+        using var history = new ViewResultManager(new ViewResultManagerConfig { AutoRefresh = false }, openHistory());
+        using var historyDb = openHistory();
+        historyDb.Ado.ExecuteCommand("""
+            CREATE TRIGGER reject_history_insert BEFORE INSERT ON "KBItemMaster"
+            BEGIN
+                SELECT RAISE(ABORT, 'local KB history insert rejected');
+            END;
+            """);
+
+        var failedResult = new KBItemMaster
+        {
+            BatchId = receipt.BatchId, Code = receipt.Code, SN = batch.Name,
+            FlowStatus = FlowStatus.Failed, Msg = failure,
+        };
+        int writes = 0;
+        int finalizations = 0;
+
+        Exception? historyError = await ProjectKBWindow.SaveFailedFlowHistoryAndFinalizeAsync(
+            () =>
+            {
+                writes++;
+                history.Save(failedResult);
+            },
+            () =>
+            {
+                finalizations++;
+                Assert.Equal(1, writes);
+                Assert.Equal(0, failedResult.Id);
+                receipt.WriteOutcome(FlowStatus.Failed, 125, failure);
+                if (storageRecovers)
+                    historyDb.Ado.ExecuteCommand("DROP TRIGGER reject_history_insert;");
+                return Task.CompletedTask;
+            });
+
+        Assert.Equal(1, finalizations);
+        Assert.Equal(2, writes);
+        var terminalBatch = databases.Read("batch", batch.Id);
+        Assert.Equal(FlowStatus.Failed, terminalBatch.FlowStatus);
+        Assert.Equal(failure, terminalBatch.Result);
+        Assert.Equal(125, terminalBatch.TotalTime);
+
+        var historyRows = historyDb.Queryable<KBItemMaster>().ToList();
+        if (storageRecovers)
+        {
+            Assert.Null(historyError);
+            var saved = Assert.Single(historyRows);
+            Assert.Equal(batch.Code, saved.Code);
+            Assert.Equal(batch.Name, saved.SN);
+            Assert.Equal(FlowStatus.Failed, saved.FlowStatus);
+            Assert.Equal(failure, saved.Msg);
+        }
+        else
+        {
+            Assert.NotNull(historyError);
+            Assert.Contains("local KB history insert rejected", historyError.ToString());
+            Assert.Empty(historyRows);
+        }
+    }
+
     private sealed class TestDatabases : IDisposable
     {
         private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("CV-kb-batch-receipt-");

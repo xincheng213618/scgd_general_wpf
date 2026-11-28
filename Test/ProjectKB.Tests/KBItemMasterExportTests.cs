@@ -1,4 +1,5 @@
 using ColorVision.Engine.Templates.Jsons.KB;
+using ColorVision.Engine.FlowProcessing;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Text;
@@ -236,6 +237,73 @@ public class KBItemMasterExportTests
             string expected = string.Join(Environment.NewLine,
                 template[0], passed, formerSummary, failed, unknown, template[1], "Fallout=,66.67% (2/3)", string.Empty);
             Assert.Equal(expected, File.ReadAllText(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Theory]
+    [InlineData(FlowStatus.Failed, KBCsvDataType.Lv, false)]
+    [InlineData(FlowStatus.OverTime, KBCsvDataType.Lc, false)]
+    [InlineData(FlowStatus.Canceled, KBCsvDataType.Lv, true)]
+    public void IncompleteMeasurementsCannotChangeAnExistingCsv(FlowStatus status, KBCsvDataType dataType, bool automatic)
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("ProjectKB-IncompleteExport-");
+        string path = Path.Combine(directory.FullName, "results.csv");
+        try
+        {
+            KBItemMaster original = CreateResult("MEASURED", "A");
+            original.FlowStatus = FlowStatus.Completed;
+            original.Items.Add(new KBItem { Name = "B", Lv = 7, Lc = 0.12, Result = true });
+            original.SaveCsv(path, dataType, appendFalloutSummary: true);
+            byte[] originalBytes = File.ReadAllBytes(path);
+
+            KBItemMaster incomplete = CreateResult("INCOMPLETE", "A", result: false);
+            incomplete.FlowStatus = status;
+            incomplete.Items.Add(new KBItem { Name = "B" });
+            void Export()
+            {
+                if (automatic)
+                    incomplete.SaveDailyCsv(path, dataType, appendFalloutSummary: true);
+                else
+                    incomplete.SaveCsv(path, dataType, appendFalloutSummary: true);
+            }
+
+            Assert.Throws<InvalidDataException>(Export);
+            Assert.Equal(originalBytes, File.ReadAllBytes(path));
+            Assert.Equal(path, Assert.Single(Directory.EnumerateFiles(directory.FullName)));
+        }
+        finally
+        {
+            foreach (string file in Directory.EnumerateFiles(directory.FullName))
+                File.Delete(file);
+            directory.Delete();
+        }
+    }
+
+    [Theory]
+    [InlineData(FlowStatus.Completed, KBCsvDataType.Lv)]
+    [InlineData(FlowStatus.Ready, KBCsvDataType.Lc)]
+    public void CompletedNgAndLegacyRowsStillExportExplicitZero(FlowStatus status, KBCsvDataType dataType)
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"ProjectKB-Measurements-{Guid.NewGuid():N}.csv");
+        try
+        {
+            KBItemMaster result = CreateResult("PRODUCT-NG", "A", result: false);
+            result.FlowStatus = status;
+            result.Items[0].Lv = 0;
+            result.Items[0].Lc = 0;
+            result.SaveCsv(path, dataType, appendFalloutSummary: true);
+
+            string[] lines = File.ReadAllLines(path);
+            Assert.Equal(3, lines.Length);
+            string[] headers = lines[0].Split(',');
+            string[] values = lines[1].Split(',');
+            Assert.Equal("0.00", values[Array.IndexOf(headers, "A")]);
+            Assert.Equal("False", values[Array.IndexOf(headers, "Result")]);
+            Assert.Equal("Fallout=,100.00% (1/1)", lines[2]);
         }
         finally
         {
