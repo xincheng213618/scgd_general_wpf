@@ -5,13 +5,11 @@ using FlowEngineLib.Runtime;
 using Newtonsoft.Json;
 using ST.Library.UI.NodeEditor;
 using System;
-using System.Buffers;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -258,8 +256,8 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                     return;
                 }
 
-                Task<string> stdoutTask = ReadCappedAsync(process.StandardOutput, MaxOutputChars);
-                Task<string> stderrTask = ReadCappedAsync(process.StandardError, MaxOutputChars);
+                Task<string> stdoutTask = ScriptOutputCapture.ReadCappedAsync(process.StandardOutput, MaxOutputChars);
+                Task<string> stderrTask = ScriptOutputCapture.ReadCappedAsync(process.StandardError, MaxOutputChars);
                 bool timedOut = false;
 
                 try
@@ -473,31 +471,6 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
 
             errorMessage = string.Format(Properties.Resources.CommandLineScript_FileNotFound, scriptFile);
             return false;
-        }
-
-        private static async Task<string> ReadCappedAsync(StreamReader reader, int maxChars)
-        {
-            const int readSize = 4096;
-            char[] buffer = ArrayPool<char>.Shared.Rent(readSize);
-            try
-            {
-                StringBuilder? builder = null;
-                int read;
-                // Both redirected pipes must drain even after their capture limit is reached.
-                while ((read = await reader.ReadAsync(buffer, 0, readSize).ConfigureAwait(false)) > 0)
-                {
-                    int remaining = maxChars - (builder?.Length ?? 0);
-                    if (remaining > 0)
-                        (builder ??= new StringBuilder()).Append(buffer, 0, Math.Min(remaining, read));
-                }
-
-                return builder?.ToString() ?? string.Empty;
-            }
-            finally
-            {
-                // Script output may contain sensitive text.
-                ArrayPool<char>.Shared.Return(buffer, clearArray: true);
-            }
         }
 
         private bool IsSuccessExitCode(int exitCode)

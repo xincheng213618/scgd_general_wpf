@@ -1,6 +1,10 @@
 using ColorVision.Engine;
 using ColorVision.Engine.FlowProcessing.PreProcess;
 using ColorVision.UI;
+using log4net;
+using log4net.Appender;
+using log4net.Core;
+using log4net.Repository.Hierarchy;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System.IO;
@@ -95,6 +99,78 @@ public sealed class PreProcessManagerTests
             Assert.All(saved.Cast<JObject>(), item => Assert.Null(item.Property("TemplateNames")));
             Assert.Equal(2, config.Load().GetEnabledProcesses("Another flow").Count);
         });
+    }
+
+    [Theory]
+    [InlineData(0, 0, true)]
+    [InlineData(17, 23, true)]
+    [InlineData(17, 23, false)]
+    public async Task ConfiguredScriptDrainsBothPipesAndKeepsItsExitPolicy(int maxChars, int exitCode, bool stopOnFailure)
+    {
+        using var config = new IsolatedConfig();
+        string directory = Path.GetDirectoryName(config.Path)!;
+        Directory.CreateDirectory(directory);
+        string scriptFile = Path.Combine(directory, "output.cmd");
+        var logger = (Logger)LogManager.GetLogger(typeof(ScriptPreProcessor).Assembly, typeof(ScriptPreProcessor)).Logger;
+        var hierarchy = Assert.IsType<Hierarchy>(logger.Repository);
+        bool wasConfigured = hierarchy.Configured;
+        Level previousLevel = logger.Level;
+        var appender = new MemoryAppender();
+        try
+        {
+            File.WriteAllText(scriptFile, $$"""
+                @echo off
+                for /L %%i in (1,1,2048) do (
+                    echo stdout-0123456789012345678901234567890123456789012345678901234567890123456789
+                    >&2 echo stderr-0123456789012345678901234567890123456789012345678901234567890123456789
+                )
+                exit /b {{exitCode}}
+                """);
+            File.WriteAllText(config.Path, JsonConvert.SerializeObject(new[]
+            {
+                new
+                {
+                    ProcessTypeFullName = typeof(ScriptPreProcessor).FullName,
+                    ConfigJson = JsonConvert.SerializeObject(new ScriptPreProcessorConfig
+                    {
+                        ScriptType = PreProcessScriptType.Cmd,
+                        ScriptFile = scriptFile,
+                        MaxOutputChars = maxChars,
+                        TimeoutMs = 10_000,
+                        StopFlowOnFailure = stopOnFailure,
+                    }),
+                    ActionName = "Capture script output",
+                    IsEnabled = true,
+                },
+            }));
+            var manager = WpfTestHost.Invoke(() => config.Load());
+            Assert.IsType<ScriptPreProcessor>(Assert.Single(manager.GetEnabledProcesses("Flow")));
+            hierarchy.Configured = true;
+            logger.Level = Level.Info;
+            logger.AddAppender(appender);
+
+            string? failure = await WpfTestHost.Invoke(() => manager.ExecuteWithFailureReasonAsync("Flow", "SN", null))
+                .WaitAsync(TimeSpan.FromSeconds(15));
+            Assert.Equal(exitCode != 0 && stopOnFailure, failure != null);
+            if (failure != null)
+                Assert.Contains("Capture script output", failure);
+
+            string[] messages = appender.GetEvents().Select(entry => entry.RenderedMessage ?? string.Empty).ToArray();
+            string[] expected = maxChars == 0 ? [] : ["ScriptPreProcessor stdout: stdout-0123456789", "ScriptPreProcessor stderr: stderr-0123456789"];
+            Assert.Equal(expected, messages.Where(message => message.StartsWith("ScriptPreProcessor std", StringComparison.Ordinal)));
+            string outcome = exitCode == 0
+                ? "ExitCode=0"
+                : string.Format(ColorVision.Engine.Properties.Resources.CommandLineScript_ExecutionFailedWithDetail, exitCode, "stderr-0123456789");
+            Assert.Contains(messages, message => message.Contains(outcome, StringComparison.Ordinal));
+        }
+        finally
+        {
+            logger.RemoveAppender(appender);
+            appender.Close();
+            logger.Level = previousLevel;
+            hierarchy.Configured = wasConfigured;
+            File.Delete(scriptFile);
+        }
     }
 
     [Fact]
