@@ -71,6 +71,64 @@ public class FlowRunExecutorTests
     }
 
     [Fact]
+    public void CompletionDuringReadinessCannotCompleteTheNextRunWithTheSameSerialNumber()
+    {
+        RunInSta(() =>
+        {
+            using var fixture = new FlowFixture();
+            TestStartNode start = fixture.AddConnectedStart("Selected");
+            const string serialNumber = "SN-Reused-During-Readiness";
+            Assert.True(fixture.FlowControl.TryStartAsync("Selected", serialNumber).GetAwaiter().GetResult());
+            CVStartCFC previousRun = Assert.IsType<CVStartCFC>(start.GetCFC(serialNumber));
+            start.RequiresReady = true;
+            start.Ready = false;
+            start.EnsureReadyHandler = _ =>
+            {
+                start.Complete(serialNumber, StatusTypeEnum.Failed);
+                start.Ready = true;
+                return Task.FromResult(true);
+            };
+
+            Task<FlowRunExecutionResult> retry = fixture.Executor.RunAsync("Selected", serialNumber, executionTimeout: null);
+
+            Assert.NotSame(previousRun, Assert.IsType<CVStartCFC>(start.GetCFC(serialNumber)));
+            Assert.False(retry.IsCompleted);
+            start.Complete(serialNumber, StatusTypeEnum.Completed);
+            FlowRunExecutionResult result = retry.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
+            Assert.Equal(FlowRunTermination.EngineCompleted, result.Termination);
+            Assert.Equal(StatusTypeEnum.Completed, result.Data.Status);
+        });
+    }
+
+    [Fact]
+    public void StopAllowsRestartWhenTheIdleNotificationIsPublished()
+    {
+        RunInSta(() =>
+        {
+            using var fixture = new FlowFixture();
+            TestStartNode start = fixture.AddConnectedStart("Selected");
+            const string serialNumber = "SN-Reused-After-Stop";
+            Assert.True(fixture.FlowControl.TryStartAsync("Selected", serialNumber).GetAwaiter().GetResult());
+            CVStartCFC previousRun = Assert.IsType<CVStartCFC>(start.GetCFC(serialNumber));
+            Task<bool>? retry = null;
+            void RestartOnIdle(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+            {
+                if (args.PropertyName == nameof(FlowControl.IsFlowRun) && !fixture.FlowControl.IsFlowRun)
+                    retry = fixture.FlowControl.TryStartAsync("Selected", serialNumber);
+            }
+
+            fixture.FlowControl.PropertyChanged += RestartOnIdle;
+            try { fixture.FlowControl.Stop(); }
+            finally { fixture.FlowControl.PropertyChanged -= RestartOnIdle; }
+
+            Assert.NotNull(retry);
+            Assert.True(retry.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult());
+            Assert.NotSame(previousRun, Assert.IsType<CVStartCFC>(start.GetCFC(serialNumber)));
+            Assert.True(fixture.FlowControl.IsFlowRun);
+        });
+    }
+
+    [Fact]
     public void CompletedEngineResultSurvivesStopBeforeTheUiNotification()
     {
         WpfTestHost.Invoke(() =>

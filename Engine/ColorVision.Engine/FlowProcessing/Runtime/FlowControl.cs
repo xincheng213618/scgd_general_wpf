@@ -82,13 +82,12 @@ namespace ColorVision.Engine.FlowProcessing
         private readonly object lifecycleLock = new object();
         private readonly Dispatcher? uiDispatcher;
         public event EventHandler<FlowControlData> FlowCompleted;
-        // The executor only signals an asynchronous continuation from this event.
-        // It runs under lifecycleLock before the public UI notification.
-        internal event EventHandler<FlowControlData>? EngineCompleted;
 
         public string? SerialNumber { get; set; }
         private string? activeStartNodeName;
         private Guid activeExecutionId;
+        private TaskCompletionSource<FlowControlData>? activeCompletion;
+        private bool isStopping;
 
         public FlowControl(MQTTControl mQTTControl)
         {
@@ -131,36 +130,43 @@ namespace ColorVision.Engine.FlowProcessing
                     uiDispatcher.BeginInvoke(() => OnPropertyChanged());
             }
         }
-        public void Stop() => Stop(expectedStartNodeName: null, expectedSerialNumber: null);
+        public void Stop() => Stop(expectedCompletion: null);
 
-        internal void Stop(string? expectedStartNodeName, string? expectedSerialNumber)
+        internal void Stop(TaskCompletionSource<FlowControlData>? expectedCompletion)
         {
             string? serialNumber;
             string? startNodeName;
             lock (lifecycleLock)
             {
-                serialNumber = SerialNumber;
-                startNodeName = activeStartNodeName;
-                if (expectedSerialNumber != null
-                    && (!string.Equals(serialNumber, expectedSerialNumber, StringComparison.Ordinal)
-                        || !string.Equals(startNodeName, expectedStartNodeName, StringComparison.Ordinal)))
+                if (isStopping || (expectedCompletion != null && !ReferenceEquals(activeCompletion, expectedCompletion)))
                 {
                     return;
                 }
 
-                flowEngine.Finished -= FinishedAsync;
-                SerialNumber = null;
-                activeStartNodeName = null;
-                activeExecutionId = Guid.Empty;
-                IsFlowRun = false;
+                serialNumber = SerialNumber;
+                startNodeName = activeStartNodeName;
+                ClearActiveExecution();
+                isStopping = true;
             }
-            if (!string.IsNullOrWhiteSpace(serialNumber))
+            try
             {
-                FlowRuntimeActivityRegistry.MarkCompleted(this, FlowStatus.Canceled, 0);
+                if (string.IsNullOrWhiteSpace(serialNumber))
+                    return;
+
                 if (string.IsNullOrWhiteSpace(startNodeName))
                     flowEngine.StopNode(serialNumber);
                 else
                     flowEngine.StopNode(startNodeName, serialNumber);
+            }
+            finally
+            {
+                lock (lifecycleLock)
+                {
+                    if (!string.IsNullOrWhiteSpace(serialNumber))
+                        FlowRuntimeActivityRegistry.MarkCompleted(this, FlowStatus.Canceled, 0);
+                    isStopping = false;
+                    IsFlowRun = false;
+                }
             }
         }
 
@@ -170,8 +176,9 @@ namespace ColorVision.Engine.FlowProcessing
         public Task<bool> TryStartAsync(string startNodeName, string sn, CancellationToken cancellationToken = default) =>
             TryStartCoreAsync(startNodeName, sn, null, cancellationToken);
 
-        internal Task<bool> TryStartWithBatchAsync(string startNodeName, string sn, FlowMeasurementBatch batch, CancellationToken cancellationToken) =>
-            TryStartCoreAsync(startNodeName, sn, batch.Bind, cancellationToken);
+        internal Task<bool> TryStartExecutionAsync(string startNodeName, string sn, FlowMeasurementBatch? batch,
+            TaskCompletionSource<FlowControlData> completion, CancellationToken cancellationToken) =>
+            TryStartCoreAsync(startNodeName, sn, batch == null ? null : batch.Bind, cancellationToken, completion);
 
         /// <summary>Starts a flow whose measurement batch has already been persisted by the caller.</summary>
         public Task<bool> TryStartWithBatchAsync(string sn, int batchId, string connectionString, long batchInsertStartedAt, CancellationToken cancellationToken = default)
@@ -200,7 +207,8 @@ namespace ColorVision.Engine.FlowProcessing
             }
         }
 
-        private async Task<bool> TryStartCoreAsync(string startNodeName, string sn, Action<FlowRuntimeResources>? initializeRuntimeResources, CancellationToken cancellationToken)
+        private async Task<bool> TryStartCoreAsync(string startNodeName, string sn, Action<FlowRuntimeResources>? initializeRuntimeResources,
+            CancellationToken cancellationToken, TaskCompletionSource<FlowControlData>? completion = null)
         {
             if (string.IsNullOrWhiteSpace(startNodeName))
                 return false;
@@ -215,7 +223,7 @@ namespace ColorVision.Engine.FlowProcessing
                 if (readinessSucceeded)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    started = TryStart(startNodeName, sn, initializeRuntimeResources);
+                    started = TryStart(startNodeName, sn, initializeRuntimeResources, completion);
                 }
                 return started;
             }
@@ -236,12 +244,13 @@ namespace ColorVision.Engine.FlowProcessing
         internal static string DescribeRemoteDependency(string startNodeName, CVBaseServerNode remote) =>
             $"{startNodeName} → {remote.Title} (Service={remote.NodeType}/{remote.NodeName}, DeviceCode={remote.DeviceCode})";
 
-        private bool TryStart(string startNodeName, string sn, Action<FlowRuntimeResources>? initializeRuntimeResources)
+        private bool TryStart(string startNodeName, string sn, Action<FlowRuntimeResources>? initializeRuntimeResources,
+            TaskCompletionSource<FlowControlData>? completion)
         {
             sn = ColorVision.Common.Utilities.Tool.SanitizeFileName(sn);
             lock (lifecycleLock)
             {
-                if (IsFlowRun)
+                if (IsFlowRun || isStopping)
                     return false;
                 if (!flowEngine.CanStartNode(startNodeName))
                     return false;
@@ -251,6 +260,7 @@ namespace ColorVision.Engine.FlowProcessing
                 IsFlowRun = true;
                 SerialNumber = sn;
                 activeStartNodeName = startNodeName;
+                activeCompletion = completion;
 
                 flowEngine.Finished -= FinishedAsync;
                 flowEngine.Finished += FinishedAsync;
@@ -268,10 +278,7 @@ namespace ColorVision.Engine.FlowProcessing
                     }))
                     {
                         FlowRuntimeActivityRegistry.MarkCompleted(this, FlowStatus.Failed, 0);
-                        flowEngine.Finished -= FinishedAsync;
-                        SerialNumber = null;
-                        activeStartNodeName = null;
-                        activeExecutionId = Guid.Empty;
+                        ClearActiveExecution();
                         IsFlowRun = false;
                         return false;
                     }
@@ -280,14 +287,20 @@ namespace ColorVision.Engine.FlowProcessing
                 catch
                 {
                     FlowRuntimeActivityRegistry.MarkCompleted(this, FlowStatus.Failed, 0);
-                    flowEngine.Finished -= FinishedAsync;
-                    SerialNumber = null;
-                    activeStartNodeName = null;
-                    activeExecutionId = Guid.Empty;
+                    ClearActiveExecution();
                     IsFlowRun = false;
                     throw;
                 }
             }
+        }
+
+        private void ClearActiveExecution()
+        {
+            flowEngine.Finished -= FinishedAsync;
+            SerialNumber = null;
+            activeStartNodeName = null;
+            activeExecutionId = Guid.Empty;
+            activeCompletion = null;
         }
 
         public void FinishedAsync(object sender, FlowEngineEventArgs e)
@@ -296,17 +309,14 @@ namespace ColorVision.Engine.FlowProcessing
             EventHandler<FlowControlData>? completedHandlers;
             lock (lifecycleLock)
             {
-                if (!string.Equals(e.SerialNumber, SerialNumber, StringComparison.Ordinal)
+                if (isStopping || !string.Equals(e.SerialNumber, SerialNumber, StringComparison.Ordinal)
                     || (!string.IsNullOrWhiteSpace(activeStartNodeName)
                         && !string.Equals(e.StartNodeName, activeStartNodeName, StringComparison.Ordinal))
                     || (e.ExecutionId != Guid.Empty && e.ExecutionId != activeExecutionId))
                     return;
 
-                flowEngine.Finished -= FinishedAsync;
-                SerialNumber = null;
-                activeStartNodeName = null;
-                activeExecutionId = Guid.Empty;
-                IsFlowRun = false;
+                var completion = activeCompletion;
+                ClearActiveExecution();
                 data = new FlowControlData()
                 {
                     StartNodeName = e.StartNodeName,
@@ -321,7 +331,8 @@ namespace ColorVision.Engine.FlowProcessing
                 };
                 completedHandlers = FlowCompleted;
                 FlowRuntimeActivityRegistry.MarkCompleted(this, data.FlowStatus, data.TotalTime);
-                EngineCompleted?.Invoke(this, data);
+                IsFlowRun = false;
+                completion?.TrySetResult(data);
             }
             Diagnostics.FlowPerformanceSampler.QueueIfDue(data.SerialNumber, null, null, data.StartNodeName);
             try

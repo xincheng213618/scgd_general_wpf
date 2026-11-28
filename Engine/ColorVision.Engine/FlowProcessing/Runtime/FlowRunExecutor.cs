@@ -57,30 +57,14 @@ namespace ColorVision.Engine.FlowProcessing
                     EngineLocalization.Format($"未能从“{startNodeName}”启动流程：已有流程正在运行，请等待完成或停止后重试。"));
             }
 
-            var completion = new TaskCompletionSource<FlowControlData>(
-                TaskCreationOptions.RunContinuationsAsynchronously);
-            EventHandler<FlowControlData>? completedHandler = null;
-            completedHandler = (_, data) =>
-            {
-                if (!string.Equals(data.StartNodeName, startNodeName, StringComparison.Ordinal)
-                    || !string.Equals(data.SerialNumber, serialNumber, StringComparison.Ordinal))
-                {
-                    return;
-                }
-
-                completion.TrySetResult(data);
-            };
-
-            _flowControl.EngineCompleted += completedHandler;
+            var completion = new TaskCompletionSource<FlowControlData>(TaskCreationOptions.RunContinuationsAsynchronously);
             bool started = false;
             try
             {
                 try
                 {
-                    Task<bool> start = batch == null
-                        ? _flowControl.TryStartAsync(startNodeName, serialNumber, cancellationToken)
-                        : _flowControl.TryStartWithBatchAsync(startNodeName, serialNumber, batch, cancellationToken);
-                    started = await start.ConfigureAwait(false);
+                    started = await _flowControl.TryStartExecutionAsync(startNodeName, serialNumber, batch, completion, cancellationToken)
+                        .ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
@@ -130,15 +114,13 @@ namespace ColorVision.Engine.FlowProcessing
             }
             finally
             {
-                _flowControl.EngineCompleted -= completedHandler;
                 Interlocked.Exchange(ref _isRunning, 0);
             }
 
             FlowRunExecutionResult FinishInterruptedWait(FlowRunTermination termination)
             {
-                // Stop and terminal publication take the same lifecycle lock.
-                // If the matching run already finished, preserve its exact result.
-                _flowControl.Stop(startNodeName, serialNumber);
+                // Only stop this execution. A completed run has already set the result under the same lock.
+                _flowControl.Stop(completion);
                 if (completion.Task.IsCompletedSuccessfully)
                     return new FlowRunExecutionResult(true, FlowRunTermination.EngineCompleted, completion.Task.Result);
 
