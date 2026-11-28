@@ -1,3 +1,4 @@
+using ColorVision.ImageEditor.Presentation;
 using System;
 using System.Threading;
 using System.Windows;
@@ -11,6 +12,7 @@ namespace ColorVision.ImageEditor.EditorTools.ThreeD
     internal static class HeightMapPixelSampler
     {
         private const int CopyBufferBytes = 4 * 1024 * 1024;
+        private const int MinimumSparseGray16PixelsForColdLookup = 512 * 1024;
 
         // Heights are display luminance bytes, not the source's high-bit-depth measurements.
         // Keep straight-color luma rounding before interpolation, including at transparent pixels;
@@ -33,11 +35,15 @@ namespace ColorVision.ImageEditor.EditorTools.ThreeD
             bool copyStrips = scaleY <= 2;
             PixelFormat sourceFormat = source.Format;
             bool isGray16 = sourceFormat == PixelFormats.Gray16;
+            // Build the WIC map on demand once the row-pair reads are large enough to amortize setup.
+            if (isGray16 && !copyStrips
+                && ((2L * targetHeight - 1) * sourceWidth >= MinimumSparseGray16PixelsForColdLookup || Gray16DisplayLookup.IsInitialized))
+                return SampleSparseGray16(source, targetWidth, targetHeight, scaleY, cancellationToken);
+
             bool isGray = sourceFormat == PixelFormats.Gray8 || isGray16;
             bool isRgb48 = sourceFormat == PixelFormats.Rgb48;
             bool isOpaqueColor = sourceFormat == PixelFormats.Bgr24 || sourceFormat == PixelFormats.Bgr32 || isRgb48;
             bool isOpaque = isGray || isOpaqueColor;
-            // Gray16-to-Bgra32 conversion is faster for the small, disjoint row copies in sparse sampling.
             PixelFormat copyFormat = isGray && (!isGray16 || copyStrips) ? PixelFormats.Gray8
                 : isOpaqueColor ? sourceFormat : PixelFormats.Bgra32;
             BitmapSource pixels = sourceFormat == copyFormat ? source : new FormatConvertedBitmap(source, copyFormat, null, 0);
@@ -59,18 +65,7 @@ namespace ColorVision.ImageEditor.EditorTools.ThreeD
             byte[]? alpha = isOpaque ? null : new byte[gray.Length];
             bool hasTransparency = false;
 
-            var x0 = new int[targetWidth];
-            var x1 = new int[targetWidth];
-            var xFraction = new double[targetWidth];
-            double scaleX = (double)(sourceWidth - 1) / Math.Max(targetWidth - 1, 1);
-            for (int x = 0; x < targetWidth; x++)
-            {
-                double sourceX = x * scaleX;
-                int left = (int)sourceX;
-                x0[x] = left * bytesPerPixel;
-                x1[x] = Math.Min(left + 1, sourceWidth - 1) * bytesPerPixel;
-                xFraction[x] = sourceX - left;
-            }
+            var (x0, x1, xFraction) = SampleColumns(sourceWidth, targetWidth, bytesPerPixel);
 
             for (int y = 0; y < targetHeight; y++)
             {
@@ -136,6 +131,59 @@ namespace ColorVision.ImageEditor.EditorTools.ThreeD
             }
 
             return new HeightMapSample(gray, hasTransparency ? alpha : null, targetWidth, targetHeight);
+        }
+
+        private static HeightMapSample SampleSparseGray16(BitmapSource source, int targetWidth, int targetHeight, double scaleY,
+            CancellationToken cancellationToken)
+        {
+            int width = source.PixelWidth;
+            int height = source.PixelHeight;
+            int stride = checked(width * sizeof(ushort));
+            var rows = new ushort[checked(width * 2)];
+            var gray = new byte[checked(targetWidth * targetHeight)];
+            var (x0, x1, xFraction) = SampleColumns(width, targetWidth, pixelStep: 1);
+            ReadOnlySpan<uint> colors = Gray16DisplayLookup.Colors.Span;
+
+            // Successive row pairs are disjoint. Only convert the columns needed for interpolation.
+            for (int y = 0; y < targetHeight; y++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                double sourceY = y * scaleY;
+                int top = (int)sourceY;
+                int bottom = Math.Min(top + 1, height - 1);
+                source.CopyPixels(new Int32Rect(0, top, width, bottom - top + 1), rows, stride, 0);
+                int bottomOffset = (bottom - top) * width;
+                int targetOffset = y * targetWidth;
+                double yFraction = sourceY - top;
+                double topWeight = 1 - yFraction;
+                for (int x = 0; x < targetWidth; x++)
+                {
+                    int left = x0[x], right = x1[x];
+                    double rightWeight = xFraction[x];
+                    gray[targetOffset + x] = Interpolate(
+                        (byte)colors[rows[left]], (byte)colors[rows[right]],
+                        (byte)colors[rows[bottomOffset + left]], (byte)colors[rows[bottomOffset + right]],
+                        1 - rightWeight, rightWeight, topWeight, yFraction);
+                }
+            }
+            return new HeightMapSample(gray, null, targetWidth, targetHeight);
+        }
+
+        private static (int[] Left, int[] Right, double[] Fraction) SampleColumns(int sourceWidth, int targetWidth, int pixelStep)
+        {
+            var x0 = new int[targetWidth];
+            var x1 = new int[targetWidth];
+            var xFraction = new double[targetWidth];
+            double scaleX = (double)(sourceWidth - 1) / Math.Max(targetWidth - 1, 1);
+            for (int x = 0; x < targetWidth; x++)
+            {
+                double sourceX = x * scaleX;
+                int left = (int)sourceX;
+                x0[x] = left * pixelStep;
+                x1[x] = Math.Min(left + 1, sourceWidth - 1) * pixelStep;
+                xFraction[x] = sourceX - left;
+            }
+            return (x0, x1, xFraction);
         }
 
         private static HeightMapSample SampleAtSourceSize(BitmapSource pixels, bool isGray, bool isOpaque, bool isRgb48,

@@ -4,7 +4,6 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
-using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media;
@@ -21,7 +20,6 @@ namespace ColorVision.ImageEditor.Presentation;
 internal static class ImageRenderProxy
 {
     private static readonly ILog Log = LogManager.GetLogger(typeof(ImageRenderProxy));
-    private static uint[]? _gray16Colors;
 
     private static bool IsRequired(PixelFormat format)
         => format == PixelFormats.Bgr24 || format == PixelFormats.Rgb24 || format == PixelFormats.Gray16 || format == PixelFormats.Rgb48;
@@ -162,21 +160,21 @@ internal static class ImageRenderProxy
         int targetStride = target.BackBufferStride;
         int width = source.PixelWidth;
         int height = source.PixelHeight;
-        uint[] colors = LazyInitializer.EnsureInitialized(ref _gray16Colors, CreateGray16Colors);
+        ReadOnlyMemory<uint> colors = Gray16DisplayLookup.Colors;
         if ((long)width * height >= 1024 * 1024 && height > 1 && Environment.ProcessorCount > 1)
         {
             int middle = height / 2;
             Parallel.Invoke(new ParallelOptions { MaxDegreeOfParallelism = 2, TaskScheduler = TaskScheduler.Default },
-                () => CopyGray16Rows(sourceBase, sourceStride, targetBase, targetStride, width, 0, middle, colors),
-                () => CopyGray16Rows(sourceBase, sourceStride, targetBase, targetStride, width, middle, height, colors));
+                () => CopyGray16Rows(sourceBase, sourceStride, targetBase, targetStride, width, 0, middle, colors.Span),
+                () => CopyGray16Rows(sourceBase, sourceStride, targetBase, targetStride, width, middle, height, colors.Span));
         }
         else
-            CopyGray16Rows(sourceBase, sourceStride, targetBase, targetStride, width, 0, height, colors);
+            CopyGray16Rows(sourceBase, sourceStride, targetBase, targetStride, width, 0, height, colors.Span);
         GC.KeepAlive(source);
     }
 
     private static unsafe void CopyGray16Rows(nint source, int sourceStride, nint target, int targetStride,
-        int width, int firstRow, int rowEnd, uint[] colors)
+        int width, int firstRow, int rowEnd, ReadOnlySpan<uint> colors)
     {
         // The WIC table has exactly one entry for every possible ushort sample.
         fixed (uint* lookup = colors)
@@ -189,20 +187,5 @@ internal static class ImageRenderProxy
                     to[x] = lookup[from[x]];
             }
         }
-    }
-
-    private static unsafe uint[] CreateGray16Colors()
-    {
-        // Use this system's WIC gray transfer table, including its rounding at 8-bit boundaries.
-        const int side = 256;
-        var samples = new ushort[side * side];
-        for (int i = 0; i < samples.Length; i++) samples[i] = (ushort)i;
-        WriteableBitmap bitmap = new(side, side, 96, 96, PixelFormats.Gray16, null);
-        Int32Rect bounds = new(0, 0, side, side);
-        bitmap.WritePixels(bounds, samples, side * sizeof(ushort), 0);
-        var colors = new uint[samples.Length];
-        fixed (uint* pixels = colors)
-            new FormatConvertedBitmap(bitmap, PixelFormats.Bgr32, null, 0).CopyPixels(bounds, (IntPtr)pixels, colors.Length * sizeof(uint), side * sizeof(uint));
-        return colors;
     }
 }

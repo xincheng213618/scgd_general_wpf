@@ -135,30 +135,36 @@ public sealed class HeightMapPixelSamplerTests
         });
     }
 
-    [Fact]
-    public void Gray16SamplingPreservesWpfDisplayIntensityForEverySourceValue()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(5)]
+    public void Gray16SamplingPreservesWpfDisplayIntensityForEverySourceValue(int sampleStep)
     {
         StaTest.Run(() =>
         {
             const int size = 256;
-            byte[] source = new byte[size * size * 2];
+            int sourceSize = (size - 1) * sampleStep + 1;
+            byte[] source = new byte[sourceSize * sourceSize * 2];
             for (int value = 0; value <= ushort.MaxValue; value++)
             {
-                source[value * 2] = (byte)value;
-                source[value * 2 + 1] = (byte)(value >> 8);
+                int offset = SourceIndex(value) * 2;
+                source[offset] = (byte)value;
+                source[offset + 1] = (byte)(value >> 8);
             }
-            WriteableBitmap bitmap = CreateBitmap(size, size, PixelFormats.Gray16, source, size * 2);
+            WriteableBitmap bitmap = CreateBitmap(sourceSize, sourceSize, PixelFormats.Gray16, source, sourceSize * 2);
             var display = new FormatConvertedBitmap(bitmap, PixelFormats.Bgra32, null, 0);
-            byte[] bgra = new byte[size * size * 4];
-            display.CopyPixels(bgra, size * 4, 0);
+            byte[] bgra = new byte[sourceSize * sourceSize * 4];
+            display.CopyPixels(bgra, sourceSize * 4, 0);
             byte[] expected = new byte[size * size];
             for (int i = 0; i < expected.Length; i++)
-                expected[i] = bgra[i * 4];
+                expected[i] = bgra[SourceIndex(i) * 4];
 
             var sample = InvokeSampler(bitmap, size, size);
 
             Assert.Equal(expected, sample.Gray);
             Assert.Null(sample.Alpha);
+
+            int SourceIndex(int index) => (index / size * sourceSize + index % size) * sampleStep;
         });
     }
 
