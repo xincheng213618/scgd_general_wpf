@@ -537,6 +537,8 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             });
         }
 
+        internal static SqlSugarClient? OpenAnalysisReadClient() => EnsureInitialized() ? CreateReadDb() : null;
+
         public static List<FlowNodeRecord> GetByBatchId(int batchId)
         {
             EnsureInitialized();

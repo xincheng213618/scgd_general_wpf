@@ -1,9 +1,11 @@
+using ColorVision.Database;
 using ColorVision.Engine;
 using ColorVision.Engine.FlowProcessing;
 using ColorVision.Engine.FlowProcessing.Diagnostics;
 using ColorVision.Engine.FlowProcessing.PostProcess;
 using ColorVision.Themes;
 using ColorVision.UI;
+using Microsoft.Data.Sqlite;
 using SqlSugar;
 using System.IO;
 using System.Reflection;
@@ -467,6 +469,74 @@ public sealed class FlowAnalysisLoadingTests : IDisposable
         Assert.Empty(previous.Messages);
         Assert.Empty(previous.Events);
         Assert.Equal(before, File.ReadAllBytes(path));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RunDetailsStayCoherentWhenCleanupCommitsDuringLoad(bool offline)
+    {
+        string path = CreateDatabase();
+        const int batchId = 101;
+        const string serial = "second";
+        string connectionString = $"Data Source={path};Pooling=False";
+        using var writer = new SqlSugarClient(new ConnectionConfig
+        {
+            ConnectionString = connectionString, DbType = DbType.Sqlite, IsAutoCloseConnection = true,
+        });
+        writer.Ado.ExecuteCommand("PRAGMA journal_mode=WAL");
+        int runId = writer.Queryable<FlowRunRecord>().Where(run => run.BatchId == batchId).First().Id;
+        FlowNodeRecord record = writer.Queryable<FlowNodeRecord>().Where(node => node.BatchId == batchId).First();
+        int messageId = writer.Insertable(new FlowNodeMessage
+        {
+            BatchId = batchId, SerialNumber = serial, NodeRecordId = record.Id, SendTime = record.StartTime,
+        }).ExecuteReturnIdentity();
+        long eventId = writer.Insertable(new FlowExecutionEvent
+        {
+            RunRecordId = runId, SequenceNo = 1, EventKey = "before-cleanup", OccurredTimeUtc = record.StartTime.ToUniversalTime(),
+        }).ExecuteReturnBigIdentity();
+
+        var source = new FlowAnalysisDataSource(offline ? path : null);
+        using var reader = offline ? new ReadOnlySqliteDatabase(path).OpenClient() : new SqlSugarClient(new ConnectionConfig
+        {
+            ConnectionString = connectionString, DbType = DbType.Sqlite, IsAutoCloseConnection = true,
+        });
+        bool cleanupCommitted = false;
+        reader.Aop.OnLogExecuting = (sql, _) =>
+        {
+            if (cleanupCommitted || !sql.Contains("FlowNodeRecord", StringComparison.OrdinalIgnoreCase))
+                return;
+
+            using var cleanup = new SqliteConnection(connectionString);
+            cleanup.Open();
+            using var transaction = cleanup.BeginTransaction();
+            using var command = cleanup.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                DELETE FROM FlowExecutionEvent WHERE run_record_id = $runId;
+                DELETE FROM FlowNodeMessage WHERE batch_id = $batchId;
+                DELETE FROM FlowNodeRecord WHERE batch_id = $batchId;
+                DELETE FROM FlowRunRecord WHERE id = $runId;
+                """;
+            command.Parameters.AddWithValue("$runId", runId);
+            command.Parameters.AddWithValue("$batchId", batchId);
+            command.ExecuteNonQuery();
+            transaction.Commit();
+            cleanupCommitted = true;
+        };
+
+        var details = source.GetRunDetails(batchId, serial, runId, readClient: reader);
+
+        Assert.True(cleanupCommitted);
+        Assert.Equal(runId, details.Run?.Id);
+        Assert.Equal(record.Id, Assert.Single(details.Records).Id);
+        Assert.Equal(messageId, Assert.Single(details.Messages).Id);
+        Assert.Equal(eventId, Assert.Single(details.Events).Id);
+        Assert.Null(reader.Ado.Transaction);
+
+        var refreshed = source.GetRunDetails(batchId, serial, runId, readClient: reader);
+        Assert.Null(refreshed.Run);
+        Assert.Empty(refreshed.Records);
     }
 
     [Theory]

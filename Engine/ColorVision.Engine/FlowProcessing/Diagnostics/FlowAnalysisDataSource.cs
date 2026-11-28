@@ -1,4 +1,5 @@
 using ColorVision.Database;
+using Microsoft.Data.Sqlite;
 using SqlSugar;
 using System;
 using System.Collections.Generic;
@@ -28,18 +29,40 @@ internal sealed class FlowAnalysisDataSource
     private List<T> Read<T>(Func<ISugarQueryable<T>, ISugarQueryable<T>> filter, Func<List<T>> live,
         SqlSugarClient? readClient = null) where T : class, new()
     {
-        if (_database == null) return live();
-        string table = typeof(T).Name;
-        if (!_database.HasTable(table)) return [];
+        if (_database == null)
+            return readClient == null ? live() : filter(readClient.Queryable<T>()).ToList();
+        if (!_database.HasTable(typeof(T).Name)) return [];
         using var ownedClient = readClient == null ? _database.OpenClient() : null;
         return filter(_database.Query<T>(readClient ?? ownedClient!)).ToList();
     }
 
     internal (List<FlowNodeRecord> Records, List<FlowNodeMessage> Messages, FlowRunRecord? Run, List<FlowExecutionEvent> Events)
-        GetRunDetails(int batchId, string? serialNumber, int? runRecordId = null, int? nodeRecordId = null)
+        GetRunDetails(int batchId, string? serialNumber, int? runRecordId = null, int? nodeRecordId = null,
+            SqlSugarClient? readClient = null)
     {
-        // Share the offline connection for this page load while retaining each query's existing scope.
-        using var readClient = _database?.OpenClient();
+        using var ownedClient = readClient == null ? _database?.OpenClient() ?? FlowNodeRecordDataBaseHelper.OpenAnalysisReadClient() : null;
+        readClient ??= ownedClient;
+        if (readClient == null)
+            return ([], [], null, []);
+
+        var ado = readClient.Ado;
+        ado.Open();
+        // Keep the run, node ownership, messages and events on the same SQLite snapshot.
+        using var transaction = ((SqliteConnection)ado.Connection).BeginTransaction(deferred: true);
+        ado.Transaction = transaction;
+        try
+        {
+            return ReadRunDetails(readClient, batchId, serialNumber, runRecordId, nodeRecordId);
+        }
+        finally
+        {
+            ado.Transaction = null;
+        }
+    }
+
+    private (List<FlowNodeRecord> Records, List<FlowNodeMessage> Messages, FlowRunRecord? Run, List<FlowExecutionEvent> Events)
+        ReadRunDetails(SqlSugarClient readClient, int batchId, string? serialNumber, int? runRecordId, int? nodeRecordId)
+    {
         FlowRunRecord? run;
         List<FlowRunRecord>? matchingRuns = null;
         if (runRecordId is int exactId)
