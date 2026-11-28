@@ -6,6 +6,7 @@ using FlowEngineLib.Runtime;
 using ST.Library.UI.NodeContainer;
 using ST.Library.UI.NodeEditor;
 using System.IO;
+using System.Text.Json;
 using System.Threading.Channels;
 
 namespace ColorVision.UI.Tests;
@@ -194,6 +195,48 @@ public sealed class CommandLineScriptNodeTests
 
         Assert.Equal(-1, result.RecvStatusCode);
         Assert.Null(result.FailureKind);
+    }
+
+    [Theory]
+    [InlineData(0, "", "")]
+    [InlineData(17, "stdout-0123456789", "stderr-0123456789")]
+    public async Task ScriptDrainsBothRedirectedPipesAfterReachingTheCaptureLimit(int maxChars, string stdout, string stderr)
+    {
+        DirectoryInfo workDirectory = Directory.CreateTempSubdirectory("ColorVision-script-node-");
+        string scriptFile = Path.Combine(workDirectory.FullName, "output.cmd");
+        try
+        {
+            File.WriteAllText(scriptFile, """
+                @echo off
+                for /L %%i in (1,1,2048) do (
+                    echo stdout-0123456789012345678901234567890123456789012345678901234567890123456789
+                    >&2 echo stderr-0123456789012345678901234567890123456789012345678901234567890123456789
+                )
+                exit /b 0
+                """);
+            var script = new ObservedScriptNode
+            {
+                ScriptType = CommandLineScriptType.Cmd,
+                ScriptFile = scriptFile,
+                MaxOutputChars = maxChars,
+                MaxTime = 10_000,
+            };
+            using var graph = new ScriptFlow(script);
+            TimeSpan deadline = TimeSpan.FromSeconds(15);
+
+            Assert.True(graph.Start.TryStart(SerialNumber));
+            FlowEngineNodeEndEventArgs result = await graph.ScriptFinished.Task.WaitAsync(deadline);
+            Assert.Equal(StatusTypeEnum.Completed, await graph.FlowFinished.Task.WaitAsync(deadline));
+            Assert.Equal(0, result.RecvStatusCode);
+            using var payload = JsonDocument.Parse(result.RecvPayload!);
+            Assert.Equal(stdout, payload.RootElement.GetProperty("StandardOutput").GetString());
+            Assert.Equal(stderr, payload.RootElement.GetProperty("StandardError").GetString());
+        }
+        finally
+        {
+            File.Delete(scriptFile);
+            workDirectory.Delete();
+        }
     }
 
     [Fact]

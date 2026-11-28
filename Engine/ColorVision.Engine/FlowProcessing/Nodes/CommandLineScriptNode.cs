@@ -5,6 +5,7 @@ using FlowEngineLib.Runtime;
 using Newtonsoft.Json;
 using ST.Library.UI.NodeEditor;
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -476,40 +477,27 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
 
         private static async Task<string> ReadCappedAsync(StreamReader reader, int maxChars)
         {
-            char[] buffer = new char[4096];
-            StringBuilder builder = new();
-            bool truncated = false;
-            int read;
-
-            while ((read = await reader.ReadAsync(buffer, 0, buffer.Length).ConfigureAwait(false)) > 0)
+            const int readSize = 4096;
+            char[] buffer = ArrayPool<char>.Shared.Rent(readSize);
+            try
             {
-                if (maxChars <= 0)
+                StringBuilder? builder = null;
+                int read;
+                // Both redirected pipes must drain even after their capture limit is reached.
+                while ((read = await reader.ReadAsync(buffer, 0, readSize).ConfigureAwait(false)) > 0)
                 {
-                    truncated = true;
-                    continue;
+                    int remaining = maxChars - (builder?.Length ?? 0);
+                    if (remaining > 0)
+                        (builder ??= new StringBuilder()).Append(buffer, 0, Math.Min(remaining, read));
                 }
 
-                int remaining = maxChars - builder.Length;
-                if (remaining > 0)
-                {
-                    int count = Math.Min(remaining, read);
-                    builder.Append(buffer, 0, count);
-                }
-
-                if (read > remaining)
-                {
-                    truncated = true;
-                }
+                return builder?.ToString() ?? string.Empty;
             }
-
-            if (truncated && maxChars > 0 && builder.Length < maxChars)
+            finally
             {
-                string suffix = Environment.NewLine + "... output truncated ...";
-                int remaining = maxChars - builder.Length;
-                builder.Append(suffix, 0, Math.Min(remaining, suffix.Length));
+                // Script output may contain sensitive text.
+                ArrayPool<char>.Shared.Return(buffer, clearArray: true);
             }
-
-            return builder.ToString();
         }
 
         private bool IsSuccessExitCode(int exitCode)
