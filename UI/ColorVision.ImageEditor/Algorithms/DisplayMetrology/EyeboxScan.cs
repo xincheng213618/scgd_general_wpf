@@ -40,7 +40,8 @@ public sealed partial class DisplayMetrologyProvider
         var accepted = new bool[context.Inputs.Count];
         var map = new byte[context.Inputs.Count];
         int decoderBudget = (int)Math.Min(baseline.Length, (long)validPixels * (context.Inputs.Count - 1));
-        decoder ??= CreateIntegerSignalDecoder(reference.Format, p.DecodeExponent, decoderBudget);
+        decoder ??= CreateIntegerSignalDecoder(reference.Format, p.DecodeExponent, decoderBudget,
+            validateAlphaSeparately: reference.Format == AlgorithmImageFormat.Bgra32);
         float[]? movingSignal = null;
         for (int index = 0; index < context.Inputs.Count; index++)
         {
@@ -89,8 +90,8 @@ public sealed partial class DisplayMetrologyProvider
         int sampleBytes = image.Format.BitsPerChannel() / 8;
         int pixelBytes = channels * sampleBytes;
         int channelOffset = channels == 1 ? 0 : p.Channel * sampleBytes;
-        bool validateAlpha = image.Format == AlgorithmImageFormat.Bgra64;
-        int alphaOffset = (3 - p.Channel) * sizeof(ushort);
+        bool validateAlpha = channels == 4;
+        int alphaOffset = (3 - p.Channel) * sampleBytes;
         double floor = p.ReferenceSignalFloor, minimumRatio = p.MinimumPixelRatio;
         ReadOnlySpan<byte> data = image.Data.Span;
         double sum = 0;
@@ -104,8 +105,13 @@ public sealed partial class DisplayMetrologyProvider
             {
                 int index = rowStart + x;
                 if ((index & 4095) == 0) token.ThrowIfCancellationRequested();
-                if (validateAlpha && BinaryPrimitives.ReadUInt16LittleEndian(row.Slice(offset + alphaOffset, sizeof(ushort))) != ushort.MaxValue)
-                    throw TransparentInput();
+                if (validateAlpha)
+                {
+                    bool opaque = sampleBytes == 1
+                        ? row[offset + alphaOffset] == byte.MaxValue
+                        : BinaryPrimitives.ReadUInt16LittleEndian(row.Slice(offset + alphaOffset, sizeof(ushort))) == ushort.MaxValue;
+                    if (!opaque) throw TransparentInput();
+                }
                 float reference = baseline[index];
                 if (reference < floor) continue;
                 int code = sampleBytes == 1 ? row[offset] : BinaryPrimitives.ReadUInt16LittleEndian(row.Slice(offset, sizeof(ushort)));

@@ -46,13 +46,16 @@ public sealed class EyeboxScanTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task PaddedColor16FramesMeasureTheSelectedChannelWithinTheReferenceFootprint(bool hasAlpha, bool transparent)
+    [InlineData(AlgorithmImageFormat.Bgr48, false)]
+    [InlineData(AlgorithmImageFormat.Bgra64, false)]
+    [InlineData(AlgorithmImageFormat.Bgra64, true)]
+    [InlineData(AlgorithmImageFormat.Bgra32, false)]
+    [InlineData(AlgorithmImageFormat.Bgra32, true)]
+    public async Task PaddedIntegerColorFramesMeasureTheSelectedChannelWithinTheReferenceFootprint(AlgorithmImageFormat format, bool transparent)
     {
-        int width = hasAlpha ? 521 : 321, height = hasAlpha ? 521 : 257;
-        AlgorithmImageFormat format = hasAlpha ? AlgorithmImageFormat.Bgra64 : AlgorithmImageFormat.Bgr48;
+        bool wide = format.BitsPerChannel() == 16;
+        int width = format == AlgorithmImageFormat.Bgra64 ? 521 : 321;
+        int height = format == AlgorithmImageFormat.Bgra64 ? 521 : 257;
         int pixelBytes = format.BytesPerPixel(), stride = width * pixelBytes + 3;
         ushort[] firstHalf = [12000, 38000, 40000, 55000];
         ushort[] secondHalf = [12000, 22000, 40000, 55000];
@@ -65,10 +68,14 @@ public sealed class EyeboxScanTests
                 {
                     ushort green = x < 64 ? firstHalf[index] : x < 128 ? secondHalf[index]
                         : index == 2 ? (ushort)800 : ushort.MaxValue;
-                    BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(y * stride + x * pixelBytes + 2), green);
+                    int pixelOffset = y * stride + x * pixelBytes;
+                    if (wide)
+                        BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(pixelOffset + sizeof(ushort)), green);
+                    else
+                        data[pixelOffset + 1] = (byte)(green >> 8);
                 }
             if (transparent && index == 0)
-                BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan((height - 1) * stride + (width - 1) * pixelBytes + 6), 0);
+                data[(height - 1) * stride + width * pixelBytes - 1] = 0;
             return new AlgorithmImageBuffer(width, height, stride, format, data);
         }).ToArray();
 
@@ -115,6 +122,6 @@ public sealed class EyeboxScanTests
             foreach (AlgorithmImageBuffer frame in frames) frame.Dispose();
         }
 
-        static double Decode(ushort code) => (float)Math.Pow(code / 65535d, 2);
+        double Decode(ushort code) => (float)Math.Pow(wide ? code / (double)ushort.MaxValue : (code >> 8) / (double)byte.MaxValue, 2);
     }
 }
