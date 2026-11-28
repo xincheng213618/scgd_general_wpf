@@ -84,8 +84,9 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         internal FlowExecutionAnalysisWindow(
             string nodeId,
             string? nodeName,
-            Func<FlowNodeRecord, bool>? focusFlowNode)
-            : this(null, null, null, nodeId, nodeName, null, focusFlowNode)
+            Func<FlowNodeRecord, bool>? focusFlowNode,
+            FlowAnalysisDataSource? dataSource = null)
+            : this(null, null, null, nodeId, nodeName, null, focusFlowNode, dataSource)
         {
         }
 
@@ -272,7 +273,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                     WriteFlushResult flush = initialFlush ?? FlushWrites();
                     cancellationToken.ThrowIfCancellationRequested();
                     var queryTimer = Stopwatch.StartNew();
-                    var (records, messages, run, events) = _dataSource.GetRunDetails(batchId, serialNumber, runRecordId);
+                    var (records, messages, run, events) = _dataSource.GetRunDetails(batchId, serialNumber, runRecordId, preferredRecordId);
                     if (string.IsNullOrWhiteSpace(serialNumber))
                     {
                         records = records
@@ -592,21 +593,6 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 
         private async void NavigateToHistoryRecord(FlowNodeRecord historyRecord)
         {
-            if (_session != null
-                && historyRecord.BatchId == _session.BatchId
-                && string.Equals(
-                    historyRecord.SerialNumber ?? string.Empty,
-                    _session.SerialNumber,
-                    StringComparison.Ordinal))
-            {
-                FlowNodeRecord? sessionRecord = _session.FindRecord(historyRecord.Id);
-                if (sessionRecord != null)
-                {
-                    NavigateTo(CreateNodeState(sessionRecord));
-                    return;
-                }
-            }
-
             try
             {
                 await LoadRunAsync(

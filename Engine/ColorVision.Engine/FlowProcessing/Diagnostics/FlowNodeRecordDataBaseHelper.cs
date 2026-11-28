@@ -852,9 +852,12 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             => SelectFlowRunPair(runs, batchId, serialNumber)
                 .OrderByDescending(item => item.StartedTimeUtc).OrderByDescending(item => item.Id).Take(1);
 
-        internal static ISugarQueryable<FlowRunRecord> SelectFlowRunPair(ISugarQueryable<FlowRunRecord> runs, int batchId, string? serialNumber)
+        internal static ISugarQueryable<FlowRunRecord> SelectFlowRunPair(
+            ISugarQueryable<FlowRunRecord> runs, int batchId, string? serialNumber, bool includeUnbatched = false)
         {
-            var query = runs.Where(item => item.BatchId == batchId);
+            var query = includeUnbatched && batchId == 0
+                ? runs.Where(item => item.BatchId == 0 || item.BatchId == null)
+                : runs.Where(item => item.BatchId == batchId);
             // Analysis displays missing and whitespace-only serials as one group.
             if (string.IsNullOrWhiteSpace(serialNumber))
                 query = query.Where($"coalesce({FlowRunIdentitySql.TrimmedKey("serial_number")}, '') = ''");

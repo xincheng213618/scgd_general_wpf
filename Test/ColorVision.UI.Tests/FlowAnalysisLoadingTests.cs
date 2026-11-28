@@ -558,6 +558,85 @@ public sealed class FlowAnalysisLoadingTests : IDisposable
         Assert.Equal(before, File.ReadAllBytes(path));
     }
 
+    [Theory]
+    [InlineData(206)]
+    [InlineData(0)]
+    public void NodeHistoryOpensTheRecordedOwnerWhenTheBatchAndSerialAreReused(int batch)
+    {
+        string path = CreateDatabase();
+        const string nodeId = "history-camera";
+        const string serial = "same-serial";
+        DateTime start = new(2026, 10, 4, 8, 0, 0, DateTimeKind.Local);
+        int earlierRunId, laterRunId, earlierNodeId, laterNodeId, unlinkedNodeId;
+        using (var db = new SqlSugarClient(new ConnectionConfig { ConnectionString = $"Data Source={path};Pooling=False", DbType = DbType.Sqlite }))
+        {
+            earlierRunId = AddRun("earlier", start, FlowStatus.Failed);
+            laterRunId = AddRun("later", start.AddMinutes(1), FlowStatus.Completed);
+            earlierNodeId = AddNode(start, earlierRunId);
+            laterNodeId = AddNode(start.AddMinutes(1), laterRunId);
+            unlinkedNodeId = AddNode(start.AddMinutes(-1), null);
+
+            int AddRun(string key, DateTime time, FlowStatus status) => db.Insertable(new FlowRunRecord
+            {
+                BatchId = batch == 0 ? null : batch, SerialNumber = serial, FlowKey = "history-flow", RunKey = key,
+                StartedTimeUtc = time.ToUniversalTime(), CompletedTime = time.AddSeconds(1), Status = status,
+            }).ExecuteReturnIdentity();
+
+            int AddNode(DateTime time, int? runId)
+            {
+                int id = db.Insertable(new FlowNodeRecord
+                {
+                    BatchId = batch, SerialNumber = serial, NodeId = nodeId, NodeName = "Camera", StartTime = time, EndTime = time.AddSeconds(1),
+                }).ExecuteReturnIdentity();
+                if (runId.HasValue)
+                    db.Insertable(new FlowNodeAttempt
+                    {
+                        RunRecordId = runId.Value, LegacyNodeRecordId = id, NodeId = nodeId, InvocationId = $"node-{id}",
+                        AttemptNo = 1, StartedTimeUtc = time.ToUniversalTime(),
+                    }).ExecuteCommand();
+                db.Insertable(new FlowNodeMessage
+                {
+                    BatchId = batch, SerialNumber = serial, NodeId = nodeId, NodeRecordId = id, SendTime = time,
+                }).ExecuteCommand();
+                return id;
+            }
+        }
+
+        byte[] before = File.ReadAllBytes(path);
+        WithWindow(path, window =>
+        {
+            var frame = Assert.IsType<Frame>(window.FindName("AnalysisFrame"));
+            window.Show();
+            AssertSelected(laterRunId, laterNodeId, FlowStatus.Completed);
+            SelectHistoryNode(earlierNodeId);
+            AssertSelected(earlierRunId, earlierNodeId, FlowStatus.Failed);
+            Assert.IsType<Button>(window.FindName("RefreshButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            AssertSelected(earlierRunId, earlierNodeId, FlowStatus.Failed);
+            SelectHistoryNode(unlinkedNodeId);
+            AssertSelected(null, unlinkedNodeId, null);
+
+            void SelectHistoryNode(int id)
+            {
+                var page = Assert.IsType<FlowNodeAnalysisPage>(frame.Content);
+                var history = Assert.IsType<ListView>(page.FindName("NodeHistoryListView"));
+                PumpUntil(() => history.Items.Count == 3);
+                history.SelectedItem = Assert.Single(history.Items.OfType<FlowNodeHistoryAnalysis>(), item => item.Record.Id == id);
+            }
+
+            void AssertSelected(int? runId, int id, FlowStatus? status)
+            {
+                PumpUntil(() => Field<FlowAnalysisNavigationState?>(window, "_currentState")?.RecordId == id
+                    && !Field<bool>(window, "_isNavigationLoading"));
+                var session = Field<FlowExecutionAnalysisSession>(window, "_session");
+                Assert.Equal(runId, session.Run?.Id);
+                Assert.Equal(status, session.Run?.Status);
+                Assert.Equal(id, Assert.Single(session.Records).Id);
+                Assert.Equal(id, Assert.Single(session.Messages).NodeRecordId);
+            }
+        }, () => new FlowExecutionAnalysisWindow(nodeId, "Camera", null, new FlowAnalysisDataSource(path, "Offline journal")));
+        Assert.Equal(before, File.ReadAllBytes(path));
+    }
+
     [Fact]
     public void SameFlowNavigationKeepsDistinctBatchesThatReuseTheSameSerial()
     {
