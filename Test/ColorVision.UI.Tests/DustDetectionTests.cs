@@ -1,5 +1,6 @@
 using ColorVision.Algorithms;
 using ColorVision.ImageEditor.Algorithms;
+using System.Buffers.Binary;
 
 namespace ColorVision.UI.Tests;
 
@@ -32,26 +33,37 @@ public sealed class DustDetectionTests
         Assert.Equal(expected, mask.Data.ToArray());
     }
 
-    [Fact]
-    public async Task BackgroundNearMaskBoundaryUsesTheFullImageNeighborhood()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BackgroundNearMaskBoundaryUsesTheFullImageNeighborhood(bool resizeColorInput)
     {
-        const int width = 331, height = 273, stride = width + 3;
+        const int width = 331, height = 273;
         const int strongX = 98, strongY = 90, weakX = 79, weakY = 150;
-        var pixels = new byte[stride * height];
-        for (int y = 0; y < height; y++)
-        for (int x = 0; x < width; x++)
+        int scale = resizeColorInput ? 2 : 1;
+        int sourceWidth = width * scale, sourceHeight = height * scale;
+        AlgorithmImageFormat format = resizeColorInput ? AlgorithmImageFormat.Bgr48 : AlgorithmImageFormat.Gray8;
+        int pixelBytes = format.BytesPerPixel(), stride = sourceWidth * pixelBytes + 4;
+        var pixels = new byte[stride * sourceHeight];
+        for (int y = 0; y < sourceHeight; y++)
+        for (int x = 0; x < sourceWidth; x++)
         {
-            int value = x is >= 57 and <= 267 && y is >= 37 and <= 239 ? 190 : 5;
-            if (InsideSpot(x - strongX, y - strongY)) value -= 65;
-            if (InsideSpot(x - weakX, y - weakY)) value -= 18;
-            pixels[y * stride + x] = (byte)value;
+            int analysisX = x / scale, analysisY = y / scale;
+            int value = analysisX is >= 57 and <= 267 && analysisY is >= 37 and <= 239 ? 190 : 5;
+            if (InsideSpot(analysisX - strongX, analysisY - strongY)) value -= 65;
+            if (InsideSpot(analysisX - weakX, analysisY - weakY)) value -= 18;
+            int offset = y * stride + x * pixelBytes;
+            if (resizeColorInput)
+                BinaryPrimitives.WriteUInt16LittleEndian(pixels.AsSpan(offset + sizeof(ushort)), (ushort)(value * 257));
+            else
+                pixels[offset] = (byte)value;
         }
 
-        using var image = new AlgorithmImageBuffer(width, height, stride, AlgorithmImageFormat.Gray8, pixels);
+        using var image = new AlgorithmImageBuffer(sourceWidth, sourceHeight, stride, format, pixels);
         using AlgorithmResult result = await ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
         {
             Invocation = AlgorithmInvocation.Create(DisplayMetrologyIds.Dust,
-                new DustDetectionParameters { BorderMargin = 12, ContrastPercent = 8 }),
+                new DustDetectionParameters { BorderMargin = 12, ContrastPercent = 8, MaximumAnalysisDimension = width }),
             Inputs = [new AlgorithmInput { Name = "source", Image = image }],
             RequiredCapabilities = AlgorithmHostCapabilities.Headless | AlgorithmHostCapabilities.Local,
         });
@@ -61,8 +73,8 @@ public sealed class DustDetectionTests
         // Reflecting at the valid mask bounds would incorrectly report both spots.
         var row = Assert.Single(result.GetArtifact<AlgorithmTableArtifact>("灰尘候选")!.Rows);
         double left = row["原图X_px"].GetDouble(), top = row["原图Y_px"].GetDouble();
-        Assert.True(left <= strongX && strongX < left + row["原图宽_px"].GetDouble());
-        Assert.True(top <= strongY && strongY < top + row["原图高_px"].GetDouble());
+        Assert.True(left <= strongX * scale && strongX * scale < left + row["原图宽_px"].GetDouble());
+        Assert.True(top <= strongY * scale && strongY * scale < top + row["原图高_px"].GetDouble());
         Assert.InRange(row["最大暗差_%"].GetDouble(), 32, 34);
 
         AlgorithmImageBuffer mask = result.GetArtifact<AlgorithmImageArtifact>("灰尘候选掩膜")!.Image;

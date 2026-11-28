@@ -22,21 +22,8 @@ public sealed partial class DisplayMetrologyProvider
         int height = Math.Max(1, (int)Math.Round(image.Height * reduction));
         if (Math.Min(width, height) <= p.BorderMargin * 2 + 8)
             throw new MeasurementException("analysis_region_too_small", "内缩后的分析区域太小，请减小边界内缩或增加分析分辨率。");
-        using Mat? resized = width == image.Width && height == image.Height ? null : new Mat();
-        if (resized != null)
-            Cv2.Resize(source.Mat, resized, new Size(width, height), interpolation: InterpolationFlags.Area);
-        token.ThrowIfCancellationRequested();
-        Mat analysisSource = resized ?? source.Mat;
-        int channels = image.Format.Channels();
-        using Mat? channel = channels == 1 ? null : new Mat();
-        if (channel != null) Cv2.ExtractChannel(analysisSource, channel, p.Channel);
-        using Mat signal = new();
-        int channelBytes = image.Format.BytesPerPixel() / channels;
-        (channel ?? analysisSource).ConvertTo(signal, MatType.CV_32FC1, channelBytes == 1 ? 1.0 / 255 : channelBytes == 2 ? 1.0 / 65535 : 1);
-        if (p.DecodeExponent != 1) Cv2.Pow(signal, p.DecodeExponent, signal);
         using Mat smoothed = new();
-        Cv2.GaussianBlur(signal, smoothed, new Size(0, 0), 0.8, borderType: BorderTypes.Reflect101);
-        using Mat mask = BuildDustAnalysisMask(signal, p, token, out double foregroundThreshold);
+        using Mat mask = PrepareDustAnalysisMask(source.Mat, new Size(width, height), smoothed, p, token, out double foregroundThreshold);
         int analyzedPixels = Cv2.CountNonZero(mask);
         if (analyzedPixels < 64)
             throw new MeasurementException("no_analysis_region", "没有足够的有效成像区域，请检查成像阈值与边界内缩。");
@@ -134,6 +121,27 @@ public sealed partial class DisplayMetrologyProvider
             parameters = p, candidateCount = rows.Count, rejectedBoundary,
             note = "仅检测有效成像区内的暗斑候选；小于分析分辨率、过宽或过浅的污斑及排除边缘可能漏检；不判定灰尘成因或产品合格。",
         })));
+    }
+
+    private static Mat PrepareDustAnalysisMask(Mat source, Size analysisSize, Mat smoothed, DustDetectionParameters p,
+        CancellationToken token, out double foregroundThreshold)
+    {
+        using Mat signal = new();
+        using (Mat? resized = source.Cols == analysisSize.Width && source.Rows == analysisSize.Height ? null : new Mat())
+        {
+            if (resized != null)
+                Cv2.Resize(source, resized, analysisSize, interpolation: InterpolationFlags.Area);
+            token.ThrowIfCancellationRequested();
+            Mat analysisSource = resized ?? source;
+            using Mat? channel = source.Channels() == 1 ? null : new Mat();
+            if (channel != null) Cv2.ExtractChannel(analysisSource, channel, p.Channel);
+            long channelBytes = source.ElemSize1();
+            (channel ?? analysisSource).ConvertTo(signal, MatType.CV_32FC1, channelBytes == 1 ? 1.0 / 255 : channelBytes == 2 ? 1.0 / 65535 : 1);
+        }
+
+        if (p.DecodeExponent != 1) Cv2.Pow(signal, p.DecodeExponent, signal);
+        Cv2.GaussianBlur(signal, smoothed, new Size(0, 0), 0.8, borderType: BorderTypes.Reflect101);
+        return BuildDustAnalysisMask(signal, p, token, out foregroundThreshold);
     }
 
     private static unsafe Mat BuildDustAnalysisMask(Mat signal, DustDetectionParameters p, CancellationToken token, out double threshold)
