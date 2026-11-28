@@ -198,12 +198,13 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             }
 
             CVTransAction trans = new(start);
+            string diagnosticMessageId = Guid.NewGuid().ToString("N");
             m_trans_action.AddOrUpdate(start.SerialNumber, trans, (_, _) => trans);
             PublishNodeRun(new FlowEngineNodeRunEventArgs
             {
                 SerialNumber = start.SerialNumber,
                 SendTopic = LocalTopic,
-                SendMsgId = start.SerialNumber,
+                SendMsgId = diagnosticMessageId,
                 SendEventName = operatorCode,
                 SendPayload = BuildRunPayload(start)
             });
@@ -212,7 +213,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             {
                 try
                 {
-                    await FinishCommandLineNodeAsync(trans).ConfigureAwait(false);
+                    await FinishCommandLineNodeAsync(trans, diagnosticMessageId).ConfigureAwait(false);
                 }
                 finally
                 {
@@ -221,15 +222,15 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             });
         }
 
-        private async Task FinishCommandLineNodeAsync(CVTransAction trans)
+        private async Task FinishCommandLineNodeAsync(CVTransAction trans, string diagnosticMessageId)
         {
             CVStartCFC action = trans.trans_action;
-            if (ReportIfStopped(trans))
+            if (ReportIfStopped(trans, diagnosticMessageId))
                 return;
 
             if (!TryBuildProcessStartInfo(action, out ProcessStartInfo startInfo, out string displayCommand, out string errorMessage))
             {
-                FailCommandLineNode(trans, errorMessage, null, -1);
+                FailCommandLineNode(trans, errorMessage, null, -1, diagnosticMessageId);
                 return;
             }
 
@@ -247,12 +248,12 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                     StartInfo = startInfo
                 };
 
-                if (ReportIfStopped(trans))
+                if (ReportIfStopped(trans, diagnosticMessageId))
                     return;
 
                 if (!process.Start())
                 {
-                    FailCommandLineNode(trans, Properties.Resources.CommandLineScript_StartFailed, resultData, -1);
+                    FailCommandLineNode(trans, Properties.Resources.CommandLineScript_StartFailed, resultData, -1, diagnosticMessageId);
                     return;
                 }
 
@@ -283,13 +284,13 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                 stopwatch.Stop();
                 resultData.TotalTime = ToIntMilliseconds(stopwatch.ElapsedMilliseconds);
 
-                if (ReportIfStopped(trans))
+                if (ReportIfStopped(trans, diagnosticMessageId))
                     return;
 
                 if (timedOut)
                 {
                     resultData.TimedOut = true;
-                    FailCommandLineNode(trans, string.Format(Properties.Resources.CommandLineScript_Timeout, GetMaxDelay()), resultData, -2);
+                    FailCommandLineNode(trans, string.Format(Properties.Resources.CommandLineScript_Timeout, GetMaxDelay()), resultData, -2, diagnosticMessageId);
                     return;
                 }
 
@@ -301,22 +302,22 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                     CVServerResponse response = new(action.SerialNumber, ActionStatusEnum.Finish, $"ExitCode={process.ExitCode}", operatorCode, resultData);
                     svrRecvResp = response;
                     action.AddResult(GetLocalNodeName(), response, trans.startTime);
-                    TransferEnd(trans, response, 0);
+                    TransferEnd(trans, response, 0, diagnosticMessageId);
                     return;
                 }
 
                 string message = BuildExitCodeFailureMessage(process.ExitCode, resultData);
-                FailCommandLineNode(trans, message, resultData, -1);
+                FailCommandLineNode(trans, message, resultData, -1, diagnosticMessageId);
             }
             catch (Exception ex)
             {
                 stopwatch.Stop();
                 resultData.TotalTime = ToIntMilliseconds(stopwatch.ElapsedMilliseconds);
-                FailCommandLineNode(trans, string.Format(Properties.Resources.CommandLineScript_ExecutionException, ex.Message), resultData, -1);
+                FailCommandLineNode(trans, string.Format(Properties.Resources.CommandLineScript_ExecutionException, ex.Message), resultData, -1, diagnosticMessageId);
             }
         }
 
-        private bool ReportIfStopped(CVTransAction trans)
+        private bool ReportIfStopped(CVTransAction trans, string diagnosticMessageId)
         {
             if (!IsStopped(trans))
                 return false;
@@ -326,7 +327,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             {
                 SerialNumber = action.SerialNumber,
                 RecvTopic = LocalTopic,
-                RecvMsgId = action.SerialNumber,
+                RecvMsgId = diagnosticMessageId,
                 RecvEventName = operatorCode,
                 RecvStatusCode = -4,
                 RecvStatusMessage = Properties.Resources.ExecutionCancelled,
@@ -546,9 +547,9 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             return false;
         }
 
-        private void FailCommandLineNode(CVTransAction trans, string message, CommandLineScriptResultData? resultData, int statusCode)
+        private void FailCommandLineNode(CVTransAction trans, string message, CommandLineScriptResultData? resultData, int statusCode, string diagnosticMessageId)
         {
-            if (ReportIfStopped(trans))
+            if (ReportIfStopped(trans, diagnosticMessageId))
                 return;
 
             using IDisposable finishedNotificationDeferral = trans.trans_action.DeferFlowCompletionNotification();
@@ -569,16 +570,16 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
 
             CVServerResponse response = new(action.SerialNumber, ActionStatusEnum.Failed, message, operatorCode, resultData);
             svrRecvResp = response;
-            TransferEnd(trans, response, statusCode);
+            TransferEnd(trans, response, statusCode, diagnosticMessageId);
         }
 
-        private void TransferEnd(CVTransAction trans, CVServerResponse response, int statusCode)
+        private void TransferEnd(CVTransAction trans, CVServerResponse response, int statusCode, string diagnosticMessageId)
         {
             PublishNodeEnd(new FlowEngineNodeEndEventArgs
             {
                 SerialNumber = trans.trans_action.SerialNumber,
                 RecvTopic = LocalTopic,
-                RecvMsgId = response.Id,
+                RecvMsgId = diagnosticMessageId,
                 RecvEventName = response.EventName,
                 RecvStatusCode = statusCode,
                 RecvStatusMessage = response.Message,

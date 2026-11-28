@@ -6,6 +6,7 @@ using FlowEngineLib.Runtime;
 using ST.Library.UI.NodeContainer;
 using ST.Library.UI.NodeEditor;
 using System.IO;
+using System.Threading.Channels;
 
 namespace ColorVision.UI.Tests;
 
@@ -92,6 +93,73 @@ public sealed class CommandLineScriptNodeTests
     }
 
     [Fact]
+    public async Task CanceledScriptAndRetryWithTheSameSerialUseTheirOwnDiagnosticMessages()
+    {
+        string gateName = $@"Local\ColorVision-ScriptNode-{Guid.NewGuid():N}";
+        using var firstEntered = new EventWaitHandle(false, EventResetMode.ManualReset, gateName + "-First-Entered");
+        using var firstRelease = new EventWaitHandle(false, EventResetMode.ManualReset, gateName + "-First-Release");
+        using var retryEntered = new EventWaitHandle(false, EventResetMode.ManualReset, gateName + "-Retry-Entered");
+        using var retryRelease = new EventWaitHandle(false, EventResetMode.ManualReset, gateName + "-Retry-Release");
+        DirectoryInfo workDirectory = Directory.CreateTempSubdirectory("ColorVision-script-node-");
+        string scriptFile = Path.Combine(workDirectory.FullName, "hold.ps1");
+        TimeSpan deadline = TimeSpan.FromSeconds(10);
+        try
+        {
+            File.WriteAllText(scriptFile, """
+                param([string]$Gate)
+                $entered = [System.Threading.EventWaitHandle]::OpenExisting($Gate + '-Entered')
+                $release = [System.Threading.EventWaitHandle]::OpenExisting($Gate + '-Release')
+                $null = $entered.Set()
+                if (-not $release.WaitOne(30000)) { exit 3 }
+                """);
+            var script = new ObservedScriptNode
+            {
+                ScriptType = CommandLineScriptType.PowerShell,
+                ScriptFile = scriptFile,
+                Arguments = $"-Gate {gateName}-First",
+            };
+            using var graph = new ScriptFlow(script);
+            var started = new List<FlowEngineNodeRunEventArgs>();
+            var completed = Channel.CreateUnbounded<FlowEngineNodeEndEventArgs>();
+            script.nodeRunEvent += (_, args) => started.Add(args);
+            script.nodeEndEvent += (_, args) => completed.Writer.TryWrite(args);
+
+            Assert.True(graph.Start.TryStart(SerialNumber));
+            Assert.True(await Task.Run(() => firstEntered.WaitOne(deadline)));
+            graph.Start.Stop(SerialNumber);
+            Assert.Equal(StatusTypeEnum.Canceled, await graph.FlowFinished.Task.WaitAsync(deadline));
+
+            script.Arguments = $"-Gate {gateName}-Retry";
+            Assert.True(graph.Start.TryStart(SerialNumber));
+            Assert.True(await Task.Run(() => retryEntered.WaitOne(deadline)));
+            firstRelease.Set();
+            FlowEngineNodeEndEventArgs canceled = await completed.Reader.ReadAsync().AsTask().WaitAsync(deadline);
+            Assert.Equal(FlowFailureKind.Canceled, canceled.FailureKind);
+
+            retryRelease.Set();
+            FlowEngineNodeEndEventArgs succeeded = await completed.Reader.ReadAsync().AsTask().WaitAsync(deadline);
+            Assert.Equal(0, succeeded.RecvStatusCode);
+            Assert.True(SpinWait.SpinUntil(() => !script.HasPendingRun(SerialNumber), deadline));
+
+            Assert.Equal(2, started.Count);
+            Assert.All(started, args => Assert.Equal(SerialNumber, args.SerialNumber));
+            Assert.Equal(SerialNumber, canceled.SerialNumber);
+            Assert.Equal(SerialNumber, succeeded.SerialNumber);
+            Assert.NotEqual(started[0].SendMsgId, started[1].SendMsgId);
+            Assert.Equal(started[0].SendMsgId, canceled.RecvMsgId);
+            Assert.Equal(started[1].SendMsgId, succeeded.RecvMsgId);
+            Assert.Equal(SerialNumber, script.LastResponseId);
+        }
+        finally
+        {
+            firstRelease.Set();
+            retryRelease.Set();
+            File.Delete(scriptFile);
+            workDirectory.Delete();
+        }
+    }
+
+    [Fact]
     public async Task StopFromScriptCompletionObserverPreventsDownstreamTransfer()
     {
         var script = new ObservedScriptNode { ScriptType = CommandLineScriptType.Cmd, CommandText = "exit /b 0" };
@@ -109,6 +177,7 @@ public sealed class CommandLineScriptNodeTests
 
     private sealed class ObservedScriptNode : CommandLineScriptNode
     {
+        public string? LastResponseId => svrRecvResp?.Id;
         public bool HasPendingRun(string serialNumber) => m_trans_action.ContainsKey(serialNumber);
     }
 
