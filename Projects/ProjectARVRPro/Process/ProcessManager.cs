@@ -1092,7 +1092,8 @@ namespace ProjectARVRPro.Process
 
         public ProcessMeta? FindProcessMetaForTemplate(string flowTemplate)
         {
-            return ResultProcessResolver.FindMapping(flowTemplate, ProcessMetas, ResultParserMetas);
+            return ProcessMetas.Concat(ResultParserMetas).FirstOrDefault(meta =>
+                meta.HasConfiguredProcess && string.Equals(meta.FlowTemplate, flowTemplate, StringComparison.OrdinalIgnoreCase));
         }
 
         public ProcessMeta? FindUniqueProcessMetaForTemplate(string flowTemplate)

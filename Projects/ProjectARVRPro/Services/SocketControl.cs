@@ -185,6 +185,9 @@ namespace ProjectARVRPro.Services
                     return new SocketResponse { MsgID = request.MsgID, EventName = EventName, Code = -2, Msg = $"Cant Find Flow {request.Params}" };
                 }
 
+                if (ARVRWindow.ProcessManager.FindProcessMetaForTemplate(template.Key)?.GetUnavailableProcessError() is string error)
+                    return new SocketResponse { MsgID = request.MsgID, EventName = EventName, Code = -2, Msg = error };
+
                 if (!window.TryQueueLegacySocketFlow(stream, template))
                     return new SocketResponse { MsgID = request.MsgID, EventName = EventName, Code = -4, Msg = "ARVR test is busy", SerialNumber = request.SerialNumber };
                 return new SocketResponse { MsgID = request.MsgID, EventName = EventName, Code = 0, Msg = $"Run {request.Params}" };

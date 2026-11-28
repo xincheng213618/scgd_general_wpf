@@ -4,6 +4,7 @@ using ColorVision.SocketProtocol;
 using ColorVision.UI;
 using ProjectARVRPro.PluginConfig;
 using ProjectARVRPro.Process;
+using ProjectARVRPro.Process.Blank;
 using ProjectARVRPro.Services;
 using System.Collections.ObjectModel;
 using System.IO;
@@ -134,6 +135,62 @@ public sealed class SocketControlTests
             {
                 TemplateFlow.Params.Remove(requested);
                 TemplateFlow.Params.Remove(selected);
+            }
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LegacyStartWithUnavailableConfiguredParserRejectsBeforeGraphDispatch(bool configuredOnStep)
+    {
+        using var requester = await LoopbackPair.OpenAsync();
+        using var originalStation = await LoopbackPair.OpenAsync();
+
+        await WithSocketWindowAsync(async (window, config, _) =>
+        {
+            const string unavailableType = "OptionalVendor.UnavailableInspectionParser";
+            var template = new TemplateModel<FlowParam>("UNAVAILABLE-" + Guid.NewGuid().ToString("N"), new FlowParam());
+            var templatePicker = new ComboBox { ItemsSource = new[] { template } };
+            typeof(ARVRWindow).GetField("FlowTemplate", PrivateInstance)!.SetValue(window, templatePicker);
+            FieldInfo flowStarting = typeof(ARVRWindow).GetField("_isFlowStartPending", PrivateInstance)!;
+            // Keep a regression from touching actual graph startup even if it launches the template.
+            templatePicker.SelectionChanged += (_, _) => flowStarting.SetValue(window, true);
+            SocketControl.Current.Stream = originalStation.Stream;
+            config.SN = "EXISTING-SN";
+
+            var meta = new ProcessMeta { Name = "Inspection", FlowTemplate = template.Key, UnresolvedProcessTypeFullName = unavailableType };
+            ProcessManager manager = ProcessManager.GetInstance();
+            if (configuredOnStep)
+            {
+                manager.ProcessMetas.Add(meta);
+                manager.ResultParserMetas.Add(new ProcessMeta { FlowTemplate = template.Key, Process = new BlankProcess() });
+            }
+            else
+            {
+                manager.ResultParserMetas.Add(meta);
+            }
+
+            TemplateFlow.Params.Add(template);
+            try
+            {
+                var handler = new FlowSocketMsgHandle();
+                var request = new SocketRequest { EventName = handler.EventName, MsgID = "unavailable-parser", Params = template.Key };
+                SocketResponse response = handler.Handle(requester.Stream, request);
+                await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+
+                Assert.Equal(-2, response.Code);
+                Assert.Equal(request.MsgID, response.MsgID);
+                Assert.Contains(unavailableType, response.Msg, StringComparison.Ordinal);
+                Assert.Null(response.AfterSend);
+                Assert.Null(templatePicker.SelectedItem);
+                Assert.Same(originalStation.Stream, SocketControl.Current.Stream);
+                Assert.Equal("EXISTING-SN", config.SN);
+                Assert.False(window.IsTestExecutionBusy);
+            }
+            finally
+            {
+                TemplateFlow.Params.Remove(template);
             }
         });
     }

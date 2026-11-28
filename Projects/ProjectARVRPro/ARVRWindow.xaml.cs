@@ -1005,7 +1005,7 @@ namespace ProjectARVRPro
                 PrepareExecutionStatus();
 
                 CurrentFlowResult.Code = ViewResultManager.Config.CreateFlowCode(ProjectARVRProConfig.Instance.SN, DateTime.Now);
-                _currentFlowProcess = runProcessMeta?.Process ?? ProcessManager.CreateBlankProcess();
+                _currentFlowProcess = runProcessMeta?.GetProcessForExecution() ?? ProcessManager.CreateBlankProcess();
                 ResultProcessResolver.Capture(CurrentFlowResult, _currentFlowProcess);
 
                 ProcessMeta? cameraOverrideMeta = applyCameraParameterOverride ? runProcessMeta : null;
@@ -3145,7 +3145,6 @@ namespace ProjectARVRPro
                     resultReceipt = null;
                     Stopwatch startupTiming = Stopwatch.StartNew();
                     ProcessMeta meta = enabledMetas[i];
-                    _currentFlowProcess = meta.Process;
                     CurrentTestType = ProcessMetas.IndexOf(meta);
 
                     // Do not leave the previous iteration in CurrentFlowResult while preparing
@@ -3164,6 +3163,7 @@ namespace ProjectARVRPro
 
                     log.Info($"一键执行 [{i + 1}/{enabledMetas.Count}]: {meta.Name} ({meta.FlowTemplate})");
 
+                    _currentFlowProcess = meta.GetProcessForExecution();
                     TemplateModel<FlowParam> templateParam = SelectFlowTemplate(meta);
                     _currentFlowTemplateId = templateParam.Id;
                     CurrentFlowResult.Model = templateParam.Key;

@@ -75,6 +75,17 @@ public sealed class ProcessFlowTemplateTests
     }
 
     [Fact]
+    public void ExecutionDistinguishesAnUnavailableConfiguredParserFromAnIntentionalEmptyFlow()
+    {
+        var blank = new ProjectARVRPro.Process.Blank.BlankProcess();
+        var missing = new ProcessMeta { Name = "Inspection", UnresolvedProcessTypeFullName = "Vendor.InspectionParser" };
+        var error = Assert.Throws<InvalidOperationException>(() => missing.GetProcessForExecution());
+        Assert.Contains("Vendor.InspectionParser", error.Message, StringComparison.Ordinal);
+        Assert.Same(blank, new ProcessMeta { Process = blank }.GetProcessForExecution());
+        Assert.Null(new ProcessMeta().GetProcessForExecution());
+    }
+
+    [Fact]
     public void EditingMissingTemplateRequiresExplicitSelectionInsteadOfFirstTemplate()
     {
         StaTest.Run(() =>
