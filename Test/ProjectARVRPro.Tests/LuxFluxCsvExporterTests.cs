@@ -6,6 +6,7 @@ using Newtonsoft.Json;
 using ProjectARVRPro.Exports.Lux;
 using System.Globalization;
 using System.IO;
+using System.Text;
 
 namespace ProjectARVRPro.Tests;
 
@@ -62,7 +63,25 @@ public sealed class LuxFluxCsvExporterTests
         Assert.True(double.Parse(values[cctIndex], CultureInfo.InvariantCulture) > 0);
     }
 
-    private static (string[] Headers, string[] Values) ReadReport(SpectumResultEntity source, bool standard = false)
+    [Fact]
+    public void ReportRetainsCsvEscapingWithAFollowingSpectrum()
+    {
+        var source = new SpectumResultEntity
+        {
+            fx = .3457f, fy = .3585f, fSpect1 = 380, fSpect2 = 381, fInterval = 1, fPlambda = 2,
+            fPL = "[0.5,0.75]",
+        };
+        const string color = "颜色,\"测试\"\r\nβ";
+
+        var (headers, values) = ReadReport(source, dominantWavelengthHex: color);
+        var fields = headers.Zip(values).ToDictionary(pair => pair.First, pair => pair.Second);
+        Assert.Equal(color, fields["Dominant Wavelength Color"]);
+        Assert.Equal("1", fields["380"]);
+        Assert.Equal("0.75", fields["sp381"]);
+        Assert.Equal("-1", fields["sp780"]);
+    }
+
+    private static (string[] Headers, string[] Values) ReadReport(SpectumResultEntity source, bool standard = false, string? dominantWavelengthHex = null)
     {
         string path = Path.Combine(Path.GetTempPath(), $"D_{Guid.NewGuid():N}.csv");
         var previous = ConfigService.Instance;
@@ -70,8 +89,16 @@ public sealed class LuxFluxCsvExporterTests
         {
             ConfigService.SetInstance(new ConfigHandler { IsAutoSave = false });
             var result = new ViewResultSpectrum(source);
+            if (dominantWavelengthHex != null)
+                result.DominantWavelengthHex = dominantWavelengthHex;
             if (standard) SpectrumCsvExportHelper.ExportLuminousFluxMode(path, [result]);
-            else LuxFluxCsvExporter.Export(path, source, result);
+            else
+            {
+                LuxFluxCsvExporter.Export(path, source, result);
+                byte[] bytes = File.ReadAllBytes(path);
+                Assert.True(bytes.AsSpan().StartsWith(Encoding.UTF8.Preamble));
+                Assert.True(bytes.AsSpan().EndsWith("\r\n"u8));
+            }
             using var stream = File.OpenText(path);
             using var csv = new CsvReader(stream, CultureInfo.InvariantCulture);
             Assert.True(csv.Read());
