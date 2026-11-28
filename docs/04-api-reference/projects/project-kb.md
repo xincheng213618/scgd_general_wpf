@@ -63,6 +63,8 @@ related: ["projects.index","projects.capabilities"]
 | MES DLL | 固定从 `Plugins/ProjectKB/FunTestDll.dll` P/Invoke |
 | TCP Socket | 状态栏提供配置入口，当前尚未接入检测启动链 |
 
+Modbus 轮询读失败时将连接标为断开。操作员重新连接成功后，由同一个轮询恢复寄存器监视。上次连接迟到的读取结果不会写入新连接的状态，只有寄存器值实际变化才发出状态通知。
+
 寄存器 `0` 不是检测成功标志：空 SN 触发被忽略时会请求回写，正常 `ProcessResultAsync()` 到达回写分支时也会请求回写；异常或提前返回可能未到达该分支。窗口不等待 `SetRegisterValue(0)` 的异步结果，需分别检查 PLC 实际值和本次检测结果。
 
 状态栏“Socket”由 `OpenSocketConfigCommand` 打开管理员配置编辑器，只编辑 `SocketConfig`。当前 ProjectKB 初始化和主窗口没有创建 `SocketControl`，也没有把它的 `StatusChanged` 绑定到检测流程；启用配置不会自动启动监听。`Services/SocketControl.cs` 中检查消息包含 `#` 和 `*` 的接收代码不能视为已经可用的客户触发协议。

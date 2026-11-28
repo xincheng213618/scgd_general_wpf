@@ -2,6 +2,7 @@
 using ColorVision.Common.MVVM;
 using log4net;
 using NModbus;
+using System.IO;
 using System.Net.Sockets;
 using System.Windows;
 
@@ -13,6 +14,13 @@ namespace ProjectKB.Modbus
         private static ILog log = LogManager.GetLogger(typeof(ModbusControl));
         private static ModbusControl _instance;
         private static readonly object _locker = new();
+        private readonly object _connectionGate = new();
+        private readonly Func<int, Task<ushort[]>> _readRegisters;
+        private readonly Action<Action> _postToDispatcher;
+        private readonly Func<CancellationToken, Task> _waitForPoll;
+        private long _connectionGeneration;
+        private bool _connecting;
+        private int _polling;
         public static ModbusControl GetInstance() { lock (_locker) { return _instance ??= new ModbusControl(); } }
 
         public static ModbusConfig Config => ModbusSetting.Instance.ModbusConfig;
@@ -20,13 +28,18 @@ namespace ProjectKB.Modbus
         static ushort registerAddress => Config.RegisterAddress; // 需要监控的寄存器地址
 
 
-        ushort previousValue;
-        public ModbusControl()
+        public ModbusControl() : this(ReadRegistersAsync,
+            update => Application.Current.Dispatcher.BeginInvoke(update), cancellationToken => Task.Delay(1000, cancellationToken))
         {
-            Task.Run(() =>
-            {
-                CheckUpdate();
-            });
+            _ = Task.Run(CheckUpdate);
+        }
+
+        internal ModbusControl(Func<int, Task<ushort[]>> readRegisters, Action<Action> postToDispatcher,
+            Func<CancellationToken, Task> waitForPoll)
+        {
+            _readRegisters = readRegisters;
+            _postToDispatcher = postToDispatcher;
+            _waitForPoll = waitForPoll;
         }
 
         public event EventHandler StatusChanged;
@@ -64,153 +77,143 @@ namespace ProjectKB.Modbus
 
         public async Task<bool> Connect()
         {
+            long generation;
+            lock (_connectionGate)
+            {
+                generation = ++_connectionGeneration;
+                _connecting = true;
+            }
+
             try
             {
-                using (var client = new TcpClient())
+                ushort value = await ReadHoldingValueAsync(1000);
+                lock (_connectionGate)
                 {
-                    using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3)))
-                    {
-                        var connectTask = client.ConnectAsync(Config.Host, Config.Port);
+                    if (generation != _connectionGeneration)
+                        return false;
 
-                        if (await Task.WhenAny(connectTask, Task.Delay(Timeout.Infinite, cts.Token)) != connectTask)
-                        {
-                            throw new TimeoutException("Failed to connect within the timeout period.");
-                        }
-
-                        // Set a 3-second timeout for send and receive operations
-                        client.ReceiveTimeout = 1000;
-                        client.SendTimeout = 1000;
-
-                        var factory = new ModbusFactory();
-                        var master = factory.CreateMaster(client);
-
-                        // Read register value
-                        // Read register value
-                        ushort[] registers = await Task.Run(() =>
-                        {
-                            ushort[] registers;
-                            try
-                            {
-                                registers = master.ReadHoldingRegisters(1, registerAddress, 1);
-                            }
-                            catch
-                            {
-                                registers = Array.Empty<ushort>();
-                            }
-                            return registers;
-                        });
-
-                        if (registers.Length == 0)
-                        {
-                            IsConnect = false;
-                            return IsConnect;
-                        }
-
-                        ushort currentValue = registers[0];
-                        log.Debug($"{DateTime.Now} registerAddress{registerAddress}: currentValue:{currentValue}");
-
-                        Application.Current.Dispatcher.BeginInvoke(() =>
-                        {
-                            CurrentValue = currentValue;
-                            if (currentValue != previousValue)  
-                            {
-                                previousValue = currentValue;
-                            }
-                        });
-
-                        IsConnect = true;
-                    }
+                    // Queue the initial value before the poller can read from this connection.
+                    _connecting = false;
+                    IsConnect = true;
+                    PostCurrentValue(generation, value);
+                    return generation == _connectionGeneration && IsConnect;
                 }
             }
             catch (Exception ex)
             {
-                log.Error($"{DateTime.Now} Error: {ex.Message}");
-                IsConnect = false;
+                ReportReadFailure(generation, ex);
+                return false;
             }
-
-            return IsConnect;
         }
 
         public event EventHandler MySqlConnectChanged;
 
         public bool IsConnect { get => _IsConnect; private set { _IsConnect = value; OnPropertyChanged(); } }
-        private bool _IsConnect;
+        private volatile bool _IsConnect;
 
-        bool IsRun;
+        private volatile bool IsRun;
 
-        public async void CheckUpdate()
+        public void CheckUpdate() => _ = RunPollingAsync(CancellationToken.None);
+
+        internal async Task RunPollingAsync(CancellationToken cancellationToken)
         {
-            while (true)
+            if (Interlocked.CompareExchange(ref _polling, 1, 0) != 0)
+                return;
+
+            try
             {
-                if (IsConnect)
+                while (!cancellationToken.IsCancellationRequested)
                 {
-                    try
+                    long? generation;
+                    lock (_connectionGate)
+                        generation = IsConnect && !_connecting && !IsRun ? _connectionGeneration : null;
+
+                    if (generation is long activeGeneration)
                     {
-                        if (!IsRun)
+                        try
                         {
-                            using (var client = new TcpClient())
+                            ushort value = await ReadHoldingValueAsync(3000);
+                            lock (_connectionGate)
                             {
-                                using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3)))
-                                {
-                                    var connectTask = client.ConnectAsync(Config.Host, Config.Port);
-
-                                    if (await Task.WhenAny(connectTask, Task.Delay(Timeout.Infinite, cts.Token)) != connectTask)
-                                    {
-                                        throw new TimeoutException("Failed to connect within the timeout period.");
-                                    }
-
-                                    // Set a 3-second timeout for send and receive operations
-                                    client.ReceiveTimeout = 3000;
-                                    client.SendTimeout = 3000;
-
-                                    var factory = new ModbusFactory();
-                                    var master = factory.CreateMaster(client);
-
-                                    // Read register value
-                                    ushort[] registers = await Task.Run(() =>
-                                    {
-                                        ushort[] registers;
-                                        try
-                                        {
-                                            registers = master.ReadHoldingRegisters(1, registerAddress, 1);
-                                        }
-                                        catch
-                                        {
-                                            registers = Array.Empty<ushort>();
-                                        }
-                                        return registers;
-                                    });
-
-                                    if (registers.Length == 0)
-                                    {
-                                        IsConnect = false;
-                                    }
-
-                                    ushort currentValue = registers[0];
-                                    log.Debug($"{DateTime.Now} registerAddress{registerAddress}: currentValue:{currentValue}");
-
-                                    Application.Current.Dispatcher.BeginInvoke(() =>
-                                    {
-                                        CurrentValue = currentValue;
-                                        if (currentValue != previousValue)
-                                        {
-                                            previousValue = currentValue;
-                                        }
-                                    });
-                                    IsConnect = true;
-                                }
+                                if (activeGeneration == _connectionGeneration && IsConnect)
+                                    PostCurrentValue(activeGeneration, value);
                             }
                         }
+                        catch (Exception ex)
+                        {
+                            ReportReadFailure(activeGeneration, ex);
+                        }
                     }
-                    catch (Exception ex)
-                    {
-                        log.Error($"{DateTime.Now} Error: {ex.Message}");
-                        IsConnect = false;
-                        break;
-                    }
+
+                    // A failed read pauses I/O until an operator connects again.
+                    await _waitForPoll(cancellationToken);
                 }
-                await Task.Delay(1000); // 每秒检查一次   
             }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+            finally
+            {
+                Volatile.Write(ref _polling, 0);
+            }
+        }
+
+        private void PostCurrentValue(long generation, ushort value)
+        {
+            _postToDispatcher(() =>
+            {
+                lock (_connectionGate)
+                {
+                    if (generation == _connectionGeneration && IsConnect)
+                        CurrentValue = value;
+                }
+            });
+        }
+
+        private void ReportReadFailure(long generation, Exception error)
+        {
+            lock (_connectionGate)
+            {
+                if (generation != _connectionGeneration)
+                    return;
+
+                _connecting = false;
+                IsConnect = false;
+            }
+            log.Error("读取 Modbus 寄存器失败", error);
+        }
+
+        private async Task<ushort> ReadHoldingValueAsync(int ioTimeoutMilliseconds)
+        {
+            ushort[] registers = await _readRegisters(ioTimeoutMilliseconds);
+            if (registers.Length == 0)
+                throw new IOException("Modbus 未返回寄存器值。");
+
+            return registers[0];
+        }
+
+        private static async Task<ushort[]> ReadRegistersAsync(int ioTimeoutMilliseconds)
+        {
+            ModbusConfig config = Config;
+            string host = config.Host;
+            int port = config.Port;
+            ushort address = config.RegisterAddress;
+            using var client = new TcpClient();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            try
+            {
+                await client.ConnectAsync(host, port, timeout.Token);
+            }
+            catch (OperationCanceledException ex) when (timeout.IsCancellationRequested)
+            {
+                throw new TimeoutException("Failed to connect within the timeout period.", ex);
+            }
+
+            client.ReceiveTimeout = ioTimeoutMilliseconds;
+            client.SendTimeout = ioTimeoutMilliseconds;
+            var master = new ModbusFactory().CreateMaster(client);
+            ushort[] registers = await Task.Run(() => master.ReadHoldingRegisters(1, address, 1));
+            if (registers.Length > 0)
+                log.Debug($"{DateTime.Now} registerAddress{address}: currentValue:{registers[0]}");
+            return registers;
         }
 
         public async Task<bool> SetRegisterValue(ushort value)
