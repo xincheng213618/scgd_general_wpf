@@ -75,7 +75,8 @@
                         </Image.RenderTransform>
                     </Image>
                 </Button>
-                <Button Grid.Column="1" Margin="5,1,5,0" HorizontalAlignment="Left" Command="{Binding EditCommand}" Padding="2" Height="25" Width="25" >
+                <Button Grid.Column="1" Margin="5,1,5,0" HorizontalAlignment="Left" Command="{Binding EditCommand}" Height="25" Width="25"
+                        Style="{DynamicResource CV.Button.SettingsIcon}" ContentTemplate="{x:Null}" ToolTip="{x:Static properties:Resources.CalibrationViewSettings}">
                     <Button.Triggers>
                         <EventTrigger RoutedEvent="Button.Click">
                             <BeginStoryboard>
@@ -85,7 +86,7 @@
                             </BeginStoryboard>
                         </EventTrigger>
                     </Button.Triggers>
-                    <TextBlock Text="&#xE713;"  HorizontalAlignment="Center" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="{DynamicResource GlobalTextBrush}"  RenderTransformOrigin="0.5,0.5">
+                    <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}" RenderTransformOrigin="0.5,0.5">
                         <TextBlock.RenderTransform>
                             <RotateTransform x:Name="rotateTransform2" />
                         </TextBlock.RenderTransform>

@@ -75,7 +75,7 @@ public sealed class CompactMainWindow : MainWindow
             CompactDragRegion.Visibility = Visibility.Visible;
             Icon = ThemeManagerExtensions.TryLoadPackageIcon(this) ?? ThemeManagerExtensions.LoadDefaultWindowIcon();
             _compactTitleBarThemeManager = ThemeManager.Current;
-            _compactTitleBarThemeManager.CurrentUIThemeChanged += ApplyCompactTitleBarTheme;
+            _compactTitleBarThemeManager.AppearanceChanged += ApplyCompactTitleBarTheme;
             ApplyCompactTitleBarTheme(_compactTitleBarThemeManager.CurrentUITheme);
             var actionStyle = (Style)FindResource("CompactTitleBarActionButtonStyle");
             foreach (Button button in RightMenuItemPanel.Children.OfType<Button>())
@@ -85,7 +85,7 @@ public sealed class CompactMainWindow : MainWindow
         catch (Exception ex)
         {
             if (_compactTitleBarThemeManager != null)
-                _compactTitleBarThemeManager.CurrentUIThemeChanged -= ApplyCompactTitleBarTheme;
+                _compactTitleBarThemeManager.AppearanceChanged -= ApplyCompactTitleBarTheme;
             _compactTitleBarThemeManager = null;
             chrome.Dispose();
             _compactTitleBar = null;
@@ -220,7 +220,7 @@ public sealed class CompactMainWindow : MainWindow
         if (_compactTitleBarConfig != null)
             _compactTitleBarConfig.PropertyChanged -= CompactTitleBarConfigChanged;
         if (_compactTitleBarThemeManager != null)
-            _compactTitleBarThemeManager.CurrentUIThemeChanged -= ApplyCompactTitleBarTheme;
+            _compactTitleBarThemeManager.AppearanceChanged -= ApplyCompactTitleBarTheme;
         _compactTitleBar?.Dispose();
         _compactTitleBar = null;
         _compactTitleBarConfig = null;

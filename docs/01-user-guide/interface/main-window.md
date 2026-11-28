@@ -83,7 +83,9 @@ related: ["ui.discovery","ui.menus","ui.hotkeys","ui.search","ui.status-bar","ui
 
 自动隐藏栏用色条标出当前展开的工具页。工具标题可通过 `IDockPanelTitleActionProvider.TitleActions` 提供面板命令，例如 `DisPlayControlPanel` 的设备配置和控制管理。
 
-主程序与 Spectrum 共用 `UI/ColorVision.Solution/Themes/AvalonDockTheme.cs`。颜色取 `GlobalBackground`、`DockingChromeBackground` 和 `DockingSurfaceBackground`，边框和标签实现见 `DockingSurfaceBorder`、`DockingTabBorder`。主程序继续提供 `ColorVision.AvalonDockTheme`、`/ColorVision;component/Themes/` 入口及公开控件类型转发。
+主程序的菜单、设备侧栏和状态栏使用 `CV.Surface.WorkspaceChrome`，文档窗格使用独立底色。设备标题透出侧栏底色，展开后用紫色细边标记选中的卡片。键盘导航时，设备标题以左侧短线提示焦点，图钉以底色提示焦点。设备卡片、图像工具栏和设备结果工具栏的设置按钮共用小齿轮和淡色圆角底。选中的工具标签延续工具窗格底色，工作流卡片通过描边按钮呈现「执行流程」。
+
+主程序与 Spectrum 共用 `UI/ColorVision.Solution/Themes/AvalonDockTheme.cs`。停靠模板为窗格、内容区和标签栏分别提供底色，活动窗格与当前标签共用淡色的强调边框，其余窗格用中性边框分隔。边框和标签实现见 `DockingSurfaceBorder`、`DockingTabBorder`。主程序继续提供 `ColorVision.AvalonDockTheme`、`/ColorVision;component/Themes/` 入口及公开控件类型转发。
 
 主题按 VS2013 基础字典、深浅调色板、窗格模板、停靠指示器模板的顺序合并。`AvalonDockGripTemplates.xaml` 用 `ColorVisionBaseDockingManagerStyle` 引用上游基础样式。在现代模板之后重新合并上游通用字典可能覆盖浮窗样式。
 

@@ -123,4 +123,17 @@
   <data name="ReferenceLineRestoreGlobal" xml:space="preserve"><value>還原全域參考線</value></data>
   <data name="ReferenceLineRestoreGlobalConfirm" xml:space="preserve"><value>清除此設定檔的參考線參數，恢復使用全域設定？</value></data>
   <data name="ReferenceLineInvalidGeometry" xml:space="preserve"><value>參考線座標、角度、線寬和映射尺寸必須為有限數值。線寬必須大於或等於零。</value></data>
+  <data name="FilterMode_Rgb" xml:space="preserve"><value>RGB</value></data>
+  <data name="FilterMode_Red" xml:space="preserve"><value>紅色</value></data>
+  <data name="FilterMode_Green" xml:space="preserve"><value>綠色</value></data>
+  <data name="FilterMode_Blue" xml:space="preserve"><value>藍色</value></data>
+  <data name="FilterMode_Luma" xml:space="preserve"><value>亮度</value></data>
+  <data name="FilterMode_Off" xml:space="preserve"><value>關閉</value></data>
+  <data name="FilterMode_Binary" xml:space="preserve"><value>二值化</value></data>
+  <data name="FilterMode_LowTransparent" xml:space="preserve"><value>低值透明</value></data>
+  <data name="FilterMode_HighlightOver" xml:space="preserve"><value>高亮高於閾值</value></data>
+  <data name="FilterMode_HighlightUnder" xml:space="preserve"><value>高亮低於閾值</value></data>
+  <data name="FilterMode_HighlightRange" xml:space="preserve"><value>高亮範圍內</value></data>
+  <data name="FilterMode_HighlightUnderAndOver" xml:space="preserve"><value>高亮範圍外</value></data>
+  <data name="FilterMode_LutJet" xml:space="preserve"><value>Jet</value></data>
 </root>

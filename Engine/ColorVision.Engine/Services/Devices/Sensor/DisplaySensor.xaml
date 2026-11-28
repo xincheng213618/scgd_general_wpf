@@ -22,11 +22,13 @@
         <Style BasedOn="{StaticResource TextBox.Small}" TargetType="{x:Type TextBox}" />
     </UserControl.Resources>
     <StackPanel>
-        <DockPanel Margin="0,0,5,0">
-            <Button DockPanel.Dock="Right" Style="{DynamicResource ButtonProperty.OnDeviceRow}" Command="{Binding PropertyCommand}" ToolTip="{x:Static properties:Resources.Property}" />
-            <displayUi:DisplayPinButton DockPanel.Dock="Right"/>
-            <ToggleButton x:Name="DisplayHeaderToggle" Content="{Binding Config.Name}" FontSize="15" IsChecked="True" Style="{StaticResource ButtonPageControl1}" ToolTip="{Binding DService.DeviceStatus}" />
-        </DockPanel>
+        <displayUi:DisplayControlHeader x:Name="DisplayHeaderRow">
+            <DockPanel Margin="0,0,5,0">
+                <Button DockPanel.Dock="Right" Style="{DynamicResource ButtonProperty.OnDeviceRow}" Command="{Binding PropertyCommand}" ToolTip="{x:Static properties:Resources.Property}" />
+                <displayUi:DisplayPinButton DockPanel.Dock="Right"/>
+                <ToggleButton x:Name="DisplayHeaderToggle" Content="{Binding Config.Name}" FontSize="15" IsChecked="True" Style="{DynamicResource CV.DeviceControl.HeaderToggle}" ToolTip="{Binding DService.DeviceStatus}" />
+            </DockPanel>
+        </displayUi:DisplayControlHeader>
         <Border x:Name="DisPlayBorder" Style="{DynamicResource BorderModuleArea}" Visibility="{Binding ElementName=DisplayHeaderToggle, Path=IsChecked, Converter={StaticResource bool2VisibilityConverter}}">
             <StackPanel Margin="5">
                 <TextBlock x:Name="TextBlockUnknow" HorizontalAlignment="Left" Text="{x:Static properties:Resources.UnknownStatus}" />
@@ -35,9 +37,8 @@
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
                     <Button x:Name="ButtonOpen" HorizontalAlignment="Left" MinWidth="70" Click="Open_Click" Content="{x:Static properties:Resources.Open}" />
                     <Button x:Name="ButtonClose" HorizontalAlignment="Left" MinWidth="70" Click="Close_Click" Content="{x:Static properties:Resources.Close}" Visibility="Collapsed" />
-                    <Button x:Name="ConfigureButton" Width="28" Padding="3" Margin="5,0,0,0" Command="{Binding EditCommand}" ToolTip="{i18n:EngineLang Key='修改传感器配置'}" AutomationProperties.Name="{i18n:EngineLang Key='修改传感器配置'}">
-                        <TextBlock HorizontalAlignment="Center" FontFamily="Segoe MDL2 Assets" FontSize="16" Text="&#xE713;"/>
-                    </Button>
+                    <Button x:Name="ConfigureButton" Margin="5,0,0,0" Style="{DynamicResource CV.Button.SettingsIcon}"
+                            Command="{Binding EditCommand}" ToolTip="{i18n:EngineLang Key='修改传感器配置'}" AutomationProperties.Name="{i18n:EngineLang Key='修改传感器配置'}" />
                     <Button Margin="5,0,0,0" Padding="6,2" Command="{Binding DiagnosticsCommand}" Content="{i18n:EngineLang Key='通信调试'}" ToolTip="{i18n:EngineLang Key='查看本地传感器收发消息与运行日志'}"/>
                 </StackPanel>
                 <StackPanel x:Name="StackPanelContent" Margin="0,5,0,0">
@@ -48,10 +49,8 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <ComboBox x:Name="ComboxSensorTemplate" Grid.Column="0" DisplayMemberPath="Key" SelectedValuePath="Value" Style="{StaticResource ComboBox.Small}" />
-                        <Grid Grid.Column="1" Width="20" Margin="5,0">
-                            <TextBlock HorizontalAlignment="Center" FontFamily="Segoe MDL2 Assets" FontSize="15" Foreground="{DynamicResource GlobalTextBrush}" Text="&#xE713;" />
-                            <Button Width="20" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" Click="MenuItem_Template" />
-                        </Grid>
+                        <Button Grid.Column="1" Margin="5,0" Style="{DynamicResource CV.Button.SettingsIcon}"
+                                Click="MenuItem_Template" ToolTip="{x:Static properties:Resources.Template}" />
                         <Button Grid.Column="2" Margin="5,0,0,0" Click="SendTemp_Click" Content="{x:Static properties:Resources.ExecteTemplate}" />
                     </Grid>
                 </StackPanel>

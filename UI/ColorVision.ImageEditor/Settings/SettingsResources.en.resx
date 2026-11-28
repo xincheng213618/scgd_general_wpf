@@ -123,4 +123,17 @@
   <data name="ReferenceLineRestoreGlobal" xml:space="preserve"><value>Restore Global Reference Lines</value></data>
   <data name="ReferenceLineRestoreGlobalConfirm" xml:space="preserve"><value>Clear this profile's reference line settings and use the global settings?</value></data>
   <data name="ReferenceLineInvalidGeometry" xml:space="preserve"><value>Coordinates, angle, line width, and mapping dimensions must be finite. Line width must be zero or greater.</value></data>
+  <data name="FilterMode_Rgb" xml:space="preserve"><value>RGB</value></data>
+  <data name="FilterMode_Red" xml:space="preserve"><value>Red</value></data>
+  <data name="FilterMode_Green" xml:space="preserve"><value>Green</value></data>
+  <data name="FilterMode_Blue" xml:space="preserve"><value>Blue</value></data>
+  <data name="FilterMode_Luma" xml:space="preserve"><value>Luma</value></data>
+  <data name="FilterMode_Off" xml:space="preserve"><value>Off</value></data>
+  <data name="FilterMode_Binary" xml:space="preserve"><value>Binary</value></data>
+  <data name="FilterMode_LowTransparent" xml:space="preserve"><value>Low values transparent</value></data>
+  <data name="FilterMode_HighlightOver" xml:space="preserve"><value>Highlight above threshold</value></data>
+  <data name="FilterMode_HighlightUnder" xml:space="preserve"><value>Highlight below threshold</value></data>
+  <data name="FilterMode_HighlightRange" xml:space="preserve"><value>Highlight inside range</value></data>
+  <data name="FilterMode_HighlightUnderAndOver" xml:space="preserve"><value>Highlight outside range</value></data>
+  <data name="FilterMode_LutJet" xml:space="preserve"><value>Jet</value></data>
 </root>

@@ -127,19 +127,17 @@ namespace ColorVision.UI
                 Height = 25,
                 Margin = new Thickness(5, 1, 5, 0),
                 HorizontalAlignment = HorizontalAlignment.Left,
-                Padding = new Thickness(2),
+                ContentTemplate = null,
                 Command = command
             };
+            btn.SetResourceReference(FrameworkElement.StyleProperty, "CV.Button.SettingsIcon");
 
             var glyph = new TextBlock
             {
                 Text = "\uE713",
-                FontFamily = new FontFamily("Segoe MDL2 Assets"),
-                FontSize = 16,
-                HorizontalAlignment = HorizontalAlignment.Center,
                 RenderTransformOrigin = new Point(0.5, 0.5),
             };
-            glyph.SetResourceReference(TextBlock.ForegroundProperty, "GlobalTextBrush");
+            glyph.SetResourceReference(FrameworkElement.StyleProperty, "CV.Text.WorkspaceIcon");
 
             var rotate = new RotateTransform();
             glyph.RenderTransform = rotate;

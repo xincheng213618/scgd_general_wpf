@@ -119,6 +119,8 @@ related: ["ui.image-editor", "ui.discovery", "ui.configuration", "algorithms.pla
 
 只有实现 `IAlgorithmCatalogBoundMenu` 的菜单走 runtime descriptor/adapter/capability 门禁；不能把该门禁泛化到所有右键菜单或直接 native 工具。后者见[本地 Native 分析](../algorithms/local-native-analysis.md)。
 
+ImageView 画布的右键菜单通过 `MenuAppearance.ShowIcons` 隐藏各级菜单项的前置装饰图标，保留勾选状态、快捷键文字和子菜单箭头。该设置覆盖画布、图元和扩展提供的菜单项。
+
 `RefreshToolBars` 委托 `EditorToolbarComposer` 移除自己生成的 UI 元素，并从现有工具集合重新装配；它不重扫程序集、重建打开器或发现新加载插件。composer 只拥有 UI 附着，工具实例仍由工厂管理。初始化时工厂早于 `Crosshair` 创建，随后才执行 `IImageComponent.Execute` 等步骤；扩展构造不能假定所有视图服务都已就绪。
 
 打开器通过 `IImageOpenEditorToolProvider` 贡献当前工具。`GetEffectiveEditorTools` 先放打开器工具，再加入未被其非空 `GuidId` 覆盖的全局工具；比较区分大小写，空 ID 不参与覆盖，也不会自动去重打开器内部的重复 ID。`ApplyImageOpenTools` 为本次装配建立代次，先通知旧 lifecycle 停用，在本地枚举候选工具；仍属于当前代次才替换集合，将退出有效集合的 `IEditorToggleTool.IsChecked` 设为 `false`，再刷新工具栏并通知新 lifecycle 启用。提供者或 lifecycle 回调重入替换工具时，过期装配停止，不把旧工具追加到新集合；能力发布在工具装配后再次核对文档归属，失效的打开以取消结束。同一打开器重复调用仍执行刷新生命周期，装配代次不代表文件内容需要释放。被覆盖的鼠标读数等工具必须停止事件监听和 overlay，避免按钮消失后仍与 CIE 探针同时绘制；重新成为有效工具时保持关闭，用户可再次启用。单纯 `RefreshToolBars` 不停用仍有效的工具；停用不等于所有旧工具已 `Dispose`。

@@ -22,13 +22,15 @@
         <Style BasedOn="{StaticResource TextBox.Small}" TargetType="{x:Type TextBox}" />
     </UserControl.Resources>
     <StackPanel>
-        <DockPanel Margin="0,0,5,0">
-            <Button DockPanel.Dock="Right" Style="{DynamicResource ButtonProperty.OnDeviceRow}" Command="{Binding PropertyCommand}" ToolTip="{x:Static properties:Resources.Property}" />
+        <displayUi:DisplayControlHeader x:Name="DisplayHeaderRow">
+            <DockPanel Margin="0,0,5,0">
+                <Button DockPanel.Dock="Right" Style="{DynamicResource ButtonProperty.OnDeviceRow}" Command="{Binding PropertyCommand}" ToolTip="{x:Static properties:Resources.Property}" />
 
-            <displayUi:DisplayPinButton DockPanel.Dock="Right"/>
+                <displayUi:DisplayPinButton DockPanel.Dock="Right"/>
 
-            <ToggleButton x:Name="DisplayHeaderToggle" Content="{Binding Config.Name}" FontSize="15" IsChecked="True" Style="{StaticResource ButtonPageControl1}" ToolTip="{Binding DService.DeviceStatus}" />
-        </DockPanel>
+                <ToggleButton x:Name="DisplayHeaderToggle" Content="{Binding Config.Name}" FontSize="15" IsChecked="True" Style="{DynamicResource CV.DeviceControl.HeaderToggle}" ToolTip="{Binding DService.DeviceStatus}" />
+            </DockPanel>
+        </displayUi:DisplayControlHeader>
         <Border x:Name="DisPlayBorder" Style="{DynamicResource BorderModuleArea}" Visibility="{Binding ElementName=DisplayHeaderToggle, Path=IsChecked, Converter={StaticResource bool2VisibilityConverter}}">
             <StackPanel Margin="5">
                 <DockPanel LastChildFill="False">
@@ -46,9 +48,8 @@
                         <Button x:Name="ButtonOpen" HorizontalAlignment="Left" Height="24" Click="Open_Click" Content="{x:Static properties:Resources.Connect}" />
                         <Button x:Name="ButtonClose" HorizontalAlignment="Left" Height="24" Click="Close_Click" Content="{x:Static properties:Resources.Close}" Visibility="Collapsed" />
                     </StackPanel>
-                    <Button x:Name="ConfigureButton" DockPanel.Dock="Left" Margin="5,0,0,0" Width="24" Height="24" Padding="2" VerticalAlignment="Center" Command="{Binding EditCommand}" ToolTip="{x:Static properties:Resources.ModifyConfiguration}" AutomationProperties.Name="{x:Static properties:Resources.ModifyConfiguration}">
-                        <TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="14" HorizontalAlignment="Center"/>
-                    </Button>
+                    <Button x:Name="ConfigureButton" DockPanel.Dock="Left" Margin="5,0,0,0" Style="{DynamicResource CV.Button.SettingsIcon}"
+                            Command="{Binding EditCommand}" ToolTip="{x:Static properties:Resources.ModifyConfiguration}" AutomationProperties.Name="{x:Static properties:Resources.ModifyConfiguration}" />
                     <TextBlock x:Name="OpeningPositionText" DockPanel.Dock="Left" Margin="8,0,0,0"
                                Text="{i18n:EngineLang Key='正在读取当前孔位…'}" Visibility="Collapsed" />
                 </DockPanel>

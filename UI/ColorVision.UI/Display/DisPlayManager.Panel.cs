@@ -74,8 +74,8 @@ namespace ColorVision.UI
                 Tag = group.Id,
                 AllowDrop = true
             };
-            header.SetResourceReference(Border.BackgroundProperty, "GlobalBackground");
-            header.SetResourceReference(Border.BorderBrushProperty, "GlobalBorderBrush");
+            header.SetResourceReference(Border.BackgroundProperty, "CV.Surface.WorkspaceChrome");
+            header.SetResourceReference(Border.BorderBrushProperty, "CV.Border.Workspace");
             AttachGroupDropFeedback(header);
             header.MouseLeftButtonUp += (s, e) =>
             {

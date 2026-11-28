@@ -152,7 +152,7 @@ Engine 模板和量程编辑器可直接构造，不需要代理注册。公共 
 
 需要 Engine 模板或量程编辑器的兼容节点位于 `Engine/ColorVision.Engine/FlowProcessing/Nodes/Compatibility/`，属性直接声明 `PropertyEditorType`。类级属性名映射、Selector 和模板代理不再作为扩展入口。`Engine/FlowEngineLib/PropertyEditor/FlowNodePropertyEditors.cs` 仅保留公共基类设备字段使用的 `FlowDeviceNameEditor`、代理基类及注册表；Engine 注册设备选择器，让公共执行层不引用业务 UI。
 
-`FlowTemplatePropertiesEditors.cs` 提供相机、校准、POI、SMU、传感器和算法模板及量程的无状态编辑器，控件构建共用原有模板选择逻辑。校正模板切换设备时仍刷新；增益联动通过校正属性上的具体编辑器声明识别。普通字符串、数值和枚举字段沿用通用编辑器，不因此迁移节点。
+`FlowTemplatePropertiesEditors.cs` 提供相机、校准、POI、SMU、传感器和算法模板及量程的无状态编辑器，控件构建共用原有模板选择逻辑。自动生成的模板管理按钮复用黑白主题的 `CV.Button.SettingsIcon`。校正模板切换设备时仍刷新。增益联动通过校正属性上的具体编辑器声明识别。普通字符串、数值和枚举字段沿用通用编辑器。
 
 Flow 的单模板、多模板族下拉框及算法补充面板在已保存名称不属于当前模板列表时显示“找不到模板：原模板名”，提示置于名称前，避免窄字段隐藏错误状态；悬停可查看完整提示，真正未配置时仍为空白。提示仅是当前控件的占位选项，不添加到模板集合、不改写节点配置；重新选择或清除才修改该字段。校正模板在用户切换设备后仍按原规则清除新设备不可用的引用。找不到模板时禁用直接打开该模板的按钮，齿轮仍可管理当前可用的模板列表；运行时继续按保存的原名称查找和报错，不忽略失效引用。
 

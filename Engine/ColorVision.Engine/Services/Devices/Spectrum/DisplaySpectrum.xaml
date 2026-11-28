@@ -23,11 +23,13 @@
         <Style BasedOn="{StaticResource TextBox.Small}" TargetType="{x:Type TextBox}" />
     </UserControl.Resources>
     <StackPanel>
-        <DockPanel Margin="0,0,5,0">
-            <Button DockPanel.Dock="Right" Style="{DynamicResource ButtonProperty.OnDeviceRow}" Command="{Binding PropertyCommand}" ToolTip="{x:Static properties:Resources.Property}" />
-            <displayUi:DisplayPinButton DockPanel.Dock="Right"/>
-            <ToggleButton x:Name="DisplayHeaderToggle" Content="{Binding Config.Name}" FontSize="15" IsChecked="True" Style="{StaticResource ButtonPageControl1}" ToolTip="{Binding DService.DeviceStatus}" />
-        </DockPanel>
+        <displayUi:DisplayControlHeader x:Name="DisplayHeaderRow">
+            <DockPanel Margin="0,0,5,0">
+                <Button DockPanel.Dock="Right" Style="{DynamicResource ButtonProperty.OnDeviceRow}" Command="{Binding PropertyCommand}" ToolTip="{x:Static properties:Resources.Property}" />
+                <displayUi:DisplayPinButton DockPanel.Dock="Right"/>
+                <ToggleButton x:Name="DisplayHeaderToggle" Content="{Binding Config.Name}" FontSize="15" IsChecked="True" Style="{DynamicResource CV.DeviceControl.HeaderToggle}" ToolTip="{Binding DService.DeviceStatus}" />
+            </DockPanel>
+        </displayUi:DisplayControlHeader>
         <Border x:Name="DisPlayBorder" Style="{DynamicResource BorderModuleArea}" Visibility="{Binding ElementName=DisplayHeaderToggle, Path=IsChecked, Converter={StaticResource bool2VisibilityConverter}}">
             <StackPanel Margin="5">
                 <Grid>
@@ -42,13 +44,11 @@
                         <Button x:Name="ButtonUnauthorized" HorizontalAlignment="Left" Height="24" Command="{Binding EditCommand}" Content="{Binding LicenseFailureText}" />
                         <Button x:Name="btn_connect" HorizontalAlignment="Left" Height="24" Click="Button_Click_Open" Content="{x:Static properties:Resources.Open}" Visibility="{Binding ElementName=StackPanelContent, Path=Visibility}" />
                     </StackPanel>
-                    <Button x:Name="ConfigureButton" Grid.Column="1" Margin="5,0,0,0" Width="24" Height="24" Padding="2" VerticalAlignment="Center" Command="{Binding EditCommand}" ToolTip="{x:Static properties:Resources.ModifyConfiguration}" AutomationProperties.Name="{x:Static properties:Resources.ModifyConfiguration}">
-                        <TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="14" HorizontalAlignment="Center"/>
-                    </Button>
+                    <Button x:Name="ConfigureButton" Grid.Column="1" Margin="5,0,0,0" Style="{DynamicResource CV.Button.SettingsIcon}"
+                            Command="{Binding EditCommand}" ToolTip="{x:Static properties:Resources.ModifyConfiguration}" AutomationProperties.Name="{x:Static properties:Resources.ModifyConfiguration}" />
                     <DockPanel Grid.Column="2" Margin="12,0,0,0" HorizontalAlignment="Right" VerticalAlignment="Center" Visibility="{Binding ElementName=StackPanelContent, Path=Visibility}">
-                        <Button Width="24" Height="24" Margin="5,0,0,0" Padding="2" DockPanel.Dock="Right" Command="{Binding OpenCalibrationGroupWindowCommand}" ToolTip="{x:Static properties:Resources.SpectrumCalibrationGroups_Title}">
-                            <TextBlock HorizontalAlignment="Center" FontFamily="Segoe MDL2 Assets" FontSize="14" Foreground="{DynamicResource GlobalTextBrush}" Text="&#xE713;" />
-                        </Button>
+                        <Button DockPanel.Dock="Right" Margin="5,0,0,0" Style="{DynamicResource CV.Button.SettingsIcon}"
+                                Command="{Binding OpenCalibrationGroupWindowCommand}" ToolTip="{x:Static properties:Resources.SpectrumCalibrationGroups_Title}" />
                         <ComboBox x:Name="ComboBoxCalibrationGroups"
                                   MinWidth="80" MaxWidth="200"
                                   DisplayMemberPath="GroupName"
@@ -131,7 +131,8 @@
                                     </StackPanel>
                                 </Border>
                                 <Button Margin="2" Command="{Binding SelfAdaptionInitDarkCommand}" Content="{x:Static properties:Resources.AdaptiveZeroCalibration}" />
-                                <Button Grid.Column="1" Width="21" Height="21" Margin="5,0,5,0" Padding="2" HorizontalAlignment="Left" Command="{Binding SelfAdaptionInitDarkSettingCommand}">
+                                <Button Grid.Column="1" Margin="5,0,5,0" HorizontalAlignment="Left" Style="{DynamicResource CV.Button.SettingsIcon}"
+                                        ContentTemplate="{x:Null}" Command="{Binding SelfAdaptionInitDarkSettingCommand}" ToolTip="{x:Static properties:Resources.AdaptiveZeroCalibration}">
                                     <Button.Triggers>
                                         <EventTrigger RoutedEvent="Button.Click">
                                             <BeginStoryboard>
@@ -141,7 +142,7 @@
                                             </BeginStoryboard>
                                         </EventTrigger>
                                     </Button.Triggers>
-                                    <TextBlock HorizontalAlignment="Center" FontFamily="Segoe MDL2 Assets" FontSize="14" Foreground="{DynamicResource GlobalTextBrush}" RenderTransformOrigin="0.5,0.5" Text="&#xE713;">
+                                    <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}" RenderTransformOrigin="0.5,0.5">
                                         <TextBlock.RenderTransform>
                                             <RotateTransform x:Name="rotateTransform21" />
                                         </TextBlock.RenderTransform>

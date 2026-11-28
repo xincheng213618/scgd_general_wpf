@@ -2,6 +2,7 @@
 using ColorVision.ImageEditor.Abstractions;
 using ColorVision.ImageEditor.Draw;
 using ColorVision.ImageEditor.Draw.Special;
+using ColorVision.Themes;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -33,6 +34,7 @@ namespace ColorVision.ImageEditor
             DrawEditorContext.ProcessingContext = ProcessingContext;
             DrawCanvas.Calibration = Config.Calibration;
             _textEditorOverlay = textEditorOverlay ?? CreateFallbackTextEditorOverlay();
+            MenuAppearance.SetShowIcons(ContextMenu, false);
         }
 
         public Guid Id => DrawEditorContext.Id;

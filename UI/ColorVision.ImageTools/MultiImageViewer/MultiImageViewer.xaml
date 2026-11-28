@@ -119,7 +119,7 @@
                         </Button>
                         
                         <!-- 设置按钮 -->
-                        <Button Command="{Binding EditCommand}" Padding="2" Height="25" Width="25" ToolTip="{x:Static properties:Resources.Sol_Miv_Settings}">
+                        <Button Command="{Binding EditCommand}" Height="25" Width="25" ToolTip="{x:Static properties:Resources.Sol_Miv_Settings}" Style="{DynamicResource CV.Button.SettingsIcon}" ContentTemplate="{x:Null}">
                             <Button.Triggers>
                                 <EventTrigger RoutedEvent="Button.Click">
                                     <BeginStoryboard>
@@ -131,9 +131,7 @@
                                     </BeginStoryboard>
                                 </EventTrigger>
                             </Button.Triggers>
-                            <TextBlock Text="&#xE713;" HorizontalAlignment="Center" FontFamily="Segoe MDL2 Assets" 
-                                       RenderTransformOrigin="0.5,0.5" FontSize="16" 
-                                       Foreground="{DynamicResource GlobalTextBrush}">
+                            <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}" RenderTransformOrigin="0.5,0.5">
                                 <TextBlock.RenderTransform>
                                     <RotateTransform x:Name="rotateTransform"/>
                                 </TextBlock.RenderTransform>

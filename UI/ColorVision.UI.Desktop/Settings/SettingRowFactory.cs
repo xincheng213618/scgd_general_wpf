@@ -22,8 +22,8 @@ namespace ColorVision.UI.Desktop.Settings
                 Padding = new Thickness(0),
                 HorizontalAlignment = HorizontalAlignment.Stretch
             };
-            card.SetResourceReference(Border.BackgroundProperty, "GlobalBackground");
-            card.SetResourceReference(Border.BorderBrushProperty, "ButtonBorderBrush");
+            card.SetResourceReference(Border.BackgroundProperty, "CV.Surface.WorkspaceChrome");
+            card.SetResourceReference(Border.BorderBrushProperty, "CV.Border.Workspace");
 
             var stackPanel = new StackPanel
             {
@@ -48,7 +48,7 @@ namespace ColorVision.UI.Desktop.Settings
                 FontWeight = FontWeights.SemiBold,
                 Margin = new Thickness(0, 0, 0, 8)
             };
-            heading.SetResourceReference(TextBlock.ForegroundProperty, "GlobalTextBrush");
+            heading.SetResourceReference(TextBlock.ForegroundProperty, "CV.Text.Primary");
             section.Children.Add(heading);
             section.Children.Add(card);
             return new Border { Child = section };
@@ -86,8 +86,8 @@ namespace ColorVision.UI.Desktop.Settings
                 Padding = new Thickness(18),
                 Child = CreateInlineMessage(text)
             };
-            border.SetResourceReference(Border.BackgroundProperty, "GlobalBackground");
-            border.SetResourceReference(Border.BorderBrushProperty, "GlobalBorderBrush");
+            border.SetResourceReference(Border.BackgroundProperty, "CV.Surface.WorkspaceChrome");
+            border.SetResourceReference(Border.BorderBrushProperty, "CV.Border.Workspace");
             return border;
         }
 
@@ -175,7 +175,7 @@ namespace ColorVision.UI.Desktop.Settings
                 FontWeight = FontWeights.Normal,
                 TextWrapping = TextWrapping.Wrap
             };
-            title.SetResourceReference(TextBlock.ForegroundProperty, "GlobalTextBrush");
+            title.SetResourceReference(TextBlock.ForegroundProperty, "CV.Text.Primary");
             stackPanel.Children.Add(title);
 
             title.ToolTip = string.IsNullOrWhiteSpace(entry.Description) ? null : entry.Description;
@@ -300,8 +300,8 @@ namespace ColorVision.UI.Desktop.Settings
                 Padding = new Thickness(0),
                 HorizontalAlignment = HorizontalAlignment.Stretch
             };
-            card.SetResourceReference(Border.BackgroundProperty, "GlobalBackground");
-            card.SetResourceReference(Border.BorderBrushProperty, "ButtonBorderBrush");
+            card.SetResourceReference(Border.BackgroundProperty, "CV.Surface.WorkspaceChrome");
+            card.SetResourceReference(Border.BorderBrushProperty, "CV.Border.Workspace");
 
             var stackPanel = new StackPanel
             {

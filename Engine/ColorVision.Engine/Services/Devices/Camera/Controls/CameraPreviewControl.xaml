@@ -11,9 +11,8 @@
              x:Class="ColorVision.Engine.Services.Devices.Camera.Controls.CameraPreviewControl" MinWidth="240" mc:Ignorable="d">
     <StackPanel>
         <DockPanel Margin="0,2,0,0">
-            <Button Width="22" Height="22" DockPanel.Dock="Right" Padding="1" Command="{Binding EditRealtimeCameraConfigCommand}" ToolTip="{engine:EngineLang CameraPanel_PreviewSettings}">
-                <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE713;"/>
-            </Button>
+            <Button DockPanel.Dock="Right" Style="{DynamicResource CV.Button.SettingsIcon}"
+                    Command="{Binding EditRealtimeCameraConfigCommand}" ToolTip="{engine:EngineLang CameraPanel_PreviewSettings}" />
             <ToggleButton x:Name="RegionToggle" DockPanel.Dock="Right" Content="{engine:EngineLang CameraPanel_Region}" Padding="5,1" Margin="3,0"/>
             <CheckBox Content="{x:Static properties:Resources.Camera_CrossGuide}" IsChecked="{Binding DisplayConfig.IsCrossGuideEnabled}"/>
         </DockPanel>

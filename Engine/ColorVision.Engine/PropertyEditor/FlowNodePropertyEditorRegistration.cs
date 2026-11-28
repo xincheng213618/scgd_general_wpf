@@ -167,7 +167,7 @@ namespace ColorVision.Engine.PropertyEditor
             bool isRefreshing = false;
             ITemplate? template = null;
             Button? openButton = null;
-            var editButton = CreateEditButton();
+            var editButton = CreateTemplateManagerButton();
             int buttonColumn = 2;
             if (hasDirectTemplateEditor)
             {
@@ -353,7 +353,7 @@ namespace ColorVision.Engine.PropertyEditor
                 combo.ToolTip = (combo.SelectedItem as TemplateSelectionDisplay.MissingTemplate)?.Key;
             };
 
-            var editButton = CreateEditButton();
+            var editButton = CreateTemplateManagerButton();
             editButton.Click += (_, _) =>
             {
                 string? templateName = property.GetValue(obj)?.ToString();
@@ -404,25 +404,15 @@ namespace ColorVision.Engine.PropertyEditor
             return dockPanel;
         }
 
-        private static Button CreateEditButton()
+        internal static Button CreateTemplateManagerButton()
         {
-            var textBlock = new TextBlock
+            var button = new Button
             {
-                Text = "\uE713",
-                HorizontalAlignment = HorizontalAlignment.Center,
-                FontFamily = new FontFamily("Segoe MDL2 Assets"),
-                FontSize = 15,
-                Foreground = (Brush)Application.Current.Resources["GlobalTextBrush"]
-            };
-
-            return new Button
-            {
-                Width = 24,
-                Padding = new Thickness(2),
-                BorderThickness = new Thickness(0),
                 Margin = new Thickness(5, 0, 0, 0),
-                Content = textBlock
+                ToolTip = Properties.Resources.EditTemplate
             };
+            button.SetResourceReference(FrameworkElement.StyleProperty, "CV.Button.SettingsIcon");
+            return button;
         }
 
         private static Button CreateOpenTemplateButton()

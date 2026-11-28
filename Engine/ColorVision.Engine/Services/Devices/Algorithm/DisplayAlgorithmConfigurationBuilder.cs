@@ -9,6 +9,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
+using ColorVision.Themes.Controls;
 using ColorVision.UI;
 using ColorVision.Common.Utilities;
 
@@ -64,8 +65,7 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
 
             if (value is DisplayAlgorithmTemplateSelection templateSelection)
             {
-                bool isPrimaryTemplate = source is SingleTemplateDisplayAlgorithmConfig && property.Name == nameof(SingleTemplateDisplayAlgorithmConfig.Template);
-                return CreateTemplateEditor(templateSelection, showLabel: !isPrimaryTemplate);
+                return CreateTemplateEditor(templateSelection);
             }
 
             if (property.GetCustomAttribute<DisplayAlgorithmFileAttribute>() is DisplayAlgorithmFileAttribute fileAttribute)
@@ -130,18 +130,14 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
             return null;
         }
 
-        private static FrameworkElement CreateTemplateEditor(
-            DisplayAlgorithmTemplateSelection selection,
-            bool showLabel)
+        private static FrameworkElement CreateTemplateEditor(DisplayAlgorithmTemplateSelection selection)
         {
-            Grid row = CreateSelectionRow(showLabel);
-            if (showLabel)
-            {
-                row.Children.Add(CreateLabel(selection.DisplayName));
-            }
+            Grid row = CreateSelectionRow(showLabel: true);
+            row.Children.Add(CreateLabel(selection.DisplayName));
 
             ComboBox comboBox = new()
             {
+                Height = 24,
                 MinWidth = 0,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 ItemsSource = selection.ItemsSource,
@@ -156,26 +152,15 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
 
             Button editButton = new()
             {
-                Width = 24,
-                Height = 24,
-                Padding = new Thickness(2),
                 Margin = new Thickness(5, 0, 0, 0),
-                VerticalAlignment = VerticalAlignment.Center,
                 Command = selection.EditCommand,
-                ToolTip = selection.DisplayName,
-                Content = new TextBlock
-                {
-                    Text = "\uE713",
-                    FontFamily = new System.Windows.Media.FontFamily("Segoe MDL2 Assets"),
-                    FontSize = 14,
-                    HorizontalAlignment = HorizontalAlignment.Center
-                }
+                ToolTip = selection.DisplayName
             };
+            editButton.SetResourceReference(FrameworkElement.StyleProperty, "CV.Button.SettingsIcon");
             System.Windows.Automation.AutomationProperties.SetName(editButton, selection.DisplayName);
 
-            int editorColumn = showLabel ? 1 : 0;
-            Grid.SetColumn(comboBox, editorColumn);
-            Grid.SetColumn(editButton, editorColumn + 1);
+            Grid.SetColumn(comboBox, 1);
+            Grid.SetColumn(editButton, 2);
             row.Children.Add(comboBox);
             row.Children.Add(editButton);
 
@@ -193,16 +178,22 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
             {
                 row.Children.Add(CreateLabel(GetDisplayName(source, property)));
             }
-            TextBox textBox = CreateTextBox(source, property, usePlaceholderStyle: true);
+            var textBox = new FilePathTextBox { Height = 24, MinWidth = 0 };
+            textBox.SetResourceReference(FrameworkElement.StyleProperty, "CV.FilePathTextBox.Small");
+            textBox.SetBinding(TextBox.TextProperty, CreateBinding(source, property.Name));
             HandyControl.Controls.InfoElement.SetPlaceholder(textBox, ColorVision.Themes.Properties.Resources.Upload_SelectFile);
             System.Windows.Automation.AutomationProperties.SetName(textBox,
                 property.Name == nameof(DisplayAlgorithmConfigBase.ImageFilePath) ? Properties.Resources.Image : GetDisplayName(source, property));
             Button browseButton = new()
             {
                 Content = "...",
-                Width = 30,
+                Width = 24,
+                Height = 24,
+                Padding = new Thickness(0),
+                ToolTip = ColorVision.Themes.Properties.Resources.Upload_SelectFile,
                 Margin = new Thickness(5, 0, 0, 0)
             };
+            System.Windows.Automation.AutomationProperties.SetName(browseButton, ColorVision.Themes.Properties.Resources.Upload_SelectFile);
             browseButton.Click += (_, _) =>
             {
                 Microsoft.Win32.OpenFileDialog dialog = new()
@@ -222,10 +213,10 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
             };
 
             int editorColumn = showLabel ? 1 : 0;
-            Grid.SetColumn(browseButton, editorColumn + 1);
             Grid.SetColumn(textBox, editorColumn);
-            row.Children.Add(browseButton);
+            Grid.SetColumn(browseButton, editorColumn + 1);
             row.Children.Add(textBox);
+            row.Children.Add(browseButton);
             return row;
         }
 
@@ -236,9 +227,6 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(LabelWidth) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            // Preserve the input width when moving unlabeled fields to the left.
-            if (!showLabel)
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(LabelWidth) });
             return row;
         }
 
@@ -296,16 +284,12 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
             return row;
         }
 
-        private static TextBox CreateTextBox(object source, PropertyInfo property, bool usePlaceholderStyle = false)
+        private static TextBox CreateTextBox(object source, PropertyInfo property)
         {
-            TextBox textBox = usePlaceholderStyle
-                ? new HandyControl.Controls.TextBox()
-                : new TextBox();
+            TextBox textBox = new();
             textBox.MinWidth = 0;
             textBox.HorizontalAlignment = HorizontalAlignment.Stretch;
-            textBox.SetResourceReference(
-                FrameworkElement.StyleProperty,
-                usePlaceholderStyle ? "TextBoxPlus.Small" : "TextBox.Small");
+            textBox.SetResourceReference(FrameworkElement.StyleProperty, "TextBox.Small");
             textBox.SetBinding(TextBox.TextProperty, CreateBinding(source, property.Name));
             return textBox;
         }

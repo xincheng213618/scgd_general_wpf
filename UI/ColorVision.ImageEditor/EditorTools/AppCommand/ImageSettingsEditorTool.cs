@@ -1,10 +1,8 @@
 using ColorVision.Common.MVVM;
 using ColorVision.ImageEditor.Properties;
 using System.Windows;
-using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Media;
 
 namespace ColorVision.ImageEditor.EditorTools.AppCommand;
 
@@ -23,12 +21,10 @@ internal sealed class ImageSettingsEditorTool(EditorContext context) : IEditorCu
         {
             Width = 27,
             Height = 27,
-            Padding = new Thickness(3),
             Command = Command,
-            ToolTip = Resources.ImageView_ContextSettings,
-            Content = new TextBlock { FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 16, Text = "\uE713" }
+            ToolTip = Resources.ImageView_ContextSettings
         };
-        AutomationProperties.SetName(button, Resources.ImageView_ContextSettings);
+        button.SetResourceReference(FrameworkElement.StyleProperty, "CV.Button.SettingsIcon");
         return button;
     }
 }

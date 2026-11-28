@@ -6,6 +6,6 @@
         <ContentControl x:Name="CalculateButtonHost" DockPanel.Dock="Top" HorizontalAlignment="Right" Margin="0,2">
             <Button x:Name="CalculateButton" Content="{x:Static properties:Resources.Calculate}" Click="CalculateButton_Click" />
         </ContentControl>
-        <ContentControl x:Name="ConfigurationContent" />
+        <ContentControl x:Name="ConfigurationContent" HorizontalContentAlignment="Stretch" />
     </DockPanel>
 </UserControl>

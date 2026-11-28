@@ -78,7 +78,13 @@ public sealed class ThemeAppearance
         ColorResource(Mix(accent, contrast, .12), "CV.Color.Accent.Hover", "UpdateDialogAccentHoverColor");
         ColorResource(Mix(background, accent, .16), "SelectedBackgroundColor");
         ColorResource(hover, "SelectedUnfocusedColor");
-        ColorResource(sidebar, "CV.Color.Docking.Chrome");
+        bool useDefaultChrome = (Preset is ThemePreset.Default or ThemePreset.Codex) && NormalizeColor(Background) == null;
+        Color dockingChrome = useDefaultChrome && defaults["CV.Color.Docking.Chrome"] is Color defaultChrome ? defaultChrome : sidebar;
+        ColorResource(dockingChrome, "CV.Color.Docking.Chrome");
+        ColorResource(Mix(dockingChrome, contrast, .035), "CV.Color.Docking.TabStrip");
+        Color deviceCard = useDefaultChrome && defaults["CV.Color.Surface.DeviceCard"] is Color defaultDeviceCard
+            ? defaultDeviceCard : Mix(dockingChrome, contrast, .025);
+        ColorResource(deviceCard, "CV.Color.Surface.DeviceCard");
         ColorResource(background, "CV.Color.Docking.Surface");
         ColorResource(border, "CV.Color.Docking.Border");
         ColorResource(accent, "CV.Color.Docking.Accent");

@@ -1,3 +1,4 @@
+using System;
 using System.Globalization;
 using System.Resources;
 
@@ -91,6 +92,8 @@ namespace ColorVision.ImageEditor.Settings
         public static string FilterTone => Get(nameof(FilterTone));
         public static string FilterThreshold => Get(nameof(FilterThreshold));
         public static string FilterPseudoColor => Get(nameof(FilterPseudoColor));
+        internal static string FilterMode<T>(T mode) where T : struct, Enum =>
+            Resources.GetString($"FilterMode_{mode}", CultureInfo.CurrentUICulture) ?? mode.ToString();
         public static string IsEnabled => Get(nameof(IsEnabled));
         public static string ChannelMode => Get(nameof(ChannelMode));
         public static string Temperature => Get(nameof(Temperature));

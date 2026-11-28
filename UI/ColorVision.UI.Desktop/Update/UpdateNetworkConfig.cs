@@ -1,10 +1,11 @@
 using ColorVision.Common.MVVM;
 using ColorVision.UI;
 using ColorVision.UI.Marketplace;
-using System.ComponentModel;
+using System.ComponentModel.DataAnnotations;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http;
+using SharedResources = ColorVision.UI.Properties.Resources;
 
 namespace ColorVision.Update
 {
@@ -24,8 +25,8 @@ namespace ColorVision.Update
         /// Backup update server or ordered source list; empty means the official service. Applied to
         /// <see cref="MarketplaceConfig"/> whenever it is set, including when the saved configuration loads.
         /// </summary>
-        [ConfigSetting(Order = 510, Section = ConfigSettingConstants.SectionUpdates, Description = "UpdateServerUrlsDescription")]
-        [DisplayName("UpdateServerUrls")]
+        [ConfigSetting(Order = 510, Section = ConfigSettingConstants.SectionUpdates)]
+        [Display(Name = nameof(SharedResources.UpdateServerUrls), Description = nameof(SharedResources.UpdateServerUrlsDescription), ResourceType = typeof(SharedResources))]
         public string UpdateServerUrls
         {
             get => _updateServerUrls;
@@ -39,8 +40,8 @@ namespace ColorVision.Update
         }
         private string _updateServerUrls = string.Empty;
 
-        [ConfigSetting(Order = 520, Section = ConfigSettingConstants.SectionUpdates, Description = "DisableSystemProxyForUpdatesDescription")]
-        [DisplayName("DisableSystemProxyForUpdates")]
+        [ConfigSetting(Order = 520, Section = ConfigSettingConstants.SectionUpdates)]
+        [Display(Name = nameof(SharedResources.DisableSystemProxyForUpdates), Description = nameof(SharedResources.DisableSystemProxyForUpdatesDescription), ResourceType = typeof(SharedResources))]
         public bool DisableSystemProxyForUpdates
         {
             get => _disableSystemProxyForUpdates;

@@ -1,4 +1,5 @@
 ﻿using ColorVision.Common.Utilities;
+using ColorVision.Themes.Controls;
 using ColorVision.UI;
 using ColorVision.UI.PropertyEditor.Editor.List;
 using System.IO;
@@ -18,8 +19,8 @@ namespace System.ComponentModel
             var textBlock = PropertyEditorHelper.CreateLabel(property, rm);
             dockPanel.Children.Add(textBlock);
 
-            var textBinding = PropertyEditorHelper.CreateTwoWayBinding(obj, property);
-            var textbox = PropertyEditorHelper.CreateSmallTextBox(textBinding);
+            var textbox = new FilePathTextBox { Margin = new Thickness(5, 0, 0, 0), Style = PropertyEditorHelper.TextBoxSmallStyle };
+            textbox.SetBinding(TextBox.TextProperty, PropertyEditorHelper.CreateTwoWayBinding(obj, property));
 
             var selectBtn = new Button { Content = "...", Margin = new Thickness(5, 0, 0, 0) };
             selectBtn.Click += (_, __) =>
@@ -28,7 +29,7 @@ namespace System.ComponentModel
                 if (BrowseFile(Window.GetWindow(dockPanel), path, historyKey) is string selectedPath)
                 {
                     property.SetValue(obj, selectedPath);
-                    textbox.Text = selectedPath;
+                    textbox.SetCurrentValue(TextBox.TextProperty, selectedPath);
                 }
             };
 

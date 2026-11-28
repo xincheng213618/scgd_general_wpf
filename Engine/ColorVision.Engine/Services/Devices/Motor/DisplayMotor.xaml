@@ -21,11 +21,13 @@
         <Style TargetType="{x:Type TextBox}" BasedOn="{StaticResource TextBox.Small}"/>
     </UserControl.Resources>
     <StackPanel>
-        <DockPanel Margin="0,0,5,0">
-            <Button DockPanel.Dock="Right" Style="{DynamicResource ButtonProperty.OnDeviceRow}" Command="{Binding PropertyCommand}" ToolTip="{x:Static properties:Resources.Property}" />
-            <displayUi:DisplayPinButton DockPanel.Dock="Right"/>
-            <ToggleButton x:Name="DisplayHeaderToggle" Style="{StaticResource ButtonPageControl1}" Content="{Binding Config.Name}" FontSize="15" IsChecked="True" ToolTip="{Binding DService.DeviceStatus}"/>
-        </DockPanel>
+        <displayUi:DisplayControlHeader x:Name="DisplayHeaderRow">
+            <DockPanel Margin="0,0,5,0">
+                <Button DockPanel.Dock="Right" Style="{DynamicResource ButtonProperty.OnDeviceRow}" Command="{Binding PropertyCommand}" ToolTip="{x:Static properties:Resources.Property}" />
+                <displayUi:DisplayPinButton DockPanel.Dock="Right"/>
+                <ToggleButton x:Name="DisplayHeaderToggle" Style="{DynamicResource CV.DeviceControl.HeaderToggle}" Content="{Binding Config.Name}" FontSize="15" IsChecked="True" ToolTip="{Binding DService.DeviceStatus}"/>
+            </DockPanel>
+        </displayUi:DisplayControlHeader>
         <Border x:Name="DisPlayBorder" Style="{DynamicResource BorderModuleArea}" Visibility="{Binding ElementName=DisplayHeaderToggle, Path=IsChecked, Converter={StaticResource bool2VisibilityConverter}}" >
             <StackPanel   Margin="5" >
                 <Button x:Name="ButtonSwitch" Margin="0,2" Content="{x:Static properties:Resources.Connect}"  Click="Open_Click"/>

@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Markup;
 using System.Windows.Media;
@@ -390,7 +391,8 @@ namespace ColorVision.Windowing
             uint dark = isDark ? 1u : 0u;
             uint defaultColor = 0xFFFFFFFF;
             uint textColor = isDark ? 0x00FFFFFFu : 0x00000000u;
-            var background = window.TryFindResource("GlobalBackground") as SolidColorBrush;
+            var background = titleBar is Border { Background: SolidColorBrush titleBrush }
+                ? titleBrush : window.TryFindResource("GlobalBackground") as SolidColorBrush;
             Color color = background?.Color ?? (isDark ? Color.FromRgb(38, 38, 38) : Colors.White);
             uint captionColor = (uint)(color.R | color.G << 8 | color.B << 16);
             _ = DwmSetWindowAttribute(handle, 20, ref dark, sizeof(uint));

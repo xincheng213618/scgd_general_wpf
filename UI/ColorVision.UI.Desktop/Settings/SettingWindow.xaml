@@ -14,7 +14,7 @@
         TextOptions.TextFormattingMode="Display"
         Title="{x:Static properties:Resources.Options}"
         WindowStartupLocation="CenterScreen"
-        Background="{DynamicResource CV.Surface.Sidebar}"
+        Background="{DynamicResource CV.Surface.WorkspaceChrome}"
         Initialized="Window_Initialized">
     <Window.Resources>
         <Style x:Key="SettingsEditorTextBoxStyle" TargetType="{x:Type TextBox}" BasedOn="{StaticResource TextBox.Small}">
@@ -32,8 +32,8 @@
             <Setter Property="MinHeight" Value="30"/>
             <Setter Property="Padding" Value="10,3"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Background" Value="{DynamicResource GlobalBackground}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrush}"/>
+            <Setter Property="Background" Value="{DynamicResource CV.Surface.Control}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource CV.Border.Control}"/>
             <Setter Property="VerticalContentAlignment" Value="Center"/>
             <Setter Property="HorizontalContentAlignment" Value="Left"/>
         </Style>
@@ -42,9 +42,9 @@
             <Setter Property="Height" Value="32"/>
             <Setter Property="MinWidth" Value="140"/>
             <Setter Property="Padding" Value="32,4,10,4"/>
-            <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}"/>
-            <Setter Property="Background" Value="{DynamicResource GlobalBackground}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource CV.Text.Primary}"/>
+            <Setter Property="Background" Value="{DynamicResource CV.Surface.Window}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource CV.Border.Workspace}"/>
         </Style>
 
         <Style x:Key="SettingsNavigationListBoxStyle" TargetType="{x:Type ListBox}">
@@ -59,7 +59,7 @@
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderBrush" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource CV.Text.Primary}"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
             <Setter Property="VerticalContentAlignment" Value="Center"/>
             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
@@ -81,14 +81,14 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Root" Property="Background" Value="{DynamicResource CV.Surface.NavigationSelected}"/>
+                                <Setter TargetName="Root" Property="Background" Value="{DynamicResource CV.Surface.WorkspaceHover}"/>
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Root" Property="Background" Value="{DynamicResource CV.Surface.NavigationSelected}"/>
+                                <Setter TargetName="Root" Property="Background" Value="{DynamicResource CV.Surface.WorkspacePressed}"/>
                                 <Setter Property="FontWeight" Value="SemiBold"/>
                             </Trigger>
                             <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                                <Setter TargetName="Root" Property="BorderBrush" Value="{DynamicResource CV.Accent.Primary}"/>
+                                <Setter TargetName="Root" Property="BorderBrush" Value="{DynamicResource CV.Border.WorkspaceSelection}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -97,14 +97,13 @@
         </Style>
     </Window.Resources>
 
-    <Grid Background="{DynamicResource CV.Surface.Sidebar}">
+    <Grid>
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="204"/>
             <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
 
-        <Border Grid.Column="0"
-                Background="{DynamicResource CV.Surface.Sidebar}">
+        <Border Grid.Column="0">
             <Grid Margin="14,22,12,14">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
@@ -116,7 +115,6 @@
                            Margin="10,0,0,0"
                            FontSize="20"
                            FontWeight="SemiBold"
-                           Foreground="{DynamicResource GlobalTextBrush}"
                            TextTrimming="CharacterEllipsis"/>
 
                 <Grid Grid.Row="1" Margin="0,18,0,12">
@@ -126,7 +124,7 @@
                              TextChanged="SearchTextBox_TextChanged"
                              ToolTip="{x:Static properties:Resources.SearchSettingsTitle}"/>
                     <TextBlock Margin="11,0,0,0"
-                               FontFamily="Segoe MDL2 Assets"
+                               FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                                Text="&#xE721;"
                                VerticalAlignment="Center"
                                IsHitTestVisible="False"
@@ -135,8 +133,7 @@
                                VerticalAlignment="Center"
                                IsHitTestVisible="False"
                                FontSize="12"
-                               Opacity="0.58"
-                               Foreground="{DynamicResource GlobalTextBrush}"
+                               Foreground="{DynamicResource CV.Text.WorkspaceMuted}"
                                Text="{x:Static properties:Resources.Search}">
                         <TextBlock.Style>
                             <Style TargetType="{x:Type TextBlock}">
@@ -165,18 +162,16 @@
                                 </Grid.ColumnDefinitions>
 
                                 <TextBlock Grid.Column="0"
-                                           FontFamily="Segoe MDL2 Assets"
-                                           FontSize="15"
-                                           Opacity="0.82"
+                                           FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                           FontSize="14"
                                            Text="{Binding IconGlyph}"
                                            VerticalAlignment="Center"
-                                           Foreground="{DynamicResource GlobalTextBrush}"/>
+                                           Foreground="{DynamicResource CV.Text.WorkspaceMuted}"/>
                                 <TextBlock Grid.Column="1"
                                            Text="{Binding DisplayName}"
                                            ToolTip="{Binding DisplayName}"
                                            VerticalAlignment="Center"
-                                           TextTrimming="CharacterEllipsis"
-                                           Foreground="{DynamicResource GlobalTextBrush}"/>
+                                           TextTrimming="CharacterEllipsis"/>
                             </Grid>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
@@ -186,9 +181,9 @@
 
         <Border Grid.Column="1"
                 Margin="0,10,10,10"
-                Background="{DynamicResource CV.Surface.Page}"
-                BorderBrush="{DynamicResource GlobalBorderBrush}"
-                BorderThickness="0"
+                Background="{DynamicResource CV.Surface.Window}"
+                BorderBrush="{DynamicResource CV.Border.Workspace}"
+                BorderThickness="1"
                 CornerRadius="14">
             <ScrollViewer x:Name="SettingsScrollViewer"
                           HorizontalScrollBarVisibility="Disabled"
@@ -197,13 +192,11 @@
                     <TextBlock x:Name="CurrentGroupTitle"
                                FontSize="22"
                                FontWeight="SemiBold"
-                               Foreground="{DynamicResource GlobalTextBrush}"
                                TextTrimming="CharacterEllipsis"/>
                     <TextBlock x:Name="CurrentGroupDescription"
                                Margin="0,6,0,0"
                                FontSize="12"
-                               Opacity="0.76"
-                               Foreground="{DynamicResource GlobalTextBrush}"
+                               Foreground="{DynamicResource CV.Text.Secondary}"
                                TextWrapping="Wrap"/>
                     <StackPanel x:Name="SettingsContentPanel" Margin="0,22,0,0"/>
                 </StackPanel>

@@ -159,12 +159,15 @@
     <SolidColorBrush x:Key="BorderBackGroud1" Color="#F2F2F2" />
 
     <SolidColorBrush x:Key="BorderBackGroud2" Color="#F2F2F2" />
-    <Color x:Key="CV.Color.Docking.Chrome">#F3F3F3</Color>
+    <Color x:Key="CV.Color.Docking.Chrome">#F6F9FC</Color>
+    <Color x:Key="CV.Color.Docking.TabStrip">#EDF2F7</Color>
     <Color x:Key="CV.Color.Docking.Surface">#FFFFFF</Color>
-    <Color x:Key="CV.Color.Docking.Border">#B8B8BD</Color>
+    <Color x:Key="CV.Color.Docking.Border">#D8DFE8</Color>
     <Color x:Key="CV.Color.Docking.Accent">#6F55C2</Color>
-    <Color x:Key="CV.Color.Docking.Text">#202020</Color>
-    <Color x:Key="CV.Color.Docking.MutedText">#636363</Color>
-    <Color x:Key="CV.Color.Docking.Hover">#E5E5E8</Color>
-    <Color x:Key="CV.Color.Docking.Pressed">#D7D7DD</Color>
+    <Color x:Key="CV.Color.Docking.Text">#232933</Color>
+    <Color x:Key="CV.Color.Docking.MutedText">#586371</Color>
+    <Color x:Key="CV.Color.Docking.Hover">#E9EFF6</Color>
+    <Color x:Key="CV.Color.Docking.Pressed">#DEE7F2</Color>
+
+    <Color x:Key="CV.Color.Surface.DeviceCard">#F0F4F8</Color>
 </ResourceDictionary>

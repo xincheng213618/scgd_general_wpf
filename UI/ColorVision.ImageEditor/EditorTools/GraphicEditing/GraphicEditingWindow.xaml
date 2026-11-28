@@ -39,7 +39,7 @@
                             <StackPanel>
                                 <DockPanel Margin="0,2" >
                                     <Button Content="{x:Static properties:Resources.Graphic_FindLuminousAreaCorner}" Margin="5,0,0,0" Click="FindLuminousAreaCorner_Click"   />
-                                    <Button Grid.Column="1" Margin="5,1,5,0" HorizontalAlignment="Left" Command="{Binding FindLuminousAreaCornerEditCommand}" Padding="2" Height="25" Width="25" >
+                                    <Button Grid.Column="1" Margin="5,1,5,0" HorizontalAlignment="Left" Command="{Binding FindLuminousAreaCornerEditCommand}" Height="25" Width="25" Style="{DynamicResource CV.Button.SettingsIcon}" ContentTemplate="{x:Null}">
                                         <Button.Triggers>
                                             <EventTrigger RoutedEvent="Button.Click">
                                                 <BeginStoryboard>
@@ -49,7 +49,7 @@
                                                 </BeginStoryboard>
                                             </EventTrigger>
                                         </Button.Triggers>
-                                        <TextBlock Text="&#xE713;"  HorizontalAlignment="Center" FontFamily="Segoe MDL2 Assets" RenderTransformOrigin="0.5,0.5" FontSize="16" Foreground="{DynamicResource GlobalTextBrush}">
+                                        <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}" RenderTransformOrigin="0.5,0.5">
                                             <TextBlock.RenderTransform>
                                                 <RotateTransform x:Name="rotateTransform121"/>
                                             </TextBlock.RenderTransform>

@@ -1,8 +1,12 @@
 using ColorVision.Common.MVVM;
 using ColorVision.Common.Utilities;
+using ColorVision.ImageEditor.Properties;
+using ColorVision.ImageEditor.Settings;
+using ColorVision.ImageEditor.Tooling;
 using System;
 using System.ComponentModel;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 
 namespace ColorVision.ImageEditor.EditorTools.Filters
@@ -51,9 +55,23 @@ namespace ColorVision.ImageEditor.EditorTools.Filters
 
         public FrameworkElement CreateToolControl()
         {
-            _toolControl ??= new DisplayShaderFilterToolControl
+            if (_toolControl != null) return _toolControl;
+
+            _toolControl = new DisplayShaderFilterToolControl
             {
                 DataContext = this
+            };
+            _toolControl.EffectToggle.ContextMenu = new ContextMenu
+            {
+                Items =
+                {
+                    ImageToolMenu.CreateModeMenu(SettingsText.ChannelMode, () => State.ChannelMode, mode => State.ChannelMode = mode, SettingsText.FilterMode),
+                    ImageToolMenu.CreateToggle(SettingsText.Invert, State, nameof(DisplayShaderFilterState.Invert)),
+                    ImageToolMenu.CreateModeMenu(SettingsText.ThresholdMode, () => State.ThresholdMode, mode => State.ThresholdMode = mode, SettingsText.FilterMode),
+                    ImageToolMenu.CreateModeMenu(SettingsText.PseudoColorMode, () => State.PseudoColorMode, mode => State.PseudoColorMode = mode, SettingsText.FilterMode),
+                    new Separator(),
+                    new MenuItem { Header = Resources.ImageView_ContextSettings, Command = OpenSettingsCommand }
+                }
             };
             return _toolControl;
         }

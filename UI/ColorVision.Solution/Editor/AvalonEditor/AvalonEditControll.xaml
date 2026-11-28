@@ -170,9 +170,7 @@
                     <Button x:Name="FindButton" Style="{StaticResource EditorCommandButtonStyle}" Click="Find_Click" ToolTip="{display:DisplayText Key='查找 / 替换 (Ctrl+F / Ctrl+H)'}" AutomationProperties.Name="{display:DisplayText Key='查找'}">
                         <Rectangle Width="16" Height="16" Fill="{DynamicResource DISearch}"/>
                     </Button>
-                    <Button Style="{StaticResource EditorCommandButtonStyle}" Click="Settings_Click" ToolTip="{display:DisplayText Key='编辑器设置'}" AutomationProperties.Name="{display:DisplayText Key='编辑器设置'}">
-                        <TextBlock Text="&#xE713;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"/>
-                    </Button>
+                    <Button Style="{DynamicResource CV.Button.SettingsIcon}" Click="Settings_Click" ToolTip="{display:DisplayText Key='编辑器设置'}" AutomationProperties.Name="{display:DisplayText Key='编辑器设置'}"/>
                     <Button x:Name="SymbolsButton" Style="{StaticResource EditorCommandButtonStyle}" Click="Symbols_Click" ToolTip="{display:DisplayText Key='文档符号 (Ctrl+F12 / Ctrl+Shift+O)'}" AutomationProperties.Name="{display:DisplayText Key='文档符号'}">
                         <Viewbox Width="16" Height="16"><TextBlock Text="{}{}" FontFamily="Consolas" FontSize="16" TextTrimming="None"/></Viewbox>
                     </Button>
