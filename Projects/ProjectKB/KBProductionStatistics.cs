@@ -808,28 +808,52 @@ namespace ProjectKB
         private static string Normalize(string? value) => value?.Trim() ?? string.Empty;
     }
 
-    internal static class KBProductionSuggestionFilter
+    internal sealed class KBProductionSuggestions
     {
-        public static IReadOnlyList<string> Filter(IEnumerable<string> suggestions, string? text, int limit)
+        private static readonly IComparer<(string Value, bool IsPrefix)> WorstMatchFirst =
+            Comparer<(string Value, bool IsPrefix)>.Create(static (first, second) => first.IsPrefix != second.IsPrefix
+                ? first.IsPrefix.CompareTo(second.IsPrefix)
+                : StringComparer.OrdinalIgnoreCase.Compare(second.Value, first.Value));
+
+        private readonly string[] _recent;
+
+        public KBProductionSuggestions(IEnumerable<string> suggestions)
         {
             ArgumentNullException.ThrowIfNull(suggestions);
+            _recent = suggestions
+                .Where(item => !string.IsNullOrWhiteSpace(item))
+                .Select(item => item.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+        }
+
+        public IReadOnlyList<string> Filter(string? text, int limit)
+        {
             if (limit <= 0)
                 return [];
 
             string filter = text?.Trim() ?? string.Empty;
-            IEnumerable<string> candidates = suggestions
-                .Where(item => !string.IsNullOrWhiteSpace(item))
-                .Select(item => item.Trim())
-                .Distinct(StringComparer.OrdinalIgnoreCase);
             if (filter.Length == 0)
-                return candidates.Take(limit).ToList();
+                return _recent[..Math.Min(limit, _recent.Length)];
 
-            return candidates
-                .Where(item => item.Contains(filter, StringComparison.OrdinalIgnoreCase))
-                .OrderByDescending(item => item.StartsWith(filter, StringComparison.OrdinalIgnoreCase))
-                .ThenBy(item => item, StringComparer.OrdinalIgnoreCase)
-                .Take(limit)
-                .ToList();
+            // The queue keeps the lowest-ranked match at its head so a better match can replace it.
+            PriorityQueue<string, (string Value, bool IsPrefix)> ranked = new(WorstMatchFirst);
+            foreach (string item in _recent)
+            {
+                if (!item.Contains(filter, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var priority = (item, item.StartsWith(filter, StringComparison.OrdinalIgnoreCase));
+                if (ranked.Count < limit)
+                    ranked.Enqueue(item, priority);
+                else
+                    ranked.EnqueueDequeue(item, priority);
+            }
+
+            var matches = new string[ranked.Count];
+            for (int i = matches.Length - 1; i >= 0; i--)
+                matches[i] = ranked.Dequeue();
+            return matches;
         }
     }
 }

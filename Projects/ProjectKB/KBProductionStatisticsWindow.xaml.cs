@@ -19,8 +19,8 @@ namespace ProjectKB
         private readonly ObservableCollection<KBDailyProductionRow> _dailyRows = [];
         private readonly ObservableCollection<KBProductionSessionRow> _sessionRows = [];
         private readonly ObservableCollection<KBProductionRecordRow> _recordRows = [];
-        private string[] _modelSuggestions = [];
-        private string[] _snSuggestions = [];
+        private KBProductionSuggestions _modelSuggestions = new([]);
+        private KBProductionSuggestions _snSuggestions = new([]);
         private TextBox? _modelEditor;
         private TextBox? _snEditor;
         private int _loadVersion;
@@ -292,14 +292,14 @@ namespace ProjectKB
             int version = ++_suggestionLoadVersion;
             try
             {
-                Task<IReadOnlyList<string>> modelsTask = Task.Run(_statisticsStore.QueryModels);
-                Task<IReadOnlyList<string>> serialNumbersTask = Task.Run(_statisticsStore.QuerySerialNumbers);
+                Task<KBProductionSuggestions> modelsTask = Task.Run(() => new KBProductionSuggestions([AllModelsText, .. _statisticsStore.QueryModels()]));
+                Task<KBProductionSuggestions> serialNumbersTask = Task.Run(() => new KBProductionSuggestions(_statisticsStore.QuerySerialNumbers()));
                 await Task.WhenAll(modelsTask, serialNumbersTask);
                 if (version != _suggestionLoadVersion)
                     return;
 
-                _modelSuggestions = [AllModelsText, .. await modelsTask];
-                _snSuggestions = (await serialNumbersTask).ToArray();
+                _modelSuggestions = await modelsTask;
+                _snSuggestions = await serialNumbersTask;
                 UpdateModelSuggestions(ModelFilter.Text, openDropDown: false);
                 UpdateSnSuggestions(SnFilter.Text, openDropDown: false);
             }
@@ -347,7 +347,7 @@ namespace ProjectKB
         private void UpdateModelSuggestions(string? text, bool openDropDown)
         {
             string input = text ?? string.Empty;
-            IReadOnlyList<string> matches = KBProductionSuggestionFilter.Filter(_modelSuggestions, input, SuggestionDisplayLimit);
+            IReadOnlyList<string> matches = _modelSuggestions.Filter(input, SuggestionDisplayLimit);
             _updatingModelSuggestions = true;
             ModelFilter.ItemsSource = matches;
             SetComboBoxText(ModelFilter, _modelEditor, input);
@@ -393,7 +393,7 @@ namespace ProjectKB
         private void UpdateSnSuggestions(string? text, bool openDropDown)
         {
             string input = text ?? string.Empty;
-            IReadOnlyList<string> matches = KBProductionSuggestionFilter.Filter(_snSuggestions, input, SuggestionDisplayLimit);
+            IReadOnlyList<string> matches = _snSuggestions.Filter(input, SuggestionDisplayLimit);
             _updatingSnSuggestions = true;
             SnFilter.ItemsSource = matches;
             SetComboBoxText(SnFilter, _snEditor, input);

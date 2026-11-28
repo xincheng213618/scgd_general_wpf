@@ -308,13 +308,30 @@ public class KBProductionStatisticsTests
             db.Insertable(serialNumbers.Select(sn => CreateResult(0, null, day, FlowStatus.Completed, true, 1000, sn)).ToArray())
                 .ExecuteCommand();
 
-            Assert.Equal(new[] { "ä-z", "Ä-Z", "SN-B", "SN-A", "Sn-C" }, store.QuerySerialNumbers());
+            IReadOnlyList<string> values = store.QuerySerialNumbers();
+            Assert.Equal(new[] { "ä-z", "Ä-Z", "SN-B", "SN-A", "Sn-C" }, values);
+            var suggestions = new KBProductionSuggestions(values);
+            Assert.Equal(new[] { "ä-z", "SN-B", "SN-A", "Sn-C" }, suggestions.Filter("", 20));
+            Assert.Equal(new[] { "SN-A", "SN-B" }, suggestions.Filter("sn-", 2));
+            Assert.Equal(new[] { "ä-z" }, suggestions.Filter(" Ä ", 20));
         }
         finally
         {
             SqliteConnection.ClearAllPools();
             File.Delete(databasePath);
         }
+    }
+
+    [Fact]
+    public void ProductionSuggestionsPutPrefixesBeforeOrdinalSubstringMatchesAndKeepRecentSpelling()
+    {
+        var suggestions = new KBProductionSuggestions(["  b-sn ", "A-SN", "sn2", " SN ", "Sn1", "b-SN", "", "   "]);
+
+        Assert.Equal(new[] { "b-sn", "A-SN", "sn2" }, suggestions.Filter(" ", 3));
+        Assert.Equal(new[] { "SN", "Sn1", "sn2", "A-SN" }, suggestions.Filter(" sn ", 4));
+        Assert.Equal(new[] { "A-SN", "b-sn" }, suggestions.Filter("-sn", 4));
+        Assert.Empty(suggestions.Filter("missing", 4));
+        Assert.Empty(suggestions.Filter(null, 0));
     }
 
     [Fact]
