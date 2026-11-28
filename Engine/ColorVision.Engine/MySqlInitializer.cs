@@ -46,7 +46,7 @@ namespace ColorVision.Engine
 
         private static async Task TryRepairLocalMySqlViaServiceHostAsync(MySqlConnectionAttempt attempt)
         {
-            string serviceName = ResolveMySqlServiceName();
+            string serviceName = ResolveMySqlServiceName(MySqlLocalConfig.Instance.ServiceName);
 
             try
             {
@@ -84,17 +84,9 @@ namespace ColorVision.Engine
             }
         }
 
-        private static string ResolveMySqlServiceName()
-        {
-            string configuredName = MySqlLocalConfig.Instance.ServiceName?.Trim() ?? string.Empty;
-            if (!string.IsNullOrWhiteSpace(configuredName) && TryGetServiceStatus(configuredName, out _))
-                return configuredName;
-
-            if (TryGetServiceStatus(DefaultMySqlServiceName, out _))
-                return DefaultMySqlServiceName;
-
-            return DefaultMySqlServiceName;
-        }
+        // A missing service still needs to be restored under the saved identity.
+        internal static string ResolveMySqlServiceName(string? configuredName) =>
+            string.IsNullOrWhiteSpace(configuredName) ? DefaultMySqlServiceName : configuredName.Trim();
 
         private static bool TryGetServiceStatus(string serviceName, out ServiceControllerStatus status)
         {
