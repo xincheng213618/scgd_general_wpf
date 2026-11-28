@@ -2,6 +2,7 @@ using log4net;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.IO.Enumeration;
 using System.Text.RegularExpressions;
 
 namespace ProjectARVRPro;
@@ -16,6 +17,7 @@ internal sealed class ResultStorageSpaceManager
     private static readonly Regex XlsxName = new(@"^(\d{4}-\d{1,2}-\d{1,2})TestResults\+.+\.xlsx$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly TimeSpan CandidateLifetime = TimeSpan.FromSeconds(30);
     private const int MaximumCachedRoots = 4;
+    private static readonly EnumerationOptions CandidateEnumerationOptions = new() { AttributesToSkip = 0, IgnoreInaccessible = false };
     private readonly SemaphoreSlim cleanupGate = new(1, 1);
     private readonly object writeGate = new();
     private readonly Dictionary<Guid, string[]> activeWrites = [];
@@ -174,11 +176,16 @@ internal sealed class ResultStorageSpaceManager
         // This lets a subsequent save reuse the scan after an earlier writer releases its protection.
         try
         {
-            foreach (FileSystemInfo entry in new DirectoryInfo(directory).EnumerateFileSystemInfos())
+            var entries = new FileSystemEnumerable<FileSystemInfo>(directory, static (ref FileSystemEntry entry) => entry.ToFileSystemInfo(),
+                CandidateEnumerationOptions)
             {
-                if ((entry.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                ShouldIncludePredicate = static (ref FileSystemEntry entry) =>
+                    (entry.Attributes & FileAttributes.ReparsePoint) == 0 && (entry.IsDirectory || IsExportFile(entry.FileName)),
+            };
+            foreach (FileSystemInfo entry in entries)
+            {
                 if (entry is DirectoryInfo child) CollectCandidates(child.FullName, candidates);
-                else if (entry is FileInfo file && IsExportFile(file.Name)) candidates.Add(file);
+                else if (entry is FileInfo file) candidates.Add(file);
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -187,19 +194,22 @@ internal sealed class ResultStorageSpaceManager
         }
     }
 
-    private static bool IsExportFile(string name)
+    private static bool IsExportFile(ReadOnlySpan<char> name)
     {
         if (CsvName.IsMatch(name)) return true;
-        Match xlsx = XlsxName.Match(name);
-        if (xlsx.Success)
+        if (XlsxName.IsMatch(name))
         {
+            Match xlsx = XlsxName.Match(name.ToString());
             // Daily reports append throughout the day; do not erase today's aggregate between writes.
             return DateTime.TryParseExact(xlsx.Groups[1].Value, "yyyy-M-d", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime date)
                 && date.Date < DateTime.Today;
         }
-        string extension = Path.GetExtension(name).ToLowerInvariant();
-        if (extension is not (".png" or ".jpg" or ".jpeg" or ".tif" or ".tiff" or ".bmp")) return false;
-        string stem = Path.GetFileNameWithoutExtension(name);
+        ReadOnlySpan<char> extension = Path.GetExtension(name);
+        if (extension.Length is not (4 or 5)) return false;
+        Span<char> lowerExtension = stackalloc char[5];
+        extension.ToLowerInvariant(lowerExtension);
+        if (lowerExtension[..extension.Length] is not (".png" or ".jpg" or ".jpeg" or ".tif" or ".tiff" or ".bmp")) return false;
+        ReadOnlySpan<char> stem = Path.GetFileNameWithoutExtension(name);
         return stem.Contains('_') && (stem.EndsWith("result", StringComparison.OrdinalIgnoreCase) || stem.EndsWith("source", StringComparison.OrdinalIgnoreCase));
     }
 

@@ -59,6 +59,36 @@ public sealed class ResultStorageSpaceManagerTests
     }
 
     [Fact]
+    public async Task FindsKnownExportsInHiddenFoldersWithMixedCaseNames()
+    {
+        using var files = new TestFiles();
+        string[] exports =
+        [
+            files.Add("hidden/SN/Image_WhiteRESult.PnG"),
+            files.Add("hidden/SN/Image_WhiteSOURCE.TiFf"),
+            files.Add("hidden/TESTRESULTS_SN_20200101_120000_.CSV"),
+            files.Add("hidden/2020-1-2TeStReSuLtS+daily.XlsX"),
+        ];
+        string[] untouched =
+        [
+            files.Add("hidden/SN/Image_WhiteSOURCE.TiFf.partial"),
+            files.Add("hidden/TestResults_SN_20200101_120000.csv"),
+            files.Add("hidden/2020-2-30TestResults+invalid-date.xlsx"),
+            files.Add("hidden/9999-12-31TestResults+future.xlsx"),
+        ];
+        string hidden = Path.Combine(files.Root, "hidden");
+        File.SetAttributes(hidden, File.GetAttributes(hidden) | FileAttributes.Hidden);
+        File.SetAttributes(exports[0], FileAttributes.Hidden);
+
+        var manager = new ResultStorageSpaceManager(_ => (0, 10 * GB));
+        using var write = manager.BeginWrite(files.Root, true, 1);
+        await write.EnsureSpaceAsync();
+
+        Assert.All(exports, path => Assert.False(File.Exists(path)));
+        Assert.All(untouched, path => Assert.True(File.Exists(path)));
+    }
+
+    [Fact]
     public async Task AllActiveWritesAreProtectedUntilTheirLeasesEnd()
     {
         using var files = new TestFiles();
