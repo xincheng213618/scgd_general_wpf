@@ -123,6 +123,8 @@ CSV 契约由 `KBItemMasterExtensions.SaveCsv()` 维护：除固定列外，按 
 
 已完成的检测须有按键测量明细才可导出。缺少明细时保留检测历史和已有 CSV，恢复原记录的明细后可重新导出。
 
+压缩载荷或旧 `ItemsJson` 里出现 `null` 键位条目时，历史读取和 CSV 导出会报告明细损坏并保留已有 CSV。修复原记录后可对同一记录重新读取和导出。
+
 ## 生产统计与查询记忆
 
 `KBProductionStatisticsWindow` 的首页、小时产量、天产量、生产会话和检测记录共用一组周期、机种、SN 和结果筛选。界面采用启动恢复窗口及 ARVRPro 结果统计的标题层级、弱边框圆角卡片与浅色/深色配色；`ResultStatisticsTheme.xaml` 随 KB 程序集编译，不引用宿主或 ARVRPro 的资源文件。筛选组可随窗口宽度换行，“生产信息”入口位于标题右侧。

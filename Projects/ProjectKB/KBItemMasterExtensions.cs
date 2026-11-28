@@ -36,7 +36,7 @@ namespace ProjectKB
         internal static string? GetCsvDetailsBlockReason(this KBItemMaster item)
             => item.FlowStatus == FlowStatus.Completed && item.Items is not { Count: > 0 }
                 ? DisplayText.Get("该检测记录缺少按键测量明细，无法导出 CSV。")
-                : null;
+                : KBResultPayloadStorage.GetInvalidItemsReason(item.Items);
 
         private static string WriteCsv(KBItemMaster item, string fileName, KBCsvDataType dataType, bool appendFalloutSummary, bool automatic)
         {

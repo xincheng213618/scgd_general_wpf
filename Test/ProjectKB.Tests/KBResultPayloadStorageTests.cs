@@ -15,6 +15,90 @@ public class KBResultPayloadStorageTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void StoredNullKeyRowIsRejectedAndCanBeRetriedAfterRepair(bool compressed)
+    {
+        string databasePath = CreateDatabasePath();
+        string csvPath = Path.ChangeExtension(databasePath, ".csv");
+        try
+        {
+            using var manager = new ViewResultManager(new ViewResultManagerConfig { AutoRefresh = false }, CreateDbClient(databasePath));
+            using SqlSugarClient db = CreateDbClient(databasePath);
+            var result = new KBItemMaster
+            {
+                SN = "REPAIRED", FlowStatus = FlowStatus.Completed, Result = true, Items = [new() { Name = "A", Lv = 0 }],
+            };
+            manager.Save(result);
+            result.SaveCsv(csvPath, KBCsvDataType.Lv);
+            byte[] originalCsv = File.ReadAllBytes(csvPath);
+
+            if (compressed)
+            {
+                byte[] malformed = KBResultPayloadStorage.Compress("""{"SchemaVersion":1,"Items":[null]}""")!;
+                db.Ado.ExecuteCommand("UPDATE KBItemMaster SET ResultPayloadGzip = @payload WHERE Id = @id;",
+                    new SugarParameter("@payload", malformed, System.Data.DbType.Binary), new SugarParameter("@id", result.Id));
+            }
+            else
+            {
+                db.Ado.ExecuteCommand("UPDATE KBItemMaster SET ResultPayloadGzip = NULL, ItemsJson = '[null]' WHERE Id = @id;",
+                    new SugarParameter("@id", result.Id));
+            }
+            manager.LoadAll();
+            KBItemMaster selected = Assert.Single(manager.ViewResluts);
+
+            Assert.Throws<InvalidDataException>(() => manager.LoadResultPayload(selected));
+            Assert.False(selected.IsResultPayloadLoaded);
+            Assert.Empty(selected.Items);
+            Assert.Throws<InvalidDataException>(() => manager.LoadCsvExportPayload(selected));
+            Assert.Equal(originalCsv, File.ReadAllBytes(csvPath));
+
+            if (compressed)
+                KBResultPayloadStorage.SaveResult(db, result);
+            else
+                db.Ado.ExecuteCommand("UPDATE KBItemMaster SET ItemsJson = @items WHERE Id = @id;",
+                    new SugarParameter("@items", JsonConvert.SerializeObject(result.Items)), new SugarParameter("@id", result.Id));
+
+            manager.LoadCsvExportPayload(selected);
+            Assert.True(selected.IsResultPayloadLoaded);
+            Assert.Equal(0, Assert.Single(selected.Items).Lv);
+            selected.SaveCsv(csvPath, KBCsvDataType.Lv);
+            Assert.Equal(3, File.ReadAllLines(csvPath).Length);
+        }
+        finally
+        {
+            File.Delete(csvPath);
+            DeleteDatabase(databasePath);
+        }
+    }
+
+    [Fact]
+    public void DirectCsvExportWithNullKeyRowLeavesExistingOrMissingTargetsIntact()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("ProjectKB-NullKeyExport-");
+        string existing = Path.Combine(directory.FullName, "existing.csv");
+        string missing = Path.Combine(directory.FullName, "missing.csv");
+        try
+        {
+            var result = new KBItemMaster { FlowStatus = FlowStatus.Completed, Items = [new() { Name = "A", Lv = 5 }] };
+            result.SaveCsv(existing, KBCsvDataType.Lv);
+            byte[] original = File.ReadAllBytes(existing);
+            result.Items.Add(null!);
+
+            Assert.Throws<InvalidDataException>(() => result.SaveCsv(existing, KBCsvDataType.Lv));
+            Assert.Equal(original, File.ReadAllBytes(existing));
+            Assert.Throws<InvalidDataException>(() => result.SaveCsv(missing, KBCsvDataType.Lc));
+            Assert.False(File.Exists(missing));
+        }
+        finally
+        {
+            foreach (FileInfo file in directory.EnumerateFiles())
+                file.Delete();
+            directory.Delete();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void CompletedResultWithoutKeyDetailsCannotExportAndCanRetryAfterRepair(bool hasEmptyCompressedPayload)
     {
         string databasePath = CreateDatabasePath();

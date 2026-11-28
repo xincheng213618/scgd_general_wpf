@@ -89,23 +89,25 @@ namespace ProjectKB
 
             DataRow row = table.Rows[0];
             string? resultPayloadJson = Decompress(ReadBytes(row[ResultPayloadColumnName]));
+            ObservableCollection<KBItem> items;
             if (!string.IsNullOrEmpty(resultPayloadJson))
             {
-                item.Items = DeserializeResultPayload(resultPayloadJson);
+                items = DeserializeResultPayload(resultPayloadJson);
             }
             else
             {
                 string? legacyItemsJson = ReadText(row[LegacyItemsColumnName]);
-                item.Items = string.IsNullOrEmpty(legacyItemsJson)
+                items = string.IsNullOrEmpty(legacyItemsJson)
                     ? new ObservableCollection<KBItem>()
-                    : JsonConvert.DeserializeObject<ObservableCollection<KBItem>>(legacyItemsJson)
-                        ?? new ObservableCollection<KBItem>();
+                    : RequireValidItems(JsonConvert.DeserializeObject<ObservableCollection<KBItem>>(legacyItemsJson) ?? new());
             }
 
             string? recipeSnapshotJson = Decompress(ReadBytes(row[RecipeSnapshotColumnName]));
-            item.RecipeSnapshot = string.IsNullOrWhiteSpace(recipeSnapshotJson)
+            KBRecipeSnapshot? recipeSnapshot = string.IsNullOrWhiteSpace(recipeSnapshotJson)
                 ? null
                 : JsonConvert.DeserializeObject<KBRecipeSnapshot>(recipeSnapshotJson);
+            item.Items = items;
+            item.RecipeSnapshot = recipeSnapshot;
             item.IsResultPayloadLoaded = true;
         }
 
@@ -157,7 +159,7 @@ namespace ProjectKB
             ArgumentNullException.ThrowIfNull(items);
             return JsonConvert.SerializeObject(new KBResultPayload
             {
-                Items = new ObservableCollection<KBItem>(items),
+                Items = RequireValidItems(new ObservableCollection<KBItem>(items)),
             });
         }
 
@@ -168,7 +170,19 @@ namespace ProjectKB
                 ?? throw new InvalidDataException("KB 结果载荷为空。");
             if (payload.SchemaVersion <= 0 || payload.SchemaVersion > KBResultPayload.CurrentSchemaVersion)
                 throw new InvalidDataException($"不支持的 KB 结果载荷版本：{payload.SchemaVersion}。");
-            return payload.Items ?? new ObservableCollection<KBItem>();
+            return RequireValidItems(payload.Items ?? new());
+        }
+
+        internal static string? GetInvalidItemsReason(IEnumerable<KBItem>? items) =>
+            items == null || items.Any(item => item is null)
+                ? DisplayText.Get("该检测记录包含空的按键明细，请修复记录后重试。")
+                : null;
+
+        private static ObservableCollection<KBItem> RequireValidItems(ObservableCollection<KBItem> items)
+        {
+            if (GetInvalidItemsReason(items) is string reason)
+                throw new InvalidDataException(reason);
+            return items;
         }
 
         private static void EnsureColumn(SqlSugarClient db, string columnName, string sqliteType)
