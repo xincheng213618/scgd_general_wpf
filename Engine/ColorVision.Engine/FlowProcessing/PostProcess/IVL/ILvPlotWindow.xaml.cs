@@ -69,6 +69,20 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess.IVL
 
         double dpiRadio = 1;
 
+        internal static IEnumerable<ILvDataPoint> GetSpectrumPlotPoints(IEnumerable<ViewResultSpectrum>? spectrumResults)
+        {
+            if (spectrumResults == null) yield break;
+            foreach (ViewResultSpectrum spectrum in spectrumResults)
+            {
+                if (spectrum.V is float voltage && float.IsFinite(voltage)
+                    && spectrum.I is float current && float.IsFinite(current)
+                    && double.TryParse(spectrum.Lv, out double luminance) && double.IsFinite(luminance) && luminance > 0)
+                {
+                    yield return new ILvDataPoint { Voltage = voltage, Current = current, Luminance = luminance };
+                }
+            }
+        }
+
         private void LoadData(List<SMUResultModel> smuResults, List<PoiResultCIExyuvData> poixyuvDatas, ObservableCollection<ViewResultSpectrum> spectrumResults)
         {
 
@@ -83,7 +97,8 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess.IVL
 
             // Check if we have at least some data to plot (POI or spectrum)
             bool hasPoiData = smuCount > 0 && poiCount > 0;
-            bool hasSpectrumData = spectrumResults != null && spectrumResults.Count > 0 && smuCount > 0;
+            List<ILvDataPoint> spectrumPoints = GetSpectrumPlotPoints(spectrumResults).ToList();
+            bool hasSpectrumData = spectrumPoints.Count > 0;
 
             log.Info($"Loading data for I-Lv plot: SMU count = {smuCount}, POI count = {poiCount}, Spectrum count = {(spectrumResults?.Count ?? 0)}");
             if (!(hasPoiData || hasSpectrumData))
@@ -155,30 +170,7 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess.IVL
                     _seriesNames.Add(spectrumSeriesName);
                 }
 
-                // Match spectrum results with SMU data (similar to IvlPostProcessor logic)
-                for (int i = 0; i < spectrumResults.Count; i++)
-                {
-                    var spectrum = spectrumResults[i];
-
-                    // Try to get the Lv value from the string property
-                    if (!string.IsNullOrEmpty(spectrum.Lv) && double.TryParse(spectrum.Lv, out double lvValue))
-                    {
-                        // Match with SMU data by index
-                        if (i < smuResults.Count)
-                        {
-                            var smu = smuResults[i];
-                            if (smu.IResult.HasValue && lvValue > 0)
-                            {
-                                _groupedData[spectrumSeriesName].Add(new ILvDataPoint
-                                {
-                                    Current = smu.IResult.Value,
-                                    Luminance = lvValue,
-                                    Voltage = smu.VResult ?? 0
-                                });
-                            }
-                        }
-                    }
-                }
+                _groupedData[spectrumSeriesName].AddRange(spectrumPoints);
             }
 
             // Remove empty series

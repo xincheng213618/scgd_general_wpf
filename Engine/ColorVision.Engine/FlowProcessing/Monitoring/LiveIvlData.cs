@@ -33,13 +33,10 @@ internal static class LiveIvlData
         IReadOnlyList<SmuScanModel> scans, IReadOnlyList<LiveIvlOpticalRow> camera,
         IReadOnlyList<LiveIvlOpticalRow> spectrum, bool truncated = false)
     {
-        var smu = measurements.Where(p => p.BatchId == batch.Id && p.ResultCode is null or 0)
-            .OrderBy(p => p.CreateDate).ThenBy(p => p.Id).ToArray();
-        var byId = smu.ToDictionary(p => p.Id);
-        bool singleSource = smu.Select(SmuSeries).Distinct().Take(2).Count() == 1;
+        var association = new SmuAssociation(batch.Id, measurements);
         var points = new List<LiveIvlPoint>();
         int invalid = 0, unpaired = 0;
-        foreach (var p in smu)
+        foreach (var p in association.Measurements)
         {
             double? voltage = Finite(p.VResult), current = Finite(p.IResult);
             if (voltage == null && current == null) { invalid++; continue; }
@@ -79,32 +76,56 @@ internal static class LiveIvlData
             {
                 double? luminance = Finite(row.Luminance);
                 if (luminance == null || row.Time == null) { invalid++; continue; }
-                SMUResultModel? match = null;
-                if (row.SmuId > 0) byId.TryGetValue(row.SmuId.Value, out match);
-                double? voltage = Finite(row.Voltage) ?? Finite(match?.VResult);
-                double? current = Finite(row.Current) ?? Finite(match?.IResult);
-                // Old records may lack links. Only an unambiguous preceding measurement is safe.
-                // Never pair by row count: a partial batch can contain different numbers of each result.
-                if ((row.SmuId is null or <= 0) && voltage == null && current == null && singleSource)
-                {
-                    int low = 0, high = smu.Length;
-                    while (low < high)
-                    {
-                        int mid = low + (high - low) / 2;
-                        if (smu[mid].CreateDate <= row.Time.Value) low = mid + 1; else high = mid;
-                    }
-                    int index = low - 1;
-                    if (index >= 0 && (index == 0 || smu[index - 1].CreateDate != smu[index].CreateDate))
-                    {
-                        match = smu[index];
-                        voltage = Finite(match.VResult); current = Finite(match.IResult);
-                    }
-                }
+                var (voltage, current, match) = association.Resolve(row.SmuId, row.Voltage, row.Current, row.Time);
                 if (voltage == null || current == null) unpaired++;
                 string source = match == null ? string.Empty : $" / {SmuSeries(match)}";
                 points.Add(new($"{kind} {row.Device}/Z{row.Node}{(row.Poi == null ? "" : " / " + row.Poi)}{source}",
                     row.Time.Value, voltage, current, luminance));
             }
+        }
+    }
+
+    internal sealed class SmuAssociation
+    {
+        private readonly SMUResultModel[] measurements;
+        private readonly Dictionary<int, SMUResultModel> byId;
+        private readonly bool singleSource;
+
+        internal SmuAssociation(int batchId, IEnumerable<SMUResultModel> measurements)
+        {
+            this.measurements = measurements.Where(p => p.BatchId == batchId && p.ResultCode is null or 0)
+                .OrderBy(p => p.CreateDate).ThenBy(p => p.Id).ToArray();
+            byId = this.measurements.ToDictionary(p => p.Id);
+            singleSource = this.measurements.Select(SmuSeries).Distinct().Take(2).Count() == 1;
+        }
+
+        internal IReadOnlyList<SMUResultModel> Measurements => measurements;
+
+        internal (double? Voltage, double? Current, SMUResultModel? Source) Resolve(
+            int? smuId, float? storedVoltage, float? storedCurrent, DateTime? opticalTime)
+        {
+            SMUResultModel? match = null;
+            if (smuId > 0) byId.TryGetValue(smuId.Value, out match);
+            double? voltage = Finite(storedVoltage) ?? Finite(match?.VResult);
+            double? current = Finite(storedCurrent) ?? Finite(match?.IResult);
+            // Legacy records need one source and a unique preceding measurement.
+            if ((smuId is null or <= 0) && voltage == null && current == null && singleSource && opticalTime is DateTime time)
+            {
+                int low = 0, high = measurements.Length;
+                while (low < high)
+                {
+                    int mid = low + (high - low) / 2;
+                    if (measurements[mid].CreateDate <= time) low = mid + 1; else high = mid;
+                }
+                int index = low - 1;
+                if (index >= 0 && (index == 0 || measurements[index - 1].CreateDate != measurements[index].CreateDate))
+                {
+                    match = measurements[index];
+                    voltage = Finite(match.VResult);
+                    current = Finite(match.IResult);
+                }
+            }
+            return (voltage, current, match);
         }
     }
 

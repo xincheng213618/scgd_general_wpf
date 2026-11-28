@@ -5,6 +5,7 @@ using ColorVision.Engine.FlowProcessing.Monitoring;
 using ColorVision.Engine.FlowProcessing.PostProcess;
 using ColorVision.Engine.FlowProcessing.PostProcess.IVL;
 using ColorVision.Engine.FlowProcessing.PostProcess.Poi;
+using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices.Algorithm;
 using ColorVision.Engine.Services.Devices.SMU.Dao;
 using ColorVision.Engine.Services.Devices.Spectrum.Dao;
@@ -17,7 +18,9 @@ using ColorVision.UI;
 using Newtonsoft.Json;
 using SqlSugar;
 using System.IO;
+using System.Reflection;
 using System.Windows;
+using System.Windows.Threading;
 
 namespace ColorVision.UI.Tests;
 
@@ -104,6 +107,84 @@ public sealed partial class PostProcessDatabaseAffinityTests
         string[] csv = File.ReadAllLines(Assert.Single(Directory.GetFiles(databases.DirectoryPath, "IV_Scan_*.csv")));
         Assert.Contains(",7,8,", Assert.Single(csv.Skip(1)));
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void IvlSpectrumExportsTheSavedSmuAssociationForEachSpectrum(bool combined) => StaTest.Run(() =>
+    {
+        using var databases = new ResultDatabases();
+        using (var db = databases.First.CreateDbClient())
+        {
+            db.CodeFirst.InitTables<SpectumResultEntity>();
+            DateTime start = DateTime.UnixEpoch;
+            db.Updateable<SMUResultModel>().SetColumns(row => row.CreateDate == start).Where(row => row.BatchId == BatchId).ExecuteCommand();
+            int sharedSmuId = db.Insertable(new SMUResultModel { BatchId = BatchId, ZIndex = -1, VResult = 13, IResult = 17, CreateDate = start.AddSeconds(1) }).ExecuteReturnIdentity();
+            int otherBatchSmuId = db.Insertable(new SMUResultModel { BatchId = BatchId + 1, VResult = 97, IResult = 99, CreateDate = start.AddSeconds(2) }).ExecuteReturnIdentity();
+            db.Insertable(new SMUResultModel { BatchId = BatchId, ZIndex = -1, VResult = 29, IResult = 31, CreateDate = start.AddSeconds(4) }).ExecuteCommand();
+            db.Insertable(new[]
+            {
+                new SpectumResultEntity { BatchId = BatchId, SmuDataId = sharedSmuId, fPh = 21, CreateDate = start.AddSeconds(2) },
+                new SpectumResultEntity { BatchId = BatchId, SmuDataId = sharedSmuId, fPh = 22, CreateDate = start.AddSeconds(3) },
+                new SpectumResultEntity { BatchId = BatchId, SmuDataId = otherBatchSmuId, fPh = 23, CreateDate = start.AddSeconds(3) },
+                new SpectumResultEntity { BatchId = BatchId, SmuDataId = sharedSmuId, VResult = 4, IResult = 6, fPh = 24, CreateDate = start.AddSeconds(3) },
+                new SpectumResultEntity { BatchId = BatchId, fPh = 25, CreateDate = start.AddSeconds(3) },
+            }).ExecuteCommand();
+        }
+        databases.Current = databases.Second;
+        var context = new PostProcessContext(new PostProcessConfig { SavePath = databases.DirectoryPath })
+        {
+            Batch = new MeasureBatchModel { Id = BatchId, FlowStatus = FlowStatus.Completed, DatabaseEndpoint = databases.First },
+        };
+        IPostProcessor processor;
+        if (combined)
+        {
+            var ivl = new IvlPostProcessor();
+            ivl.Config.ShowPlot = false;
+            ivl.Config.SaveCameraCsv = false;
+            processor = ivl;
+        }
+        else
+        {
+            var spectrum = new IvlSpectrumPostProcessor();
+            spectrum.Config.ShowPlot = false;
+            processor = spectrum;
+        }
+
+        var serviceManager = new ServiceManager(Dispatcher.CurrentDispatcher);
+        FieldInfo instanceField = typeof(ServiceManager).GetField("_instance", BindingFlags.Static | BindingFlags.NonPublic)!;
+        object? previous = instanceField.GetValue(null);
+        instanceField.SetValue(null, serviceManager);
+        try { Assert.True(processor.Process(context)); }
+        finally
+        {
+            instanceField.SetValue(null, previous);
+            (typeof(ServiceManager).GetField("_copilotAgentExtensionRegistration", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(serviceManager) as IDisposable)?.Dispose();
+        }
+
+        string csvPath = Assert.Single(Directory.GetFiles(databases.DirectoryPath, "SP_IVL_*.csv"));
+        var rows = File.ReadAllLines(csvPath).Skip(1).Select(row => row.Split(',')).ToDictionary(columns => columns[4]);
+        Assert.Equal(5, rows.Count);
+        Assert.Equal(("13", "17"), (rows["21"][2], rows["21"][3]));
+        Assert.Equal(("13", "17"), (rows["22"][2], rows["22"][3]));
+        Assert.Equal((float.NaN.ToString(), float.NaN.ToString()), (rows["23"][2], rows["23"][3]));
+        Assert.Equal(("4", "6"), (rows["24"][2], rows["24"][3]));
+        Assert.Equal(("13", "17"), (rows["25"][2], rows["25"][3]));
+
+        using var original = databases.First.CreateDbClient();
+        var spectrumRows = original.Queryable<SpectumResultEntity>().Where(row => row.BatchId == BatchId).ToList();
+        var smuRows = original.Queryable<SMUResultModel>().ToList();
+        var projected = IVLViewResultSpectrumExt.CreateSpectrumResults(BatchId, spectrumRows, smuRows);
+        var plotPoints = ILvPlotWindow.GetSpectrumPlotPoints(projected).ToDictionary(point => point.Luminance);
+        Assert.Equal(4, plotPoints.Count);
+        Assert.DoesNotContain(23d, plotPoints.Keys);
+        Assert.Equal((13d, 17d), (plotPoints[21].Voltage, plotPoints[21].Current));
+        Assert.Equal((13d, 17d), (plotPoints[22].Voltage, plotPoints[22].Current));
+        Assert.Equal((4d, 6d), (plotPoints[24].Voltage, plotPoints[24].Current));
+        Assert.Equal((13d, 17d), (plotPoints[25].Voltage, plotPoints[25].Current));
+        Assert.Equal(0, databases.SecondReadCount);
+    });
 
     [Fact]
     public Task PendingAlgorithmResultCannotReadOrPublishFromAnotherDatabase()

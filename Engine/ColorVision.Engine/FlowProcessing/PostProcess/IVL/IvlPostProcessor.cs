@@ -1,4 +1,5 @@
 using ColorVision.Common.MVVM;
+using ColorVision.Engine.FlowProcessing.Monitoring;
 using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices.SMU;
 using ColorVision.Engine.Services.Devices.SMU.Dao;
@@ -18,6 +19,23 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess.IVL
 {
     public static class IVLViewResultSpectrumExt
     {
+        internal static ObservableCollection<ViewResultSpectrum> CreateSpectrumResults(int batchId,
+            IEnumerable<SpectumResultEntity> spectrum, IEnumerable<SMUResultModel> smu)
+        {
+            var association = new LiveIvlData.SmuAssociation(batchId, smu);
+            var results = new ObservableCollection<ViewResultSpectrum>();
+            foreach (SpectumResultEntity row in spectrum)
+            {
+                var (voltage, current, _) = association.Resolve(row.SmuDataId, row.VResult, row.IResult, row.CreateDate);
+                results.Add(new ViewResultSpectrum(row)
+                {
+                    V = (float?)voltage ?? float.NaN,
+                    I = (float?)current ?? float.NaN,
+                });
+            }
+            return results;
+        }
+
         public static void SaveToCsv(this ObservableCollection<ViewResultSpectrum> ViewResultSpectrums, string csv)
         {
             var csvBuilder = new StringBuilder();
@@ -176,61 +194,25 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess.IVL
                     File.WriteAllLines(filePath, rows);
                 }
 
-                var list = db.Queryable<SpectumResultEntity>().Where(x => x.BatchId == ctx.Batch.Id).ToList();
-                ObservableCollection<ViewResultSpectrum> ViewResults = new ObservableCollection<ViewResultSpectrum>();
-                if (list.Count == 0)
-                {
+                var spectrum = db.Queryable<SpectumResultEntity>().Where(x => x.BatchId == ctx.Batch.Id).ToList();
+                if (spectrum.Count == 0)
                     log.Info("找不到光谱数据");
-                    if (Config.SaveSpectrumCsv)
-                    {
-                        if (!Directory.Exists(batchConfig.SavePath))
-                        {
-                            Directory.CreateDirectory(batchConfig.SavePath);
-                        }
-                        string sprectrumfilePath = Path.Combine(batchConfig.SavePath, $"SP_IVL_{timeStr}.csv");
-                        ViewResults.SaveToCsv(sprectrumfilePath);
-                    }
-                }
-                else
+                var viewResults = IVLViewResultSpectrumExt.CreateSpectrumResults(ctx.Batch.Id, spectrum, testResult.SMUResultModels);
+                if (Config.SaveSpectrumCsv)
                 {
-                    int i = 0;
-                    foreach (var item in list)
-                    {
-                        ViewResultSpectrum viewResultSpectrum = new ViewResultSpectrum(item);
-                        if (testResult.SMUResultModels.Count > i)
-                        {
-                            var SMUResultModel = testResult.SMUResultModels[i];
-                            viewResultSpectrum.V = SMUResultModel.VResult ??0;
-                            viewResultSpectrum.I = SMUResultModel.IResult ??0;
-                        }
-                        else
-                        {
-                            viewResultSpectrum.V = float.NaN;
-                            viewResultSpectrum.I = float.NaN;
-                        }
-                        i++;
-                        ViewResults.Add(viewResultSpectrum);
-                    }
-                    
-                    if (Config.SaveSpectrumCsv)
-                    {
-                        if (!Directory.Exists(batchConfig.SavePath))
-                        {
-                            Directory.CreateDirectory(batchConfig.SavePath);
-                        }
-                        string sprectrumfilePath = Path.Combine(batchConfig.SavePath, $"SP_IVL_{timeStr}.csv");
-                        ViewResults.SaveToCsv(sprectrumfilePath);
-                    }
+                    Directory.CreateDirectory(batchConfig.SavePath);
+                    viewResults.SaveToCsv(Path.Combine(batchConfig.SavePath, $"SP_IVL_{timeStr}.csv"));
                 }
                 
                 // Show I-Lv curve plot window if enabled
-                if (Config.ShowPlot && testResult.SMUResultModels.Count > 0 && (testResult.PoixyuvDatas.Count > 0 || ViewResults.Count > 0))
+                if (Config.ShowPlot && ((testResult.SMUResultModels.Count > 0 && testResult.PoixyuvDatas.Count > 0)
+                    || ILvPlotWindow.GetSpectrumPlotPoints(viewResults).Any()))
                 {
                     System.Windows.Application.Current?.Dispatcher.Invoke(() =>
                     {
                         try
                         {
-                            var plotWindow = new ILvPlotWindow(testResult.SMUResultModels, testResult.PoixyuvDatas, ViewResults);
+                            var plotWindow = new ILvPlotWindow(testResult.SMUResultModels, testResult.PoixyuvDatas, viewResults);
                             plotWindow.Show();
                         }
                         catch (Exception ex)
