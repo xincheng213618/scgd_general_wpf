@@ -39,6 +39,13 @@ namespace ProjectARVRPro
 
         public static ObjectiveTestResultRecord Create(ProjectARVRReuslt result, ObjectiveTestResult objectiveTestResult)
         {
+            ObjectiveTestResultRecord record = CreateMetadata(result, objectiveTestResult);
+            record.ObjectiveTestResultJson = JsonConvert.SerializeObject(objectiveTestResult);
+            return record;
+        }
+
+        internal static ObjectiveTestResultRecord CreateMetadata(ProjectARVRReuslt result, ObjectiveTestResult objectiveTestResult)
+        {
             string? sessionKey = objectiveTestResult?.ObjectiveSessionKey;
             if (!string.Equals(result.ObjectiveSessionKey, sessionKey, StringComparison.Ordinal))
                 throw new InvalidOperationException("流程结果与批次摘要不属于同一次 ARVR 检测。");
@@ -63,7 +70,6 @@ namespace ProjectARVRPro
                 IsFinalized = false,
                 CreateTime = sessionStartTime,
                 UpdateTime = savedAt,
-                ObjectiveTestResultJson = JsonConvert.SerializeObject(objectiveTestResult)
             };
         }
     }

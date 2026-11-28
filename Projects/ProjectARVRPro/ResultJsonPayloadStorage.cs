@@ -1,5 +1,6 @@
 using ColorVision.Database;
 using Microsoft.Data.Sqlite;
+using Newtonsoft.Json;
 using SqlSugar;
 using System.Data;
 using System.IO;
@@ -17,6 +18,7 @@ namespace ProjectARVRPro
     internal static class ResultJsonPayloadStorage
     {
         private static readonly object DatabaseMaintenanceGate = new();
+        private static readonly Encoding ObjectivePayloadEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
 
         internal const string ViewResultColumnName = "ViewResultJsonGzip";
         internal const string ObjectiveResultColumnName = "ObjectiveTestResultJsonGzip";
@@ -247,6 +249,22 @@ namespace ProjectARVRPro
                     result.CsvJsonReader = null;
                 }
             }
+        }
+
+        internal static byte[]? CompressObjectiveTestResult(ObjectiveTestResult result)
+        {
+            // Keep the original text writer for custom serializers and result types.
+            if (JsonConvert.DefaultSettings != null || result.GetType() != typeof(ObjectiveTestResult))
+                return Compress(JsonConvert.SerializeObject(result));
+
+            using var output = new MemoryStream();
+            using (var gzip = new GZipStream(output, CompressionLevel.Optimal, leaveOpen: true))
+            using (var text = new StreamWriter(gzip, ObjectivePayloadEncoding, bufferSize: 1024, leaveOpen: true))
+            using (var json = new JsonTextWriter(text) { CloseOutput = false })
+            {
+                JsonSerializer.Create().Serialize(json, result);
+            }
+            return output.ToArray();
         }
 
         internal static byte[]? Compress(string? json)

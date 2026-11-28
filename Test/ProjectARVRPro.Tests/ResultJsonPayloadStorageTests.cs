@@ -1,7 +1,9 @@
 using ColorVision.Engine;
 using ColorVision.Engine.FlowProcessing;
 using Microsoft.Data.Sqlite;
+using Newtonsoft.Json;
 using ProjectARVRPro.Exports.Lux;
+using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.Chessboard;
 using ProjectARVRPro.Process.MTF.MTFHV048;
 using ProjectARVRPro.Process.MTF.MTFHV058;
@@ -747,6 +749,48 @@ public sealed class ResultJsonPayloadStorageTests
         Assert.Equal(viewJson, restartedStore.LoadViewResultJson(lazyView));
         Assert.Equal(objectiveJson, restartedStore.GetRecord(objectiveId)?.ObjectiveTestResultJson);
         Assert.Equal(objectiveJson, Assert.Single(restartedStore.GetRecords([objectiveId])).ObjectiveTestResultJson);
+    }
+
+    [Theory]
+    [InlineData(3)]
+    [InlineData(420)]
+    public void SavingObjectiveResultPersistsTheExactUtf8Json(int itemCount)
+    {
+        using var database = new TemporaryPayloadDatabase();
+        using var manager = new ViewResultManager(database.Path, new ViewResultManagerConfig());
+        DateTime startedAt = DateTime.Now.AddMinutes(-1);
+        var objective = ObjectiveTestResult.StartSession(startedAt);
+        objective.Msg = "批次 \"历史\"\r\n🧪";
+        objective.TotalResult = false;
+        objective.DynamicTestResults["MTF 主画面"] = new(Enumerable.Range(0, itemCount).Select(index => new ObjectiveTestItem
+        {
+            Name = $"条目 {index}🧪",
+            Value = index % 2 == 0 ? index * 0.17d : double.PositiveInfinity,
+            TestValue = index % 2 == 0 ? string.Empty : "\uD800\"",
+            Unit = "光强",
+            LowLimit = 0,
+            UpLimit = 40,
+        }));
+        objective.DynamicPoixyuvDatas["White"] = [new PoixyuvData { Name = "左上", Y = 12.45, u = 0.21 }];
+        var flow = new ProjectARVRReuslt { SN = "fixture", ObjectiveSessionKey = objective.ObjectiveSessionKey };
+        manager.Save(flow);
+
+        string expectedText = JsonConvert.SerializeObject(objective);
+        Assert.Equal(expectedText, ObjectiveTestResultRecord.Create(flow, objective).ObjectiveTestResultJson);
+        int id = manager.SaveObjectiveTestResult(0, flow, objective);
+        using var db = database.CreateClient();
+        byte[] payload = Assert.IsType<byte[]>(db.Ado.GetScalar(
+            "SELECT ObjectiveTestResultJsonGzip FROM ObjectiveTestResultRecord WHERE Id = @id;", new SugarParameter("@id", id)));
+        using var gzip = new GZipStream(new MemoryStream(payload), CompressionMode.Decompress);
+        using var decoded = new MemoryStream();
+        gzip.CopyTo(decoded);
+
+        Assert.Equal(Encoding.UTF8.GetBytes(expectedText), decoded.ToArray());
+        ObjectiveTestResultRecord record = Assert.IsType<ObjectiveTestResultRecord>(manager.StatisticsStore.GetRecord(id));
+        Assert.Equal(startedAt, record.CreateTime);
+        Assert.Equal(flow.Id, record.ResultId);
+        Assert.Equal(objective.ObjectiveSessionKey, record.ObjectiveSessionKey);
+        Assert.False(record.TotalResult);
     }
 
     [Theory]

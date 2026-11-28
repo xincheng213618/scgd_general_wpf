@@ -876,9 +876,10 @@ namespace ProjectARVRPro
         {
             if (result == null || objectiveTestResult == null) return currentRecordId;
 
-            var record = ObjectiveTestResultRecord.Create(result, objectiveTestResult);
+            var record = ObjectiveTestResultRecord.CreateMetadata(result, objectiveTestResult);
             timing?.PrepareMs = timing.FinishStage();
-            byte[]? payload = ResultJsonPayloadStorage.Compress(record.ObjectiveTestResultJson);
+            // Serialization and compression share one stage before the database write lock.
+            byte[]? payload = ResultJsonPayloadStorage.CompressObjectiveTestResult(objectiveTestResult);
             timing?.CompressionMs = timing.FinishStage();
             return ResultJsonPayloadStorage.RunDatabaseMaintenance(() =>
             {
