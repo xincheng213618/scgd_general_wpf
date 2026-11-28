@@ -92,6 +92,52 @@ public sealed class LocalMeasurementFlowDatabaseTests
     }
 
     [Fact]
+    public void UnboundLocalResultUsesTheLatestCodeMatchBeforeAnyDisplayNameMatch()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("cv-local-measurement-code-");
+        string path = Path.Combine(directory.FullName, "results.db");
+        try
+        {
+            var endpoint = new MySqlConnectedEndpoint(_ => true, () => new SqlSugarClient(new ConnectionConfig
+            {
+                ConnectionString = $"Data Source={path};Pooling=False",
+                DbType = DbType.Sqlite, IsAutoCloseConnection = true, InitKeyType = InitKeyType.Attribute,
+            }));
+            using var db = endpoint.CreateDbClient();
+            db.CodeFirst.InitTables(typeof(MeasureBatchModel), typeof(AlgResultMasterModel));
+            const string serialNumber = "flow'code";
+            db.Insertable(new MeasureBatchModel { Code = serialNumber, Name = "prior execution" }).ExecuteCommand();
+            int matchingId = db.Insertable(new MeasureBatchModel { Code = serialNumber, Name = "current product" }).ExecuteReturnIdentity();
+            int otherId = db.Insertable(new MeasureBatchModel { Code = "different-execution", Name = serialNumber }).ExecuteReturnIdentity();
+            Assert.True(otherId > matchingId);
+
+            var action = new CVStartCFC(serialNumber) { PersistResults = true };
+            using var resources = action.RuntimeResources;
+            int resultId = LocalFlowResultPersistence.SaveAlgorithmResult(action, endpoint, ViewResultAlgType.POI_Y,
+                null, "local measurement", null, null, 0, 1, new { });
+            Assert.Equal(matchingId, db.Queryable<AlgResultMasterModel>().InSingle(resultId).BatchId);
+
+            int legacyId = db.Insertable(new MeasureBatchModel { Name = "legacy-name-only" }).ExecuteReturnIdentity();
+            var legacy = new CVStartCFC("legacy-name-only") { PersistResults = true };
+            using var legacyResources = legacy.RuntimeResources;
+            Assert.Equal(legacyId, LocalFlowResultPersistence.ResolveBatchId(legacy, endpoint));
+
+            int emptyCodeId = db.Insertable(new MeasureBatchModel { Code = "", Name = "legacy-name-only" }).ExecuteReturnIdentity();
+            Assert.Equal(emptyCodeId, LocalFlowResultPersistence.ResolveBatchId(legacy, endpoint));
+
+            db.Insertable(new MeasureBatchModel { Code = "new-execution-code", Name = "customer-name-only" }).ExecuteCommand();
+            var conflictingName = new CVStartCFC("customer-name-only") { PersistResults = true };
+            using var conflictingResources = conflictingName.RuntimeResources;
+            Assert.Throws<InvalidOperationException>(() => LocalFlowResultPersistence.ResolveBatchId(conflictingName, endpoint));
+        }
+        finally
+        {
+            File.Delete(path);
+            directory.Delete();
+        }
+    }
+
+    [Fact]
     public void DisabledPersistenceAndSmuWithoutSamplesDoNotOpenADatabase()
     {
         int attempts = 0;

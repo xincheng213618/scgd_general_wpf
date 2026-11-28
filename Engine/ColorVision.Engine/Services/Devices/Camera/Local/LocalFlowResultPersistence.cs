@@ -55,8 +55,17 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
             {
                 if (string.IsNullOrWhiteSpace(serialNumber)) return null;
                 using var db = endpoint.CreateDbClient();
-                return db.Queryable<MeasureBatchModel>().Where(batch => batch.Name == serialNumber || batch.Code == serialNumber)
-                    .OrderBy(batch => batch.Id, OrderByType.Desc).First()?.Id;
+                string codeMatch = db.CurrentConnectionConfig.DbType == DbType.Sqlite
+                    ? "code COLLATE BINARY = @serialNumber"
+                    : "CAST(code AS BINARY) = @serialNumber";
+                int batchId = db.Ado.GetInt($"""
+                    SELECT id FROM t_scgd_measure_batch
+                    WHERE (code = @serialNumber AND {codeMatch})
+                       OR (name = @serialNumber AND (code IS NULL OR LENGTH(code) = 0))
+                    ORDER BY CASE WHEN {codeMatch} THEN 0 ELSE 1 END, id DESC
+                    LIMIT 1
+                    """, new SugarParameter("@serialNumber", serialNumber));
+                return batchId > 0 ? batchId : null;
             }) ?? throw new InvalidOperationException($"找不到当前流程数据库中的批次：{action.SerialNumber}");
 
         public static int SaveAlgorithmResult(
