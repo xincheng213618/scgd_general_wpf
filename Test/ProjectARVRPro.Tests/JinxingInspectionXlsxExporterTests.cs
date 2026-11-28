@@ -5,12 +5,17 @@ using ProjectARVRPro.Process.Distortion;
 using ProjectARVRPro.Process.W255;
 using ProjectARVRPro.Process.W51;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.IO;
 
 namespace ProjectARVRPro.Tests;
 
 public sealed class JinxingInspectionXlsxExporterTests
 {
+    private const string WorkerDirectoryVariable = "COLORVISION_JINXING_TEST_DIRECTORY";
+    private const string WorkerGateVariable = "COLORVISION_JINXING_TEST_GATE";
+    private const string WorkerNumberVariable = "COLORVISION_JINXING_TEST_WORKER";
+
     [Fact]
     public void Export_RoundTripsBuiltInWorkbookAndAppendsRows()
     {
@@ -95,6 +100,73 @@ public sealed class JinxingInspectionXlsxExporterTests
         finally
         {
             DeleteExportDirectory(directory);
+        }
+    }
+
+    [Fact]
+    public async Task Export_CrossProcessAppendsKeepEveryInspection()
+    {
+        string? workerDirectory = Environment.GetEnvironmentVariable(WorkerDirectoryVariable);
+        if (workerDirectory != null)
+        {
+            string gate = Environment.GetEnvironmentVariable(WorkerGateVariable)!;
+            string number = Environment.GetEnvironmentVariable(WorkerNumberVariable)!;
+            using var ready = EventWaitHandle.OpenExisting(gate + number);
+            using var peer = EventWaitHandle.OpenExisting(gate + (number == "1" ? "2" : "1"));
+            ready.Set();
+            Assert.True(peer.WaitOne(TimeSpan.FromSeconds(20)), "The report peer did not reach the export barrier.");
+            new JinxingInspectionXlsxExporter().Export(CreateContext(workerDirectory, $"SN-{number}", 1));
+            return;
+        }
+
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("cv-jinxing-append-process-");
+        string gateName = $"Local\\ColorVision.JinxingAppendTest.{Guid.NewGuid():N}.";
+        using var firstReady = new EventWaitHandle(false, EventResetMode.ManualReset, gateName + "1");
+        using var secondReady = new EventWaitHandle(false, EventResetMode.ManualReset, gateName + "2");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        try
+        {
+            string path = new JinxingInspectionXlsxExporter().Export(CreateContext(directory.FullName, "SN-0", 0));
+            await Task.WhenAll(
+                RunExportWorkerAsync(directory.FullName, gateName, "1", timeout.Token),
+                RunExportWorkerAsync(Path.Combine(directory.FullName, "."), gateName, "2", timeout.Token));
+
+            Assert.Equal(["SN-0", "SN-1", "SN-2"], ReadSerialNumbers(path).Order(StringComparer.Ordinal));
+            Assert.Equal(path, Assert.Single(Directory.EnumerateFiles(directory.FullName)));
+        }
+        finally
+        {
+            DeleteExportDirectory(directory);
+        }
+    }
+
+    private static async Task RunExportWorkerAsync(string directory, string gate, string number, CancellationToken cancellationToken)
+    {
+        var start = new ProcessStartInfo("dotnet")
+        {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true
+        };
+        start.ArgumentList.Add("vstest");
+        start.ArgumentList.Add(typeof(JinxingInspectionXlsxExporterTests).Assembly.Location);
+        start.ArgumentList.Add($"/TestCaseFilter:FullyQualifiedName={typeof(JinxingInspectionXlsxExporterTests).FullName}.{nameof(Export_CrossProcessAppendsKeepEveryInspection)}");
+        start.Environment[WorkerDirectoryVariable] = directory;
+        start.Environment[WorkerGateVariable] = gate;
+        start.Environment[WorkerNumberVariable] = number;
+        using var process = System.Diagnostics.Process.Start(start)!;
+        Task<string> output = process.StandardOutput.ReadToEndAsync(cancellationToken);
+        Task<string> error = process.StandardError.ReadToEndAsync(cancellationToken);
+        try
+        {
+            await process.WaitForExitAsync(cancellationToken);
+            Assert.True(process.ExitCode == 0, $"Report worker {number} exited with {process.ExitCode}.\n{await output}\n{await error}");
+        }
+        finally
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+                await process.WaitForExitAsync(CancellationToken.None);
+            }
         }
     }
 

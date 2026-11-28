@@ -3,6 +3,8 @@ using NPOI.SS.UserModel;
 using NPOI.SS.Util;
 using NPOI.XSSF.UserModel;
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace ProjectARVRPro.Exports
 {
@@ -10,7 +12,7 @@ namespace ProjectARVRPro.Exports
     {
         private const string ResultSheetName = "雷鸟光机测试结果表";
         private const string SpecSheetName = "Sheet1";
-        private static readonly object WorkbookWriteGate = new();
+        private static readonly TimeSpan WorkbookWriteTimeout = TimeSpan.FromSeconds(30);
 
         public CustomTestResultOutputProfile Profile => CustomTestResultOutputProfile.金星1_0光机抽检规格_视彩成像色度计;
 
@@ -23,8 +25,20 @@ namespace ProjectARVRPro.Exports
 
             string outputPath = Path.Combine(context.OutputDirectory, GetFileName(context));
             string destination = Path.GetFullPath(outputPath);
-            // Each append needs the newest committed workbook, including writes from another exporter instance.
-            lock (WorkbookWriteGate)
+            string pathHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(destination.ToUpperInvariant())));
+            using var gate = new Mutex(initiallyOwned: false, $"Local\\ColorVision.ARVRPro.JinxingWorkbook.{pathHash}");
+            try
+            {
+                if (!gate.WaitOne(WorkbookWriteTimeout))
+                    throw new TimeoutException($"等待金星日报写入超时：{destination}");
+            }
+            catch (AbandonedMutexException)
+            {
+                // Ownership transferred to this thread. The interrupted writer could only have published a complete workbook.
+            }
+
+            // Keep this workbook's gate through the read, append and atomic replacement.
+            try
             {
                 AtomicResultFile.Write(destination, stagingPath =>
                 {
@@ -41,6 +55,10 @@ namespace ProjectARVRPro.Exports
                     workbook.Write(output, leaveOpen: true);
                     output.Flush(flushToDisk: true);
                 });
+            }
+            finally
+            {
+                gate.ReleaseMutex();
             }
             return outputPath;
         }
