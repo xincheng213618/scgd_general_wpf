@@ -506,6 +506,9 @@
   <data name="LogsPackaged" xml:space="preserve">
     <value>日誌已打包: {0}</value>
   </data>
+  <data name="FeedbackAppLogTailNotice" xml:space="preserve">
+    <value>{0} 份應用程式日誌超過 50 MiB，診斷套件收錄其末尾內容。</value>
+  </data>
   <data name="FeedbackLogRange" xml:space="preserve">
     <value>日誌範圍</value>
   </data>

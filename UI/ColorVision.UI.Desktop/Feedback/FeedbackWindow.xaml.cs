@@ -21,6 +21,7 @@ namespace ColorVision.UI.Desktop.Feedback
     public class AttachmentItem
     {
         public string FilePath { get; set; } = string.Empty;
+        internal int TruncatedAppLogCount { get; init; }
         public string FileName => Path.GetFileName(FilePath);
         public bool FileExists => File.Exists(FilePath);
         public string SizeText => File.Exists(FilePath)
@@ -457,13 +458,14 @@ namespace ColorVision.UI.Desktop.Feedback
                     return false;
                 }
 
-                var attachment = new AttachmentItem { FilePath = result.ZipPath };
+                var attachment = new AttachmentItem { FilePath = result.ZipPath, TruncatedAppLogCount = result.TruncatedAppLogCount };
                 _generatedDiagnosticPackages.Add(result.ZipPath);
                 _attachments.Add(attachment);
                 _diagnosticsCollectedAtUtc = result.CollectedAtUtc;
                 AttachmentsList.SelectedItem = attachment;
                 AttachmentsList.ScrollIntoView(attachment);
-                StatusText.Text = string.Format(Properties.Resources.LogsPackaged, Path.GetFileName(result.ZipPath));
+                StatusText.Text = WithLogTailNotice(string.Format(Properties.Resources.LogsPackaged, Path.GetFileName(result.ZipPath)),
+                    result.TruncatedAppLogCount);
                 return true;
             }
             catch (Exception ex)
@@ -485,6 +487,7 @@ namespace ColorVision.UI.Desktop.Feedback
             var collectedFiles = new List<string>();
             var usedEntryPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             int totalFiles = 0;
+            int truncatedAppLogCount = 0;
 
             try
             {
@@ -509,6 +512,8 @@ namespace ColorVision.UI.Desktop.Feedback
                                     ? CompressionLevel.SmallestSize : CompressionLevel.Optimal;
                                 zipArchive.CreateEntryFromFile(filePath, safeEntryPath, compression);
                                 totalFiles++;
+                                if (collector is AppLogCollector && entryPath.StartsWith(AppLogCollector.TruncatedEntryPrefix, StringComparison.Ordinal))
+                                    truncatedAppLogCount++;
                             }
                             catch (Exception ex)
                             {
@@ -531,7 +536,7 @@ namespace ColorVision.UI.Desktop.Feedback
             {
                 CleanupCollectedFiles(collectedFiles);
             }
-            return new LogPackageResult(zipPath, totalFiles, DateTimeOffset.UtcNow);
+            return new LogPackageResult(zipPath, totalFiles, DateTimeOffset.UtcNow, truncatedAppLogCount);
         }
 
         private static string NormalizeZipEntryPath(string entryPath, string fallbackFileName)
@@ -698,8 +703,10 @@ namespace ColorVision.UI.Desktop.Feedback
                 {
                     feedbackSubmitted = true;
                     UploadProgressBar.Value = 100;
-                    StatusText.Text = Properties.Resources.FeedbackSent;
-                    MessageBox.Show(this, Properties.Resources.FeedbackSent, Properties.Resources.SendFeedback, MessageBoxButton.OK, MessageBoxImage.Information);
+                    string sentMessage = WithLogTailNotice(Properties.Resources.FeedbackSent,
+                        _attachments.Where(attachment => attachment.FileExists).Sum(attachment => attachment.TruncatedAppLogCount));
+                    StatusText.Text = sentMessage;
+                    MessageBox.Show(this, sentMessage, Properties.Resources.SendFeedback, MessageBoxButton.OK, MessageBoxImage.Information);
                     this.Close();
                 }
                 else
@@ -789,6 +796,9 @@ namespace ColorVision.UI.Desktop.Feedback
             this.Close();
         }
 
-        internal readonly record struct LogPackageResult(string ZipPath, int TotalFiles, DateTimeOffset CollectedAtUtc);
+        private static string WithLogTailNotice(string message, int count) => count == 0
+            ? message : message + Environment.NewLine + string.Format(Properties.Resources.FeedbackAppLogTailNotice, count);
+
+        internal readonly record struct LogPackageResult(string ZipPath, int TotalFiles, DateTimeOffset CollectedAtUtc, int TruncatedAppLogCount);
     }
 }

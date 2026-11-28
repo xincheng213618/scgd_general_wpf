@@ -1193,6 +1193,12 @@ namespace ColorVision.UI.Desktop.Properties {
                 return ResourceManager.GetString("LogsPackaged", resourceCulture);
             }
         }
+
+        public static string FeedbackAppLogTailNotice {
+            get {
+                return ResourceManager.GetString("FeedbackAppLogTailNotice", resourceCulture);
+            }
+        }
         
         /// <summary>
         ///   查找类似 商店 的本地化字符串。

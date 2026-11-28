@@ -445,6 +445,9 @@
   <data name="LogsPackaged" xml:space="preserve">
     <value>Logs packaged: {0}</value>
   </data>
+  <data name="FeedbackAppLogTailNotice" xml:space="preserve">
+    <value>Application logs over 50 MiB included as tails: {0}.</value>
+  </data>
   <data name="FeedbackLogRange" xml:space="preserve">
     <value>Log range</value>
   </data>
