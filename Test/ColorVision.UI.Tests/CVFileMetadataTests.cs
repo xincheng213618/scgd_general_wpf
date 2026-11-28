@@ -95,6 +95,33 @@ public sealed class CVFileMetadataTests
         finally { File.Delete(path); }
     }
 
+    [Fact]
+    public void MetadataKeysKeepOrdinalOrderAndStrictUtf8ByteLimits()
+    {
+        string path = CreateFile(2, false);
+        const string supplementary = "\U0001f4a1";
+        const string privateUse = "\ue000";
+        string maximumKey = new string('\u6d4b', 1364) + supplementary;
+        try
+        {
+            CVFileMetadata.SetProperties(path, new Dictionary<string, CVFileProperty>
+            {
+                [privateUse] = new(4, [8]), [supplementary] = new(3, [6]),
+                [maximumKey] = new(uint.MaxValue, []), ["z"] = new(2, [4]),
+            });
+            var properties = CVFileMetadata.Read(path);
+            Assert.Equal(new[] { "z", maximumKey, supplementary, privateUse }, properties.Keys);
+            Assert.Equal(uint.MaxValue, properties[maximumKey].Version);
+            Assert.Empty(properties[maximumKey].Value);
+
+            byte[] original = File.ReadAllBytes(path);
+            Assert.Throws<ArgumentException>(() => CVFileMetadata.SetProperty(path, maximumKey + "z", 1, [1]));
+            Assert.Throws<EncoderFallbackException>(() => CVFileMetadata.SetProperty(path, "\ud800", 1, [1]));
+            Assert.Equal(original, File.ReadAllBytes(path));
+        }
+        finally { File.Delete(path); }
+    }
+
     [Theory]
     [InlineData("unknown")]
     [InlineData("checksum")]
