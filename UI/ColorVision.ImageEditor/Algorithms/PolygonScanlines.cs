@@ -72,6 +72,11 @@ internal sealed class PolygonScanlines
         var offsets = new int[height + 1];
         var runs = new List<(int Start, int End)>(height);
         var events = new RowEvent[edges.Length * 3];
+        bool trackActiveEdges = edges.Length >= 32 && height >= 128;
+        if (trackActiveEdges)
+            Array.Sort(edges, static (left, right) => left.LowerY.CompareTo(right.LowerY));
+        int firstActive = 0;
+        int activeEnd = trackActiveEdges ? 0 : edges.Length;
         long pixelCount = 0;
         for (int row = 0; row < height; row++)
         {
@@ -80,7 +85,18 @@ internal sealed class PolygonScanlines
             int y = firstY + row;
             bool inside = false;
             int eventCount = 0;
-            foreach (var edge in edges)
+            if (trackActiveEdges)
+            {
+                while (activeEnd < edges.Length && edges[activeEnd].LowerY <= y) activeEnd++;
+                // Move expired edges out of the active range without shifting the unvisited suffix.
+                for (int index = firstActive; index < activeEnd; index++)
+                {
+                    if (edges[index].UpperY >= y) continue;
+                    (edges[firstActive], edges[index]) = (edges[index], edges[firstActive]);
+                    firstActive++;
+                }
+            }
+            foreach (ref readonly Edge edge in edges.AsSpan(firstActive, activeEnd - firstActive))
             {
                 // For an integer column, x < crossing is equivalent to x < ceil(crossing).
                 if ((edge.A.Y > y) != (edge.B.Y > y))

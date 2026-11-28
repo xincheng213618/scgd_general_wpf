@@ -416,6 +416,36 @@ public sealed class RoiStatisticsBadPixelTests
     }
 
     [Fact]
+    public void TallConcavePolygonScanlinesMatchPixelCenterMembership()
+    {
+        const int width = 117, height = 187;
+        const double top = 4 + 5e-12;
+        var points = new List<AlgorithmPoint> { new(-8, top), new(115, top) };
+        for (int y = 6; y < 182; y += 3)
+        {
+            points.Add(new(y % 2 == 0 ? 123 : 101, y));
+            if (y == 42) points.Add(points[^1]);
+        }
+        points.AddRange([new(115, 194), new(79, 194), new(79, 154), new(33, 154), new(33, 194), new(-8, 194)]);
+        for (int y = 181; y > 4; y -= 3) points.Add(new(y % 2 == 0 ? -8 : 9, y));
+
+        var roi = AlgorithmPixelRoi.Create(new PolygonAlgorithmRoi(points), width, height, 96, 96);
+        Assert.True(roi.WasClipped);
+        PolygonScanlines scanlines = Assert.IsType<PolygonScanlines>(roi.WithPolygonScanlines(CancellationToken.None).PreparedPolygon);
+        long included = 0;
+        for (int y = roi.MinimumY; y < roi.MaximumYExclusive; y++)
+        {
+            for (int x = roi.MinimumX; x < roi.MaximumXExclusive; x++)
+            {
+                bool expected = roi.Contains(x, y);
+                Assert.Equal(expected, scanlines.Contains(x, y));
+                if (expected) included++;
+            }
+        }
+        Assert.Equal(included, scanlines.PixelCount);
+    }
+
+    [Fact]
     public async Task ClippedPhysicalCircleKeepsTheIncludedTangentPixelAndItsNeighbors()
     {
         const int width = 70, height = 55, stride = width * 2 + 3;
