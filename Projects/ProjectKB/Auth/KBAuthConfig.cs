@@ -1,4 +1,5 @@
 using ColorVision.Common.Utilities;
+using log4net;
 using Newtonsoft.Json;
 using System.IO;
 
@@ -6,7 +7,11 @@ namespace ProjectKB.Auth
 {
     public class KBAuthConfig
     {
+        private static readonly ILog log = LogManager.GetLogger(typeof(KBAuthConfig));
         public static KBAuthConfig Instance { get; } = new();
+        private readonly KBConfigurationFile passwordFile;
+        private readonly object gate = new();
+        private bool permissionControlEnabled;
 
         /// <summary>
         /// 管理员账号
@@ -16,7 +21,11 @@ namespace ProjectKB.Auth
         /// <summary>
         /// 是否启用ProjectKB权限控制；默认关闭，关闭时所有功能可用。
         /// </summary>
-        public bool EnablePermissionControl { get; set; }
+        public bool EnablePermissionControl
+        {
+            get => LoadError != null || permissionControlEnabled;
+            set => permissionControlEnabled = value;
+        }
 
         /// <summary>
         /// 管理员密码的SHA256哈希值
@@ -46,6 +55,7 @@ namespace ProjectKB.Auth
 
         [JsonIgnore]
         private bool _passwordFileLoaded;
+        internal string? LoadError { get; private set; }
 
         [JsonIgnore]
         internal const string DefaultUserName = "admin";
@@ -53,28 +63,49 @@ namespace ProjectKB.Auth
         [JsonIgnore]
         internal const string DefaultPassword = "admin";
 
+        public KBAuthConfig() : this(PasswordFilePath) { }
+
+        internal KBAuthConfig(string passwordPath) => passwordFile = new KBConfigurationFile(passwordPath);
+
         /// <summary>
         /// 初始化默认账号密码（仅首次）
         /// </summary>
         public void EnsureInitialized()
         {
-            LoadPasswordFile();
-            if (IsInitialized && (string.IsNullOrWhiteSpace(AdminPasswordHash) || string.IsNullOrWhiteSpace(AdminPasswordSalt)))
-                IsInitialized = false;
-
-            if (!IsInitialized)
+            lock (gate)
             {
-                AdminUserName = DefaultUserName;
-                SetPassword(DefaultPassword);
-                IsInitialized = true;
-                SavePasswordFile();
-                return;
-            }
+                if (_passwordFileLoaded) return;
+                _passwordFileLoaded = true;
 
-            if (string.IsNullOrWhiteSpace(AdminUserName))
-            {
-                AdminUserName = DefaultUserName;
-                SavePasswordFile();
+                try
+                {
+                    var data = passwordFile.Load<PasswordFileData>();
+                    if (data == null)
+                    {
+                        string salt = GenerateSalt();
+                        data = new PasswordFileData
+                        {
+                            AdminPasswordSalt = salt,
+                            AdminPasswordHash = HashPassword(DefaultPassword, salt),
+                            IsInitialized = true
+                        };
+                        passwordFile.Save(data);
+                    }
+                    else if (!data.IsInitialized || string.IsNullOrWhiteSpace(data.AdminPasswordHash) || string.IsNullOrWhiteSpace(data.AdminPasswordSalt))
+                    {
+                        throw new InvalidDataException("权限配置缺少已初始化的凭据。");
+                    }
+
+                    Apply(data);
+                }
+                catch (Exception ex) when (KBConfigurationFile.IsFileError(ex))
+                {
+                    LoadError = DisplayText.Get("键盘权限配置不可用，已锁定管理员功能。请恢复配置后重启软件。");
+                    IsInitialized = false;
+                    AdminPasswordHash = string.Empty;
+                    AdminPasswordSalt = string.Empty;
+                    log.Error($"{LoadError} kb.auth.json ({ex.GetType().Name})");
+                }
             }
         }
 
@@ -94,7 +125,7 @@ namespace ProjectKB.Auth
         /// </summary>
         public bool VerifyPassword(string password)
         {
-            if (string.IsNullOrEmpty(AdminPasswordHash) || string.IsNullOrEmpty(AdminPasswordSalt))
+            if (LoadError != null || string.IsNullOrEmpty(AdminPasswordHash) || string.IsNullOrEmpty(AdminPasswordSalt))
                 return false;
 
             string hashed = HashPassword(password, AdminPasswordSalt);
@@ -115,59 +146,44 @@ namespace ProjectKB.Auth
         /// </summary>
         public bool ChangePassword(string oldPassword, string newPassword)
         {
-            if (!VerifyPassword(oldPassword))
-                return false;
-
-            SetPassword(newPassword);
-            SavePasswordFile();
-            return true;
-        }
-
-        /// <summary>
-        /// 保存独立密码文件，和主配置文件放在同一目录，避免重置密码时误删其它配置。
-        /// </summary>
-        internal void SavePasswordFile()
-        {
-            string? directory = Path.GetDirectoryName(PasswordFilePath);
-            if (!string.IsNullOrWhiteSpace(directory))
-                Directory.CreateDirectory(directory);
-
-            var data = new PasswordFileData
+            lock (gate)
             {
-                AdminUserName = AdminUserName,
-                EnablePermissionControl = EnablePermissionControl,
-                AdminPasswordHash = AdminPasswordHash,
-                AdminPasswordSalt = AdminPasswordSalt,
-                IdleTimeoutMinutes = IdleTimeoutMinutes,
-                IsInitialized = IsInitialized
-            };
-            File.WriteAllText(PasswordFilePath, JsonConvert.SerializeObject(data, Formatting.Indented));
-        }
-
-        private void LoadPasswordFile()
-        {
-            if (_passwordFileLoaded)
-                return;
-
-            _passwordFileLoaded = true;
-
-            if (!File.Exists(PasswordFilePath))
-            {
-                ResetToUninitializedDefault();
-                return;
+                if (!VerifyPassword(oldPassword)) return false;
+                string salt = GenerateSalt();
+                return TrySave(data => data with { AdminPasswordSalt = salt, AdminPasswordHash = HashPassword(newPassword, salt) });
             }
+        }
 
-            try
+        internal bool TrySetPermissionControl(bool value) => TrySave(data => data with { EnablePermissionControl = value });
+        internal bool TrySetIdleTimeout(int minutes) => TrySave(data => data with { IdleTimeoutMinutes = minutes });
+
+        private bool TrySave(Func<PasswordFileData, PasswordFileData> update)
+        {
+            lock (gate)
             {
-                PasswordFileData? data = JsonConvert.DeserializeObject<PasswordFileData>(File.ReadAllText(PasswordFilePath));
-                if (data != null)
+                EnsureInitialized();
+                if (LoadError != null) return false;
+
+                var data = update(new PasswordFileData
+                {
+                    AdminUserName = AdminUserName,
+                    EnablePermissionControl = EnablePermissionControl,
+                    AdminPasswordHash = AdminPasswordHash,
+                    AdminPasswordSalt = AdminPasswordSalt,
+                    IdleTimeoutMinutes = IdleTimeoutMinutes,
+                    IsInitialized = IsInitialized
+                });
+                try
+                {
+                    passwordFile.Save(data);
                     Apply(data);
-                else
-                    ResetToUninitializedDefault();
-            }
-            catch
-            {
-                ResetToUninitializedDefault();
+                    return true;
+                }
+                catch (Exception ex) when (KBConfigurationFile.IsFileError(ex))
+                {
+                    log.Error($"保存键盘权限配置 kb.auth.json 失败。 ({ex.GetType().Name})");
+                    return false;
+                }
             }
         }
 
@@ -181,24 +197,18 @@ namespace ProjectKB.Auth
             IsInitialized = data.IsInitialized;
         }
 
-        private void ResetToUninitializedDefault()
+        private sealed record PasswordFileData
         {
-            AdminUserName = DefaultUserName;
-            EnablePermissionControl = false;
-            AdminPasswordHash = string.Empty;
-            AdminPasswordSalt = string.Empty;
-            IdleTimeoutMinutes = 30;
-            IsInitialized = false;
-        }
-
-        private sealed class PasswordFileData
-        {
-            public string AdminUserName { get; set; } = DefaultUserName;
-            public bool EnablePermissionControl { get; set; }
-            public string AdminPasswordHash { get; set; } = string.Empty;
-            public string AdminPasswordSalt { get; set; } = string.Empty;
-            public int IdleTimeoutMinutes { get; set; } = 30;
-            public bool IsInitialized { get; set; }
+            public string AdminUserName { get; init; } = DefaultUserName;
+            [JsonProperty(Required = Required.Always)]
+            public bool EnablePermissionControl { get; init; }
+            [JsonProperty(Required = Required.Always)]
+            public string AdminPasswordHash { get; init; } = string.Empty;
+            [JsonProperty(Required = Required.Always)]
+            public string AdminPasswordSalt { get; init; } = string.Empty;
+            public int IdleTimeoutMinutes { get; init; } = 30;
+            [JsonProperty(Required = Required.Always)]
+            public bool IsInitialized { get; init; }
         }
 
         private static string GenerateSalt()

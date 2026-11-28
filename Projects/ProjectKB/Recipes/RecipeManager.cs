@@ -1,7 +1,8 @@
 #pragma warning disable CA1822
+using LocalizedText = global::ProjectKB.DisplayText;
 using ColorVision.Common.MVVM;
 using ColorVision.Engine.Templates.Flow;
-using Newtonsoft.Json;
+using log4net;
 using ProjectKB.Auth;
 using System.IO;
 using System.Windows;
@@ -10,8 +11,11 @@ namespace ProjectKB
 {
     public class RecipeManager
     {
+        private static readonly ILog log = LogManager.GetLogger(typeof(RecipeManager));
         private static RecipeManager? _instance;
         private static readonly object _locker = new();
+        private readonly KBConfigurationFile recipesFile;
+        private readonly KBConfigurationFile defaultFile;
         public static RecipeManager GetInstance() { lock (_locker) { _instance ??= new RecipeManager(); return _instance; } }
 
         public static string DirectoryPath { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ColorVision", "Config");
@@ -29,21 +33,42 @@ namespace ProjectKB
         public string CurrentTemplateName { get; private set; } = string.Empty;
 
         public RelayCommand EditCommand { get; set; }
+        internal string? LoadError { get; }
 
-        public RecipeManager()
+        public RecipeManager() : this(RecipeFixPath, RecipeDefaultPath, LegacyRecipeFixPath) { }
+
+        internal RecipeManager(string recipesPath, string defaultPath, string legacyPath)
         {
             EditCommand = new RelayCommand(a => Edit());
-            EnsureRecipeDirectory();
+            recipesFile = new KBConfigurationFile(recipesPath);
+            defaultFile = new KBConfigurationFile(defaultPath);
 
-            RecipeConfigs = LoadFromFile(RecipeFixPath) ?? LoadFromFile(LegacyRecipeFixPath) ?? new Dictionary<string, KBRecipeConfig>();
-            DefaultRecipeConfig = LoadConfig(RecipeDefaultPath) ?? new KBRecipeConfig();
-            SyncTemplateRecipes();
-            Save();
+            try
+            {
+                Dictionary<string, KBRecipeConfig>? recipes = LoadRecipes(recipesFile);
+                var defaultRecipe = defaultFile.Load<KBRecipeConfig>();
+                RecipeConfigs = recipes ?? LoadRecipes(new KBConfigurationFile(legacyPath)) ?? new();
+                DefaultRecipeConfig = defaultRecipe ?? new KBRecipeConfig();
+                SyncTemplateRecipes();
+
+                if (recipes == null) recipesFile.Save(RecipeConfigs);
+                if (defaultRecipe == null) defaultFile.Save(DefaultRecipeConfig);
+            }
+            catch (Exception ex) when (KBConfigurationFile.IsFileError(ex))
+            {
+                LoadError = LocalizedText.Get("键盘 Recipe 配置不可用。请检查配置文件，恢复后重启软件。");
+                log.Error(LoadError, ex);
+            }
         }
 
         public static void Edit()
         {
             if (!KBAuthManager.GetInstance().RequireAdmin(Application.Current.GetActiveWindow())) return;
+            if (GetInstance().LoadError is string error)
+            {
+                MessageBox.Show(error, LocalizedText.Get("键盘 Recipe 配置"), MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
 
             EditRecipeWindow editRecipeWindow = new() { Owner = Application.Current.GetActiveWindow(), WindowStartupLocation = WindowStartupLocation.CenterOwner };
             editRecipeWindow.ShowDialog();
@@ -172,18 +197,15 @@ namespace ProjectKB
 
         public void Save()
         {
+            if (LoadError != null) return;
             try
             {
-                EnsureRecipeDirectory();
-
-                string json = JsonConvert.SerializeObject(RecipeConfigs, Formatting.Indented);
-                File.WriteAllText(RecipeFixPath, json);
-
-                string defaultJson = JsonConvert.SerializeObject(DefaultRecipeConfig, Formatting.Indented);
-                File.WriteAllText(RecipeDefaultPath, defaultJson);
+                recipesFile.Save(RecipeConfigs);
+                defaultFile.Save(DefaultRecipeConfig);
             }
-            catch
+            catch (Exception ex) when (KBConfigurationFile.IsFileError(ex))
             {
+                log.Error("保存键盘 Recipe 配置失败。", ex);
             }
         }
 
@@ -191,30 +213,21 @@ namespace ProjectKB
         {
             try
             {
-                if (!File.Exists(filePath)) return null;
-                string json = File.ReadAllText(filePath);
-                if (string.IsNullOrWhiteSpace(json)) return null;
-                return JsonConvert.DeserializeObject<Dictionary<string, KBRecipeConfig>>(json);
+                return LoadRecipes(new KBConfigurationFile(filePath));
             }
-            catch
+            catch (Exception ex) when (KBConfigurationFile.IsFileError(ex))
             {
+                log.Error($"读取键盘 Recipe 配置失败：{filePath}", ex);
                 return null;
             }
         }
 
-        private static KBRecipeConfig? LoadConfig(string filePath)
+        private static Dictionary<string, KBRecipeConfig>? LoadRecipes(KBConfigurationFile file)
         {
-            try
-            {
-                if (!File.Exists(filePath)) return null;
-                string json = File.ReadAllText(filePath);
-                if (string.IsNullOrWhiteSpace(json)) return null;
-                return JsonConvert.DeserializeObject<KBRecipeConfig>(json);
-            }
-            catch
-            {
-                return null;
-            }
+            var recipes = file.Load<Dictionary<string, KBRecipeConfig>>();
+            if (recipes?.Values.Any(recipe => recipe == null) == true)
+                throw new InvalidDataException("键盘 Recipe 条目缺少配置对象。");
+            return recipes;
         }
 
         private static IEnumerable<string> GetTemplateNames()
@@ -225,10 +238,5 @@ namespace ProjectKB
                 .Distinct(StringComparer.OrdinalIgnoreCase);
         }
 
-        private static void EnsureRecipeDirectory()
-        {
-            if (!Directory.Exists(RecipeDirectoryPath))
-                Directory.CreateDirectory(RecipeDirectoryPath);
-        }
     }
 }

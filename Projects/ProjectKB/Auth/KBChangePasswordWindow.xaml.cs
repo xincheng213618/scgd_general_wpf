@@ -78,7 +78,7 @@ namespace ProjectKB.Auth
                 return;
             }
 
-            ShowError("旧密码错误");
+            ShowError(LocalizedText.Get("修改密码失败。请核对旧密码或查看日志。"));
             OldPasswordBox.Clear();
             OldPasswordBox.Focus();
         }

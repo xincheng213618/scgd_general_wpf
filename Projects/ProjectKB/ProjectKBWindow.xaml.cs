@@ -129,6 +129,10 @@ namespace ProjectKB
 
             // 初始化权限系统
             InitAuth();
+            string[] configurationErrors = new[] { RecipeManager.LoadError, SummaryManager.GetInstance().LoadError, AuthManager.LoadError }
+                .OfType<string>().ToArray();
+            if (configurationErrors.Length != 0)
+                ExecutionStatus.Status = FlowExecutionStatusInfo.Notice(string.Join(Environment.NewLine, configurationErrors), isError: true);
 
             this.Closed += (s, e) =>
             {
@@ -222,9 +226,18 @@ namespace ProjectKB
 
             bool isAdmin = AuthManager.IsAdmin;
 
-            AuthModeText.Text = isAdmin ? LocalizedText.Get("🔧 管理员") : LocalizedText.Get("🟢 产线");
-            AuthModeText.Foreground = isAdmin ? Brushes.Orange : Brushes.Green;
-            AuthButton.Content = isAdmin ? LocalizedText.Get("🔓 登出") : LocalizedText.Get("🔐 登录");
+            if (AuthManager.LoadError != null)
+            {
+                AuthModeText.Text = LocalizedText.Get("权限配置不可用");
+                AuthModeText.Foreground = Brushes.OrangeRed;
+                AuthButton.Content = LocalizedText.Get("权限配置");
+            }
+            else
+            {
+                AuthModeText.Text = isAdmin ? LocalizedText.Get("🔧 管理员") : LocalizedText.Get("🟢 产线");
+                AuthModeText.Foreground = isAdmin ? Brushes.Orange : Brushes.Green;
+                AuthButton.Content = isAdmin ? LocalizedText.Get("🔓 登出") : LocalizedText.Get("🔐 登录");
+            }
 
             TestStatusBarItem.IsEnabled = true;
             DatabaseCleanupButton.IsEnabled = true;
@@ -622,6 +635,7 @@ namespace ProjectKB
                 log.Info("当前存在流程执行或正在处理流程结果");
                 return;
             }
+            if (RejectConfigurationError(RecipeManager.LoadError ?? SummaryManager.GetInstance().LoadError)) return;
             if (FlowTemplate.SelectedItem is not TemplateModel<FlowParam> template)
                 return;
 
@@ -2275,8 +2289,15 @@ namespace ProjectKB
         private void Instance_SNChanged(object? sender, string serialNumber)
         {
             _mesWip.InputChanged(serialNumber);
-            if (Summary.AutoUploadSN && !string.IsNullOrWhiteSpace(serialNumber))
+            if (SummaryManager.GetInstance().LoadError == null && Summary.AutoUploadSN && !string.IsNullOrWhiteSpace(serialNumber))
                 DebounceTimer.AddOrResetTimerDispatcher("KBUploadSN", 500, () => _ = UploadSNAsync(serialNumber, automatic: true));
+        }
+
+        private bool RejectConfigurationError(string? error)
+        {
+            if (error == null) return false;
+            ExecutionStatus.Status = FlowExecutionStatusInfo.Notice(error, isError: true);
+            return true;
         }
 
         private bool _isUploadingSn;
@@ -2285,7 +2306,8 @@ namespace ProjectKB
         private async Task UploadSNAsync(string serialNumber, bool automatic)
         {
             var config = ProjectKBConfig.Instance;
-            if (_isDisposed || config.SN != serialNumber || (automatic && (!Summary.AutoUploadSN || config.SNlocked)))
+            if (_isDisposed || config.SN != serialNumber || RejectConfigurationError(SummaryManager.GetInstance().LoadError)
+                || (automatic && (!Summary.AutoUploadSN || config.SNlocked)))
                 return;
             if (_isUploadingSn)
             {

@@ -37,18 +37,17 @@ namespace ProjectKB.Auth
         private bool _isAdmin;
 
         public string AdminUserName => _config.AdminUserName;
+        internal string? LoadError => _config.LoadError;
 
         public bool IsPermissionControlEnabled
         {
             get => _config.EnablePermissionControl;
             set
             {
-                if (_config.EnablePermissionControl == value) return;
+                if (_config.EnablePermissionControl == value || !_config.TrySetPermissionControl(value)) return;
 
-                _config.EnablePermissionControl = value;
                 IsAdmin = false;
                 StopIdleTimer();
-                _config.SavePasswordFile();
                 IsAdminChanged?.Invoke(this, EventArgs.Empty);
                 CommandManager.InvalidateRequerySuggested();
             }
@@ -103,6 +102,13 @@ namespace ProjectKB.Auth
 
         public bool RequireAdmin(Window? owner = null)
         {
+            if (LoadError is string error)
+            {
+                string title = DisplayText.Get("键盘权限配置");
+                if (owner != null) MessageBox.Show(owner, error, title, MessageBoxButton.OK, MessageBoxImage.Error);
+                else MessageBox.Show(error, title, MessageBoxButton.OK, MessageBoxImage.Error);
+                return false;
+            }
             if (!IsPermissionControlEnabled)
                 return true;
 
@@ -144,7 +150,7 @@ namespace ProjectKB.Auth
             if (result)
                 log.Info("管理员密码已修改");
             else
-                log.Warn("修改密码失败：旧密码错误");
+                log.Warn("管理员密码未修改。");
             return result;
         }
 
@@ -175,8 +181,7 @@ namespace ProjectKB.Auth
             get => _config.IdleTimeoutMinutes;
             set
             {
-                _config.IdleTimeoutMinutes = value;
-                _config.SavePasswordFile();
+                if (!_config.TrySetIdleTimeout(value)) return;
                 if (IsAdmin)
                 {
                     RestartIdleTimer();
