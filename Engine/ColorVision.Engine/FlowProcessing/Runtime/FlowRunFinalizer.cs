@@ -152,17 +152,20 @@ namespace ColorVision.Engine.FlowProcessing
 
             FlowStatus recordedStatus =
                 ResolveRecordedStatus(finalOutcome);
+            DateTime finalizedTimeUtc = DateTime.UtcNow;
             journalScope?.TryAppendEvent(
                 "run-finalized",
                 "RunFinalized",
                 code: finalOutcome.ToString(),
-                message: $"流程最终结果为 {finalOutcome}。");
+                message: $"流程最终结果为 {finalOutcome}。",
+                occurredTimeUtc: finalizedTimeUtc);
             if (journalScope != null)
             {
                 journalScope.TryCompleteRun(
                     recordedStatus,
                     request.ElapsedMilliseconds,
-                    finalOutcome);
+                    finalOutcome,
+                    finalizedTimeUtc);
             }
             else if (request.Batch != null)
             {
@@ -175,7 +178,7 @@ namespace ColorVision.Engine.FlowProcessing
                 request.EngineResult,
                 finalOutcome,
                 postProcessResults,
-                DateTime.UtcNow)
+                finalizedTimeUtc)
             {
                 FlowName = request.FlowName
             };

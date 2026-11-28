@@ -139,11 +139,13 @@ public sealed class FlowExecutionJournalCoordinatorTests
         using FlowExecutionJournalScope scope = BeginScope(
             coordinator,
             "retryable-completion-failure");
+        DateTime completedTimeUtc = DateTime.UtcNow.AddMinutes(15);
 
         Assert.False(scope.TryCompleteRun(
             FlowStatus.Completed,
             777,
-            FlowFinalOutcome.Succeeded));
+            FlowFinalOutcome.Succeeded,
+            completedTimeUtc));
         Assert.Equal(2, journal.CompleteRunCallCount);
 
         // A caller cannot replace the remembered terminal tuple.
@@ -159,6 +161,8 @@ public sealed class FlowExecutionJournalCoordinatorTests
             FlowFinalOutcome.Succeeded));
         Assert.Equal(3, journal.CompleteRunCallCount);
         Assert.Equal(FlowStatus.Completed, journal.CompletedRun?.Status);
+        Assert.All(journal.CompletionRequests, request => Assert.Equal(completedTimeUtc, request.CompletedTimeUtc));
+        Assert.Equal(completedTimeUtc, journal.CompletedRun?.CompletedTimeUtc);
         Assert.Equal(
             FlowFinalOutcome.Succeeded,
             journal.CompletedRun?.FinalOutcome);
@@ -218,7 +222,7 @@ public sealed class FlowExecutionJournalCoordinatorTests
         public int CompleteRunFailuresBeforeSuccess { get; init; }
 
         public int CompleteRunCallCount => CompletionRequests.Count;
-        public List<(FlowStatus Status, long ElapsedMs, FlowFinalOutcome? FinalOutcome)> CompletionRequests { get; } = [];
+        public List<(FlowStatus Status, long ElapsedMs, FlowFinalOutcome? FinalOutcome, DateTime? CompletedTimeUtc)> CompletionRequests { get; } = [];
 
         public FlowRunRecord BeginRun(
             FlowTemplateSnapshot snapshot,
@@ -296,7 +300,7 @@ public sealed class FlowExecutionJournalCoordinatorTests
             DateTime? completedTimeUtc = null,
             FlowFinalOutcome? finalOutcome = null)
         {
-            CompletionRequests.Add((status, elapsedMs, finalOutcome));
+            CompletionRequests.Add((status, elapsedMs, finalOutcome, completedTimeUtc));
             if (CompleteRunCallCount <= CompleteRunFailuresBeforeSuccess)
                 throw new InvalidOperationException("simulated completion failure");
 

@@ -138,14 +138,15 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             int runRecordId,
             FlowStatus status,
             long elapsedMs,
-            FlowFinalOutcome? finalOutcome)
+            FlowFinalOutcome? finalOutcome,
+            DateTime completedTimeUtc)
         {
             return TryInvoke(
                 activeJournal => activeJournal.CompleteRun(
                     runRecordId,
                     status,
                     elapsedMs,
-                    DateTime.UtcNow,
+                    completedTimeUtc,
                     finalOutcome),
                 $"完成流程运行 journal {runRecordId} 失败。");
         }
@@ -268,7 +269,8 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         private readonly record struct CompletionRequest(
             FlowStatus Status,
             long ElapsedMs,
-            FlowFinalOutcome? FinalOutcome);
+            FlowFinalOutcome? FinalOutcome,
+            DateTime CompletedTimeUtc);
 
         internal FlowExecutionJournalScope(
             FlowExecutionJournalCoordinator coordinator,
@@ -443,18 +445,18 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         public bool TryCompleteRun(
             FlowStatus status,
             long elapsedMs,
-            FlowFinalOutcome? finalOutcome)
+            FlowFinalOutcome? finalOutcome,
+            DateTime? completedTimeUtc = null)
         {
-            var requestedCompletion = new CompletionRequest(
-                status,
-                Math.Max(0, elapsedMs),
-                finalOutcome);
+            elapsedMs = Math.Max(0, elapsedMs);
             lock (completionSync)
             {
                 if (Volatile.Read(ref disposed) != 0)
                     return false;
                 if (completionRequest is CompletionRequest existingRequest
-                    && existingRequest != requestedCompletion)
+                    && (existingRequest.Status != status
+                        || existingRequest.ElapsedMs != elapsedMs
+                        || existingRequest.FinalOutcome != finalOutcome))
                 {
                     return false;
                 }
@@ -462,7 +464,9 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 // A write may fail after SQLite has already accepted it. The
                 // journal's CompleteRun contract is idempotent, so one
                 // immediate retry with the exact same terminal tuple is safe.
-                return TryPersistCompletionLocked(requestedCompletion, maxAttempts: 2);
+                var request = completionRequest ?? new CompletionRequest(
+                    status, elapsedMs, finalOutcome, completedTimeUtc ?? DateTime.UtcNow);
+                return TryPersistCompletionLocked(request, maxAttempts: 2);
             }
         }
 
@@ -483,13 +487,15 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                     return;
                 }
 
+                DateTime completedTimeUtc = DateTime.UtcNow;
                 TryAppendEvent(
                     "run-ended-before-finalization",
                     "RunEndedBeforeFinalization",
                     code: incompleteStatus.ToString(),
-                    message: incompleteMessage);
+                    message: incompleteMessage,
+                    occurredTimeUtc: completedTimeUtc);
                 TryPersistCompletionLocked(
-                    new CompletionRequest(incompleteStatus, Math.Max(0, elapsedMs), incompleteOutcome),
+                    new CompletionRequest(incompleteStatus, Math.Max(0, elapsedMs), incompleteOutcome, completedTimeUtc),
                     maxAttempts: 2);
             }
         }
@@ -503,7 +509,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             StopHeartbeat();
             for (int attempt = 0; attempt < maxAttempts; attempt++)
             {
-                if (coordinator.TryCompleteRun(RunRecordId, request.Status, request.ElapsedMs, request.FinalOutcome))
+                if (coordinator.TryCompleteRun(RunRecordId, request.Status, request.ElapsedMs, request.FinalOutcome, request.CompletedTimeUtc))
                 {
                     completionPersisted = true;
                     return true;

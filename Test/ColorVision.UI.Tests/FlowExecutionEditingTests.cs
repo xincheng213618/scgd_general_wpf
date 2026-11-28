@@ -398,14 +398,19 @@ public sealed class FlowExecutionEditingTests
 
             if (preProcessSucceeded)
             {
-                Assert.Equal(FlowFinalOutcome.Succeeded, run.Result!.FinalOutcome);
+                FlowRunFinalizedData result = Assert.IsType<FlowRunFinalizedData>(run.Result);
+                Assert.Equal(FlowFinalOutcome.Succeeded, result.FinalOutcome);
                 Assert.Equal(3, journal.CompletionRequests.Count);
+                var finalized = Assert.Single(journal.Events, item => item.EventType == "RunFinalized");
                 var expected = (
                     FlowStatus.Completed,
                     journal.CompletionRequests[0].ElapsedMs,
-                    (FlowFinalOutcome?)FlowFinalOutcome.Succeeded);
+                    (FlowFinalOutcome?)FlowFinalOutcome.Succeeded,
+                    (DateTime?)finalized.OccurredTimeUtc);
                 Assert.All(journal.CompletionRequests, request => Assert.Equal(expected, request));
                 Assert.Equal(FlowFinalOutcome.Succeeded, journal.CompletedRun?.FinalOutcome);
+                Assert.Equal(finalized.OccurredTimeUtc, journal.CompletedRun?.CompletedTimeUtc);
+                Assert.Equal(finalized.OccurredTimeUtc, result.FinalizedTimeUtc);
                 Assert.DoesNotContain(journal.Events, item => item.EventType == "RunEndedBeforeFinalization");
                 Assert.Empty(journal.Incidents);
             }
@@ -417,6 +422,7 @@ public sealed class FlowExecutionEditingTests
                 Assert.Equal(FlowStatus.Failed, journal.CompletedRun?.Status);
                 Assert.Equal(FlowFinalOutcome.Failed, journal.CompletedRun?.FinalOutcome);
                 var ended = Assert.Single(journal.Events, item => item.EventType == "RunEndedBeforeFinalization");
+                Assert.Equal(ended.OccurredTimeUtc, journal.CompletedRun?.CompletedTimeUtc);
                 Assert.Equal(nameof(FlowStatus.Failed), ended.Code);
                 Assert.Contains(PreProcessManager.GetProcessDisplayName(fixture.PreProcess), ended.Message);
                 Assert.Equal(ended.Message, fixture.View.logTextBox.Text);
