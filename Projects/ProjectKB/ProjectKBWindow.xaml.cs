@@ -1679,7 +1679,7 @@ namespace ProjectKB
             ViewResluts.Clear();
             ImageView.Clear();
             outputText.Document.Blocks.Clear();
-            outputText.SetResourceReference(Control.BackgroundProperty, "RegionBrush");
+            outputText.Background = Brushes.Transparent;
         }
 
         private async void listView1_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)

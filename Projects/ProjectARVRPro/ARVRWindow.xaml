@@ -18,7 +18,7 @@
         <local:ConnectConverter x:Key="ConnectConverter"/>
         <local:OKNGConverter x:Key="OKNGConverter"/>
     </Window.Resources>
-    <Grid>
+    <Grid Background="{DynamicResource CV.Surface.WorkspaceChrome}">
         <Grid.RowDefinitions>
             <RowDefinition Height="*"/>
             <RowDefinition Height="auto"/>
@@ -37,7 +37,8 @@
                 <Grid Grid.Row="0">
                     <im:ImageView Grid.Column="1" x:Name="ImageView" ></im:ImageView>
                 </Grid>
-                <Grid x:Name="Grid1" Grid.Row="1" Height="{Binding ViewResultManager.Config.Height}">
+                <Grid x:Name="Grid1" Grid.Row="1" Height="{Binding ViewResultManager.Config.Height}"
+                      Background="{DynamicResource CV.Surface.WorkspaceChrome}">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
@@ -83,7 +84,9 @@
                                     </Image.RenderTransform>
                                 </Image>
                             </Button>
-                            <Button Grid.Column="1" Margin="0,1,5,0" HorizontalAlignment="Left" Click="Button_Click_EditResultConfig" Padding="2" Height="25" Width="25"
+                            <Button Grid.Column="1" Margin="0,1,5,0" HorizontalAlignment="Left" Click="Button_Click_EditResultConfig" Height="25" Width="25"
+                                    Style="{DynamicResource CV.Button.SettingsIcon}" ContentTemplate="{x:Null}"
+                                    FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12"
                                     ToolTip="{display:DisplayText Key='结果与导出设置'}" AutomationProperties.Name="{display:DisplayText Key='结果与导出设置'}">
                                 <Button.Triggers>
                                     <EventTrigger RoutedEvent="Button.Click">
@@ -94,16 +97,17 @@
                                         </BeginStoryboard>
                                     </EventTrigger>
                                 </Button.Triggers>
-                                <TextBlock Text="&#xE713;"  HorizontalAlignment="Center" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="{DynamicResource GlobalTextBrush}">
+                                <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}" RenderTransformOrigin="0.5,0.5">
                                     <TextBlock.RenderTransform>
-                                        <RotateTransform x:Name="rotateTransform2" CenterX="8" CenterY="8"/>
+                                        <RotateTransform x:Name="rotateTransform2"/>
                                     </TextBlock.RenderTransform>
                                 </TextBlock>
                             </Button>
                         </StackPanel>
                     </Grid>
                     <Grid  Grid.Row="1">
-                        <ListView x:Name="listView1" BorderThickness="0" Padding="0" SelectionChanged="listView1_SelectionChanged" PreviewKeyDown="listView1_PreviewKeyDown">
+                        <ListView x:Name="listView1" Background="{DynamicResource CV.Surface.WorkspaceChrome}" BorderThickness="0" Padding="0"
+                                  SelectionChanged="listView1_SelectionChanged" PreviewKeyDown="listView1_PreviewKeyDown">
                             <ListView.Resources >
                                 <ContextMenu x:Key="ItemContextMenu" Opened="ContextMenu_Opened" />
                             </ListView.Resources>
@@ -184,7 +188,7 @@
                     </Grid>
 
                 </Grid>
-                <GridSplitter Grid.Row="1" Panel.ZIndex="999" Background="{DynamicResource BorderBrush}"  Height="2" HorizontalAlignment="Stretch" VerticalAlignment="Top"  DragCompleted="GridSplitter_DragCompleted"  />
+                <GridSplitter Grid.Row="1" Panel.ZIndex="999" Background="{DynamicResource BorderBrush}" Height="2" HorizontalAlignment="Stretch" VerticalAlignment="Top" DragCompleted="GridSplitter_DragCompleted"/>
 
             </Grid>
             <GridSplitter Grid.Column="1" Width="6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
@@ -201,10 +205,11 @@
                     </Grid.RowDefinitions>
                     <DockPanel x:Name="ExecutionToolbar" Margin="0,0,0,5">
                         <ComboBox  x:Name="FlowTemplate" Height="10" SelectedIndex="{Binding TemplateSelectedIndex}" ItemsSource="{Binding TemplateItemSource}" SelectedValuePath="Value" DisplayMemberPath="Key" Width="200" HorizontalAlignment="Left" />
-                        <Grid Width="30" Margin="5,0"  HorizontalAlignment="Left">
-                            <TextBlock Text="&#xE713;"  HorizontalAlignment="Center" FontFamily="Segoe MDL2 Assets" FontSize="20" Foreground="{DynamicResource GlobalTextBrush}"/>
-                            <Button  Width="30" BorderBrush="Transparent" Background="Transparent" BorderThickness="0" Command="{Binding  OpenTemplateCommand}"/>
-                        </Grid>
+                        <Button Width="30" Margin="5,0" HorizontalAlignment="Left"
+                                Style="{DynamicResource CV.Button.SettingsIcon}" Content="&#xE713;"
+                                FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12"
+                                Command="{Binding OpenTemplateCommand}" ToolTip="{display:DisplayText Key='打开流程模板'}"
+                                AutomationProperties.Name="{display:DisplayText Key='打开流程模板'}"/>
                         <Grid Width="30" >
                             <Image Source="{DynamicResource DrawingImageEdit}" Width="15" Margin="0" />
                             <Button x:Name="ButtonEdit" Background="Transparent" BorderThickness="0" Command="{Binding OpenFlowEngineToolCommand}"/>
@@ -218,7 +223,7 @@
                     <controls:FlowExecutionStatus x:Name="ExecutionStatus" Grid.Row="1" />
 
                 </Grid>
-                <Grid Grid.Row="1" Margin="0,0,0,0">
+                <Grid Grid.Row="1" Background="{DynamicResource CV.Surface.DeviceCard}">
                     <Grid.RowDefinitions>
                         <RowDefinition>
                             <RowDefinition.Style>
@@ -257,7 +262,8 @@
                             </RowDefinition.Style>
                         </RowDefinition>
                     </Grid.RowDefinitions>
-                    <Border Grid.Row="0" Visibility="{Binding ProgressControlVisibility, Converter={StaticResource bool2VisibilityConverter}}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="5" Margin="5,0,5,5">
+                    <Border Grid.Row="0" Visibility="{Binding ProgressControlVisibility, Converter={StaticResource bool2VisibilityConverter}}"
+                            BorderBrush="{DynamicResource CV.Border.Workspace}" BorderThickness="1" CornerRadius="5" Margin="5,0,5,5">
                         <projectControls:ProcessStepProgress x:Name="stepBar" Margin="4,3"/>
                     </Border>
                     <RichTextBox x:Name="outputText" Grid.Row="1" Visibility="{Binding ResultControlVisibility, Converter={StaticResource bool2VisibilityConverter}}" Background="Transparent" Foreground="{DynamicResource GlobalTextBrush}" FontFamily="Courier New" VerticalScrollBarVisibility="Auto" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Margin="5,0,5,0" IsReadOnly="True" IsUndoEnabled="False" IsDocumentEnabled="True">
@@ -277,7 +283,8 @@
         </Grid>
 
         
-        <StatusBar Grid.Row="1" Visibility="{Binding StatusControlVisibility, Converter={StaticResource bool2VisibilityConverter}}">
+        <StatusBar Grid.Row="1" Visibility="{Binding StatusControlVisibility, Converter={StaticResource bool2VisibilityConverter}}"
+                   Background="{DynamicResource CV.Surface.WorkspaceChrome}" BorderBrush="{DynamicResource CV.Border.Workspace}" BorderThickness="0,1,0,0">
             <StatusBar.ItemsPanel>
                 <ItemsPanelTemplate>
                     <Grid/>

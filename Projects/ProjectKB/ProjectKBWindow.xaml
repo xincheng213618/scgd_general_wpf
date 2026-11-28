@@ -7,6 +7,7 @@
         xmlns:im="clr-namespace:ColorVision.ImageEditor;assembly=ColorVision.ImageEditor"
         xmlns:local="clr-namespace:ProjectKB"
         xmlns:controls="clr-namespace:ColorVision.UI.Controls;assembly=ColorVision.UI"
+        xmlns:engineProperties="clr-namespace:ColorVision.Engine.Properties;assembly=ColorVision.Engine"
         xmlns:properties ="clr-namespace:ProjectKB.Properties" xmlns:hc="https://handyorg.github.io/handycontrol"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance local:ProjectKBConfig}"
@@ -19,7 +20,7 @@
             <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
         </Style>
     </Window.Resources>
-    <Grid>
+    <Grid Background="{DynamicResource CV.Surface.WorkspaceChrome}">
         <Grid.RowDefinitions>
             <RowDefinition Height="*"/>
             <RowDefinition Height="auto"/>
@@ -38,7 +39,8 @@
                 <Grid Grid.Row="0">
                     <im:ImageView x:Name="ImageView" />
                 </Grid>
-                <Grid x:Name="Grid1" Grid.Row="1" Height="{Binding ViewResultManager.Config.Height}">
+                <Grid x:Name="Grid1" Grid.Row="1" Height="{Binding ViewResultManager.Config.Height}"
+                      Background="{DynamicResource CV.Surface.WorkspaceChrome}">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="32"/>
                         <RowDefinition Height="*"/>
@@ -72,7 +74,10 @@
                                     </Image.RenderTransform>
                                 </Image>
                             </Button>
-                            <Button Grid.Column="1" Margin="0,1,5,0" HorizontalAlignment="Left" Command="{Binding ViewResultManager.EditConfigCommand}" Padding="2" Height="25" Width="25" >
+                            <Button Grid.Column="1" Margin="0,1,5,0" HorizontalAlignment="Left" Command="{Binding ViewResultManager.EditConfigCommand}" Height="25" Width="25"
+                                    Style="{DynamicResource CV.Button.SettingsIcon}" ContentTemplate="{x:Null}"
+                                    FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12"
+                                    ToolTip="{display:DisplayText Key='设置'}" AutomationProperties.Name="{display:DisplayText Key='设置'}">
                                 <Button.Triggers>
                                     <EventTrigger RoutedEvent="Button.Click">
                                         <BeginStoryboard>
@@ -82,15 +87,17 @@
                                         </BeginStoryboard>
                                     </EventTrigger>
                                 </Button.Triggers>
-                                <TextBlock Text="&#xE713;"  HorizontalAlignment="Center" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="{DynamicResource GlobalTextBrush}">
+                                <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}" RenderTransformOrigin="0.5,0.5">
                                     <TextBlock.RenderTransform>
-                                        <RotateTransform x:Name="rotateTransform2" CenterX="8" CenterY="8"/>
+                                        <RotateTransform x:Name="rotateTransform2"/>
                                     </TextBlock.RenderTransform>
                                 </TextBlock>
                             </Button>
                         </StackPanel>
                     </Grid>
-                    <ListView  x:Name="listView1" Grid.Row="1"  SelectedIndex="{Binding ViewResultManager.ViewReslutsSelectedIndex}" BorderThickness="0" Padding="0"  SelectionChanged="listView1_SelectionChanged"  PreviewKeyDown="listView1_PreviewKeyDown" Grid.RowSpan="2" >
+                    <ListView x:Name="listView1" Grid.Row="1" Background="{DynamicResource CV.Surface.WorkspaceChrome}"
+                              SelectedIndex="{Binding ViewResultManager.ViewReslutsSelectedIndex}" BorderThickness="0" Padding="0"
+                              SelectionChanged="listView1_SelectionChanged" PreviewKeyDown="listView1_PreviewKeyDown" Grid.RowSpan="2">
                         <ListView.Resources >
                             <ContextMenu x:Key="ItemContextMenu" Opened="ContextMenu_Opened" />
                         </ListView.Resources>
@@ -202,7 +209,7 @@
                         </ListView.View>
                     </ListView>
                 </Grid>
-                <GridSplitter Grid.Row="1" Panel.ZIndex="999" Background="{DynamicResource BorderBrush}"  Height="2" HorizontalAlignment="Stretch" VerticalAlignment="Top"  DragCompleted="GridSplitter_DragCompleted"  />
+                <GridSplitter Grid.Row="1" Panel.ZIndex="999" Background="{DynamicResource BorderBrush}" Height="2" HorizontalAlignment="Stretch" VerticalAlignment="Top" DragCompleted="GridSplitter_DragCompleted"/>
 
             </Grid>
             <GridSplitter Grid.Column="1" Width="6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
@@ -220,10 +227,11 @@
                     <StackPanel Grid.Row="0">
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
                             <hc:ComboBox x:Name="FlowTemplate"  Width="235" SelectedIndex="{Binding TemplateSelectedIndex}" ItemsSource="{Binding TemplateItemSource}"  SelectedValuePath="Value" DisplayMemberPath="Key" HorizontalAlignment="Left"  IsEditable="True"  hc:InfoElement.Necessary="True" hc:InfoElement.ShowClearButton="True"  hc:InfoElement.Symbol="*"  />
-                            <Grid Width="30" Margin="5,0"  HorizontalAlignment="Left">
-                                <TextBlock Text="&#xE713;"  HorizontalAlignment="Center" VerticalAlignment="Center" FontFamily="Segoe MDL2 Assets" FontSize="20" Foreground="{DynamicResource GlobalTextBrush}"/>
-                                <Button  Width="30" BorderBrush="Transparent" Background="Transparent" BorderThickness="0" Command="{Binding  OpenTemplateCommand}"/>
-                            </Grid>
+                            <Button Width="30" Margin="5,0" HorizontalAlignment="Left"
+                                    Style="{DynamicResource CV.Button.SettingsIcon}" Content="&#xE713;"
+                                    FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12"
+                                    Command="{Binding OpenTemplateCommand}" ToolTip="{x:Static engineProperties:Resources.EditTemplate}"
+                                    AutomationProperties.Name="{x:Static engineProperties:Resources.EditTemplate}"/>
                             <Grid Width="30" >
                                 <Image Source="{DynamicResource DrawingImageEdit}" Width="15" Margin="0" />
                                 <Button x:Name="ButtonEdit" Background="Transparent" BorderThickness="0" Command="{Binding OpenFlowEngineToolCommand}"/>
@@ -299,7 +307,7 @@
                     </StackPanel>
                     <controls:FlowExecutionStatus x:Name="ExecutionStatus" Grid.Row="1" Margin="0,5,0,0" />
                 </Grid>
-                <Grid Grid.Row="1">
+                <Grid Grid.Row="1" Background="{DynamicResource CV.Surface.DeviceCard}">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="*"/>
                         <RowDefinition>
@@ -315,7 +323,7 @@
                             </RowDefinition.Style>
                         </RowDefinition>
                     </Grid.RowDefinitions>
-                    <RichTextBox x:Name="outputText" Grid.Row="0" Margin="5,0" Background="{DynamicResource RegionBrush}" FontFamily="Courier New" VerticalScrollBarVisibility="Auto" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" IsReadOnly="True" IsDocumentEnabled="True">
+                    <RichTextBox x:Name="outputText" Grid.Row="0" Margin="5,0" Background="Transparent" FontFamily="Courier New" VerticalScrollBarVisibility="Auto" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" IsReadOnly="True" IsDocumentEnabled="True">
                         <FlowDocument>
                             <Paragraph>
 
@@ -328,7 +336,8 @@
                 </Grid>
             </Grid>
         </Grid>
-        <StatusBar Grid.Row="1">
+        <StatusBar Grid.Row="1" Background="{DynamicResource CV.Surface.WorkspaceChrome}"
+                   BorderBrush="{DynamicResource CV.Border.Workspace}" BorderThickness="0,1,0,0">
             <StatusBarItem>
                 <Button Content="{display:DisplayText Key='设置'}" Command="{Binding EditConfigCommand}"/>
             </StatusBarItem>
