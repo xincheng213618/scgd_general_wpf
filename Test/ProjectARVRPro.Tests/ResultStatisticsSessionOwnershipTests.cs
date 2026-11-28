@@ -162,6 +162,81 @@ public sealed class ResultStatisticsSessionOwnershipTests
         Assert.Equal(original, ReadDatabaseHash(database.Path));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BatchCsvMatchesSingleHistoryForOverlappingLegacyTimeWindows(bool readOnlyWithoutIndexes)
+    {
+        using var database = new ResultJsonPayloadStorageTests.TemporaryPayloadDatabase();
+        var local = new ResultStatisticsDataStore(database.Path);
+        local.InitializeSchema();
+        const string sn = "same 'serial', two windows";
+        DateTime start = Day.AddTicks(1_234_567);
+        DateTime end = start.AddTicks(21);
+        int first, cappedLast, last;
+        ObjectiveTestResultRecord uncapped, capped;
+        using (var db = database.CreateClient())
+        {
+            Step(start.AddTicks(-1), 91);
+            Step(start, 92, key: Guid.NewGuid().ToString("N"));
+            first = Step(start, 11);
+            cappedLast = Step(end, 22, key: string.Empty);
+            last = Step(end, 33);
+            Step(end.AddTicks(1), 93);
+            Step(end, 94, serial: "other serial");
+            uncapped = Batch(0);
+            capped = Batch(cappedLast);
+            if (readOnlyWithoutIndexes)
+                db.Ado.ExecuteCommand("""
+                    DROP INDEX IX_ARVRReuslt_CreateTime;
+                    DROP INDEX IX_ARVRReuslt_SN_CreateTime;
+                    DROP INDEX IX_ARVRReuslt_SN_Id;
+                    """);
+
+            int Step(DateTime created, int metric, string? key = null, string serial = sn)
+            {
+                var step = new ProjectARVRReuslt { SN = serial, CreateTime = created, ObjectiveSessionKey = key };
+                ResultProcessResolver.Capture(step, new OpticCenterProcess());
+                int id = db.Insertable(step).ExecuteReturnIdentity();
+                var payload = new OpticCenterTestResult { OptCenterRotation = new() { Name = "OptCenterRotation", Value = metric } };
+                ResultJsonPayloadStorage.SaveViewResultJson(db, id, JsonConvert.SerializeObject(payload));
+                return id;
+            }
+
+            ObjectiveTestResultRecord Batch(int endId)
+            {
+                var record = new ObjectiveTestResultRecord { SN = sn, ResultId = endId, CreateTime = start, UpdateTime = end };
+                record.Id = db.Insertable(record).ExecuteReturnIdentity();
+                return record;
+            }
+        }
+
+        var store = readOnlyWithoutIndexes ? new ResultStatisticsDataStore(database.Path, readOnly: true) : local;
+        var cap = new ResultStatisticsRecordRow { Id = capped.Id, SN = sn, StartTime = start, EndTime = end, PreviousResultId = cappedLast, ResultId = cappedLast };
+        var noCap = new ResultStatisticsRecordRow { Id = uncapped.Id, SN = sn, StartTime = start, EndTime = end };
+        var clamped = new ResultStatisticsRecordRow { Id = capped.Id + 1, SN = sn, StartTime = start, EndTime = start.AddTicks(-1) };
+        var batch = store.QueryFlowDetailsForBatchExport([noCap, cap, clamped]);
+        Assert.Equal([first, cappedLast, last], batch[noCap.Id].Select(step => step.Id));
+        Assert.Equal([first, cappedLast], batch[cap.Id].Select(step => step.Id));
+        Assert.Equal([first], batch[clamped.Id].Select(step => step.Id));
+
+        ResultStatisticsRecordRow[] selected = [noCap, cap];
+        string reference = Path.ChangeExtension(database.Path, ".reference.csv");
+        string exported = Path.ChangeExtension(database.Path, ".export.csv");
+        try
+        {
+            var singleQueries = selected.ToDictionary(row => row.Id, store.QueryFlowDetailsForExport);
+            ObjectiveTestResultBatchCsvExporter.ExportToCsv([uncapped, capped], singleQueries, reference);
+            Assert.Equal(2, store.ExportBatchCsv(selected, exported));
+            Assert.Equal(File.ReadAllBytes(reference), File.ReadAllBytes(exported));
+        }
+        finally
+        {
+            File.Delete(reference);
+            File.Delete(exported);
+        }
+    }
+
     private static byte[] ReadDatabaseHash(string path)
     {
         using var input = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);

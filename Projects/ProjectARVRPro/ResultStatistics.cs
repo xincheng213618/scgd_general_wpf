@@ -1562,6 +1562,9 @@ namespace ProjectARVRPro
             return results;
         }
 
+        // Both ownership queries use five parameters per request. Stay below SQLite's legacy 999-variable limit.
+        private const int FlowOwnershipRequestChunkSize = 190;
+
         private IReadOnlyDictionary<int, IReadOnlyList<ProjectARVRReuslt>> QueryFlowDetailsForBatchExport(
             SqlSugarClient db, IReadOnlyList<ResultStatisticsRecordRow> records)
         {
@@ -1573,6 +1576,7 @@ namespace ProjectARVRPro
             var owners = ReadObjectiveSessionOwners(db, schema, idsByRecord.Keys);
             var resultsById = new Dictionary<int, ProjectARVRReuslt>();
             var requested = new List<(ResultStatisticsRecordRow Record, string? SessionKey)>();
+            var timeRequests = new List<ResultStatisticsRecordRow>();
             foreach (ResultStatisticsRecordRow record in records)
             {
                 if (!TryResolveObjectiveSession(record, owners, out string? sessionKey))
@@ -1590,15 +1594,9 @@ namespace ProjectARVRPro
                     requested.Add((record, null));
                     continue;
                 }
-                // Legacy rows without a usable ID range retain the same time-based ownership rules.
-                foreach (ProjectARVRReuslt result in QueryFlowDetails(db, record, schema, sessionKey: null))
-                {
-                    resultsById.TryAdd(result.Id, result);
-                    idsByRecord[record.Id].Add(result.Id);
-                }
+                timeRequests.Add(record);
             }
 
-            // Five parameters per request. Stay below SQLite's legacy 999-variable limit.
             const string sessionKeyColumn = ResultFlowBoundaries.SessionKeyColumn;
             string legacyFilter = schema.HasFlowKey ? $" AND {ResultFlowBoundaries.LegacyRowSql("F")}" : string.Empty;
             string keyedQuery = schema.HasFlowKey ? $"""
@@ -1606,7 +1604,7 @@ namespace ProjectARVRPro
                 SELECT R.RecordId, F.Id FROM Requested AS R CROSS JOIN "ARVRReuslt" AS F
                 WHERE R."{sessionKeyColumn}" IS NOT NULL AND {ExactFlowOwnerSql("F", "R")}
                 """ : string.Empty;
-            foreach (var chunk in requested.Chunk(190))
+            foreach (var chunk in requested.Chunk(FlowOwnershipRequestChunkSize))
             {
                 var parameters = new List<SugarParameter>(chunk.Length * 5);
                 string[] ranges = new string[chunk.Length];
@@ -1632,13 +1630,46 @@ namespace ProjectARVRPro
                     idsByRecord[reader.GetInt32(0)].Add(reader.GetInt32(1));
             }
 
-            foreach (int[] ids in idsByRecord.Values.SelectMany(ids => ids).Distinct().Where(id => !resultsById.ContainsKey(id)).Chunk(500))
+            ReadTimeBoundBatchFlowIds(db, timeRequests, legacyFilter, idsByRecord);
+
+            foreach (int[] ids in idsByRecord.Values.SelectMany(ids => ids).Distinct().Chunk(500))
             {
                 foreach (ProjectARVRReuslt result in Query<ProjectARVRReuslt>(db).Where(item => ids.Contains(item.Id)).ToList())
                     resultsById.Add(result.Id, result);
             }
             return idsByRecord.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<ProjectARVRReuslt>)pair.Value
                 .Where(resultsById.ContainsKey).Select(id => resultsById[id]).ToArray());
+        }
+
+        private static void ReadTimeBoundBatchFlowIds(SqlSugarClient db, List<ResultStatisticsRecordRow> requests,
+            string legacyFilter, Dictionary<int, List<int>> idsByRecord)
+        {
+            // Use the same inclusive DateTime parameters and positive endpoint cap as QueryFlowDetails.
+            foreach (ResultStatisticsRecordRow[] chunk in requests.Chunk(FlowOwnershipRequestChunkSize))
+            {
+                var parameters = new List<SugarParameter>(chunk.Length * 5);
+                var windows = new string[chunk.Length];
+                for (int index = 0; index < chunk.Length; index++)
+                {
+                    ResultStatisticsRecordRow row = chunk[index];
+                    windows[index] = $"(@record{index}, @sn{index}, @start{index}, @end{index}, @last{index})";
+                    parameters.Add(new($"@record{index}", row.Id));
+                    parameters.Add(new($"@sn{index}", row.SN));
+                    parameters.Add(new($"@start{index}", row.StartTime));
+                    parameters.Add(new($"@end{index}", row.EndTime >= row.StartTime ? row.EndTime : row.StartTime));
+                    parameters.Add(new($"@last{index}", row.ResultId));
+                }
+                using var reader = db.Ado.GetDataReader($$"""
+                    WITH Requested(RecordId, SN, StartTime, EndTime, LastId) AS (VALUES {{string.Join(", ", windows)}})
+                    SELECT R.RecordId, F.Id
+                    FROM Requested AS R CROSS JOIN "ARVRReuslt" AS F
+                    WHERE F.SN = R.SN AND F.CreateTime >= R.StartTime AND F.CreateTime <= R.EndTime
+                        AND (R.LastId <= 0 OR F.Id <= R.LastId){{legacyFilter}}
+                    ORDER BY 1, 2;
+                    """, parameters.ToArray());
+                while (reader.Read())
+                    idsByRecord[reader.GetInt32(0)].Add(reader.GetInt32(1));
+            }
         }
 
         internal int ExportBatchCsv(IReadOnlyList<ResultStatisticsRecordRow> selectedRows, string filePath)
