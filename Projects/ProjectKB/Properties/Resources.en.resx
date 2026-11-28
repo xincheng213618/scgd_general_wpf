@@ -565,6 +565,9 @@ Sign in again to edit configuration.</value>
   <data name="此流程未完成检测，无法导出测量 CSV。" xml:space="preserve">
     <value>This workflow did not complete inspection. Measurement CSV export is unavailable.</value>
   </data>
+  <data name="该检测记录缺少按键测量明细，无法导出 CSV。" xml:space="preserve">
+    <value>This inspection record is missing per-key measurements and cannot be exported to CSV.</value>
+  </data>
   <data name="重新导出 LC CSV..." xml:space="preserve">
     <value>Re-export LC CSV...</value>
   </data>

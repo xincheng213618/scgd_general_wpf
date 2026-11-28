@@ -1,4 +1,5 @@
 using ColorVision.Engine.Templates.Jsons.KB;
+using ColorVision.Engine.FlowProcessing;
 using Microsoft.Data.Sqlite;
 using Newtonsoft.Json;
 using SqlSugar;
@@ -11,6 +12,55 @@ namespace ProjectKB.Tests;
 
 public class KBResultPayloadStorageTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CompletedResultWithoutKeyDetailsCannotExportAndCanRetryAfterRepair(bool hasEmptyCompressedPayload)
+    {
+        string databasePath = CreateDatabasePath();
+        string csvPath = Path.ChangeExtension(databasePath, ".csv");
+        try
+        {
+            using var manager = new ViewResultManager(new ViewResultManagerConfig { AutoRefresh = false }, CreateDbClient(databasePath));
+            using SqlSugarClient db = CreateDbClient(databasePath);
+            var result = new KBItemMaster { SN = "RESTORED", FlowStatus = FlowStatus.Completed, Result = true };
+            result.Id = db.Insertable(result).ExecuteReturnIdentity();
+            if (hasEmptyCompressedPayload)
+                KBResultPayloadStorage.SaveResult(db, result);
+            manager.LoadAll();
+            KBItemMaster selected = Assert.Single(manager.ViewResluts);
+
+            manager.LoadResultPayload(selected);
+            Assert.Empty(selected.Items);
+            Assert.True(selected.IsResultPayloadLoaded);
+            Assert.Throws<InvalidDataException>(() => manager.LoadCsvExportPayload(selected));
+            Assert.False(selected.IsResultPayloadLoaded);
+
+            var existing = new KBItemMaster { SN = "EXISTING", Items = [new KBItem { Name = "A", Lv = 5 }] };
+            existing.SaveCsv(csvPath, KBCsvDataType.Lv, appendFalloutSummary: true);
+            byte[] original = File.ReadAllBytes(csvPath);
+            Assert.Throws<InvalidDataException>(() => selected.SaveCsv(csvPath, KBCsvDataType.Lv, appendFalloutSummary: true));
+            Assert.Equal(original, File.ReadAllBytes(csvPath));
+
+            result.Items.Add(new KBItem { Name = "A", Lv = 0, Lc = 0 });
+            KBResultPayloadStorage.SaveResult(db, result);
+            manager.LoadCsvExportPayload(selected);
+            Assert.True(selected.IsResultPayloadLoaded);
+            selected.SaveCsv(csvPath, KBCsvDataType.Lv, appendFalloutSummary: true);
+
+            string[] rows = File.ReadAllLines(csvPath);
+            string[] repaired = rows[2].Split(',');
+            Assert.Equal("RESTORED", repaired[2]);
+            Assert.Equal("0.00", repaired[Array.IndexOf(rows[0].Split(','), "A")]);
+            Assert.Equal("Fallout=,50.00% (1/2)", rows[3]);
+        }
+        finally
+        {
+            File.Delete(csvPath);
+            DeleteDatabase(databasePath);
+        }
+    }
+
     [Fact]
     public void ResultAndRecipePayloadsRoundTripWithoutBeingSelectedByListQueries()
     {

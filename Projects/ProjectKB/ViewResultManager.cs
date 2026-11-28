@@ -163,7 +163,7 @@ namespace ProjectKB
 
                     try
                     {
-                        LoadResultPayload(kbItemMaster);
+                        LoadCsvExportPayload(kbItemMaster);
                     }
                     catch (Exception ex)
                     {
@@ -295,6 +295,16 @@ namespace ProjectKB
         {
             ArgumentNullException.ThrowIfNull(item);
             KBResultPayloadStorage.LoadResult(_db, item);
+        }
+
+        internal void LoadCsvExportPayload(KBItemMaster item)
+        {
+            LoadResultPayload(item);
+            if (item.GetCsvDetailsBlockReason() is string reason)
+            {
+                item.IsResultPayloadLoaded = false;
+                throw new InvalidDataException(reason);
+            }
         }
 
         private void AddViewResult(KBItemMaster item)

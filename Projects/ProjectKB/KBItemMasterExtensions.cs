@@ -33,9 +33,14 @@ namespace ProjectKB
                 ? DisplayText.Get("此流程未完成检测，无法导出测量 CSV。")
                 : null;
 
+        internal static string? GetCsvDetailsBlockReason(this KBItemMaster item)
+            => item.FlowStatus == FlowStatus.Completed && item.Items is not { Count: > 0 }
+                ? DisplayText.Get("该检测记录缺少按键测量明细，无法导出 CSV。")
+                : null;
+
         private static string WriteCsv(KBItemMaster item, string fileName, KBCsvDataType dataType, bool appendFalloutSummary, bool automatic)
         {
-            if (item.GetCsvExportBlockReason() is string reason)
+            if ((item.GetCsvExportBlockReason() ?? item.GetCsvDetailsBlockReason()) is string reason)
                 throw new InvalidDataException(reason);
 
             string destination = Path.GetFullPath(fileName);

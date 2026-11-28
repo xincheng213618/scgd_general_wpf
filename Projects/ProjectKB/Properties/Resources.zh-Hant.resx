@@ -565,6 +565,9 @@
   <data name="此流程未完成检测，无法导出测量 CSV。" xml:space="preserve">
     <value>此流程未完成檢測，無法匯出量測 CSV。</value>
   </data>
+  <data name="该检测记录缺少按键测量明细，无法导出 CSV。" xml:space="preserve">
+    <value>此檢測記錄缺少按鍵量測明細，無法匯出 CSV。</value>
+  </data>
   <data name="重新导出 LC CSV..." xml:space="preserve">
     <value>重新導出 LC CSV...</value>
   </data>
