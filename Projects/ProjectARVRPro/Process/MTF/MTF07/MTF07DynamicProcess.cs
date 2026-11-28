@@ -4,6 +4,7 @@ using ColorVision.Engine.Templates.Jsons;
 using ColorVision.Engine.Templates.Jsons.MTF2;
 using ColorVision.ImageEditor.Draw;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using ProjectARVRPro.Recipe;
 using System.IO;
 using System.Text;
@@ -73,6 +74,15 @@ namespace ProjectARVRPro.Process.MTF.MTF07
                     .Where(item => item.ImgFileType == ViewResultAlgType.MTF && item.version == "2.0"))
                 {
                     var details = ReadDetails?.Invoke(master.Id) ?? ctx.ReadDetails(DeatilCommonDao.Instance, master.Id);
+                    if (master.ResultCode is int code && code != 0)
+                    {
+                        if (details.Any(ContainsConfiguredPoint))
+                            throw new InvalidDataException($"MTF07 结果 ID {master.Id} 的算法执行失败（ResultCode={code}）。");
+
+                        ctx.Log.Warn($"MTF07 跳过未匹配当前点位的失败记录，结果 ID {master.Id}（ResultCode={code}）。");
+                        continue;
+                    }
+
                     if (details.Count != 1)
                         continue;
 
@@ -115,6 +125,27 @@ namespace ProjectARVRPro.Process.MTF.MTF07
                 ctx.Log.Error(message, error);
                 Reject(ctx, outputKey, message);
                 return Task.FromResult(false);
+            }
+        }
+
+        private bool ContainsConfiguredPoint(DetailCommonModel detail)
+        {
+            try
+            {
+                string? path = JsonConvert.DeserializeObject<ResultFile>(detail.ResultJson)?.ResultFileName;
+                if (!File.Exists(path))
+                    return false;
+
+                // Attribute the record by names without parsing measurement values from a failed run.
+                var json = JObject.Parse(File.ReadAllText(path));
+                return json.GetValue(nameof(MTFResult.result), StringComparison.OrdinalIgnoreCase) is JArray points
+                    && points.OfType<JObject>().Any(point =>
+                        point.GetValue(nameof(MTFItem.name), StringComparison.OrdinalIgnoreCase) is JValue { Value: string name }
+                        && Config.TryGetItemName(name, out _));
+            }
+            catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException)
+            {
+                return false;
             }
         }
 
