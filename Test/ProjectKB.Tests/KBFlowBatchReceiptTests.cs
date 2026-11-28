@@ -2,6 +2,7 @@ using ColorVision.Engine;
 using ColorVision.Engine.FlowProcessing;
 using ProjectKB.Modbus;
 using SqlSugar;
+using System.Collections.Specialized;
 using System.IO;
 using Xunit;
 
@@ -420,14 +421,27 @@ public sealed class KBFlowBatchReceiptTests
     public void IgnoredMeasurementPayloadUpdateRollsBackLocalHistoryAndCanBeRetried(bool updateExisting)
     {
         using var databases = new TestDatabases();
-        using var history = new ViewResultManager(new ViewResultManagerConfig { AutoRefresh = false }, databases.Capture("history")());
+        using var history = new ViewResultManager(new ViewResultManagerConfig { AutoRefresh = false, OrderByType = OrderByType.Desc }, databases.Capture("history")());
         using var historyDb = databases.Capture("history")();
         KBItemMaster previous = CreateResult(3, passed: true);
         byte[][]? previousPayloads = null;
+        int previousIndex = 0;
         if (updateExisting)
         {
             Assert.Null(history.SaveCompletedResult(previous, _ => []));
             previousPayloads = ReadPayloads();
+            KBItemMaster newer = CreateResult(7, passed: true);
+            newer.SN = "SN-OTHER";
+            Assert.Null(history.SaveCompletedResult(newer, _ => []));
+            previousIndex = 1;
+            Assert.Same(previous, history.ViewResluts[previousIndex]);
+            history.ViewReslutsSelectedIndex = previousIndex;
+            history.ViewResluts.CollectionChanged += (_, change) =>
+            {
+                // The WPF ListView clears its two-way selected index when the selected item is replaced.
+                if (change.Action == NotifyCollectionChangedAction.Replace && change.OldStartingIndex == history.ViewReslutsSelectedIndex)
+                    history.ViewReslutsSelectedIndex = -1;
+            };
         }
         KBItemMaster attempt = CreateResult(5, passed: false);
         attempt.Id = previous.Id;
@@ -449,8 +463,8 @@ public sealed class KBFlowBatchReceiptTests
         Assert.True(attempt.IsResultPayloadLoaded);
         if (updateExisting)
         {
-            Assert.Same(previous, Assert.Single(history.ViewResluts));
-            Assert.True(Assert.Single(historyDb.Queryable<KBItemMaster>().ToList()).Result);
+            Assert.Same(previous, history.ViewResluts[previousIndex]);
+            Assert.True(historyDb.Queryable<KBItemMaster>().Single(item => item.Id == previous.Id).Result);
             byte[][] actualPayloads = ReadPayloads();
             Assert.Equal(previousPayloads![0], actualPayloads[0]);
             Assert.Equal(previousPayloads[1], actualPayloads[1]);
@@ -463,18 +477,23 @@ public sealed class KBFlowBatchReceiptTests
 
         historyDb.Ado.ExecuteCommand("DROP TRIGGER ignore_completed_payload;");
         Assert.Null(history.SaveCompletedResult(attempt, _ => []));
-        KBItemMaster saved = Assert.Single(historyDb.Queryable<KBItemMaster>().ToList());
+        KBItemMaster saved = historyDb.Queryable<KBItemMaster>().Single(item => item.SN == attempt.SN);
         Assert.True(attempt.Id > 0);
         Assert.Equal(attempt.Id, saved.Id);
         Assert.False(saved.Result);
         history.LoadResultPayload(saved);
         Assert.Equal(5, Assert.Single(saved.Items).Lv);
         Assert.Equal(5, saved.RecipeSnapshot!.Recipe.MinKeyLv);
-        Assert.Single(history.ViewResluts);
+        Assert.Equal(updateExisting ? 2 : 1, history.ViewResluts.Count);
+        Assert.Same(attempt, history.ViewResluts[previousIndex]);
+        Assert.Same(attempt, Assert.Single(history.ViewResluts, item => item.Id == attempt.Id));
+        if (updateExisting)
+            Assert.Equal(previousIndex, history.ViewReslutsSelectedIndex);
 
         byte[][] ReadPayloads()
         {
-            var row = historyDb.Ado.GetDataTable("SELECT ResultPayloadGzip, RecipeSnapshotGzip FROM KBItemMaster;").Rows[0];
+            var row = historyDb.Ado.GetDataTable("SELECT ResultPayloadGzip, RecipeSnapshotGzip FROM KBItemMaster WHERE Id = @id;",
+                new SugarParameter("@id", previous.Id)).Rows[0];
             return [(byte[])row[0], (byte[])row[1]];
         }
 

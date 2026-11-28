@@ -299,8 +299,22 @@ namespace ProjectKB
 
         private void PublishSavedResult(KBItemMaster item, bool isNew)
         {
-            if (isNew || !ViewResluts.Any(x => ReferenceEquals(x, item) || x.Id == item.Id))
-                AddViewResult(item);
+            if (!isNew)
+            {
+                for (int index = 0; index < ViewResluts.Count; index++)
+                {
+                    KBItemMaster previous = ViewResluts[index];
+                    if (previous.Id != item.Id) continue;
+                    if (ReferenceEquals(previous, item)) return;
+
+                    bool wasSelected = ViewReslutsSelectedIndex == index;
+                    ViewResluts[index] = item;
+                    if (wasSelected) ViewReslutsSelectedIndex = index;
+                    return;
+                }
+            }
+
+            AddViewResult(item);
         }
 
         public bool UpdateImageDimensions(KBItemMaster item, int width, int height)
