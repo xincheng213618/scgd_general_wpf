@@ -659,9 +659,11 @@ namespace ProjectKB
                     return;
                 if (!preprocessingSucceeded)
                 {
-                    CurrentFlowResult.FlowStatus = FlowStatus.Failed;
-                    CurrentFlowResult.Msg = "PreProcessFailed";
-                    ShowExecutionResult("Failed", CurrentFlowResult.Msg);
+                    const string failureReason = "PreProcessFailed";
+                    ShowExecutionResult("Failed", failureReason);
+                    Exception? historyError = SavePreprocessingFailure(CurrentFlowResult, ViewResultManager, failureReason);
+                    if (historyError != null && !_isDisposed)
+                        ExecutionStatus.Status = ExecutionStatus.Status.WithAdditionalMessage(LocalizedText.Get("本地检测历史写入失败"), historyError.Message);
                     return;
                 }
 
@@ -860,24 +862,31 @@ namespace ProjectKB
             }
         }
 
+        internal static Exception? SavePreprocessingFailure(KBItemMaster result, ViewResultManager history, string failureReason)
+        {
+            result.FlowStatus = FlowStatus.Failed;
+            result.Msg = failureReason;
+            return TrySaveFailedFlowHistory(() => history.Save(result));
+        }
+
         internal static async Task<Exception?> SaveFailedFlowHistoryAndFinalizeAsync(Action saveHistory, Func<Task> finalize)
         {
-            Exception? historyError = TrySaveHistory();
+            Exception? historyError = TrySaveFailedFlowHistory(saveHistory);
             await finalize();
-            return historyError == null ? null : TrySaveHistory();
+            return historyError == null ? null : TrySaveFailedFlowHistory(saveHistory);
+        }
 
-            Exception? TrySaveHistory()
+        private static Exception? TrySaveFailedFlowHistory(Action saveHistory)
+        {
+            try
             {
-                try
-                {
-                    saveHistory();
-                    return null;
-                }
-                catch (Exception ex)
-                {
-                    log.Error("写入本地检测历史失败", ex);
-                    return ex;
-                }
+                saveHistory();
+                return null;
+            }
+            catch (Exception ex)
+            {
+                log.Error("写入本地检测历史失败", ex);
+                return ex;
             }
         }
 

@@ -209,13 +209,71 @@ public sealed class KBFlowBatchReceiptTests
         }
     }
 
+    [Fact]
+    public void PreprocessingFailureIsRecordedOnceAsAnExecutionFailureWithoutABatch()
+    {
+        const string reason = "PreProcessFailed";
+        using var databases = new TestDatabases();
+        var store = new KBProductionDataStore(databases.GetPath("history"));
+        DateTime now = new(2026, 11, 28, 9, 0, 0);
+        using var history = new ViewResultManager(new ViewResultManagerConfig { AutoRefresh = false }, databases.Capture("history")());
+        var attempt = new KBItemMaster
+        {
+            Code = "preprocess-attempt", SN = "SN-REJECTED", Model = "MODEL-A", CreateTime = now,
+            ProductionSessionId = store.EnsureCurrentSession(new Summary(), "MODEL-A", now),
+            RecipeSnapshot = KBRecipeSnapshot.Capture("MODEL-A", new KBRecipeConfig()),
+        };
+
+        using var db = databases.Capture("history")();
+        db.Ado.ExecuteCommand("""
+            CREATE TRIGGER reject_preprocess_history BEFORE INSERT ON "KBItemMaster"
+            BEGIN
+                SELECT RAISE(ABORT, 'local KB preprocessing history rejected');
+            END;
+            """);
+        Exception? historyError = ProjectKBWindow.SavePreprocessingFailure(attempt, history, reason);
+        Assert.NotNull(historyError);
+        Assert.Contains("local KB preprocessing history rejected", historyError.ToString());
+        Assert.Equal(reason, attempt.Msg);
+        Assert.Equal(0, attempt.Id);
+        Assert.Empty(db.Queryable<KBItemMaster>().ToList());
+
+        db.Ado.ExecuteCommand("DROP TRIGGER reject_preprocess_history;");
+        Assert.Null(ProjectKBWindow.SavePreprocessingFailure(attempt, history, reason));
+        var saved = Assert.Single(db.Queryable<KBItemMaster>().ToList());
+        Assert.Equal(0, saved.BatchId);
+        Assert.Equal(attempt.Code, saved.Code);
+        Assert.Equal(attempt.ProductionSessionId, saved.ProductionSessionId);
+        history.LoadResultPayload(saved);
+        Assert.Empty(saved.Items);
+        Assert.Equal(attempt.Model, saved.RecipeSnapshot?.RecipeName);
+
+        KBProductionQuery Query(bool? result = null) => new()
+        {
+            From = now.Date, ToExclusive = now.Date.AddDays(1), Model = attempt.Model, SN = attempt.SN, Result = result,
+        };
+        KBProductionStatisticsPage page = store.QueryStatisticsPage(Query(), now);
+        Assert.Equal(1, page.Statistics.TotalRuns);
+        Assert.Equal(1, page.Statistics.ExecutionFailureCount);
+        Assert.Equal(0, page.Statistics.ProductionCount);
+        Assert.Equal(1, Assert.Single(page.Statistics.SessionRows).ExecutionFailureCount);
+        var row = Assert.Single(page.Records);
+        Assert.Equal(FlowStatus.Failed, row.FlowStatus);
+        Assert.Equal(reason, row.Msg);
+        Assert.Empty(row.ResultText);
+        Assert.Empty(store.QueryRecords(Query(true)));
+        Assert.Empty(store.QueryRecords(Query(false)));
+    }
+
     private sealed class TestDatabases : IDisposable
     {
         private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("CV-kb-batch-receipt-");
 
+        internal string GetPath(string name) => Path.Combine(directory.FullName, $"{name}.db");
+
         internal Func<SqlSugarClient> Capture(string name)
         {
-            string path = Path.Combine(directory.FullName, $"{name}.db");
+            string path = GetPath(name);
             return () => new SqlSugarClient(new ConnectionConfig
             {
                 ConnectionString = $"Data Source={path};Pooling=False",
@@ -239,6 +297,8 @@ public sealed class KBFlowBatchReceiptTests
 
         public void Dispose()
         {
+            using var historyPool = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={GetPath("history")};Default Timeout=5");
+            Microsoft.Data.Sqlite.SqliteConnection.ClearPool(historyPool);
             foreach (FileInfo file in directory.EnumerateFiles())
                 file.Delete();
             directory.Delete();
