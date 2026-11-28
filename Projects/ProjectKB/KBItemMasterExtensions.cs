@@ -44,6 +44,7 @@ namespace ProjectKB
                 throw new InvalidDataException(reason);
 
             string destination = Path.GetFullPath(fileName);
+            string primaryDestination = destination;
             string type = dataType == KBCsvDataType.Lv ? "LV" : "LC";
             Match namedType = DailyCsvName.Match(Path.GetFileName(destination));
             if (namedType.Success && !string.Equals(namedType.Groups[1].Value, type, StringComparison.OrdinalIgnoreCase))
@@ -162,12 +163,18 @@ namespace ProjectKB
                 List<ReadOnlyMemory<char>>? records = LoadAppendableRecords(destination, newHeaders);
                 if (records == null && automatic)
                 {
-                    string layout = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(newHeaders)))[..12];
-                    string stem = Path.GetFileNameWithoutExtension(destination);
-                    string typeSuffix = $"-{type}";
-                    int suffixStart = stem.EndsWith(typeSuffix, StringComparison.OrdinalIgnoreCase) ? stem.Length - typeSuffix.Length : stem.Length;
-                    destination = Path.Combine(directory, $"{stem[..suffixStart]}_{layout}{stem[suffixStart..]}{Path.GetExtension(destination)}");
+                    destination = BuildPartitionPath(primaryDestination, type, newHeaders);
                     records = LoadAppendableRecords(destination, newHeaders);
+                }
+
+                string model = item.Model ?? string.Empty;
+                if (automatic && namedType.Success && records != null && HasDifferentModel(records, model))
+                {
+                    string identity = $"{model.Length.ToString(CultureInfo.InvariantCulture)}:{model}{newHeaders}";
+                    destination = BuildPartitionPath(primaryDestination, type, identity);
+                    records = LoadAppendableRecords(destination, newHeaders);
+                    if (records != null && HasDifferentModel(records, model))
+                        throw new IOException($"日报文件中已有其他机种的记录，请检查导出目录。{Environment.NewLine}{destination}");
                 }
 
                 if (records == null)
@@ -197,6 +204,28 @@ namespace ProjectKB
 
                 return destination;
             }
+        }
+
+        private static string BuildPartitionPath(string path, string type, string partitionKey)
+        {
+            string partitionHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(partitionKey)))[..12];
+            string stem = Path.GetFileNameWithoutExtension(path);
+            string typeSuffix = $"-{type}";
+            int suffixStart = stem.EndsWith(typeSuffix, StringComparison.OrdinalIgnoreCase) ? stem.Length - typeSuffix.Length : stem.Length;
+            return Path.Combine(Path.GetDirectoryName(path)!, $"{stem[..suffixStart]}_{partitionHash}{stem[suffixStart..]}{Path.GetExtension(path)}");
+        }
+
+        private static bool HasDifferentModel(List<ReadOnlyMemory<char>> records, string model)
+        {
+            foreach (ReadOnlyMemory<char> record in records)
+            {
+                ReadOnlySpan<char> remaining = record.Span;
+                ReadOnlySpan<char> id = DecodeCsvField(TakeCsvField(ref remaining, out bool hasModel));
+                if (!hasModel || !int.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out _)) continue;
+                ReadOnlySpan<char> recordedModel = DecodeCsvField(TakeCsvField(ref remaining, out _));
+                if (!recordedModel.IsWhiteSpace() && !recordedModel.Equals(model, StringComparison.Ordinal)) return true;
+            }
+            return false;
         }
 
         private static string GetLimitProfile(KBRecipeSnapshot? snapshot)

@@ -311,6 +311,53 @@ public class KBItemMasterExportTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AutomaticCsvKeepsDifferentModelsSeparateWhenTheirFileNamesOverlap(bool usesExistingLayoutPartition)
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("ProjectKB-ExportModel-");
+        try
+        {
+            const KBCsvDataType dataType = KBCsvDataType.Lv;
+            KBItemMaster firstModel = CreateResult("MODEL-ONE", "A");
+            firstModel.Model = "MODEL:A";
+            KBItemMaster secondModel = CreateResult("MODEL-TWO", "A", result: false);
+            secondModel.Model = "MODELA";
+            string primary = ViewResultManager.BuildCsvPath(firstModel, directory.FullName, dataType);
+            Assert.Equal(primary, ViewResultManager.BuildCsvPath(secondModel, directory.FullName, dataType));
+
+            if (usesExistingLayoutPartition)
+            {
+                KBItemMaster oldLayout = CreateResult("OLDER-LAYOUT", "B");
+                oldLayout.Model = firstModel.Model;
+                Assert.Equal(primary, oldLayout.SaveDailyCsv(primary, dataType, appendFalloutSummary: true));
+            }
+            string firstPath = firstModel.SaveDailyCsv(primary, dataType, appendFalloutSummary: true);
+            Assert.Equal(usesExistingLayoutPartition, firstPath != primary);
+            byte[] before = File.ReadAllBytes(firstPath);
+
+            string secondPath = secondModel.SaveDailyCsv(primary, dataType, appendFalloutSummary: true);
+            Assert.NotEqual(firstPath, secondPath);
+            secondModel.SN = "NEXT-MODEL-TWO";
+            secondModel.Result = true;
+            Assert.Equal(secondPath, secondModel.SaveDailyCsv(primary, dataType, appendFalloutSummary: true));
+
+            Assert.Equal(before, File.ReadAllBytes(firstPath));
+            string[] rows = File.ReadAllLines(secondPath);
+            Assert.Equal(4, rows.Length);
+            Assert.Contains(",MODELA,MODEL-TWO,", rows[1]);
+            Assert.Contains(",MODELA,NEXT-MODEL-TWO,", rows[2]);
+            Assert.Equal("Fallout=,50.00% (1/2)", rows[3]);
+        }
+        finally
+        {
+            foreach (FileInfo file in directory.EnumerateFiles())
+                file.Delete();
+            directory.Delete();
+        }
+    }
+
     [Fact]
     public void CustomCsvNameWithoutProductionDateStillAcceptsTheSelectedMeasurement()
     {

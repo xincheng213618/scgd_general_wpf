@@ -97,7 +97,7 @@ related: ["projects.index","projects.capabilities"]
 
 CSV 契约由 `KBItemMasterExtensions.SaveCsv()` 维护：除固定列外，按 `Items` 追加键名列；`KBCsvDataType.Lv` 的动态列导出键位亮度，`Lc` 导出局部对比度乘 `100`，两者共享固定汇总字段，限值来自结果携带的 Recipe 快照。当前新生成的数据行中 `ColorDifference` 和 `StrayLight` 两列为空，占位字段不代表已完成色差/杂光测量；同表头的既有数据行会保留，不能据此推断所有历史行也为空。排查列内容时核对这个实现，不从表头推断能力。
 
-自动导出优先使用 `<Model>_<yyyyMMdd>-LV.csv` 或 `-LC.csv`。当天目标的表头变化时，追加到同目录的 `<Model>_<yyyyMMdd>_<表头 SHA-256 前 12 位>-LV/LC.csv`，实际路径见 `writecsv` 日志。按这两种规则命名的文件须与导出的 LV 或 LC 类型一致。手动导出遇到类型或表头不匹配时提示另选文件。CSV 在目标目录完整写入临时文件后才替换目标，避免写入失败损坏已保存的记录。
+自动导出优先使用 `<Model>_<yyyyMMdd>-LV.csv` 或 `-LC.csv`。当天目标的表头变化时，追加到同目录的 `<Model>_<yyyyMMdd>_<表头 SHA-256 前 12 位>-LV/LC.csv`。如目标已有不同机种，使用原始机种名与表头的哈希分流，保留已有记录及其 Fallout。实际路径见 `writecsv` 日志。标准命名须与导出的 LV 或 LC 类型一致，手动导出遇到类型或表头不匹配时提示另选文件。CSV 在目标目录完整写入临时文件后才替换目标。
 
 执行失败、超时或取消的记录保留在检测历史中，重新导出 LV 或 LC CSV 时会提示检测未完成并保留目标文件。已完成的产品 NG 继续导出并计入 CSV Fallout，未记录执行状态的旧数据沿用原有导出行为。
 
