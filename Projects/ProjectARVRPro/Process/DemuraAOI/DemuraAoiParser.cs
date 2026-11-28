@@ -659,7 +659,6 @@ namespace ProjectARVRPro.Process.DemuraAOI
                 TestValue = value.ToString("F6", CultureInfo.InvariantCulture),
                 LowLimit = recipe.IsUse ? recipe.Min : 0,
                 UpLimit = recipe.IsUse ? recipe.Max : 0,
-                UseExplicitLimits = recipe.IsUse,
                 Unit = unit
             });
         }
