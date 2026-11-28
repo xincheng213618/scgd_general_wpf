@@ -116,6 +116,8 @@ public sealed class OpenCvOutputOwnershipTests
     [InlineData(AlgorithmImageFormat.Bgra64, 257, 131, 6)]
     [InlineData(AlgorithmImageFormat.Bgr48, 1025, 727, 6)]
     [InlineData(AlgorithmImageFormat.Bgr48, 1025, 727, 0)]
+    [InlineData(AlgorithmImageFormat.Bgra64, 1025, 727, 6)]
+    [InlineData(AlgorithmImageFormat.Bgra64, 1025, 727, 0)]
     public async Task HistogramEqualizationMatchesOriginalDepthNormalization(AlgorithmImageFormat format, int width, int height, int padding)
     {
         int pixelBytes = format.BytesPerPixel();

@@ -370,7 +370,7 @@ namespace ColorVision.ImageEditor.Algorithms
             using Mat? workspace = reuseDestination ? null : new Mat();
             using Mat? scratch = reuseDestination ? new Mat() : null;
             Mat yCrCb = workspace ?? destination;
-            if (scratch != null && depth == MatType.CV_16U && source.Channels() == 3)
+            if (scratch != null && depth == MatType.CV_16U)
             {
                 NormalizeHistogramColorBands(source, yCrCb, scratch, bandBytes, cancellationToken);
             }
@@ -410,11 +410,11 @@ namespace ColorVision.ImageEditor.Algorithms
             cancellationToken.ThrowIfCancellationRequested();
             using Mat allChannels = source.Reshape(1);
             Cv2.MinMaxLoc(allChannels, out double minimum, out double maximum);
-            // Match OpenCV's unsigned min-max normalization before applying the color conversion.
+            // Match OpenCV's unsigned min-max normalization, including alpha in the range.
             double scale = byte.MaxValue * (maximum > minimum ? 1d / (maximum - minimum) : 0);
             double shift = 0d - minimum * scale;
             int width = source.Cols, height = source.Rows;
-            int bandRows = Math.Max(1, bandBytes / (width * 3));
+            int bandRows = Math.Max(1, bandBytes / (width * source.Channels()));
             destination.Create(height, width, MatType.CV_8UC3);
             for (int top = 0; top < height;)
             {
