@@ -594,6 +594,39 @@ public sealed class ResultJsonPayloadStorageTests
         Assert.Equal(Encoding.UTF8.GetBytes(json), utf8.ToArray());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LargeGzipPayloadPreservesCharactersAcrossConcatenatedMembers(bool detectBom)
+    {
+        string first = new string('x', 32767) + "🧪";
+        string second = new string('中', 65536) + "完成";
+        byte[] firstMember = Assert.IsType<byte[]>(ResultJsonPayloadStorage.Compress(detectBom ? "\uFEFF" + first : first));
+        byte[] secondMember = Assert.IsType<byte[]>(ResultJsonPayloadStorage.Compress(second));
+        byte[] joined = [.. firstMember, .. secondMember];
+
+        Assert.Equal(first + second, ResultJsonPayloadStorage.Decompress(joined, detectBom));
+        byte[] shortMember = Assert.IsType<byte[]>(ResultJsonPayloadStorage.Compress("尾段"));
+        Assert.Equal(first + second + "尾段", ResultJsonPayloadStorage.Decompress([.. joined, .. shortMember], detectBom));
+
+        byte[] corrupt = (byte[])joined.Clone();
+        corrupt[^8] ^= 1;
+        Assert.Throws<InvalidDataException>(() => ResultJsonPayloadStorage.Decompress(corrupt, detectBom));
+        Assert.Equal(first + second, ResultJsonPayloadStorage.Decompress(joined, detectBom));
+    }
+
+    [Fact]
+    public void SmallGzipPayloadRejectsAForgedLargeFooterSize()
+    {
+        const string json = "{\"value\":1}";
+        byte[] payload = Assert.IsType<byte[]>(ResultJsonPayloadStorage.Compress(json));
+        byte[] corrupt = (byte[])payload.Clone();
+        Array.Fill(corrupt, byte.MaxValue, corrupt.Length - sizeof(uint), sizeof(uint));
+
+        Assert.Throws<InvalidDataException>(() => ResultJsonPayloadStorage.Decompress(corrupt));
+        Assert.Equal(json, ResultJsonPayloadStorage.Decompress(payload));
+    }
+
     [Fact]
     public void BulkGzipDecodingMatchesIndividualReadsAcrossBufferBoundaries()
     {

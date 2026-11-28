@@ -4,6 +4,8 @@ using SqlSugar;
 using System.Data;
 using System.IO;
 using System.IO.Compression;
+using System.Buffers;
+using System.Buffers.Binary;
 using System.Text;
 
 namespace ProjectARVRPro
@@ -22,6 +24,7 @@ namespace ProjectARVRPro
         private const string ViewResultTableName = "ARVRReuslt";
         private const string ObjectiveResultTableName = "ObjectiveTestResultRecord";
         private const int BulkDecodeBufferLength = 16 * 1024;
+        private const int LargeDecodeBlockLength = 32 * 1024;
 
         internal static T RunDatabaseMaintenance<T>(Func<T> action)
         {
@@ -285,7 +288,12 @@ namespace ProjectARVRPro
 
             using var reader = OpenGzipText(payload, detectEncodingFromByteOrderMarks);
             if (decodeBuffer is not { Length: > 0 })
-                return reader.ReadToEnd();
+            {
+                // The last member's ISIZE only selects the decode path. The reader determines the actual length.
+                bool large = payload.Length >= sizeof(uint)
+                    && BinaryPrimitives.ReadUInt32LittleEndian(payload.AsSpan(payload.Length - sizeof(uint))) >= LargeDecodeBlockLength * 2;
+                return large ? ReadLargeGzipText(reader) : reader.ReadToEnd();
+            }
 
             // Decode most bulk payloads straight into the shared buffer and allocate only the final string.
             int count = reader.ReadBlock(decodeBuffer, 0, decodeBuffer.Length);
@@ -299,6 +307,39 @@ namespace ProjectARVRPro
                 count = reader.Read(decodeBuffer, 0, decodeBuffer.Length);
             } while (count > 0);
             return json.ToString();
+        }
+
+        private static string ReadLargeGzipText(StreamReader reader)
+        {
+            var blocks = new List<char[]>();
+            int length = 0;
+            try
+            {
+                int count;
+                do
+                {
+                    char[] block = ArrayPool<char>.Shared.Rent(LargeDecodeBlockLength);
+                    blocks.Add(block);
+                    count = reader.ReadBlock(block, 0, LargeDecodeBlockLength);
+                    length = checked(length + count);
+                }
+                while (count == LargeDecodeBlockLength);
+
+                return string.Create(length, blocks, static (destination, rentedBlocks) =>
+                {
+                    foreach (char[] block in rentedBlocks)
+                    {
+                        int count = Math.Min(LargeDecodeBlockLength, destination.Length);
+                        block.AsSpan(0, count).CopyTo(destination);
+                        destination = destination[count..];
+                    }
+                });
+            }
+            finally
+            {
+                foreach (char[] block in blocks)
+                    ArrayPool<char>.Shared.Return(block, clearArray: true);
+            }
         }
 
         private static void EnsureBlobColumn(SqlSugarClient db, string tableName, string columnName)
