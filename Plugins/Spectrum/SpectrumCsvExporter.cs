@@ -79,11 +79,9 @@ public static class SpectrumCsvExporter
     {
         ArgumentNullException.ThrowIfNull(results);
         CsvExportSnapshot snapshot = Capture(results, isEqeMode, CancellationToken.None);
-        StringBuilder builder = new();
-        foreach (string row in CreateRows(snapshot))
-            builder.AppendLine(row);
-
-        return builder.ToString();
+        using StringWriter writer = new(CsvCulture);
+        WriteRows(writer, snapshot, CancellationToken.None);
+        return writer.ToString();
     }
 
     public static async Task WriteAsync(
@@ -98,11 +96,7 @@ public static class SpectrumCsvExporter
         await Task.Run(() =>
         {
             using StreamWriter writer = new(filePath, append: false, CsvEncoding);
-            foreach (string row in CreateRows(snapshot))
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                writer.WriteLine(row);
-            }
+            WriteRows(writer, snapshot, cancellationToken);
         }, cancellationToken).ConfigureAwait(false);
     }
 
@@ -121,19 +115,21 @@ public static class SpectrumCsvExporter
         {
             cancellationToken.ThrowIfCancellationRequested();
             ViewResultSpectrum result = results[index];
-            CsvSampleSnapshot[] samples = result.SpectralDatas
-                .Select(sample => new CsvSampleSnapshot(
-                    NormalizeWavelength(sample.Wavelength),
-                    sample.AbsoluteSpectrum,
-                    sample.RelativeSpectrum))
-                .Where(sample => double.IsFinite(sample.Wavelength))
-                .ToArray();
-            foreach (CsvSampleSnapshot sample in samples)
-                wavelengths.Add(sample.Wavelength);
+            IReadOnlyList<SpectralData> spectralData = result.SpectralDatas;
+            CsvSampleSnapshot[] samples = spectralData.Count == 0 ? [] : new CsvSampleSnapshot[spectralData.Count];
+            int sampleCount = 0;
+            foreach (SpectralData sample in spectralData)
+            {
+                double wavelength = NormalizeWavelength(sample.Wavelength);
+                if (!double.IsFinite(wavelength))
+                    continue;
+                samples[sampleCount++] = new CsvSampleSnapshot(wavelength, sample.AbsoluteSpectrum, sample.RelativeSpectrum);
+                wavelengths.Add(wavelength);
+            }
 
             resultSnapshots[index] = new CsvResultSnapshot(
                 resultColumns.Select(column => column.GetValue(result)).ToArray(),
-                samples);
+                samples.AsMemory(0, sampleCount));
         }
 
         return new CsvExportSnapshot(
@@ -142,46 +138,65 @@ public static class SpectrumCsvExporter
             resultSnapshots);
     }
 
-    private static IEnumerable<string> CreateRows(CsvExportSnapshot snapshot)
+    private static void WriteRows(TextWriter writer, CsvExportSnapshot snapshot, CancellationToken cancellationToken)
     {
-        List<object?> header = new(snapshot.Headers.Length + snapshot.Wavelengths.Length * 2);
-        header.AddRange(snapshot.Headers);
-        header.AddRange(snapshot.Wavelengths.Select(FormatWavelength));
-        header.AddRange(snapshot.Wavelengths.Select(wavelength => $"sp{FormatWavelength(wavelength)}"));
-        yield return CreateRow(header);
+        StringBuilder row = new();
+        AppendFields(row, snapshot.Headers);
+        foreach (double wavelength in snapshot.Wavelengths)
+            row.Append(',').Append(FormatWavelength(wavelength));
+        foreach (double wavelength in snapshot.Wavelengths)
+            row.Append(",sp").Append(FormatWavelength(wavelength));
+        cancellationToken.ThrowIfCancellationRequested();
+        writer.WriteLine(row);
 
+        Dictionary<double, CsvSampleSnapshot> samplesByWavelength = [];
+        Span<char> numberBuffer = stackalloc char[32];
         foreach (CsvResultSnapshot result in snapshot.Results)
         {
-            Dictionary<double, CsvSampleSnapshot> samplesByWavelength = [];
-            foreach (CsvSampleSnapshot sample in result.Samples)
+            samplesByWavelength.Clear();
+            samplesByWavelength.EnsureCapacity(result.Samples.Length);
+            foreach (CsvSampleSnapshot sample in result.Samples.Span)
                 samplesByWavelength.TryAdd(sample.Wavelength, sample);
 
-            List<object?> row = new(result.Values.Length + snapshot.Wavelengths.Length * 2);
-            row.AddRange(result.Values);
+            row.Clear();
+            AppendFields(row, result.Values);
             foreach (double wavelength in snapshot.Wavelengths)
-                row.Add(samplesByWavelength.TryGetValue(wavelength, out CsvSampleSnapshot? sample) ? sample.AbsoluteSpectrum : null);
+            {
+                row.Append(',');
+                if (samplesByWavelength.TryGetValue(wavelength, out CsvSampleSnapshot sample))
+                    AppendSampleNumber(row, sample.AbsoluteSpectrum, numberBuffer);
+            }
             foreach (double wavelength in snapshot.Wavelengths)
-                row.Add(samplesByWavelength.TryGetValue(wavelength, out CsvSampleSnapshot? sample) ? sample.RelativeSpectrum : null);
-            yield return CreateRow(row);
+            {
+                row.Append(',');
+                if (samplesByWavelength.TryGetValue(wavelength, out CsvSampleSnapshot sample))
+                    AppendSampleNumber(row, sample.RelativeSpectrum, numberBuffer);
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            writer.WriteLine(row);
         }
+    }
+
+    private static void AppendSampleNumber(StringBuilder row, double value, Span<char> numberBuffer)
+    {
+        if (value.TryFormat(numberBuffer, out int written, provider: CsvCulture))
+            row.Append(numberBuffer[..written]);
+        else
+            row.Append(value.ToString(CsvCulture));
     }
 
     private static double NormalizeWavelength(double wavelength) => Math.Round(wavelength, 6, MidpointRounding.AwayFromZero);
 
     private static string FormatWavelength(double wavelength) => wavelength.ToString("0.######", CsvCulture);
 
-    private static string CreateRow(IEnumerable<object?> values)
+    private static void AppendFields(StringBuilder row, object?[] values)
     {
-        StringBuilder builder = new();
-        bool isFirst = true;
-        foreach (object? value in values)
+        for (int index = 0; index < values.Length; index++)
         {
-            if (!isFirst)
-                builder.Append(',');
-            builder.Append(Escape(FormatValue(value)));
-            isFirst = false;
+            if (index > 0)
+                row.Append(',');
+            row.Append(Escape(FormatValue(values[index])));
         }
-        return builder.ToString();
     }
 
     private static string FormatValue(object? value) => value switch
@@ -202,6 +217,6 @@ public static class SpectrumCsvExporter
 
     private sealed record CsvColumn(string Header, Func<ViewResultSpectrum, object?> GetValue);
     private sealed record CsvExportSnapshot(string[] Headers, double[] Wavelengths, CsvResultSnapshot[] Results);
-    private sealed record CsvResultSnapshot(object?[] Values, CsvSampleSnapshot[] Samples);
-    private sealed record CsvSampleSnapshot(double Wavelength, double AbsoluteSpectrum, double RelativeSpectrum);
+    private sealed record CsvResultSnapshot(object?[] Values, ReadOnlyMemory<CsvSampleSnapshot> Samples);
+    private readonly record struct CsvSampleSnapshot(double Wavelength, double AbsoluteSpectrum, double RelativeSpectrum);
 }

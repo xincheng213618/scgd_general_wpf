@@ -94,6 +94,31 @@ public sealed class SpectrumCsvExporterTests
     }
 
     [Fact]
+    public void ExportAlignsSparseRowsAndKeepsTheFirstRoundedWavelength()
+    {
+        ViewResultSpectrum first = CreateResult(500, 2, [1f, 0.5f, 0.25f, 0.125f, 0.0625f]);
+        first.SpectralDatas[1].Wavelength = 500.00000025;
+        first.SpectralDatas[2].Wavelength = double.NaN;
+        first.SpectralDatas[3].Wavelength = double.PositiveInfinity;
+        first.SpectralDatas[4].Wavelength = 503.5;
+        first.SpectralDatas[4].AbsoluteSpectrum = double.PositiveInfinity;
+        first.SpectralDatas[4].RelativeSpectrum = BitConverter.Int64BitsToDouble(long.MinValue);
+        ViewResultSpectrum second = CreateResult(501, 2.5f, [0.25f, 0.5f]);
+
+        ViewResultSpectrum third = CreateResult(500, 2, [0.25f]);
+        third.SpectralDatas[0].Wavelength = 0;
+
+        string[] rows = SpectrumCsvExporter.CreateCsv([first, second, third], isEqeMode: false)
+            .Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+
+        Assert.EndsWith(",0,500,501,503.5,sp0,sp500,sp501,sp503.5", rows[0]);
+        Assert.EndsWith(",,10,,Infinity,,1,,-0", rows[1]);
+        Assert.EndsWith(",,,2.5,5,,,0.25,0.5", rows[2]);
+        Assert.EndsWith(",2.5,,,,0.25,,,", rows[3]);
+    }
+
+
+    [Fact]
     public async Task WriteAsyncUsesTheSnapshotCapturedAtCallTime()
     {
         ViewResultSpectrum result = CreateResult(500, 2, [1f, 0.5f]);
@@ -103,11 +128,17 @@ public sealed class SpectrumCsvExporterTests
         {
             Task writeTask = SpectrumCsvExporter.WriteAsync(filePath, [result], isEqeMode: false);
             result.IP = "after-export";
+            result.SpectralDatas[0].Wavelength = 599;
+            result.SpectralDatas[0].AbsoluteSpectrum = 777;
+            result.SpectralDatas[0].RelativeSpectrum = 77;
             await writeTask;
 
             string csv = await File.ReadAllTextAsync(filePath);
             Assert.Contains("before-export", csv);
             Assert.DoesNotContain("after-export", csv);
+            string[] rows = csv.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+            Assert.EndsWith(",500,502,sp500,sp502", rows[0]);
+            Assert.EndsWith(",10,5,1,0.5", rows[1]);
         }
         finally
         {
