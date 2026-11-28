@@ -9,7 +9,7 @@ using System.ComponentModel;
 namespace ProjectKB
 {
     [@SugarTable("KBItemMaster")]
-    public class KBItemMaster : ViewModelBase,IEntity
+    public class KBItemMaster : ViewModelBase,IEntity, IKBProductionStatisticsInput
     {
         [SugarColumn(IsPrimaryKey = true, IsIdentity = true)]
         public int Id { get => _Id; set { _Id = value; OnPropertyChanged(); } }

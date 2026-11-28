@@ -146,6 +146,26 @@ namespace ProjectKB
     internal sealed record KBProductionStatisticsPage(KBProductionStatistics Statistics, IReadOnlyList<KBProductionRecordRow> Records,
         int TotalRecordCount, int PageNumber);
 
+    internal interface IKBProductionStatisticsInput
+    {
+        int Id { get; }
+        int? ProductionSessionId { get; }
+        FlowStatus FlowStatus { get; }
+        bool Result { get; }
+        long RunTime { get; }
+        DateTime CreateTime { get; }
+    }
+
+    internal sealed class KBProductionStatisticsInput : IKBProductionStatisticsInput
+    {
+        public int Id { get; set; }
+        public int? ProductionSessionId { get; set; }
+        public FlowStatus FlowStatus { get; set; }
+        public bool Result { get; set; }
+        public long RunTime { get; set; }
+        public DateTime CreateTime { get; set; }
+    }
+
     public sealed class KBHourlyProductionRow
     {
         public DateTime Hour { get; init; }
@@ -211,6 +231,14 @@ namespace ProjectKB
             DateTime from,
             DateTime toExclusive,
             DateTime now,
+            KBProductionPeriodMode periodMode) => CalculateRows(sourceResults, sourceSessions, from, toExclusive, now, periodMode);
+
+        internal static KBProductionStatistics CalculateRows(
+            IEnumerable<IKBProductionStatisticsInput> sourceResults,
+            IEnumerable<KBProductionSession> sourceSessions,
+            DateTime from,
+            DateTime toExclusive,
+            DateTime now,
             KBProductionPeriodMode periodMode)
         {
             ArgumentNullException.ThrowIfNull(sourceResults);
@@ -218,7 +246,7 @@ namespace ProjectKB
             if (toExclusive <= from)
                 throw new ArgumentOutOfRangeException(nameof(toExclusive), "结束时间必须晚于开始时间。");
 
-            List<KBItemMaster> results = sourceResults
+            List<IKBProductionStatisticsInput> results = sourceResults
                 .Where(item => item.CreateTime >= from && item.CreateTime < toExclusive)
                 .OrderBy(item => item.CreateTime)
                 .ThenBy(item => item.Id)
@@ -293,7 +321,7 @@ namespace ProjectKB
             }
 
             var visibleSessionIds = sessions.Select(item => item.Id).ToHashSet();
-            List<KBItemMaster> unlinkedResults = results
+            List<IKBProductionStatisticsInput> unlinkedResults = results
                 .Where(item => item.ProductionSessionId is not int id || id <= 0 || !visibleSessionIds.Contains(id))
                 .ToList();
             if (unlinkedResults.Count > 0)
@@ -368,7 +396,7 @@ namespace ProjectKB
             };
         }
 
-        private static ProductionMetrics CalculateMetrics(IEnumerable<KBItemMaster> source)
+        private static ProductionMetrics CalculateMetrics(IEnumerable<IKBProductionStatisticsInput> source)
         {
             int completedCount = 0;
             int goodCount = 0;
@@ -377,7 +405,7 @@ namespace ProjectKB
             long cycleTimeSum = 0;
             long minimumCycleTime = long.MaxValue;
             long maximumCycleTime = 0;
-            foreach (KBItemMaster item in source)
+            foreach (IKBProductionStatisticsInput item in source)
             {
                 if (item.FlowStatus == FlowStatus.Completed)
                 {
@@ -410,10 +438,10 @@ namespace ProjectKB
         }
 
         private static List<KBProductionTrendPoint> BuildTrendRows(
-            IEnumerable<KBItemMaster> orderedResults,
+            IEnumerable<IKBProductionStatisticsInput> orderedResults,
             KBProductionPeriodMode periodMode)
         {
-            IEnumerable<KBItemMaster> completed = orderedResults.Where(item => item.FlowStatus == FlowStatus.Completed);
+            IEnumerable<IKBProductionStatisticsInput> completed = orderedResults.Where(item => item.FlowStatus == FlowStatus.Completed);
             if (periodMode == KBProductionPeriodMode.All)
             {
                 // Group keys follow the first appearance in the chronological input.
@@ -588,7 +616,7 @@ namespace ProjectKB
             InitializeSchema();
             using SqlSugarClient db = CreateClient();
             var (results, sessions) = ReadStatisticsRows(db, query);
-            return KBProductionStatisticsCalculator.Calculate(results, sessions, query.From, query.ToExclusive, now, query.PeriodMode);
+            return KBProductionStatisticsCalculator.CalculateRows(results, sessions, query.From, query.ToExclusive, now, query.PeriodMode);
         }
 
         internal KBProductionStatisticsPage QueryStatisticsPage(KBProductionQuery query, DateTime now)
@@ -599,7 +627,7 @@ namespace ProjectKB
             db.Ado.Open();
             // The count, clamped page and statistics must see the same rows while measurements are being saved.
             db.Ado.Transaction = ((SqliteConnection)db.Ado.Connection).BeginTransaction(deferred: true);
-            List<KBItemMaster> results;
+            List<KBProductionStatisticsInput> results;
             List<KBProductionSession> sessions;
             IReadOnlyList<KBProductionRecordRow> records;
             int totalCount;
@@ -619,14 +647,14 @@ namespace ProjectKB
                 throw;
             }
 
-            var statistics = KBProductionStatisticsCalculator.Calculate(results, sessions, query.From, query.ToExclusive, now, query.PeriodMode);
+            var statistics = KBProductionStatisticsCalculator.CalculateRows(results, sessions, query.From, query.ToExclusive, now, query.PeriodMode);
             return new(statistics, records, totalCount, pageNumber);
         }
 
-        private static (List<KBItemMaster> Results, List<KBProductionSession> Sessions) ReadStatisticsRows(SqlSugarClient db, KBProductionQuery query)
+        private static (List<KBProductionStatisticsInput> Results, List<KBProductionSession> Sessions) ReadStatisticsRows(SqlSugarClient db, KBProductionQuery query)
         {
-            List<KBItemMaster> results = ApplyResultFilters(db.Queryable<KBItemMaster>(), query)
-                .Select(item => new KBItemMaster
+            List<KBProductionStatisticsInput> results = ApplyResultFilters(db.Queryable<KBItemMaster>(), query)
+                .Select(item => new KBProductionStatisticsInput
                 {
                     Id = item.Id,
                     ProductionSessionId = item.ProductionSessionId,
