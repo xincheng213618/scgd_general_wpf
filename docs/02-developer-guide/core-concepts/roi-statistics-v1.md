@@ -2,9 +2,9 @@
 knowledge_id: "algorithms.roi-statistics"
 knowledge_type: "reference"
 status: "current"
-summary: "ROI统计的区域选择、百分位、直方图、坏点候选计数/返回上限及六文件CSV导出；说明Float32精确统计预算、列名精度限制和实际窗口操作。"
+summary: "ROI统计的区域选择、Float32大图精确百分位和直方图、坏点候选以及CSV导出。"
 aliases: ["ROI 统计", "区域统计", "ROI直方图", "ROI百分位", "ROI坏点候选", "ROI 统计导出", "直方图分箱数", "最多返回坏点候选", "RoiStatistics", "ROIStatistics", "RoiStatisticsRectangle", "RoiStatisticsCircle", "RoiStatisticsPolygon", "RoiStatisticsParameters", "RoiStatisticsAlgorithmProvider", "RoiStatisticsEditorTool", "RoiStatisticsResultWindow", "HistogramBins", "Percentiles", "DetectBadPixelCandidates", "BadPixelNeighborhoodRadius", "BadPixelSigmaThreshold", "BadPixelMinimumDeviationFraction", "MaximumBadPixelCandidates", "StdDevPopulation", "roi.bad_pixel_candidate_count", "roi.bad_pixel_channel_candidate_count", "roi_required", "roi_empty_after_clip", "roi_exact_float_statistics_budget_exceeded", "bad_pixel_candidates_truncated"]
-code_paths: ["UI/ColorVision.ImageEditor/Algorithms/RoiStatisticsAlgorithmProvider.cs", "UI/ColorVision.ImageEditor/Algorithms/RoiStatisticsParameters.cs", "UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmCatalog.cs", "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmPlatform.cs", "UI/ColorVision.ImageEditor/Algorithms/AlgorithmPixelRoi.cs", "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmInputFactory.cs", "UI/ColorVision.ImageEditor/Algorithms/AlgorithmResultExporter.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/RoiStatistics", "UI/ColorVision.ImageEditor/TransientRoiSelectionSession.cs", "UI/ColorVision.Algorithms/AlgorithmInvocation.cs", "UI/ColorVision.Algorithms/AlgorithmResults.cs", "UI/ColorVision.Algorithms/AlgorithmExecution.cs", "UI/ColorVision.ImageEditor/BatchProcessing/BatchAlgorithmAnalysisProcessor.cs", "Engine/ColorVision.Engine/FlowProcessing/Algorithms/LocalFlowImageAlgorithmAdapter.cs", "UI/ColorVision.ImageEditor/EditorTools/Histogram/HistogramEditorTool.cs", "UI/ColorVision.Common/Utilities/ImageUtils.cs"]
+code_paths: ["UI/ColorVision.ImageEditor/Algorithms/RoiStatisticsAlgorithmProvider.cs", "UI/ColorVision.ImageEditor/Algorithms/RoiStatisticsAlgorithmProvider.FloatRanks.cs", "UI/ColorVision.ImageEditor/Algorithms/RoiStatisticsParameters.cs", "UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmCatalog.cs", "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmPlatform.cs", "UI/ColorVision.ImageEditor/Algorithms/AlgorithmPixelRoi.cs", "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmInputFactory.cs", "UI/ColorVision.ImageEditor/Algorithms/AlgorithmResultExporter.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/RoiStatistics", "UI/ColorVision.ImageEditor/TransientRoiSelectionSession.cs", "UI/ColorVision.Algorithms/AlgorithmInvocation.cs", "UI/ColorVision.Algorithms/AlgorithmResults.cs", "UI/ColorVision.Algorithms/AlgorithmExecution.cs", "UI/ColorVision.ImageEditor/BatchProcessing/BatchAlgorithmAnalysisProcessor.cs", "Engine/ColorVision.Engine/FlowProcessing/Algorithms/LocalFlowImageAlgorithmAdapter.cs", "UI/ColorVision.ImageEditor/EditorTools/Histogram/HistogramEditorTool.cs", "UI/ColorVision.Common/Utilities/ImageUtils.cs"]
 related: ["algorithms.platform", "algorithms.index", "algorithms.image-profile", "algorithms.image-comparison"]
 ---
 
@@ -32,7 +32,7 @@ ROI 统计计算所选矩形、圆形或多边形内的通道统计、百分位�
 
 分析不修改原图，结果窗口关闭后释放结果并移除该临时 overlay。路径和执行绑定当前 document/revision，切图、修改源像素或新分析会按[统一 session 规则](./image-algorithm-platform-v1.md#m0-执行与所有权规则)使旧请求失效。
 
-默认交互式统计复制选区裁剪后的像素包围框，按实际选区筛选样本。结果中的坏点、叠加层与导出信息使用原图坐标和尺寸。
+交互式统计复制选区裁剪后的像素包围框，按实际选区筛选样本。打开 Gray32Float TIFF 时，即使界面用归一化 Gray16 显示，ROI 也会读取当前图像保留的原始 Float32 像素。编辑或替换源像素后，统计读取当前编辑源。坏点、叠加层和导出沿用图像坐标和尺寸。
 
 工具栏 `Histogram` 是另一入口：它读取显示位图的整幅图，固定 256 桶，Gray16/Rgb48 按高 8 位分桶。需要区域、原位深数值和以下统计字段时，使用本页 ROI 统计入口。
 
@@ -115,17 +115,11 @@ ROI 统计计算所选矩形、圆形或多边形内的通道统计、百分位�
 
 ### Float32 精确统计预算
 
-Float32 为精确百分位保留并排序有限值。分配样本列表前，先数 ROI 内像素，按 `像素数×通道数×4` 字节检查 **16 MiB** 上限；检查不读取有效值比例，即使多数为 NaN/Infinity 也按全部 ROI 像素预留。关闭坏点检测、减少 HistogramBins 或减少百分位项都不会降低这项样本预算。
+Float32 大图分两遍读取 ROI。首遍计算统计量和浮点高位频数，第二遍细分百分位需要的数值区间，并计算落在直方图分箱边界附近的计数。百分位仍按完整排序对应的秩插值，直方图仍按原始有限值的最小值和最大值分箱。16 MiB 是小图样本缓冲与大图分段计数的切换点。
 
-| 格式 | 可通过样本预算的最大 ROI 像素数 |
-| --- | ---: |
-| Gray32Float | 4194304 |
-| Bgr96Float | 1398101 |
-| Bgra128Float | 1048576 |
+大图的分段计数缓冲随通道数和所求百分位数增长。14000×10000 的单通道 Float32 像素缓冲本身约 534 MiB。界面还持有已打开的图像和显示位图。
 
-超过时返回 `roi_exact_float_statistics_budget_exceeded`，应缩小 ROI。比如 3840×2160 Gray32Float 需要 33177600 字节，仅样本就超过上限。16 MiB 约束的是浮点样本数组，不是输入、结果表、绘图副本或整个进程的内存上限；8/16-bit 使用精确值频数计数，不受这一浮点门槛限制。
-
-坏点候选存储受 K 限制，正数 K 不减少邻域扫描；大区域可关闭检测以省去该阶段。浮点预检、主扫描、候选扫描和排序前后设有取消检查，单次框架排序不能中途取消。窗口会复制全部返回表格并绘制全部直方图桶，没有额外的 2000 行预览上限；大量候选或高分箱数仍会增加显示开销。
+坏点候选存储受 K 限制，正数 K 仍扫描邻域。大区域可关闭检测以省去该阶段。像素扫描和百分位选择支持取消。小图走框架排序时，单次排序结束后响应取消。大量候选或高分箱数也会增加结果显示开销。
 
 ## 导出与调用
 
@@ -161,7 +155,7 @@ Catalog 别名 `RoiStatistics`、`ROIStatistics`、`RoiStatisticsRectangle`、`R
 | 选择无法结束 | 矩形/圆是否过小；多边形是否至少三点、非零面积且不自交；Esc 可取消后重选 |
 | `roi_required` / `roi_kind_unsupported` | 是否缺少 ROI 或传入 Polyline；本算法只接受区域形状 |
 | `roi_empty_after_clip` | 坐标单位、DPI、图像尺寸，以及区域是否实际包含像素中心 |
-| `roi_exact_float_statistics_budget_exceeded` | 按上表缩小浮点 ROI；仅调小分箱数或关闭坏点检测无效 |
+| 旧版 `roi_exact_float_statistics_budget_exceeded` | 核对运行版本。当前算法在超过小图样本预算时自动切换到分段计数 |
 | 顶部候选数与表格行数不同 | 顶部按位置去重、表格按通道展开且受 K 截断；查看 truncation 诊断 |
 | 坏点数为零 | 先确认检测开关及 K，再检查有限邻居数和阈值；不能仅凭零计数判断图像正常 |
 | 平均值空白或直方图只有一行 | 检查 ValidCount；没有有限值与常量浮点分布是不同情况 |

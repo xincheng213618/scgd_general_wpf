@@ -244,6 +244,7 @@ namespace ColorVision.ImageEditor
                     AcquireImageFrame = AcquireImageFrame,
                     CanRestoreChannelFromCatalogSource = () => _layerController is BitmapImageLayerController,
                     CaptureSourceState = _document.CaptureSourceState,
+                    GetOriginalGray32Float = _document.GetOriginalGray32Float,
                     IsCurrentImageRevision = IsCurrentImageRevision,
                     NotifySourcePixelsChanged = NotifySourcePixelsChanged,
                     CommitSourcePixels = _session.CommitSourcePixels,

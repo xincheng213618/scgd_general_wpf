@@ -103,6 +103,80 @@ public sealed class RoiStatisticsBadPixelTests
     }
 
     [Fact]
+    public async Task LargeFloatCircleMatchesSortedValuesWithPaddedRowsAndSeparateChannels()
+    {
+        const int width = 1437, height = 1441, stride = width * 12 + 3;
+        const int centerX = 714, centerY = 718, radius = 700, bins = 37;
+        byte[] pixels = new byte[stride * height];
+        List<float> finite = new();
+        int included = 0, nan = 0, positiveInfinity = 0, negativeInfinity = 0;
+        Random random = new(171);
+        for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+        {
+            float value = ((y * width + x) % 991) switch
+            {
+                0 => float.NaN,
+                1 => float.PositiveInfinity,
+                2 => float.NegativeInfinity,
+                3 => float.Epsilon,
+                4 => -float.Epsilon,
+                _ => (random.NextSingle() - 0.37f) * 14.7f,
+            };
+            int offset = y * stride + x * 12;
+            BinaryPrimitives.WriteSingleLittleEndian(pixels.AsSpan(offset), value);
+            BinaryPrimitives.WriteSingleLittleEndian(pixels.AsSpan(offset + 4), 2.25f);
+            BinaryPrimitives.WriteSingleLittleEndian(pixels.AsSpan(offset + 8), float.NaN);
+            if ((x - centerX) * (x - centerX) + (y - centerY) * (y - centerY) > radius * radius) continue;
+            included++;
+            if (float.IsFinite(value)) finite.Add(value);
+            else if (float.IsNaN(value)) nan++;
+            else if (value > 0) positiveInfinity++;
+            else negativeInfinity++;
+        }
+
+        finite.Sort();
+        double[] percentiles = [97.25, 0, 25.001, 50, 100, 10];
+        using AlgorithmImageBuffer image = new(width, height, stride, AlgorithmImageFormat.Bgr96Float, pixels);
+        using AlgorithmResult result = await ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
+        {
+            Invocation = AlgorithmInvocation.Create(StandardAlgorithmIds.RoiStatistics,
+                new RoiStatisticsParameters { Percentiles = percentiles, HistogramBins = bins, DetectBadPixelCandidates = false },
+                new CircleAlgorithmRoi(new AlgorithmPoint(centerX, centerY), radius)),
+            Inputs = [new AlgorithmInput { Name = "source", Image = image }],
+            RequiredCapabilities = AlgorithmHostCapabilities.Headless | AlgorithmHostCapabilities.Local | AlgorithmHostCapabilities.Roi,
+        });
+
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        var summary = result.GetArtifact<AlgorithmTableArtifact>("roi-statistics-summary")!;
+        Assert.All(summary.Rows, row => Assert.Equal(included, row["IncludedCount"].GetInt32()));
+        var variable = summary.Rows[0];
+        Assert.Equal(finite.Count, variable["ValidCount"].GetInt32());
+        Assert.Equal(nan, variable["NaNCount"].GetInt32());
+        Assert.Equal(positiveInfinity, variable["PositiveInfinityCount"].GetInt32());
+        Assert.Equal(negativeInfinity, variable["NegativeInfinityCount"].GetInt32());
+        Assert.Equal(finite.Count(value => value <= 0), variable["LowSaturatedCount"].GetInt32());
+        Assert.Equal(finite.Count(value => value >= 1), variable["HighSaturatedCount"].GetInt32());
+        Assert.Equal(percentiles.Select(percentile =>
+        {
+            double rank = percentile / 100 * (finite.Count - 1);
+            int lower = (int)Math.Floor(rank), upper = (int)Math.Ceiling(rank);
+            return finite[lower] + ((double)finite[upper] - finite[lower]) * (rank - lower);
+        }), summary.Columns.TakeLast(percentiles.Length).Select(column => variable[column.Name].GetDouble()));
+        Assert.Equal(2.25, summary.Rows[1]["P50"].GetDouble());
+        Assert.Equal(JsonValueKind.Null, summary.Rows[2]["P50"].ValueKind);
+
+        long[] expectedBins = new long[bins];
+        double minimum = finite[0], range = finite[^1] - minimum;
+        foreach (float value in finite)
+            expectedBins[Math.Min(bins - 1, (int)((value - minimum) / range * bins))]++;
+        var histogram = result.GetArtifact<AlgorithmTableArtifact>("roi-histogram")!.Rows;
+        Assert.Equal(expectedBins, histogram.Where(row => row["Channel"].GetInt32() == 0).Select(row => row["Count"].GetInt64()));
+        Assert.Equal(included, Assert.Single(histogram, row => row["Channel"].GetInt32() == 1)["Count"].GetInt32());
+        Assert.DoesNotContain(histogram, row => row["Channel"].GetInt32() == 2);
+    }
+
+    [Fact]
     public async Task UnsortedPercentilesInterpolateAcrossUnoccupiedGray16Bins()
     {
         using AlgorithmImageBuffer image = new(2, 1, 4, AlgorithmImageFormat.Gray16, [0, 0, 255, 255]);

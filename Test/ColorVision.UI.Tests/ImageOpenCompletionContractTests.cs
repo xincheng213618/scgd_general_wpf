@@ -88,6 +88,19 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
                 float[] samples = new float[source.Length];
                 original.CopyPixels(samples, width * sizeof(float), 0);
                 Assert.Equal(source, samples);
+
+                var processing = view.EditorContext.ProcessingContext;
+                var scope = Assert.IsType<ImageSelectionScope>(TransientRoiSelectionSession.CaptureSourceScope(processing));
+                using AlgorithmImageBuffer fullRoi = ImageAlgorithmInputFactory.AcquireForRoiStatistics(processing, scope).Image;
+                Assert.Equal(AlgorithmImageFormat.Gray32Float, fullRoi.Format);
+                Assert.Equal(source, MemoryMarshal.Cast<byte, float>(fullRoi.Data.Span).ToArray());
+                using AlgorithmImageBuffer croppedRoi = ImageAlgorithmInputFactory.AcquireForRoiStatistics(processing, scope, new Int32Rect(1, 1, 2, 1)).Image;
+                Assert.Equal(AlgorithmImageFormat.Gray32Float, croppedRoi.Format);
+                Assert.Equal(source.AsSpan(width + 1, 2).ToArray(), MemoryMarshal.Cast<byte, float>(croppedRoi.Data.Span).ToArray());
+
+                processing.NotifySourcePixelsChanged();
+                using AlgorithmImageBuffer changed = ImageAlgorithmInputFactory.AcquireForRoiStatistics(processing, scope: null).Image;
+                Assert.Equal(AlgorithmImageFormat.Gray16, changed.Format);
             });
         }
         finally

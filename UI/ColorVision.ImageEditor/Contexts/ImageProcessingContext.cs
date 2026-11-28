@@ -8,6 +8,7 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
 namespace ColorVision.ImageEditor
@@ -92,6 +93,8 @@ namespace ColorVision.ImageEditor
 
         internal (ImageSource? Source, long Revision)? CaptureSourceState()
             => _binding.CaptureSourceState?.Invoke();
+
+        internal BitmapSource? GetOriginalGray32Float() => _binding.GetOriginalGray32Float?.Invoke();
 
         public bool IsCurrentImageRevision(long revision)
         {
@@ -248,6 +251,8 @@ namespace ColorVision.ImageEditor
         internal Func<bool>? CanRestoreChannelFromCatalogSource { get; init; }
 
         public Func<(ImageSource? Source, long Revision)>? CaptureSourceState { get; init; }
+
+        internal Func<BitmapSource?>? GetOriginalGray32Float { get; init; }
 
         public required Func<long, bool> IsCurrentImageRevision { get; init; }
 

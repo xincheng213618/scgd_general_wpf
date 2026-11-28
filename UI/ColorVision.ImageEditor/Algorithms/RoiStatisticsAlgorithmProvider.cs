@@ -13,14 +13,14 @@ using System.Threading.Tasks;
 namespace ColorVision.ImageEditor.Algorithms
 {
     /// <summary>Deterministic CPU implementation of rectangle, circle and polygon ROI statistics.</summary>
-    public sealed class RoiStatisticsAlgorithmProvider : IImageAlgorithmProvider, IAlgorithmDescriptorSupport
+    public sealed partial class RoiStatisticsAlgorithmProvider : IImageAlgorithmProvider, IAlgorithmDescriptorSupport
     {
         private const string ResultSchema = "colorvision.analysis.roi-statistics/v1";
         private const int MaximumStackPercentiles = 32;
         private const int ParallelBadPixelThreshold = 512 * 1024;
         private const int MaximumBadPixelWorkers = 4;
         private const int ParallelCandidateCapacity = 16 * 1024;
-        internal const long MaximumExactFloatingValueBytes = 16L * 1024 * 1024;
+        private const int BufferedFloatSampleBytes = 16 * 1024 * 1024;
         private static readonly IReadOnlySet<AlgorithmImageFormat> Formats = Enum.GetValues<AlgorithmImageFormat>().ToHashSet();
         private (AlgorithmPixelRoi Roi, ImageSelectionScope Source)? DisplayRegion { get; init; }
 
@@ -94,32 +94,29 @@ namespace ColorVision.ImageEditor.Algorithms
             roi = roi.WithCircleScanlines(cancellationToken).WithPolygonScanlines(cancellationToken);
             var circleRows = roi.CircleScanlines;
             int channelCount = image.Format.Channels();
-            long? preflightPixelCount = null;
+            int floatingCapacity = 0;
+            bool scanLargeFloat = false;
             if (image.Format.IsFloatingPoint())
             {
-                long maximumPixels = MaximumExactFloatingValueBytes / checked(channelCount * sizeof(float));
-                context.Progress?.Report(new AlgorithmProgress(0.02, "roi.float-budget", "Checking the exact floating-point statistics budget"));
-                cancellationToken.ThrowIfCancellationRequested();
-                preflightPixelCount = boundsCovered
+                int bufferedPixels = BufferedFloatSampleBytes / (channelCount * sizeof(float));
+                long pixelCount = boundsCovered
                     ? (long)(roi.MaximumXExclusive - roi.MinimumX) * (roi.MaximumYExclusive - roi.MinimumY)
-                    : roi.PreparedPolygon?.PixelCount ?? CountIncludedPixels(roi, circleRows, maximumPixels, cancellationToken);
-                if (ExceedsExactFloatingStatisticsBudget(preflightPixelCount.Value, channelCount, out _))
-                {
-                    return ValueTask.FromResult(Failure(
-                        context,
-                        "roi_exact_float_statistics_budget_exceeded",
-                        $"Exact floating-point percentiles and histograms retain at most {MaximumExactFloatingValueBytes} bytes of ROI samples; reduce the ROI or channel count.",
-                        "roi"));
-                }
+                    : roi.PreparedPolygon?.PixelCount ?? CountIncludedPixels(roi, circleRows, bufferedPixels, cancellationToken);
+                scanLargeFloat = pixelCount > bufferedPixels;
+                if (!scanLargeFloat) floatingCapacity = (int)pixelCount;
             }
 
             context.Progress?.Report(new AlgorithmProgress(0.05, "roi.scan", "Scanning ROI pixels"));
-            int floatingCapacity = preflightPixelCount.HasValue ? checked((int)preflightPixelCount.Value) : 0;
             ChannelAccumulator[] channels = Enumerable.Range(0, channelCount)
-                .Select(index => new ChannelAccumulator(index, ChannelName(image.Format, index), image.Format, floatingCapacity))
+                .Select(index => new ChannelAccumulator(index, ChannelName(image.Format, index), image.Format, floatingCapacity, scanLargeFloat))
                 .ToArray();
             long includedPixels;
-            if (boundsCovered || circleRows != null || roi.PreparedPolygon != null)
+            if (scanLargeFloat)
+            {
+                includedPixels = ScanLargeFloatRows(image, roi, boundsCovered, originX, originY, channels,
+                    countHistogram: false, cancellationToken, context.Progress);
+            }
+            else if (boundsCovered || circleRows != null || roi.PreparedPolygon != null)
             {
                 includedPixels = image.Format.BitsPerChannel() switch
                 {
@@ -134,9 +131,16 @@ namespace ColorVision.ImageEditor.Algorithms
             if (includedPixels == 0)
                 return ValueTask.FromResult(Failure(context, "roi_empty_after_clip", "The ROI does not contain any image pixel centers after clipping.", "roi"));
 
-            context.Progress?.Report(new AlgorithmProgress(0.5, "roi.percentiles", "Ordering finite samples for exact percentiles"));
+            context.Progress?.Report(new AlgorithmProgress(0.47, "roi.percentiles", "Selecting exact percentile ranks"));
             cancellationToken.ThrowIfCancellationRequested();
-            foreach (ChannelAccumulator channel in channels) channel.PreparePercentiles(parameters.Percentiles, cancellationToken);
+            foreach (ChannelAccumulator channel in channels)
+                channel.PreparePercentiles(parameters.Percentiles, parameters.HistogramBins, cancellationToken);
+            if (scanLargeFloat && channels.Any(channel => channel.HasVariableFloatingValues))
+            {
+                ScanLargeFloatRows(image, roi, boundsCovered, originX, originY, channels,
+                    countHistogram: true, cancellationToken, context.Progress);
+                foreach (ChannelAccumulator channel in channels) channel.CompleteLargeFloatPercentiles();
+            }
             BadPixelDetectionResult badPixels = BadPixelDetectionResult.Empty;
             if (parameters.DetectBadPixelCandidates && parameters.MaximumBadPixelCandidates > 0)
             {
@@ -215,22 +219,6 @@ namespace ColorVision.ImageEditor.Algorithms
                 }
             }
             return included;
-        }
-
-        internal static bool ExceedsExactFloatingStatisticsBudget(long pixelCount, int channelCount, out long requiredBytes)
-        {
-            ArgumentOutOfRangeException.ThrowIfNegative(pixelCount);
-            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(channelCount);
-            try
-            {
-                requiredBytes = checked(pixelCount * channelCount * sizeof(float));
-            }
-            catch (OverflowException)
-            {
-                requiredBytes = long.MaxValue;
-                return true;
-            }
-            return requiredBytes > MaximumExactFloatingValueBytes;
         }
 
         private static long ScanIntegerRows<T>(
@@ -790,20 +778,21 @@ namespace ColorVision.ImageEditor.Algorithms
                 => candidate.Threshold <= 0 ? double.PositiveInfinity : candidate.Deviation / candidate.Threshold;
         }
 
-        private sealed class ChannelAccumulator
+        private sealed partial class ChannelAccumulator
         {
             private readonly long[]? _integerCounts;
             private readonly int _floatingCapacity;
             private List<float>? _floatValues;
             private double _m2;
 
-            public ChannelAccumulator(int index, string name, AlgorithmImageFormat format, int floatingCapacity)
+            public ChannelAccumulator(int index, string name, AlgorithmImageFormat format, int floatingCapacity, bool scanLargeFloat)
             {
                 Index = index;
                 Name = name;
                 NominalMaximum = format.BitsPerChannel() switch { 8 => byte.MaxValue, 16 => ushort.MaxValue, _ => 1 };
                 if (format.IsFloatingPoint()) _floatingCapacity = floatingCapacity;
                 else _integerCounts = new long[(int)NominalMaximum + 1];
+                if (scanLargeFloat) _largeFloat = new LargeFloatRanks();
             }
 
             public int Index { get; }
@@ -890,9 +879,11 @@ namespace ColorVision.ImageEditor.Algorithms
                 }
             }
 
-            public void PreparePercentiles(ReadOnlySpan<double> percentiles, CancellationToken cancellationToken)
+            public void PreparePercentiles(ReadOnlySpan<double> percentiles, int histogramBins, CancellationToken cancellationToken)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (_largeFloat != null && HasVariableFloatingValues)
+                    _largeFloat.Prepare(percentiles, ValidCount, histogramBins, Minimum, Maximum);
                 if (_floatValues != null)
                 {
                     Span<float> samples = CollectionsMarshal.AsSpan(_floatValues);
@@ -978,6 +969,12 @@ namespace ColorVision.ImageEditor.Algorithms
 
             public void FillPercentiles(ReadOnlySpan<double> percentiles, Span<double> values)
             {
+                if (_largeFloat?.Percentiles is { } selected)
+                {
+                    selected.AsSpan().CopyTo(values);
+                    return;
+                }
+
                 if (_integerCounts is not { Length: > 256 } counts || percentiles.Length > MaximumStackPercentiles)
                 {
                     for (int index = 0; index < percentiles.Length; index++)
@@ -1024,9 +1021,9 @@ namespace ColorVision.ImageEditor.Algorithms
 
             public IEnumerable<HistogramBin> Histogram(int bins)
             {
-                long[] counts = new long[bins];
                 if (_integerCounts != null)
                 {
+                    long[] counts = new long[bins];
                     long range = (long)NominalMaximum + 1;
                     for (int value = 0; value < _integerCounts.Length; value++)
                     {
@@ -1045,16 +1042,15 @@ namespace ColorVision.ImageEditor.Algorithms
                     yield return new HistogramBin(0, Minimum, Maximum, true, ValidCount);
                     yield break;
                 }
-                foreach (float value in _floatValues!)
-                {
-                    int index = (int)Math.Min(bins - 1, (value - Minimum) / rangeFloat * bins);
-                    counts[index]++;
-                }
+                long[] floatCounts = _largeFloat?.HistogramCounts ?? new long[bins];
+                if (_floatValues != null)
+                    foreach (float value in _floatValues)
+                        floatCounts[FloatHistogramIndex(value, Minimum, rangeFloat, bins)]++;
                 for (int index = 0; index < bins; index++)
                 {
                     double lower = Minimum + rangeFloat * index / bins;
                     double upper = Minimum + rangeFloat * (index + 1) / bins;
-                    yield return new HistogramBin(index, lower, upper, index == bins - 1, counts[index]);
+                    yield return new HistogramBin(index, lower, upper, index == bins - 1, floatCounts[index]);
                 }
             }
 

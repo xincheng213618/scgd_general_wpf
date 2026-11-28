@@ -34,8 +34,10 @@ namespace ColorVision.ImageEditor.Algorithms
             ImageProcessingContext image,
             ImageSelectionScope? expectedScope,
             string name = "source")
+            => ValidateScope(image, expectedScope, Acquire(image, name));
+
+        private static AlgorithmInput ValidateScope(ImageProcessingContext image, ImageSelectionScope? expectedScope, AlgorithmInput input)
         {
-            AlgorithmInput input = Acquire(image, name);
             if (expectedScope == null)
             {
                 return input;
@@ -63,11 +65,14 @@ namespace ColorVision.ImageEditor.Algorithms
             throw new InvalidOperationException("The image changed while the ROI was being selected. Select the ROI again on the current image.");
         }
 
-        internal static AlgorithmInput AcquireRegion(ImageProcessingContext image, ImageSelectionScope scope, Int32Rect region)
+        internal static AlgorithmInput AcquireForRoiStatistics(ImageProcessingContext image, ImageSelectionScope? scope, Int32Rect? region = null)
         {
-            if (TransientRoiSelectionSession.IsSourceScopeCurrent(image, scope))
+            if (region == null)
+                return ValidateScope(image, scope, CreateInput(AcquireCurrentFrame(image, null, preferOriginalFloat: true), "source"));
+
+            if (scope != null && TransientRoiSelectionSession.IsSourceScopeCurrent(image, scope))
             {
-                var frame = AcquireCurrentFrame(image, region);
+                var frame = AcquireCurrentFrame(image, region, preferOriginalFloat: true);
                 if (frame.Revision == scope.SourceRevision && TransientRoiSelectionSession.IsSourceScopeCurrent(image, scope))
                     return CreateInput(frame, "source");
 
@@ -85,20 +90,25 @@ namespace ColorVision.ImageEditor.Algorithms
             => AcquireCurrentFrame(image, null);
 
         public static (AlgorithmImageBuffer Image, long Revision) AcquireCurrentFrame(ImageProcessingContext image, Int32Rect? region)
+            => AcquireCurrentFrame(image, region, preferOriginalFloat: false);
+
+        private static (AlgorithmImageBuffer Image, long Revision) AcquireCurrentFrame(
+            ImageProcessingContext image, Int32Rect? region, bool preferOriginalFloat)
         {
             ArgumentNullException.ThrowIfNull(image);
             if (!image.Dispatcher.CheckAccess())
-                return image.Dispatcher.Invoke(() => AcquireCurrentFrameCore(image, region));
-            return AcquireCurrentFrameCore(image, region);
+                return image.Dispatcher.Invoke(() => AcquireCurrentFrameCore(image, region, preferOriginalFloat));
+            return AcquireCurrentFrameCore(image, region, preferOriginalFloat);
         }
 
-        private static (AlgorithmImageBuffer Image, long Revision) AcquireCurrentFrameCore(ImageProcessingContext image, Int32Rect? region)
+        private static (AlgorithmImageBuffer Image, long Revision) AcquireCurrentFrameCore(
+            ImageProcessingContext image, Int32Rect? region, bool preferOriginalFloat)
         {
             if (image.CaptureSourceState() is { } state)
             {
                 BitmapSource capturedSource = state.Source as BitmapSource
                     ?? throw new InvalidOperationException("The current image has no WPF bitmap source.");
-                return CopyCurrentSource(image, capturedSource, state.Revision, region);
+                return CopyCurrentSource(image, capturedSource, state.Revision, region, preferOriginalFloat);
             }
 
             // Older hosts provide only native leases. Keep their lifetime and layout validation.
@@ -109,13 +119,19 @@ namespace ColorVision.ImageEditor.Algorithms
             if (source.PixelWidth != lease.Width || source.PixelHeight != lease.Height)
                 throw new InvalidOperationException("The WPF source and leased frame dimensions do not match.");
 
-            return CopyCurrentSource(image, source, lease.Revision, region);
+            return CopyCurrentSource(image, source, lease.Revision, region, preferOriginalFloat);
         }
 
         private static (AlgorithmImageBuffer Image, long Revision) CopyCurrentSource(
-            ImageProcessingContext image, BitmapSource source, long revision, Int32Rect? region)
+            ImageProcessingContext image, BitmapSource source, long revision, Int32Rect? region, bool preferOriginalFloat)
         {
-            AlgorithmImageBuffer buffer = Copy(source, region);
+            // A TIFF can retain raw Float32 pixels behind its normalized Gray16 display.
+            // Use the display DPI for ROI coordinates and the original samples for measurement.
+            BitmapSource pixels = preferOriginalFloat && source.Format == PixelFormats.Gray16
+                && image.GetOriginalGray32Float() is { } original
+                && original.PixelWidth == source.PixelWidth && original.PixelHeight == source.PixelHeight
+                ? original : source;
+            AlgorithmImageBuffer buffer = Copy(pixels, region, source.DpiX, source.DpiY);
             if (!image.IsCurrentImageRevision(revision) || !ReferenceEquals(image.ViewBitmapSource, source))
             {
                 buffer.Dispose();
@@ -149,9 +165,14 @@ namespace ColorVision.ImageEditor.Algorithms
 
         public static AlgorithmImageBuffer Copy(BitmapSource image) => Copy(image, null);
 
-        public static unsafe AlgorithmImageBuffer Copy(BitmapSource image, Int32Rect? region)
+        public static AlgorithmImageBuffer Copy(BitmapSource image, Int32Rect? region)
         {
             ArgumentNullException.ThrowIfNull(image);
+            return Copy(image, region, image.DpiX, image.DpiY);
+        }
+
+        private static AlgorithmImageBuffer Copy(BitmapSource image, Int32Rect? region, double dpiX, double dpiY)
+        {
             Int32Rect bounds = region ?? new Int32Rect(0, 0, image.PixelWidth, image.PixelHeight);
             int width = bounds.Width, height = bounds.Height;
             PixelFormat sourceFormat = image.Format;
@@ -162,7 +183,7 @@ namespace ColorVision.ImageEditor.Algorithms
             byte[] data = GC.AllocateUninitializedArray<byte>(checked(stride * height));
             image.CopyPixels(bounds, data, stride, 0);
             NormalizePackedPixels(data, sourceFormat, width, height, stride, format.BytesPerPixel());
-            return new AlgorithmImageBuffer(width, height, stride, format, data, image.DpiX, image.DpiY);
+            return new AlgorithmImageBuffer(width, height, stride, format, data, dpiX, dpiY);
         }
 
         internal static unsafe void NormalizePackedPixels(byte[] data, PixelFormat sourceFormat, int width, int height,

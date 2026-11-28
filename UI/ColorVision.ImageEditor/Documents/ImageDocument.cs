@@ -16,6 +16,8 @@ public sealed class ImageDocument : IDisposable
     private readonly Dispatcher _dispatcher;
     private ImageSource? _source;
     private ImageSource? _cachedSource;
+    private DecodedImageContent? _content;
+    private ImageSource? _contentDisplaySource;
     private int _disposed;
     private long _contentVersion;
     private readonly object _contentSync = new();
@@ -27,7 +29,15 @@ public sealed class ImageDocument : IDisposable
     public long Revision => _frames.Revision;
     public bool IsDisposed => Volatile.Read(ref _disposed) != 0;
     public ImageSource? Source => _source;
-    public DecodedImageContent? Content { get; internal set; }
+    public DecodedImageContent? Content
+    {
+        get => _content;
+        internal set
+        {
+            _content = value;
+            _contentDisplaySource = value == null ? null : _source;
+        }
+    }
     public ColorVisionTiffParameters? ParameterRecord { get; internal set; }
     internal (ColorVisionTiffParameters Record, double DpiX, double DpiY)? RetainedSnapshotMetadata { get; set; }
     public IImageContentCapability? Capability => Volatile.Read(ref _capability);
@@ -149,6 +159,10 @@ public sealed class ImageDocument : IDisposable
             Invalidate(ImageDocumentMutationKind.ImageSourceReplaced);
         }
     }
+
+    internal BitmapSource? GetOriginalGray32Float()
+        => ReferenceEquals(_contentDisplaySource, _source) && Content?.Pixels is { } original
+            && original.Format == PixelFormats.Gray32Float ? original : null;
 
     internal ImageFrameLease? AcquireFrame()
     {
