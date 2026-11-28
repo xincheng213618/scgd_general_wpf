@@ -17,7 +17,14 @@ public sealed partial class DisplayMetrologyProvider
         for (int i = 0; i < context.Inputs.Count; i++)
             if (context.Inputs[i].Name != $"sample-{i}") throw new MeasurementException("scan_order_mismatch", "扫描帧须按 sample-0、sample-1… 行优先命名与排序。");
         var reference = context.Inputs[p.ReferenceIndex].Image;
-        float[] baseline = ReadSignal(reference, p.Channel, p.DecodeExponent, token);
+        token.ThrowIfCancellationRequested();
+        int pixelCount = checked(reference.Width * reference.Height);
+        float[]? decoder = reference.Format == AlgorithmImageFormat.Bgra64
+            ? CreateIntegerSignalDecoder(reference.Format, p.DecodeExponent, pixelCount / 4, validateAlphaSeparately: true)
+            : null;
+        float[] baseline = decoder != null
+            ? ReadOpaqueUInt16Signal(reference, p.Channel, decoder, token, new float[pixelCount])
+            : ReadSignal(reference, p.Channel, p.DecodeExponent, token);
         int validPixels = 0;
         double baselineSum = 0;
         foreach (float value in baseline)
@@ -33,7 +40,7 @@ public sealed partial class DisplayMetrologyProvider
         var accepted = new bool[context.Inputs.Count];
         var map = new byte[context.Inputs.Count];
         int decoderBudget = (int)Math.Min(baseline.Length, (long)validPixels * (context.Inputs.Count - 1));
-        float[]? decoder = CreateIntegerSignalDecoder(reference.Format, p.DecodeExponent, decoderBudget);
+        decoder ??= CreateIntegerSignalDecoder(reference.Format, p.DecodeExponent, decoderBudget);
         float[]? movingSignal = null;
         for (int index = 0; index < context.Inputs.Count; index++)
         {
@@ -41,17 +48,17 @@ public sealed partial class DisplayMetrologyProvider
             context.Progress?.Report(new AlgorithmProgress((double)index / context.Inputs.Count, "eyebox.sample", $"扫描点 {index + 1}/{context.Inputs.Count}"));
             double sum;
             int covered;
-            if (decoder != null && index != p.ReferenceIndex)
+            if (index == p.ReferenceIndex)
+            {
+                // The validated pixel ratio is at most one, so every valid reference pixel covers itself.
+                (sum, covered) = (baselineSum, validPixels);
+            }
+            else if (decoder != null)
                 (sum, covered) = MeasureEyeboxIntegerFrame(context.Inputs[index].Image, baseline, decoder, p, token);
             else
             {
-                float[] signal = baseline;
-                if (index != p.ReferenceIndex)
-                {
-                    movingSignal = ReadSignal(context.Inputs[index].Image, p.Channel, p.DecodeExponent, token, movingSignal);
-                    signal = movingSignal;
-                }
-                (sum, covered) = MeasureEyeboxDecodedFrame(signal, baseline, p, token);
+                movingSignal = ReadSignal(context.Inputs[index].Image, p.Channel, p.DecodeExponent, token, movingSignal);
+                (sum, covered) = MeasureEyeboxDecodedFrame(movingSignal, baseline, p, token);
             }
             double meanRatio = sum / baselineSum, coverage = (double)covered / validPixels;
             accepted[index] = meanRatio >= p.MinimumMeanRatio && coverage >= p.MinimumCoverage;
@@ -82,6 +89,8 @@ public sealed partial class DisplayMetrologyProvider
         int sampleBytes = image.Format.BitsPerChannel() / 8;
         int pixelBytes = channels * sampleBytes;
         int channelOffset = channels == 1 ? 0 : p.Channel * sampleBytes;
+        bool validateAlpha = image.Format == AlgorithmImageFormat.Bgra64;
+        int alphaOffset = (3 - p.Channel) * sizeof(ushort);
         double floor = p.ReferenceSignalFloor, minimumRatio = p.MinimumPixelRatio;
         ReadOnlySpan<byte> data = image.Data.Span;
         double sum = 0;
@@ -95,6 +104,8 @@ public sealed partial class DisplayMetrologyProvider
             {
                 int index = rowStart + x;
                 if ((index & 4095) == 0) token.ThrowIfCancellationRequested();
+                if (validateAlpha && BinaryPrimitives.ReadUInt16LittleEndian(row.Slice(offset + alphaOffset, sizeof(ushort))) != ushort.MaxValue)
+                    throw TransparentInput();
                 float reference = baseline[index];
                 if (reference < floor) continue;
                 int code = sampleBytes == 1 ? row[offset] : BinaryPrimitives.ReadUInt16LittleEndian(row.Slice(offset, sizeof(ushort)));
