@@ -1798,6 +1798,7 @@ namespace ProjectARVRPro
         private async Task LoadFlowDetailsAsync(ResultStatisticsRecordRow row)
         {
             int loadVersion = ++_detailLoadVersion;
+            _details.Clear();
             DetailHeader.Text = LocalizedText.Format($"{row.SN} - 正在读取流程 CT 明细...");
             TimelinePanel.DataContext = CreateEmptyTimeline("正在生成整组时间轴...");
             try
@@ -1841,6 +1842,7 @@ namespace ProjectARVRPro
         private async Task LoadCombinedFlowDetailsAsync(ResultStatisticsCombinedRecordRow row)
         {
             int loadVersion = ++_combinedDetailLoadVersion;
+            _combinedDetails.Clear();
             CombinedDetailHeader.Text = LocalizedText.Format($"{row.SN} - 正在读取 L/R 流程 CT 明细...");
             CombinedTimelinePanel.DataContext = CreateEmptyTimeline("正在生成 L/R 全批次时间轴...");
             try
