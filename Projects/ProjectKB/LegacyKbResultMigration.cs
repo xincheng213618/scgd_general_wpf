@@ -214,14 +214,18 @@ namespace ProjectKB
             SqliteConnection connection,
             IReadOnlyDictionary<string, KBRecipeConfig> currentRecipes)
         {
-            var recipes = new Dictionary<string, KBRecipeConfig>(StringComparer.OrdinalIgnoreCase);
+            var exactRecipes = new Dictionary<string, KBRecipeConfig?>(StringComparer.Ordinal);
+            var compatibleRecipes = new Dictionary<string, KBRecipeConfig?>(StringComparer.OrdinalIgnoreCase);
             foreach ((string name, KBRecipeConfig recipe) in currentRecipes)
             {
                 string normalizedName = name.Trim();
-                if (normalizedName.Length > 0 && recipe != null)
-                    recipes[normalizedName] = recipe;
+                if (normalizedName.Length == 0 || recipe == null) continue;
+                if (!exactRecipes.TryAdd(name, recipe))
+                    exactRecipes[name] = null;
+                if (!compatibleRecipes.TryAdd(normalizedName, recipe))
+                    compatibleRecipes[normalizedName] = null;
             }
-            if (recipes.Count == 0)
+            if (exactRecipes.Count == 0)
                 return 0;
 
             DateTime snapshotTime = DateTime.Now;
@@ -230,7 +234,9 @@ namespace ProjectKB
             foreach (string model in models)
             {
                 string recipeName = model.Trim();
-                if (!recipes.TryGetValue(recipeName, out KBRecipeConfig? recipe))
+                if (!exactRecipes.TryGetValue(model, out KBRecipeConfig? recipe))
+                    compatibleRecipes.TryGetValue(recipeName, out recipe);
+                if (recipe == null)
                     continue;
 
                 KBRecipeSnapshot snapshot = KBRecipeSnapshot.Capture(
@@ -245,7 +251,7 @@ namespace ProjectKB
                 command.CommandText =
                     $"UPDATE \"{KBResultPayloadStorage.TableName}\" " +
                     $"SET \"{KBResultPayloadStorage.RecipeSnapshotColumnName}\" = $snapshot " +
-                    $"WHERE \"Model\" = $model AND (\"{KBResultPayloadStorage.RecipeSnapshotColumnName}\" IS NULL " +
+                    $"WHERE \"Model\" COLLATE BINARY = $model AND (\"{KBResultPayloadStorage.RecipeSnapshotColumnName}\" IS NULL " +
                     $"OR length(\"{KBResultPayloadStorage.RecipeSnapshotColumnName}\") = 0);";
                 command.Parameters.Add("$snapshot", SqliteType.Blob).Value = payload;
                 command.Parameters.AddWithValue("$model", model);
@@ -294,7 +300,7 @@ namespace ProjectKB
             var models = new List<string>();
             using SqliteCommand command = connection.CreateCommand();
             command.CommandText =
-                $"SELECT DISTINCT \"Model\" FROM \"{KBResultPayloadStorage.TableName}\" " +
+                $"SELECT DISTINCT \"Model\" COLLATE BINARY FROM \"{KBResultPayloadStorage.TableName}\" " +
                 $"WHERE \"Model\" IS NOT NULL AND TRIM(\"Model\") <> '' " +
                 $"AND (\"{KBResultPayloadStorage.RecipeSnapshotColumnName}\" IS NULL " +
                 $"OR length(\"{KBResultPayloadStorage.RecipeSnapshotColumnName}\") = 0);";

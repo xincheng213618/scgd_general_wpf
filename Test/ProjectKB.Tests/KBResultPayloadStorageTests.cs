@@ -133,6 +133,60 @@ public class KBResultPayloadStorageTests
     }
 
     [Fact]
+    public void LegacyRecipeRebuildUsesExactModelNamesAndLeavesAmbiguousFallbacksEmpty()
+    {
+        string databasePath = CreateDatabasePath();
+        try
+        {
+            using (var connection = new SqliteConnection($"Data Source={databasePath};Pooling=False"))
+            {
+                connection.Open();
+                using SqliteCommand seed = connection.CreateCommand();
+                seed.CommandText = """
+                    CREATE TABLE KBItemMaster (Id INTEGER PRIMARY KEY, Model TEXT COLLATE NOCASE);
+                    INSERT INTO KBItemMaster (Id, Model) VALUES
+                        (1, 'MODEL-A'), (2, 'model-a'), (3, ' Model-a '), (4, ' MODEL-B ');
+                    """;
+                seed.ExecuteNonQuery();
+            }
+
+            var recipes = new Dictionary<string, KBRecipeConfig>(StringComparer.Ordinal)
+            {
+                ["MODEL-A"] = new() { MinKeyLv = 2 },
+                ["model-a"] = new() { MinKeyLv = 8 },
+                ["model-b"] = new() { MinKeyLv = 11 },
+            };
+            LegacyKbResultMigrationReport first = LegacyKbResultMigration.Execute(databasePath, recipes);
+            Assert.Equal(3, first.RecipeSnapshotsRebuilt);
+            Assert.Equal(1, first.RecipeSnapshotsUnavailable);
+
+            using (SqlSugarClient db = CreateDbClient(databasePath))
+            {
+                Assert.Equal(2, KBResultPayloadStorage.LoadRecipeSnapshot(db, 1)!.Recipe.MinKeyLv);
+                Assert.Equal(8, KBResultPayloadStorage.LoadRecipeSnapshot(db, 2)!.Recipe.MinKeyLv);
+                Assert.Null(KBResultPayloadStorage.LoadRecipeSnapshot(db, 3));
+                Assert.Equal(11, KBResultPayloadStorage.LoadRecipeSnapshot(db, 4)!.Recipe.MinKeyLv);
+            }
+
+            recipes["MODEL-A"].MinKeyLv = 20;
+            recipes[" Model-a "] = new() { MinKeyLv = 15 };
+            LegacyKbResultMigrationReport second = LegacyKbResultMigration.Execute(databasePath, recipes);
+            Assert.Equal(1, second.RecipeSnapshotsRebuilt);
+            Assert.Equal(0, second.RecipeSnapshotsUnavailable);
+
+            using SqlSugarClient verified = CreateDbClient(databasePath);
+            Assert.Equal(2, KBResultPayloadStorage.LoadRecipeSnapshot(verified, 1)!.Recipe.MinKeyLv);
+            var rebuilt = Assert.IsType<KBRecipeSnapshot>(KBResultPayloadStorage.LoadRecipeSnapshot(verified, 3));
+            Assert.Equal(15, rebuilt.Recipe.MinKeyLv);
+            Assert.Equal(KBRecipeSnapshotOrigin.RebuiltFromCurrentRecipe, rebuilt.Origin);
+        }
+        finally
+        {
+            DeleteDatabase(databasePath);
+        }
+    }
+
+    [Fact]
     public void LegacyMigrationCompressesItemsRebuildsMatchingRecipeAndIsIdempotent()
     {
         string databasePath = CreateDatabasePath();
