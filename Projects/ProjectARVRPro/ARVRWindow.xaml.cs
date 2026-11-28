@@ -2357,18 +2357,10 @@ namespace ProjectARVRPro
                 }
             }
 
-            ViewResultManager.Save(result, readMeasureResults: id => id == batch.Id
+            replayObjective.TotalResult &= result.Result;
+            ProjectARVRReuslt saved = ViewResultManager.SaveReplayedBatch(result, replayObjective, id => id == batch.Id
                 ? ArvrBatchHistory.ReadCapturedImages(batch, openBatchDatabase) : []);
-            try
-            {
-                replayObjective.TotalResult &= result.Result;
-                ViewResultManager.SaveObjectiveTestResult(0, result, replayObjective);
-            }
-            catch (Exception ex)
-            {
-                log.Error($"保存 ARVR 重放汇总失败：BatchId={batch.Id}", ex);
-            }
-            SelectViewResult(result);
+            SelectViewResult(saved);
         }
 
         private void SelectViewResult(ProjectARVRReuslt result)

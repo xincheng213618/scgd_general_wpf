@@ -76,6 +76,7 @@ public sealed class ArvrBatchHistoryTests
             Assert.True(replacement.Result);
             Assert.Null(replacement.ImageWidth);
             Assert.Null(read.FindByOwnedBatch(batch, flow, null));
+            Assert.Null(read.FindByOwnedBatch(batch, flow, originalKey.ToLowerInvariant()));
             Assert.Null(read.FindByOwnedBatch(batch, "other-flow", originalKey));
             Assert.Null(read.FindByOwnedBatch(new MeasureBatchModel { Id = batch.Id, Code = "different-code" }, flow, originalKey));
         }
@@ -87,6 +88,123 @@ public sealed class ArvrBatchHistoryTests
             File.Delete(path + "-wal");
             File.Delete(path + "-shm");
         }
+    }
+
+    [Fact]
+    public void ReplayRollsBackStepAndPublicationWhenSummaryPayloadFailsAndCanRetry()
+    {
+        using var database = new ResultJsonPayloadStorageTests.TemporaryPayloadDatabase();
+        using var manager = new ViewResultManager(database.Path, new ViewResultManagerConfig());
+        using var db = database.CreateClient();
+        var (batch, result, objective) = CreateReplay("retry");
+        db.Ado.ExecuteCommand("""
+            CREATE TRIGGER reject_replay_summary BEFORE UPDATE OF "ObjectiveTestResultJsonGzip" ON "ObjectiveTestResultRecord"
+            BEGIN SELECT RAISE(ABORT, 'replay summary rejected'); END;
+            """);
+
+        Assert.Contains("replay summary rejected", Assert.ThrowsAny<Exception>(
+            () => manager.SaveReplayedBatch(result, objective, _ => [])).Message);
+        Assert.Equal(0, result.Id);
+        Assert.Empty(manager.ViewResluts);
+        Assert.Null(manager.FindByOwnedBatch(batch, result.Model, result.BatchDatabaseKey));
+        Assert.False(db.Queryable<ProjectARVRReuslt>().Any());
+        Assert.False(db.Queryable<ObjectiveTestResultRecord>().Any());
+
+        db.Ado.ExecuteCommand("DROP TRIGGER reject_replay_summary;");
+        Assert.Same(result, manager.SaveReplayedBatch(result, objective, _ => []));
+        Assert.Same(result, Assert.Single(manager.ViewResluts));
+        Assert.Equal(result.ViewResultJson, ResultJsonPayloadStorage.LoadViewResultJson(db, result.Id));
+        ObjectiveTestResultRecord saved = Assert.Single(db.Queryable<ObjectiveTestResultRecord>().ToList());
+        Assert.False(saved.IsFinalized);
+        Assert.Equal(result.Id, saved.ResultId);
+        Assert.Equal(result.ObjectiveSessionKey, saved.ObjectiveSessionKey);
+        Assert.Equal(Newtonsoft.Json.JsonConvert.SerializeObject(objective), ResultJsonPayloadStorage.LoadObjectiveTestResultJson(db, saved.Id));
+        Assert.Equal(0, manager.StatisticsStore.QueryRecordCount(new ResultStatisticsQuery
+        {
+            From = DateTime.MinValue, ToExclusive = DateTime.MaxValue,
+        }));
+    }
+
+    [Fact]
+    public async Task InterleavedReplaySavesReuseTheSamePersistedIdentityAcrossManagers()
+    {
+        using var database = new ResultJsonPayloadStorageTests.TemporaryPayloadDatabase();
+        using var firstManager = new ViewResultManager(database.Path, new ViewResultManagerConfig());
+        using var secondManager = new ViewResultManager(database.Path, new ViewResultManagerConfig());
+        var (batch, first, firstObjective) = CreateReplay("first");
+        var (_, second, secondObjective) = CreateReplay("second");
+        Assert.NotEqual(first.ObjectiveSessionKey, second.ObjectiveSessionKey);
+        Assert.Null(firstManager.FindByOwnedBatch(batch, first.Model, first.BatchDatabaseKey));
+        Assert.Null(secondManager.FindByOwnedBatch(batch, second.Model, second.BatchDatabaseKey));
+
+        ProjectARVRReuslt[] results = await Task.WhenAll(
+            Task.Run(() => firstManager.SaveReplayedBatch(first, firstObjective, _ => [])),
+            Task.Run(() => secondManager.SaveReplayedBatch(second, secondObjective, _ => [])));
+
+        using var db = database.CreateClient();
+        ProjectARVRReuslt saved = Assert.Single(db.Queryable<ProjectARVRReuslt>().ToList());
+        ObjectiveTestResultRecord summary = Assert.Single(db.Queryable<ObjectiveTestResultRecord>().ToList());
+        Assert.All(results, item => Assert.Equal(saved.Id, item.Id));
+        Assert.Equal(saved.Id, summary.ResultId);
+        Assert.Equal(saved.ObjectiveSessionKey, summary.ObjectiveSessionKey);
+        Assert.Equal(saved.ObjectiveSessionKey == first.ObjectiveSessionKey ? first.ViewResultJson : second.ViewResultJson,
+            ResultJsonPayloadStorage.LoadViewResultJson(db, saved.Id));
+        Assert.Equal(saved.Msg, summary.Msg);
+        Assert.False(summary.IsFinalized);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void ReplayReusesAnExistingStepWithoutChangingOrInventingItsSummary(bool keyed, bool finalized)
+    {
+        using var database = new ResultJsonPayloadStorageTests.TemporaryPayloadDatabase();
+        using var manager = new ViewResultManager(database.Path, new ViewResultManagerConfig());
+        var (_, oldStep, oldObjective) = CreateReplay("saved");
+        if (!keyed) oldStep.ObjectiveSessionKey = null;
+        manager.Save(oldStep, readMeasureResults: _ => []);
+        if (finalized)
+        {
+            var snapshot = ObjectiveTestResultRecord.Create(oldStep, oldObjective);
+            snapshot.Id = manager.SaveObjectiveTestResult(0, oldStep, oldObjective);
+            Assert.Equal(1, manager.FinalizeObjectiveTestResult(snapshot, DateTime.Now));
+        }
+        var (_, incoming, objective) = CreateReplay("replayed");
+
+        ProjectARVRReuslt selected = manager.SaveReplayedBatch(incoming, objective, _ => []);
+
+        using var db = database.CreateClient();
+        Assert.Equal(oldStep.Id, selected.Id);
+        Assert.Equal(oldStep.ObjectiveSessionKey, selected.ObjectiveSessionKey);
+        Assert.Equal(oldStep.ViewResultJson, ResultJsonPayloadStorage.LoadViewResultJson(db, selected.Id));
+        Assert.Equal(oldStep.Msg, Assert.Single(db.Queryable<ProjectARVRReuslt>().ToList()).Msg);
+        var summaries = db.Queryable<ObjectiveTestResultRecord>().ToList();
+        if (finalized)
+        {
+            ObjectiveTestResultRecord summary = Assert.Single(summaries);
+            Assert.True(summary.IsFinalized);
+            Assert.Equal(oldStep.Msg, summary.Msg);
+            Assert.Equal(oldStep.ObjectiveSessionKey, summary.ObjectiveSessionKey);
+            Assert.Equal(Newtonsoft.Json.JsonConvert.SerializeObject(oldObjective), ResultJsonPayloadStorage.LoadObjectiveTestResultJson(db, summary.Id));
+        }
+        else
+            Assert.Empty(summaries);
+        Assert.Equal(0, incoming.Id);
+    }
+
+    private static (MeasureBatchModel Batch, ProjectARVRReuslt Result, ObjectiveTestResult Objective) CreateReplay(string message)
+    {
+        var batch = new MeasureBatchModel { Id = 17, Code = "engine-batch", Name = "same-product" };
+        var objective = ObjectiveTestResult.StartSession(DateTime.Now);
+        objective.Msg = message;
+        var result = new ProjectARVRReuslt
+        {
+            BatchId = batch.Id, Code = batch.Code, SN = batch.Name, Model = "inspection", BatchDatabaseKey = "source-a",
+            ObjectiveSessionKey = objective.ObjectiveSessionKey, Msg = message,
+            ViewResultJson = Newtonsoft.Json.JsonConvert.SerializeObject(new { message }),
+        };
+        return (batch, result, objective);
     }
 
     [Fact]
