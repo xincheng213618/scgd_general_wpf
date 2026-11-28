@@ -105,6 +105,7 @@ public sealed class EngineSpectrumResultTests
         Assert.Equal(5f, stored.VResult);
         Assert.Equal(1000f, stored.IResult);
         Assert.Equal(invalid, JsonConvert.DeserializeObject<float[]>(stored.fPL!)![1]);
+        Assert.Equal(invalid, new ViewResultSpectrum(stored, minimumLuminance: null).CreateRawExportRecord(false).Samples[1]);
         Assert.Equal(invalid, JObject.Parse(stored.CieDataEx!)[nameof(COLOR_PARA.fx)]!.Value<float>());
         Assert.Equal(invalid, capture.Data.fx);
         Assert.Equal(invalid, capture.Data.fPL[1]);
@@ -178,6 +179,46 @@ public sealed class EngineSpectrumResultTests
             Assert.Equal(samples, result.CreateRawExportRecord(false).Samples);
         }
         finally { ConfigService.SetInstance(previous); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StoredNumericSamplesMatchTheLegacyReaderBitForBit(bool fileBacked)
+    {
+        const string json = " [ /* measured */ -0.0, -16777217, 1.2345678901e-30, 9007199791611905, 1.0000000596046448 ] /* end */";
+        int[] expected = JToken.Parse(json).ToObject<float[]>()!.Select(BitConverter.SingleToInt32Bits).ToArray();
+        var source = new SpectumResultEntity { fPL = json, fSpect1 = 500, fSpect2 = 504, fInterval = 1 };
+        string? file = null;
+        try
+        {
+            if (fileBacked)
+            {
+                file = Path.GetTempFileName();
+                File.WriteAllText(file, json);
+                source.fPL_file_name = file;
+                source.fPL = "[0]";
+            }
+
+            var result = new ViewResultSpectrum(source, minimumLuminance: null);
+            Assert.Equal(expected, result.fPL.Select(BitConverter.SingleToInt32Bits));
+            Assert.Equal(expected, result.CreateRawExportRecord(false).Samples.Select(BitConverter.SingleToInt32Bits));
+        }
+        finally
+        {
+            if (file != null) File.Delete(file);
+        }
+    }
+
+    [Theory]
+    [InlineData("[1,2")]
+    [InlineData("[1] [2]")]
+    public void StoredNumericSamplesKeepTheLegacyReadError(string json)
+    {
+        JsonReaderException expected = Assert.Throws<JsonReaderException>(() => JToken.Parse(json));
+        var source = new SpectumResultEntity { fPL = json };
+        JsonReaderException actual = Assert.Throws<JsonReaderException>(() => new ViewResultSpectrum(source, minimumLuminance: null));
+        Assert.Equal(expected.Message, actual.Message);
     }
 
     [Theory]

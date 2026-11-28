@@ -356,16 +356,16 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
             if (!string.IsNullOrWhiteSpace(item.fPL_file_name) && File.Exists(item.fPL_file_name))
             {
                 string json = File.ReadAllText(item.fPL_file_name);
-                fPL = SpectrumStoredJson.Read<float[]>(json) ?? Array.Empty<float>();
+                fPL = SpectrumStoredJson.ReadSamples(json) ?? Array.Empty<float>();
             }
             else
             {
-                fPL = SpectrumStoredJson.Read<float[]>(item.fPL) ?? Array.Empty<float>();
+                fPL = SpectrumStoredJson.ReadSamples(item.fPL) ?? Array.Empty<float>();
             }
 
 
 
-            fRi = SpectrumStoredJson.Read<float[]>(item.fRi) ?? Array.Empty<float>();
+            fRi = SpectrumStoredJson.ReadSamples(item.fRi) ?? Array.Empty<float>();
 
             cieData cieData = SpectrumStoredJson.Read<cieData>(item.CieDataEx) ?? new cieData();
 
