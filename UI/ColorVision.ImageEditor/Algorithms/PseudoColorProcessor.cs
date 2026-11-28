@@ -95,7 +95,9 @@ namespace ColorVision.ImageEditor.Algorithms
             bool bandedRange = autoRange && index >= 0 && source.Channels() > 1
                 && (long)source.Rows * source.Cols * source.ElemSize1() >= 4 * 1024 * 1024
                 && !MemoryOverlaps(source, output);
-            using Mat? selected = index < 0 || (autoRange && source.Channels() > 1 && !bandedRange) ? new Mat() : null;
+            using Mat? selected = index < 0 || (autoRange && source.Channels() > 1 && !bandedRange)
+                ? (index < 0 ? TryCreateCompositeScratch(source, output) : null) ?? new Mat()
+                : null;
             if (selected != null)
             {
                 ImageChannelProcessor.Select(source, selected, channel, cancellationToken);
@@ -129,6 +131,24 @@ namespace ColorVision.ImageEditor.Algorithms
 
         private static bool MemoryOverlaps(Mat source, Mat output)
             => (nuint)output.Data < (nuint)source.DataEnd && (nuint)source.Data < (nuint)output.DataEnd;
+
+        private static Mat? TryCreateCompositeScratch(Mat source, Mat output)
+        {
+            int bytesPerSample = (int)source.ElemSize1();
+            long offset = (long)source.Cols * (3 - bytesPerSample);
+            if ((long)source.Rows * source.Cols * bytesPerSample < 4 * 1024 * 1024
+                || offset % bytesPerSample != 0 || MemoryOverlaps(source, output))
+                return null;
+
+            output.Create(source.Rows, source.Cols, MatType.CV_8UC3);
+            long stride = output.Step();
+            if (stride % bytesPerSample != 0 || (nuint)output.Data % (uint)bytesPerSample != 0)
+                return null;
+
+            // Keep grayscale samples in the tail of each output row. Lookup's forward
+            // traversal reads each sample before its BGR writes can reach the next one.
+            return Mat.FromPixelData(source.Rows, source.Cols, source.Depth(), output.Data + (nint)offset, stride);
+        }
 
         private static (double Minimum, double Maximum) FindChannelRange(Mat source, int channel, CancellationToken cancellationToken)
         {
