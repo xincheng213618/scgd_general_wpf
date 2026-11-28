@@ -61,9 +61,7 @@ internal sealed class FlowAnalysisDataSource
             if (hasOtherRun)
             {
                 // Only a journal attempt can identify which of the shared legacy rows belongs to this run.
-                var ownedRecords = ReadJournal<FlowNodeAttempt>(
-                    q => q.Where(row => row.RunRecordId == selectedRunId && row.LegacyNodeRecordId > 0),
-                    readClient).Select(row => row.LegacyNodeRecordId!.Value).ToHashSet();
+                var ownedRecords = GetOwnedNodeRecordIds([selectedRunId], readClient);
                 records.RemoveAll(row => !ownedRecords.Contains(row.Id));
                 messages.RemoveAll(row => row.NodeRecordId is not int recordId || !ownedRecords.Contains(recordId));
             }
@@ -75,6 +73,17 @@ internal sealed class FlowAnalysisDataSource
     private List<T> ReadJournal<T>(Func<ISugarQueryable<T>, ISugarQueryable<T>> filter, SqlSugarClient? readClient)
         where T : class, new()
         => Read(filter, () => FlowNodeRecordDataBaseHelper.ReadAnalysisJournal(filter), readClient);
+
+    private HashSet<int> GetOwnedNodeRecordIds(int[] runIds, SqlSugarClient? readClient)
+    {
+        if (runIds.Length == 0)
+            return [];
+
+        return ReadJournal<FlowNodeAttempt>(
+            q => q.Where(row => runIds.Contains(row.RunRecordId) && row.LegacyNodeRecordId > 0)
+                .Select(row => new FlowNodeAttempt { LegacyNodeRecordId = row.LegacyNodeRecordId }),
+            readClient).Select(row => row.LegacyNodeRecordId!.Value).ToHashSet();
+    }
 
     internal bool FlushPendingWrites(TimeSpan timeout) => IsReadOnly || FlowNodeRecordDataBaseHelper.FlushPendingWrites(timeout);
     internal List<FlowNodeRecord> GetByRun(int batchId, string? serialNumber, SqlSugarClient? readClient = null) => Read<FlowNodeRecord>(
@@ -152,10 +161,44 @@ internal sealed class FlowAnalysisDataSource
             () => FlowNodeRecordDataBaseHelper.GetNodeRecordsForRuns(record.NodeId, batchIds, legacySerials));
         records.AddRange(session.Records.Where(item => item.NodeId == record.NodeId));
         FlowNodeRecord[] selectedRecords = FlowNodeComparisonHistory.SelectRunRecords(record.NodeId, runs, records);
+        var ambiguousPairs = GetAmbiguousHistoryPairs(selectedRecords, runs, out HashSet<int> ownedRecordIds);
+        selectedRecords = selectedRecords.Where(item => !ambiguousPairs.Contains(RunPair(item.BatchId, item.SerialNumber))
+            || ownedRecordIds.Contains(item.Id)).ToArray();
+
         List<FlowNodeMessage> messages = GetHistoryMessagesByNodeId(record.NodeId, selectedRecords.Select(item => item.BatchId));
         messages.AddRange(session.Messages.Where(item => item.NodeId == record.NodeId));
+        messages.RemoveAll(item => ambiguousPairs.Contains(RunPair(item.BatchId, item.SerialNumber))
+            && (item.NodeRecordId is not int id || !ownedRecordIds.Contains(id)));
         return FlowNodeComparisonHistory.FromSelectedRecords(record.NodeId, selectedRecords, messages);
     }
+
+    private HashSet<(int BatchId, string SerialNumber)> GetAmbiguousHistoryPairs(
+        IReadOnlyList<FlowNodeRecord> records, IReadOnlyList<FlowRunRecord> runs, out HashSet<int> ownedRecordIds)
+    {
+        ownedRecordIds = [];
+        if (records.Count == 0)
+            return [];
+
+        var candidatePairs = records.Select(row => RunPair(row.BatchId, row.SerialNumber)).ToHashSet();
+        int[] candidateBatches = candidatePairs.Select(pair => pair.BatchId).Distinct().ToArray();
+        using var readClient = _database?.OpenClient();
+        var ambiguousPairs = ReadJournal<FlowRunRecord>(q => q
+                .Where(row => row.BatchId.HasValue && candidateBatches.Contains(row.BatchId.Value))
+                .Select(row => new FlowRunRecord { BatchId = row.BatchId, SerialNumber = row.SerialNumber }), readClient)
+            .Select(row => RunPair(row.BatchId!.Value, row.SerialNumber))
+            .Where(candidatePairs.Contains)
+            .GroupBy(pair => pair).Where(group => group.Skip(1).Any()).Select(group => group.Key).ToHashSet();
+        // A shared batch/SN alone cannot associate a node or a message with this flow.
+        int[] runIds = runs.Where(run => run.Id > 0 && run.BatchId is int batchId
+                && ambiguousPairs.Contains(RunPair(batchId, run.SerialNumber)))
+            .Select(run => run.Id).Distinct().ToArray();
+        ownedRecordIds = GetOwnedNodeRecordIds(runIds, readClient);
+        return ambiguousPairs;
+    }
+
+    private static (int BatchId, string SerialNumber) RunPair(int batchId, string? serialNumber)
+        => (batchId, string.IsNullOrWhiteSpace(serialNumber) ? string.Empty : serialNumber);
+
     internal FlowRunRecord? GetFlowRun(int batchId, string? serialNumber, SqlSugarClient? readClient = null) => Read<FlowRunRecord>(
         q => FlowNodeRecordDataBaseHelper.SelectFlowRun(q, batchId, serialNumber),
         () => One(FlowNodeRecordDataBaseHelper.GetFlowRun(batchId, serialNumber)), readClient).FirstOrDefault();

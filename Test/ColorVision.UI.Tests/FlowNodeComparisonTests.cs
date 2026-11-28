@@ -59,6 +59,53 @@ public sealed class FlowNodeComparisonTests : IDisposable
     }
 
     [Fact]
+    public void HistoryRequiresAttemptOwnershipWhenFlowsReuseBothBatchAndSerial()
+    {
+        string path = Path.Combine(_directory, "shared-run-pair.db");
+        const int batch = 10;
+        const string serial = "shared";
+        const string node = "fov";
+        FlowRunRecord currentRun;
+        FlowNodeRecord current, previous, legacy;
+        FlowNodeMessage currentMessage, legacyMessage;
+        using (SqlSugarClient db = CreateDatabase(path))
+        {
+            currentRun = AddRun(db, batch, serial, "flow-a");
+            (current, currentMessage) = AddNode(db, batch, serial, node, "current");
+            LinkAttempt(currentRun, current);
+
+            FlowRunRecord previousRun = AddRun(db, batch, serial, "flow-a");
+            FlowNodeMessage unlinkedMessage;
+            (previous, unlinkedMessage) = AddNode(db, batch, serial, node, "unlinked");
+            LinkAttempt(previousRun, previous);
+            db.Updateable<FlowNodeMessage>().SetColumns(row => row.NodeRecordId == null)
+                .Where(row => row.Id == unlinkedMessage.Id).ExecuteCommand();
+
+            FlowRunRecord foreignRun = AddRun(db, batch, serial, "flow-b");
+            var (foreign, _) = AddNode(db, batch, serial, node, "foreign");
+            LinkAttempt(foreignRun, foreign);
+            AddNode(db, batch, serial, node, "no-attempt");
+
+            AddRun(db, null, "legacy", "flow-a");
+            (legacy, legacyMessage) = AddNode(db, 11, "legacy", node, "legacy");
+
+            void LinkAttempt(FlowRunRecord run, FlowNodeRecord row) => db.Insertable(new FlowNodeAttempt
+            {
+                RunRecordId = run.Id, LegacyNodeRecordId = row.Id, NodeId = row.NodeId,
+                InvocationId = Guid.NewGuid().ToString("N"), AttemptNo = 1, StartedTimeUtc = _time,
+            }).ExecuteCommand();
+        }
+
+        byte[] before = File.ReadAllBytes(path);
+        var source = new FlowAnalysisDataSource(path);
+        FlowNodeComparisonHistory history = source.GetNodeComparisonHistory(Session(source, current, currentMessage, currentRun), current);
+        Assert.Equal(new[] { current.Id, previous.Id, legacy.Id }, history.Records.Select(row => row.Id).Order());
+        Assert.Equal(new[] { currentMessage.Id, legacyMessage.Id }, history.Messages.Select(row => row.Id).Order());
+        Assert.Null(Assert.Single(history.BuildRows(), row => row.Record.Id == previous.Id).Message);
+        Assert.Equal(before, File.ReadAllBytes(path));
+    }
+
+    [Fact]
     public void OfflineRunHistoryKeepsLocalKeysAndPositiveLegacyFallbackSeparate()
     {
         string path = Path.Combine(_directory, "run-identities.db");
