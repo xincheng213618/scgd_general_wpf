@@ -26,6 +26,7 @@ public class CVBaseServerNode : CVDeviceNode
 	}
 
 	private static readonly ILog logger = LogManager.GetLogger(typeof(CVBaseServerNode));
+	private static readonly AsyncLocal<(CVBaseServerNode Node, string SerialNumber, CVTransAction Transaction)?> completionRelease = new();
 
 	private readonly ConditionalWeakTable<CVStartCFC, IgnoreErrorsExecutionState> ignoreErrorsExecutions = new();
 
@@ -909,8 +910,11 @@ public class CVBaseServerNode : CVDeviceNode
 	protected virtual void DoTransCompleted(CVTransAction trans, CVStartCFC action)
 	{
 		logger.DebugFormat("[{0}]DoTransCompleted => {1}", ToShortString(), action.SerialNumber);
-		if (trans != null ? RemoveTransaction(trans) : !m_trans_action.ContainsKey(action.SerialNumber))
-			ResetReleasedTransaction(trans);
+		// Keep the legacy override bound to this transaction, including deferred calls to its base method.
+		var previousRelease = completionRelease.Value;
+		completionRelease.Value = (this, action.SerialNumber, trans);
+		try { release(action.SerialNumber); }
+		finally { completionRelease.Value = previousRelease; }
 		m_op_end.TransferData(action);
 	}
 
@@ -1095,6 +1099,15 @@ public class CVBaseServerNode : CVDeviceNode
 
 	protected virtual void release(string serialNumber)
 	{
+		if (completionRelease.Value is { } completion && ReferenceEquals(completion.Node, this)
+			&& string.Equals(completion.SerialNumber, serialNumber, StringComparison.Ordinal))
+		{
+			CVTransAction transaction = completion.Transaction;
+			if (transaction != null ? RemoveTransaction(transaction) : !m_trans_action.ContainsKey(serialNumber))
+				ResetReleasedTransaction(transaction);
+			return;
+		}
+
 		m_trans_action.TryRemove(serialNumber, out var cVTransAction);
 		ResetReleasedTransaction(cVTransAction);
 	}

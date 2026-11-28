@@ -66,6 +66,49 @@ public sealed class ServerTransactionOwnershipTests
         Assert.True(graph.Server.ReplyTo(retry));
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CompletedFlowCallsTheReleaseOverrideWithItsOwnTransaction(bool restartInOverride) => StaTest.Run(() =>
+    {
+        using var graph = new ServerGraph();
+        CVTransAction first = graph.StartRun();
+        CVStartCFC root = Assert.IsType<CVStartCFC>(graph.Start.GetCFC(ServerGraph.SerialNumber));
+        CVTransAction? retry = null;
+        if (restartInOverride)
+            graph.Server.BeforeRelease = () => retry = graph.StartRun();
+
+        Assert.True(root.TryDoFinishing());
+
+        Assert.Equal(1, graph.Server.ReleaseCount);
+        Assert.Same(retry, graph.Server.PendingRun);
+        if (restartInOverride)
+        {
+            Assert.NotNull(retry);
+            Assert.NotSame(first, retry);
+            Assert.True(graph.Server.ReplyTo(retry));
+        }
+    });
+
+    [Fact]
+    public void DeferredBaseReleaseFromAnOverrideCannotRemoveTheRetry() => StaTest.Run(() =>
+    {
+        using var graph = new ServerGraph();
+        var resumeRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        graph.Server.ReleaseGate = resumeRelease.Task;
+        graph.StartRun();
+        CVStartCFC root = Assert.IsType<CVStartCFC>(graph.Start.GetCFC(ServerGraph.SerialNumber));
+
+        Assert.True(root.TryDoFinishing());
+        Task release = Assert.IsAssignableFrom<Task>(graph.Server.DeferredRelease);
+        CVTransAction retry = graph.StartRun();
+        resumeRelease.SetResult();
+        release.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+
+        Assert.Same(retry, graph.Server.PendingRun);
+        Assert.True(graph.Server.ReplyTo(retry));
+    });
+
     private sealed class ServerGraph : IDisposable
     {
         internal const string SerialNumber = "service-retry";
@@ -119,8 +162,28 @@ public sealed class ServerTransactionOwnershipTests
         internal STNodeOption Input => m_in_start;
         internal CVTransAction? PendingRun => m_trans_action.GetValueOrDefault(ServerGraph.SerialNumber);
         internal Action? BeforeResponseReturns { get; set; }
+        internal Action? BeforeRelease { get; set; }
+        internal Task? ReleaseGate { get; set; }
+        internal Task? DeferredRelease { get; private set; }
+        internal int ReleaseCount { get; private set; }
 
         protected override FlowLocalExecution? CreateLocalExecution(CVMQTTRequest request) => null;
+
+        protected override void release(string serialNumber)
+        {
+            ReleaseCount++;
+            BeforeRelease?.Invoke();
+            if (ReleaseGate is { } gate)
+                DeferredRelease = FinishDeferredRelease(gate, serialNumber);
+            else
+                base.release(serialNumber);
+        }
+
+        private async Task FinishDeferredRelease(Task gate, string serialNumber)
+        {
+            await gate.ConfigureAwait(false);
+            base.release(serialNumber);
+        }
 
         protected override void OnServerResponse(CVServerResponse response, CVStartCFC action)
         {
