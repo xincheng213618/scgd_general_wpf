@@ -60,6 +60,79 @@ public sealed class ResultJsonPayloadStorageTests
     }
 
     [Fact]
+    public void FinalizingBatchStoresLatestSnapshotWithCompletionAndPreservesOriginalStart()
+    {
+        using var database = new TemporaryPayloadDatabase();
+        using var manager = new ViewResultManager(database.Path, new ViewResultManagerConfig());
+        DateTime startedAt = DateTime.Now.Date.AddDays(-1).AddHours(10);
+        DateTime completedAt = startedAt.AddMinutes(2);
+        var first = new ProjectARVRReuslt { SN = "same serial", Model = "first", CreateTime = startedAt.AddSeconds(20) };
+        var last = new ProjectARVRReuslt { SN = first.SN, Model = "last", Result = false, CreateTime = startedAt.AddMinutes(1) };
+        manager.Save(first);
+        int objectiveId = manager.SaveObjectiveTestResult(0, first, new ObjectiveTestResult { SessionStartTime = startedAt });
+        manager.Save(last);
+
+        var snapshot = ObjectiveTestResultRecord.Create(last, new ObjectiveTestResult
+        {
+            SessionStartTime = startedAt.AddMinutes(1), TotalResult = false, Msg = "current failure",
+        });
+        snapshot.Id = objectiveId;
+        Assert.Equal(1, manager.FinalizeObjectiveTestResult(snapshot, completedAt));
+
+        ObjectiveTestResultRecord stored = Assert.IsType<ObjectiveTestResultRecord>(manager.StatisticsStore.GetRecord(objectiveId));
+        Assert.True(stored.IsFinalized);
+        Assert.False(stored.TotalResult);
+        Assert.Equal(last.Id, stored.ResultId);
+        Assert.Equal("last", stored.LastModel);
+        Assert.Equal("current failure", stored.Msg);
+        Assert.Equal(startedAt, stored.CreateTime);
+        Assert.Equal(completedAt, stored.UpdateTime);
+        Assert.Equal(snapshot.ObjectiveTestResultJson, stored.ObjectiveTestResultJson);
+    }
+
+    [Fact]
+    public void RejectedTerminalPayloadNeverFinalizesAnEarlierPassingSnapshot()
+    {
+        using var database = new TemporaryPayloadDatabase();
+        using var manager = new ViewResultManager(database.Path, new ViewResultManagerConfig());
+        using var db = database.CreateClient();
+        var first = new ProjectARVRReuslt { SN = "same serial", Model = "first" };
+        var last = new ProjectARVRReuslt { SN = first.SN, Model = "last", Result = false };
+        manager.Save(first);
+        int objectiveId = manager.SaveObjectiveTestResult(0, first, new ObjectiveTestResult { Msg = "previous passing snapshot" });
+        ObjectiveTestResultRecord previous = Assert.IsType<ObjectiveTestResultRecord>(manager.StatisticsStore.GetRecord(objectiveId));
+        manager.Save(last);
+        db.Ado.ExecuteCommand("""
+            CREATE TRIGGER reject_terminal_summary BEFORE UPDATE OF "ObjectiveTestResultJsonGzip" ON "ObjectiveTestResultRecord"
+            WHEN NEW."TotalResult" = 0
+            BEGIN SELECT RAISE(ABORT, 'terminal payload rejected'); END;
+            """);
+        var objective = new ObjectiveTestResult { TotalResult = false, Msg = "current failure" };
+        Assert.Contains("terminal payload rejected", Assert.ThrowsAny<Exception>(
+            () => manager.SaveObjectiveTestResult(objectiveId, last, objective)).Message);
+
+        ObjectiveTestResultRecord snapshot = ObjectiveTestResultRecord.Create(last, objective);
+        snapshot.Id = objectiveId;
+        DateTime completedAt = DateTime.Now;
+        Assert.Contains("terminal payload rejected", Assert.ThrowsAny<Exception>(
+            () => manager.FinalizeObjectiveTestResult(snapshot, completedAt)).Message);
+
+        ObjectiveTestResultRecord stored = Assert.IsType<ObjectiveTestResultRecord>(manager.StatisticsStore.GetRecord(objectiveId));
+        Assert.False(stored.IsFinalized);
+        Assert.True(stored.TotalResult);
+        Assert.Equal(first.Id, stored.ResultId);
+        Assert.Equal(previous.UpdateTime, stored.UpdateTime);
+        Assert.Equal(previous.ObjectiveTestResultJson, stored.ObjectiveTestResultJson);
+
+        db.Ado.ExecuteCommand("DROP TRIGGER reject_terminal_summary;");
+        Assert.Equal(1, manager.FinalizeObjectiveTestResult(snapshot, completedAt));
+        ObjectiveTestResultRecord recovered = Assert.IsType<ObjectiveTestResultRecord>(manager.StatisticsStore.GetRecord(objectiveId));
+        Assert.True(recovered.IsFinalized);
+        Assert.False(recovered.TotalResult);
+        Assert.Equal(last.Id, recovered.ResultId);
+    }
+
+    [Fact]
     public async Task DeleteSelectedStepChecksItsSnapshotAndOnlyDeletesTheLocalResult()
     {
         using var database = new TemporaryPayloadDatabase();

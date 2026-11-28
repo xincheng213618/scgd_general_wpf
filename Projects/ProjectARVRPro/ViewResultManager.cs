@@ -837,19 +837,42 @@ namespace ProjectARVRPro
             });
         }
 
-        public int FinalizeObjectiveTestResult(int recordId, DateTime completedAt)
+        internal int FinalizeObjectiveTestResult(ObjectiveTestResultRecord snapshot, DateTime completedAt)
         {
-            if (recordId <= 0)
+            if (snapshot.Id <= 0 || snapshot.ResultId <= 0)
                 return 0;
 
+            byte[]? payload = ResultJsonPayloadStorage.Compress(snapshot.ObjectiveTestResultJson);
+            if (payload == null)
+                return 0;
+
+            snapshot.IsFinalized = true;
+            snapshot.UpdateTime = completedAt;
             return ResultJsonPayloadStorage.RunDatabaseMaintenance(() =>
             {
-                using SqlSugarClient db = CreateSqliteClient();
-                return db.Updateable<ObjectiveTestResultRecord>()
-                    .SetColumns(item => item.IsFinalized == true)
-                    .SetColumns(item => item.UpdateTime == completedAt)
-                    .Where(item => item.Id == recordId)
-                    .ExecuteCommand();
+                using SqlSugarClient db = CreateSqliteClient(_databasePath);
+                db.Ado.BeginTran();
+                try
+                {
+                    int updated = 0;
+                    if (db.Queryable<ProjectARVRReuslt>().Any(step => step.Id == snapshot.ResultId && step.SN == snapshot.SN))
+                    {
+                        updated = db.Updateable(snapshot)
+                            .IgnoreColumns(item => item.CreateTime)
+                            .Where(item => item.Id == snapshot.Id && item.SN == snapshot.SN
+                                && (item.IsFinalized == false || item.IsFinalized == null))
+                            .ExecuteCommand();
+                        if (updated > 0)
+                            ResultJsonPayloadStorage.SaveObjectiveTestResultPayload(db, snapshot.Id, payload);
+                    }
+                    db.Ado.CommitTran();
+                    return updated;
+                }
+                catch
+                {
+                    db.Ado.RollbackTran();
+                    throw;
+                }
             });
         }
 
@@ -918,11 +941,11 @@ namespace ProjectARVRPro
                 .ToList();
         }
 
-        private static SqlSugarClient CreateSqliteClient()
+        private static SqlSugarClient CreateSqliteClient(string? databasePath = null)
         {
             return new SqlSugarClient(new ConnectionConfig
             {
-                ConnectionString = $"Data Source={SqliteDbPath};Default Timeout=5",
+                ConnectionString = $"Data Source={databasePath ?? SqliteDbPath};Default Timeout=5",
                 DbType = DbType.Sqlite,
                 IsAutoCloseConnection = true
             });

@@ -106,6 +106,7 @@ namespace ProjectARVRPro
 
         ObjectiveTestResult ObjectiveTestResult { get; set; } = new ObjectiveTestResult();
         private int ObjectiveTestResultRecordId;
+        private ProjectARVRReuslt? _lastObjectiveSummaryStep;
         private string _objectiveSessionSerialNumber = string.Empty;
         private bool _objectiveSessionCompleted;
         private (int Code, string Message)? _firstFlowFailure;
@@ -206,6 +207,7 @@ namespace ProjectARVRPro
             ResetStepProgress();
             ObjectiveTestResult = new ObjectiveTestResult { SessionStartTime = DateTime.Now };
             ObjectiveTestResultRecordId = 0;
+            _lastObjectiveSummaryStep = null;
             _objectiveSessionCompleted = false;
             _firstFlowFailure = null;
             _lastFlowFailureMessage = string.Empty;
@@ -1868,6 +1870,8 @@ namespace ProjectARVRPro
 
         private void SaveObjectiveTestResultRecord(ProjectARVRReuslt result, ResultSqliteWriteTiming? timing = null)
         {
+            if (result.Id > 0)
+                _lastObjectiveSummaryStep = result;
             try
             {
                 ObjectiveTestResultRecordId = ViewResultManager.SaveObjectiveTestResult(ObjectiveTestResultRecordId, result, ObjectiveTestResult, timing);
@@ -1881,41 +1885,47 @@ namespace ProjectARVRPro
 
         private void FinalizeObjectiveTestResultRecord()
         {
-            if (ObjectiveTestResultRecordId <= 0)
+            if (ObjectiveTestResultRecordId <= 0 || _lastObjectiveSummaryStep is not { } lastStep)
                 return;
 
             int recordId = ObjectiveTestResultRecordId;
             DateTime completedAt = DateTime.Now;
+            ObjectiveTestResultRecord? snapshot = null;
+            ViewResultManager? manager = null;
             try
             {
-                if (ViewResultManager.FinalizeObjectiveTestResult(recordId, completedAt) > 0)
-                {
+                snapshot = ObjectiveTestResultRecord.Create(lastStep, ObjectiveTestResult);
+                snapshot.Id = recordId;
+                manager = ViewResultManager;
+                if (manager.FinalizeObjectiveTestResult(snapshot, completedAt) > 0)
                     log.Info($"最终化 ObjectiveTestResult 记录：{recordId}");
-                    return;
-                }
-
-                log.Warn($"最终化 ObjectiveTestResult 记录未更新行，将后台重试：{recordId}");
+                else
+                    log.Warn($"最终化 ObjectiveTestResult 未找到可完成的批次和步骤：{recordId}");
+                return;
             }
             catch (Exception ex)
             {
                 log.Error("最终化 ObjectiveTestResult 记录失败", ex);
             }
 
-            _ = RetryFinalizeObjectiveTestResultRecordAsync(recordId, completedAt);
+            if (manager != null && snapshot != null)
+                _ = RetryFinalizeObjectiveTestResultRecordAsync(manager, snapshot, completedAt);
         }
 
-        private static async Task RetryFinalizeObjectiveTestResultRecordAsync(int recordId, DateTime completedAt)
+        private static async Task RetryFinalizeObjectiveTestResultRecordAsync(ViewResultManager manager,
+            ObjectiveTestResultRecord snapshot, DateTime completedAt)
         {
+            int recordId = snapshot.Id;
             for (int attempt = 1; attempt <= 3; attempt++)
             {
                 await Task.Delay(TimeSpan.FromMilliseconds(250 * attempt)).ConfigureAwait(false);
                 try
                 {
-                    if (ViewResultManager.FinalizeObjectiveTestResult(recordId, completedAt) > 0)
-                    {
+                    if (manager.FinalizeObjectiveTestResult(snapshot, completedAt) > 0)
                         log.Info($"后台重试最终化 ObjectiveTestResult 记录成功：{recordId}，第 {attempt} 次");
-                        return;
-                    }
+                    else
+                        log.Warn($"后台重试最终化 ObjectiveTestResult 未找到可完成的批次和步骤：{recordId}，第 {attempt} 次");
+                    return;
                 }
                 catch (Exception ex)
                 {
