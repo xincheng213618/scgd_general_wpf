@@ -1098,9 +1098,6 @@ namespace ProjectKB
             KBItemMaster.LvUniformity = KBItemMaster.MaxLv == 0 ? 0 : KBItemMaster.MinLv / KBItemMaster.MaxLv;
             BacklightAutotuneService.Apply(KBItemMaster, resultRecipe);
 
-
-            CalCulLc(KBItemMaster.Items, keyLcNeighborhoodRadiusPixels);
-
             KBItemMaster.Result = true;
 
             if (resultRecipe.EnableKeyLvLimit)
@@ -1335,14 +1332,16 @@ namespace ProjectKB
             List<KBItem> items = kBItems.ToList();
             if (items.Count == 0) return;
 
+            bool debugEnabled = log.IsDebugEnabled;
             foreach (var item in items)
             {
                 IReadOnlyList<KBItem> round = GetLcNeighbors(items, item, neighborhoodRadiusPixels);
-                List<string> strings = round.Select(keys => keys.Name).ToList();
-                log.Debug($"Round Key {item.Name}: {string.Join(",", strings)}");
+                if (debugEnabled)
+                    log.Debug($"Round Key {item.Name}: {string.Join(",", round.Select(key => key.Name))}");
 
                 double averagelv = round.Count > 0 ? round.Average(item => item.Lv) : 0;
-                log.Debug($"Round Key {item.Name}: averagelv{averagelv}");
+                if (debugEnabled)
+                    log.Debug($"Round Key {item.Name}: averagelv{averagelv}");
                 if (averagelv == 0)
                 {
                     item.Lc = 0;
