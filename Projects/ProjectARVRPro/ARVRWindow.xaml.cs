@@ -166,12 +166,9 @@ namespace ProjectARVRPro
             || IsResultExportPending
             || _runAllSessionPrepared;
 
-        private bool CanInitializeTestSession => !_isDisposed && _luxSession == null && !IsJsonVidRunning
-            && !IsResultExportPending && !IsCompletingFlowBatch;
-
         public string InitTest(string? serialNumber)
         {
-            if (!CanInitializeTestSession)
+            if (IsTestExecutionBusy)
             {
                 if (IsResultExportPending || IsCompletingFlowBatch)
                     log.Warn("正在保存测试结果，暂不初始化下一次测试");
@@ -231,8 +228,8 @@ namespace ProjectARVRPro
 
         internal (string SerialNumber, int StepIndex, Action? AfterSend) PrepareSocketTestSession(NetworkStream stream, string? serialNumber)
         {
-            Dispatcher.VerifyAccess();
-            if (!CanInitializeTestSession)
+            VerifyAccess();
+            if (IsTestExecutionBusy)
                 return (serialNumber?.Trim() ?? string.Empty, -2, null);
 
             int firstStepIndex = FindNextEnabledProcessIndex(-1);

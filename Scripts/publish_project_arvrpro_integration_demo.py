@@ -68,6 +68,8 @@ def copy_demo_sources(project_dir: Path, package_dir: Path) -> None:
     for name in (
         "ProjectARVRPro.IntegrationDemo.csproj",
         "Program.cs",
+        "ArvrResultCorrelation.cs",
+        "JsonStreamMessageReader.cs",
         "MainWindow.xaml",
         "MainWindow.xaml.cs",
         "PackageIcon.png",
@@ -78,11 +80,10 @@ def copy_demo_sources(project_dir: Path, package_dir: Path) -> None:
         if source.exists():
             shutil.copy2(source, package_dir / name)
 
-    contracts_source = project_dir / "Contracts"
-    contracts_target = package_dir / "Contracts"
-    if contracts_target.exists():
-        shutil.rmtree(contracts_target)
-    shutil.copytree(contracts_source, contracts_target)
+    for directory_name in ("Contracts", "Languages", "Properties"):
+        source_directory = project_dir / directory_name
+        target_directory = package_dir / directory_name
+        shutil.copytree(source_directory, target_directory, dirs_exist_ok=True)
 
 
 def sha256_file(path: Path) -> str:
@@ -110,6 +111,15 @@ def validate_zip(zip_path: Path, expected_root: str) -> None:
     required = {
         f"{expected_root}/ProjectARVRPro.IntegrationDemo.exe",
         f"{expected_root}/ProjectARVRPro.IntegrationDemo.csproj",
+        f"{expected_root}/Program.cs",
+        f"{expected_root}/ArvrResultCorrelation.cs",
+        f"{expected_root}/JsonStreamMessageReader.cs",
+        f"{expected_root}/MainWindow.xaml",
+        f"{expected_root}/MainWindow.xaml.cs",
+        f"{expected_root}/Languages/DisplayText.cs",
+        f"{expected_root}/Properties/Resources.resx",
+        f"{expected_root}/Properties/Resources.en.resx",
+        f"{expected_root}/Properties/Resources.zh-Hant.resx",
         f"{expected_root}/README.md",
         f"{expected_root}/CHANGELOG.md",
         f"{expected_root}/Samples/project-arvr-result.json",

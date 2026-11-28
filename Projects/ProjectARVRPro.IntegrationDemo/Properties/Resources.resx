@@ -193,4 +193,7 @@
   <data name="连接失败" xml:space="preserve">
     <value>连接失败</value>
   </data>
+  <data name="ARVR 启动被拒绝" xml:space="preserve">
+    <value>ARVR 启动被拒绝</value>
+  </data>
 </root>

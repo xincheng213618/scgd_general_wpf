@@ -8594,7 +8594,7 @@
       "knowledge_id": "projects.arvr-pro-demo",
       "knowledge_type": "reference",
       "status": "current",
-      "summary": "独立 net48 ARVRPro TCP/JSON Demo 的公开字段、ACK 与最终完成判据、切图自动确认、逐条消息超时及 JSON/CSV 导出；正常退出不代表最终 SN 和明确 PASS 已核验。",
+      "summary": "独立 net48 ARVRPro TCP/JSON Demo 的公开字段、ACK、联机最终判定、切图确认和 JSON/CSV 导出。调用方仍须核对服务端确认的 SN。",
       "aliases": [
         "RunAll Code=0 是否已经测试完成",
         "客户怎么对接 ARVRPro",

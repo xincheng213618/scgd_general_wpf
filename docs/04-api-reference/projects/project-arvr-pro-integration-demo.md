@@ -2,7 +2,7 @@
 knowledge_id: "projects.arvr-pro-demo"
 knowledge_type: "reference"
 status: "current"
-summary: "独立 net48 ARVRPro TCP/JSON Demo 的公开字段、ACK 与最终完成判据、切图自动确认、逐条消息超时及 JSON/CSV 导出；正常退出不代表最终 SN 和明确 PASS 已核验。"
+summary: "独立 net48 ARVRPro TCP/JSON Demo 的公开字段、ACK、联机最终判定、切图确认和 JSON/CSV 导出。调用方仍须核对服务端确认的 SN。"
 aliases: ["RunAll Code=0 是否已经测试完成","客户怎么对接 ARVRPro","最终结果MsgID为什么为空","ProjectARVRPro.IntegrationDemo","JsonStreamMessageReader","ArvrClient","ResultParser","DemoOptions","ProjectARVRResult","MsgID","TotalResult"]
 code_paths: ["Projects/ProjectARVRPro.IntegrationDemo/Program.cs","Projects/ProjectARVRPro.IntegrationDemo/MainWindow.xaml.cs","Projects/ProjectARVRPro.IntegrationDemo/MainWindow.xaml","Projects/ProjectARVRPro.IntegrationDemo/ProjectARVRPro.IntegrationDemo.csproj","Scripts/publish_project_arvrpro_integration_demo.py","Scripts/publish_project_arvrpro_integration_demo.bat","Projects/ProjectARVRPro/Integration/IntegrationDemoReleaseClient.cs","Projects/ProjectARVRPro/Integration/IntegrationDemoPanel.xaml.cs","Projects/ProjectARVRPro.IntegrationDemo/Contracts/","Projects/ProjectARVRPro.IntegrationDemo/Samples/project-arvr-result.json","Projects/ProjectARVRPro/Services/RunAllSocket.cs","Projects/ProjectARVRPro/ARVRWindow.xaml.cs"]
 related: ["projects.arvr-pro","projects.arvr-pro-protocol","projects.index"]
@@ -65,13 +65,13 @@ related: ["projects.arvr-pro","projects.arvr-pro-protocol","projects.index"]
 | `RunAll` ACK | 服务端接受后异步启动 `RunAllAsync()`，返回请求 `MsgID`、解析后的 SN 和 `Code=0`；忙时 `Code=-4` | ACK 不代表步骤、后处理或最终判定已完成 |
 | 同步管理命令 | CLI 一次只选一个命令，不能与 `--mode` 混用；响应 `EventName` 与 `MsgID` 均须匹配，匹配响应的负 `Code` 使 CLI 失败 | 此匹配逻辑不能套用到异步最终结果 |
 | 最终 `ProjectARVRResult` | 服务端填 `MsgID=string.Empty`、当前 SN、最终 `Code` 和标准或 Legacy `Data` | 最终结果不回显原始 RunAll MsgID，不能用该 MsgID 一对一关联 |
-| Demo 的测试流程分支 | 收到 `ProjectARVRResult` 后解析并结束；任意可解析负 `Code` 或 `TotalResult==false` 会失败 | 当前未核对最终 SN 是否等于请求 SN，也未核对原请求 MsgID |
+| Demo 的主动测试分支 | CLI 和 WPF 按匹配启动请求的回复取得服务端 SN，跳过带其他 SN 的终态。CLI 要求有效终态的 `Data.TotalResult` 明确为 `true` 才成功退出，兼容布尔字符串 `"true"` | 终态关联允许旧端省略确认或终态 SN，见协议的最终结果章节 |
 
 同步设置的 `Code=1 / Partial applied` 不会仅因状态码而令 CLI 失败，客户程序仍需检查 `Applied` / `NotFound`。
 
-`TotalResult` 在 Demo 解析模型里可为空。当前判断是 `parsed.TotalResult == false`，不是必须为 `true`；缺失或无法解析为布尔值不会在这条判断中被明确拒绝。因此“Demo 正常退出”不能直接解释为已经严格验证结果属于本次请求且明确 PASS。
+联机 CLI 在通过 `Code` 检查后先保存最终报文。若 `Data.TotalResult` 为 false、缺失或无法解析，则以非零退出码结束。离线解析可以读取根级历史结果，退出码仅反映解析与文件保存结果。
 
-客户对接应跟踪当前连接会话和服务端确认的 SN，核对最终结果确属预期测试，并按选定的标准/Legacy schema 验证必需字段与明确的最终判定。上述要求是对接契约与现有缺口，不表示 Demo 已实现严格会话匹配或缺失字段拒绝。
+客户对接应跟踪当前连接会话和服务端确认的 SN，核对最终结果确属预期测试，并按选定的标准或 Legacy schema 验证必需字段。
 
 ## 命令与副作用
 
@@ -90,20 +90,24 @@ related: ["projects.arvr-pro","projects.arvr-pro-protocol","projects.index"]
 | 项目 | 当前行为与使用条件 |
 | --- | --- |
 | `--timeout-seconds` | 默认300秒，每次等待一个完整JSON对象重新计时；不包含建连、发送、人工确认，也不是整轮测试时限。超时释放本地流，没有发送停止测试命令 |
-| `--max-messages` | 默认200条，包括无关事件和重复消息。CLI 达到上限报错；WPF 结束本轮接收，不把它报告为测试成功 |
+| `--max-messages` | 默认200条，包括无关事件和重复消息。主动测试不计入明确属于其他 SN 的终态。达到上限且无可用终态时，CLI 报错，WPF 结束本轮接收 |
 | WPF 连接 | “仅连接”启动接收循环但不主动发送初始化。管理命令响应写入日志，没有 CLI 的逐请求匹配任务；收到最终结果或达到上限后，下一轮需重新连接 |
 | 自动切图确认 | WPF 默认勾选 SwitchPG/AOI 两类确认，“仅连接”也会回复；CLI 默认询问，自动参数启用后直接回复。Demo 不控制或检查实际画面，需由现场系统保证切图已完成 |
 | 确认去重 | 当前连接内优先用 `EventName + MsgID`，缺MsgID时用事件、SN和ARVRTestType。发送前登记，发送失败不恢复键；手动按钮不经过去重集合 |
 | 解析与展开 | 强类型失败可继续通用展开。POI和屏幕缺陷走专用规则，输出光色项、汇总及缺陷框字段并保留 `Path`；不是把任意标量当测试项 |
-| 自动保存 | 文件名含秒级时间，非空SN经清理后加入；同一目录同一SN同一秒会覆盖。先写JSON再写CSV，后者失败可能只留下JSON；`--parse-file` 不以报文负Code或最终失败决定退出码 |
+| 自动保存 | 文件名含秒级时间，非空 SN 经清理后加入。任一文件名被占用时，JSON 和 CSV 一起追加序号。两份文件先暂存，最后发布 CSV。`--parse-file` 的退出码反映解析与文件保存是否成功 |
 
 TCP reader以UTF-8增量解码、字符串/转义感知的大括号配平处理半包和粘包，要求顶层JSON对象；它不是业务schema或必需字段验证器。需要人工切图时，应在连接前关闭WPF自动确认，完成切图后再发送确认。
+
+WPF 的接收缓存和自动确认去重状态随连接独立创建。终态写入文件和更新窗口摘要前再次核对当前连接。断开或重连会使旧连接尚未处理的回调失效。
+
+主动启动被服务端拒绝时，WPF 按原请求事件和 `MsgID` 核对负 `Code`，清除本轮暂存终态，在摘要显示错误码和原因。
 
 ## 离线验证与客户产物
 
 真实联调需核对 TCP 协议、RunAll ACK 和最终结果关联。发布资料与下载包可单独验证。
 
-`Scripts/publish_project_arvrpro_integration_demo.bat` 是独立 ZIP 发布入口：构建net48/x64、复制源码/README/样例、运行离线解析并检查CSV产物，打包后先上传并下载核对ZIP，再更新和核对 `latest.json`。`--validate-only` 仍构建和运行离线解析，但不上传。元数据 `verifiedProjectARVRProVersion` 只是构建时读取的插件版本，不是联机验收记录；客户交付仍需另存联调结果。源码旁README保留随包命令与字段说明，不能用发布脚本验证普通文档修改。
+`Scripts/publish_project_arvrpro_integration_demo.bat` 构建 net48/x64、运行离线解析并检查 CSV 产物。ZIP 校验要求随包携带 WPF 窗口、终态关联与 JSON 拆帧源码、本地化资源、公开契约、README 和样例。正式发布先上传并下载核对 ZIP，再更新和核对 `latest.json`。`--validate-only` 在本地构建、运行样例并验证 ZIP。元数据 `verifiedProjectARVRProVersion` 记录构建时读取的插件版本，客户交付另存联调结果。源码旁 README 保留随包命令与字段说明。
 
 现场核对 ACK 后等待、负 Code、最终失败、超时/断线和 EventName+MsgID 匹配。明确处理最终 SN 不匹配及 `TotalResult` 缺失或无法解析的策略。
 
@@ -120,7 +124,7 @@ dotnet publish Projects/ProjectARVRPro.IntegrationDemo/ProjectARVRPro.Integratio
 | 离线解析 | 用 `--parse-file` 解析样例或现场保存的 `ProjectARVRResult` | 能生成原始 JSON 副本和扁平 CSV，键化/动态字段、`AverageBlackLuminance`、`EventName`、SN、Code、Msg、TotalResult 可读 |
 | 联机初始化 | 启动 ARVRPro 后执行 `--mode init --sn <SN>` | Demo 能收到 `SwitchPG` 或最终结果，日志没有 JSON 读取异常 |
 | 联机全流程 | 执行 `--mode runall` | `RunAll Code=0` 确认后继续等待，直到收到最终 `ProjectARVRResult`；成功结果退出码为零且 CSV 字段不丢失 |
-| CLI 失败退出 | 分别模拟负 `Code`、最终 `TotalResult=false`、超时、连接提前断开和消息上限 | 每种终态均以非零退出码结束，不会误报成功 |
+| CLI 失败退出 | 分别模拟负 `Code`、`Data.TotalResult=false`、最终判定缺失或无效、超时、连接提前断开和消息上限 | 每种终态均以非零退出码结束 |
 | 同步管理命令 | WPF 仅连接后依次查询/设置，或分别运行三个 CLI 选项 | 匹配响应的 `EventName`、`MsgID` 均与请求一致；同名错误 `MsgID` 不会提前结束 CLI；`Code < 0` 时退出码非零，设置结果的 Applied/NotFound 可核对 |
 | 切图确认去重 | 让宿主重复发送同一切图事件 | Demo 只确认一次，日志出现 duplicate skip 信息 |
 | CSV 字段 | 打开导出的 CSV | `ObjectiveTestItem`、POI 光色项、缺陷汇总和 `Defects[i]` 标量字段均可见，并通过 Path 追溯原始 JSON |

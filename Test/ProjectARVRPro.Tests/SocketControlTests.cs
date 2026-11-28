@@ -1,8 +1,14 @@
 using ColorVision.SocketProtocol;
+using ColorVision.UI;
+using ProjectARVRPro.PluginConfig;
+using ProjectARVRPro.Process;
 using ProjectARVRPro.Services;
+using System.Collections.ObjectModel;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace ProjectARVRPro.Tests;
@@ -14,6 +20,101 @@ public sealed class SocketControlTestGroup { }
 public sealed class SocketControlTests
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
+
+    [Theory]
+    [InlineData("_isFlowStartPending")]
+    [InlineData("_isFlowLifecycleActive")]
+    [InlineData("_isRunAllRunning")]
+    [InlineData("IsSwitchRun")]
+    public async Task StartingAnotherSocketTestWhileBusyPreservesTheRunningSession(string busyField)
+    {
+        using var running = await LoopbackPair.OpenAsync();
+        using var competing = await LoopbackPair.OpenAsync();
+
+        ArvrDrawingOverlayCompatibilityTests.RunOnStaThread(() =>
+        {
+            const BindingFlags privateStatic = BindingFlags.Static | BindingFlags.NonPublic;
+            const BindingFlags privateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
+            FieldInfo processSingleton = typeof(ProcessManager).GetField("_instance", privateStatic)!;
+            FieldInfo resultSingleton = typeof(ViewResultManager).GetField("_instance", privateStatic)!;
+            object? previousProcesses = processSingleton.GetValue(null);
+            object? previousResults = resultSingleton.GetValue(null);
+            IConfigService previousConfig = ConfigService.Instance;
+            ARVRWindow previousWindow = ProjectWindowInstance.WindowInstance;
+            SocketControl previousControl = SocketControl.Current;
+
+            // Keep both accepted and rejected handler paths detached from the host database, devices and configuration files.
+            var resultManager = (ViewResultManager)RuntimeHelpers.GetUninitializedObject(typeof(ViewResultManager));
+            resultManager.ViewResluts = [];
+            resultManager.Config = new ViewResultManagerConfig();
+            var processManager = (ProcessManager)RuntimeHelpers.GetUninitializedObject(typeof(ProcessManager));
+            typeof(ProcessManager).GetField("<ProcessGroups>k__BackingField", privateInstance)!.SetValue(processManager,
+                new ObservableCollection<ProcessGroup> { new() { ProcessMetas = [new ProcessMeta { IsEnabled = true }] } });
+            var config = (ProjectARVRProConfig)RuntimeHelpers.GetUninitializedObject(typeof(ProjectARVRProConfig));
+            var configHandler = new ConfigHandler { IsAutoSave = false };
+            configHandler.Configs[typeof(ProjectARVRProConfig)] = config;
+
+            try
+            {
+                ConfigService.SetInstance(configHandler);
+                processSingleton.SetValue(null, processManager);
+                resultSingleton.SetValue(null, resultManager);
+                SocketControl.Current = new SocketControl();
+                var window = (ARVRWindow)RuntimeHelpers.GetUninitializedObject(typeof(ARVRWindow));
+                typeof(ARVRWindow).GetField("<BatchFinalization>k__BackingField", privateInstance)!.SetValue(window, new FlowBatchFinalization());
+                var acknowledgement = new SwitchPgAcknowledgement();
+                typeof(ARVRWindow).GetField("_switchPgAcknowledgement", privateInstance)!.SetValue(window, acknowledgement);
+                ProjectWindowInstance.WindowInstance = window;
+
+                var initialize = new FlowInit();
+                SocketResponse accepted = initialize.Handle(running.Stream, new SocketRequest
+                {
+                    EventName = initialize.EventName, MsgID = "start-running", SerialNumber = "SN-RUNNING",
+                });
+                Assert.Equal("SwitchPG", accepted.EventName);
+                Assert.Equal("SN-RUNNING", accepted.SerialNumber);
+                accepted.AfterSend!();
+                PropertyInfo objectiveProperty = typeof(ARVRWindow).GetProperty("ObjectiveTestResult", privateInstance)!;
+                PropertyInfo resultProperty = typeof(ARVRWindow).GetProperty("CurrentFlowResult", privateInstance)!;
+                object? originalObjective = objectiveProperty.GetValue(window);
+                var originalResult = new ProjectARVRReuslt { SN = "SN-RUNNING", BatchId = 17 };
+                resultProperty.SetValue(window, originalResult);
+                typeof(ARVRWindow).GetField(busyField, privateInstance)!.SetValue(window, true);
+
+                AssertBusy(initialize);
+                AssertBusy(new FlowSocketMsgHandle());
+
+                Assert.Same(originalObjective, objectiveProperty.GetValue(window));
+                Assert.Same(originalResult, resultProperty.GetValue(window));
+                Assert.Equal("SN-RUNNING", config.SN);
+                Assert.Same(running.Stream, SocketControl.Current.Stream);
+                Assert.True(acknowledgement.IsAwaiting(running.Stream));
+
+                void AssertBusy(ISocketJsonHandler handler)
+                {
+                    var request = new SocketRequest
+                    {
+                        EventName = handler.EventName, MsgID = "start-competing", SerialNumber = "SN-COMPETING",
+                        Params = Guid.NewGuid().ToString("N"),
+                    };
+                    SocketResponse response = handler.Handle(competing.Stream, request);
+                    Assert.Equal(-4, response.Code);
+                    Assert.Equal(request.EventName, response.EventName);
+                    Assert.Equal(request.MsgID, response.MsgID);
+                    Assert.Equal(request.SerialNumber, response.SerialNumber);
+                    Assert.Null(response.AfterSend);
+                }
+            }
+            finally
+            {
+                ProjectWindowInstance.WindowInstance = previousWindow;
+                SocketControl.Current = previousControl;
+                processSingleton.SetValue(null, previousProcesses);
+                resultSingleton.SetValue(null, previousResults);
+                ConfigService.SetInstance(previousConfig);
+            }
+        });
+    }
 
     [Fact]
     public async Task JsonVidValidationAndBusyRepliesDoNotTakeOverTheFlowConnection()

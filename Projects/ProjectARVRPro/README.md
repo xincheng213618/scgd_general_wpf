@@ -19,6 +19,8 @@ ColorVision 的 AR/VR 光学检测项目包，运行时加载 `ProjectARVRPro.dl
 
 旧 AOI 模板升级时，将仅用于中转的通用传感器切图节点替换为「ProjectARVRPro → 外部切图」，核对等待超时及完成后延时，并保留外部客户端的主 Socket 连接。旧服务端 Flow 需改为宿主进程内执行。模板不会自动迁移；确认无其它指令引用后再清理专用传感器配置。协议事件名保持 `AoiSwitchPG` / `AOITestSwitchImageComplete`。
 
+JSON 联机测试忙碌时，宿主拒绝新的初始化和流程启动，保留当前 SN 和控制连接。仅等待普通外部切图确认时，客户端断线重连后可以重新初始化并开始新会话。
+
 ## 查找功能说明
 
 | 任务 | 文档 |

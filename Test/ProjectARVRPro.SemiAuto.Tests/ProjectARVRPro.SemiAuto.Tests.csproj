@@ -25,8 +25,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\Projects\ProjectARVRPro.SemiAuto\JsonStreamMessageReader.cs" Link="JsonStreamMessageReader.cs" />
     <Compile Include="..\..\Projects\ProjectARVRPro.SemiAuto\GECS\GecsProtocol.cs" Link="GECS\GecsProtocol.cs" />
     <Compile Include="..\..\Projects\ProjectARVRPro.SemiAuto\GECS\GecsClient.cs" Link="GECS\GecsClient.cs" />
+    <Compile Include="..\..\Projects\ProjectARVRPro.SemiAuto\Automation\ArvrResultCorrelation.cs" Link="Automation\ArvrResultCorrelation.cs" />
     <Compile Include="..\..\Projects\ProjectARVRPro.SemiAuto\Automation\IntegrationProfile.cs" Link="Automation\IntegrationProfile.cs" />
     <Compile Include="..\..\Projects\ProjectARVRPro.SemiAuto\Automation\SemiAutomaticWorkflow.cs" Link="Automation\SemiAutomaticWorkflow.cs" />
     <Using Include="Xunit" />

@@ -32,9 +32,19 @@ related: ["projects.arvr-pro-demo","projects.arvr-pro","projects.arvr-pro-protoc
 
 运行页是默认页。地址输入、映射表、结果明细和调试入口不占用主操作区。
 
+收到最终结果或离线解析文件时，先暂存原始 JSON 和扁平 CSV，再依次保存到结果目录。任一原文件名已存在时，两份新文件的基名一起追加序号。
+
+联机 CLI 在通过 `Code` 检查后先保存最终报文。若 `Data.TotalResult` 为 false、缺失或无法解析，则以非零退出码结束。
+
+主动初始化、PG 联动和 RunAll 根据请求 `MsgID` 匹配启动回复。初始化对应首条 `SwitchPG`，RunAll 对应 `RunAll Code=0`。窗口和联机 CLI 使用回复内的实际 SN，兼容服务端锁定或生成 SN。终态先到时暂存，回复始终缺失时按协议的终态兼容规则处理。仅连接模式按当前连接直接接收终态。
+
+窗口收到匹配原请求事件和 `MsgID` 的负 `Code` 时丢弃暂存终态并收尾，显示服务端原因，已经上电的 PG 进入下电流程。
+
+窗口收到本轮最终报文后先尝试下电，再归档结果。明确属于其他 SN 的终态会跳过下电、归档和状态收尾。界面分别显示测试通过、测试失败或判定未确认，并标出下电或归档失败。测试明确通过、下电与归档均成功时显示绿色。
+
 ## Socket 与门禁
 
-ARVR 使用无分隔 UTF-8 JSON；读取器按字符串和转义感知的大括号配平处理半包、粘包和连续对象。PG 使用 GECS 帧：
+ARVR 使用无分隔 UTF-8 JSON。读取器逐段扫描新增字符，保留跨网络读取的 UTF-8、字符串和转义状态，处理半包、粘包及连续对象。对象间与连接结束前的空白会被忽略，未读完整对象即断开时报告报文截断。PG 使用以下 GECS 帧。
 
 ```text
 STX + Network Number + 4 位 HEX-ASCII Message Length + ASCII Message Text + ETX
@@ -51,6 +61,8 @@ POWER ON（携带 SN） -> ProjectARVRInit -> SwitchPG
 “内部运行全部”保留原有 `RunAll` 行为，仅用于 ARVR 内部流程调试，不承诺触发外部 `SwitchPG`。完整联动固定执行 PG 并在成功后确认 ARVR，不受手动流程的“自动执行”和“成功后确认”选项影响。
 
 暂停在协议安全边界生效：已发送的 PG 指令正常完成，下一条切图请求保持未确认，继续后再执行。取消不强制打断已发送的 PG 指令或正在执行的 ARVR Flow；它停止后续确认，在下一切图或最终结果边界下电并断开。日志“清除”只清空当前界面显示。
+
+PG 切图回包绑定到原连接和待处理请求。重连或出现新的切图请求后，旧回包不会确认新请求或覆盖其状态。仅断开 PG 时停止处理旧切图与确认，ARVR 独立连接可继续接收。断开、重连和结果收尾会等待在途上电的回包，上电成功后对原 PG 和通道下电。重叠操作共用同一次下电，新联动在下电成功后才上电并初始化。
 
 手动/可选自动流程收到 `SwitchPG` 后，以 `EventName + ARVRTestType` 查找启用映射，执行顺序是：
 
@@ -81,6 +93,6 @@ dotnet build Projects/ProjectARVRPro.SemiAuto/ProjectARVRPro.SemiAuto.csproj -c 
 cmd.exe /d /c Scripts\publish_project_arvrpro_semi_auto.bat --validate-only
 ```
 
-发布自检还验证配置解析、样例结果解析、CSV 产物和 ZIP 内容。
+发布自检验证配置解析、样例结果解析和 CSV 产物。ZIP 校验要求随包携带 WPF 窗口、JSON 拆帧源码和本地化资源。
 
 现场验收需记录 ARVR 版本、PG 固件、目标地址、流程组、`ARVRTestType` 映射、实际指令和回包。

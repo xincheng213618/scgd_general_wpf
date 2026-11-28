@@ -17,7 +17,7 @@ related: ["projects.arvr-pro","projects.arvr-pro-processes","projects.arvr-pro-d
 1. 在 ColorVision 中加载 `ProjectARVRPro`，确认[活动流程组、Flow 模板、解析器和 Recipe](./project-arvr-pro-processes.md)已配置，所需设备与 Flow 服务可用。
 2. 在“通信协议”设置中启用 Socket Server，选择 **Json**。默认监听 `0.0.0.0:6666`，默认接收缓冲区为 10,240 字节；服务默认未启用。
 3. 客户端连接现场配置的地址和端口，以 UTF-8 发送 JSON。端口、防火墙和协议模式不一致时，先排查[通用 Socket 服务](../ui-components/ColorVision.SocketProtocol.md)。
-4. 保持一个控制连接，串行完成当前产品的测试，再开始下一个 SN。`SocketControl.Current.Stream` 保存异步切图和结果的回包连接。成功步骤正在回写或收尾时，重复初始化、`RunAll`、切图确认和旧版流程启动请求都保留当前控制连接，即时响应仍发给请求方。其余阶段的执行和推进消息沿用既有重连规则，包括 `RunAll` 忙碌重发时更新 Stream。仅 LUX 握手或查询不接管旧任务结果。最终结果在发送前读取当前 Stream，发送失败会记录异常。
+4. 保持一个控制连接，串行完成当前产品的测试，再开始下一个 SN。`SocketControl.Current.Stream` 保存异步切图和结果的回包连接。初始化、`RunAll` 或旧版流程启动被忙碌拒绝时，拒绝回复发给请求方，当前 SN、测量状态和控制连接保留。普通切图确认须来自正在等待的连接。仅 LUX 握手或查询同样保留该连接。最终结果在发送前读取当前 Stream，发送失败会记录异常。
 
 现场调度联调需接入相机和光谱仪，核对控制连接归属及切图断线后的恢复。
 
@@ -79,7 +79,7 @@ RunAll 自行初始化本轮会话，不需要先发 `ProjectARVRInit`，执行�
 
 `ARVRTestType` 是活动组中步骤的**外部索引**，不保证从 0 开始，也不是固定测试类型枚举。首条启用步骤可能位于组中间；Legacy 输出还会使索引加 1，具体见[查询与设置启用状态](#查询与设置启用状态)。
 
-没有启用步骤时，返回 `EventName=ProjectARVRInit`、`Code=-2`、`Msg="No enabled ARVR flow"`。成功步骤回写或结果收尾、结果输出等待后台空间清理或保存报表期间，初始化返回 `Code=-4`、`Msg="ARVR test is busy"`，保留原会话。客户端应等上一轮结束后再发送初始化请求。
+没有启用步骤时，返回 `EventName=ProjectARVRInit`、`Code=-2`、`Msg="No enabled ARVR flow"`。步骤启动、流程运行、RunAll 执行、批次回写或结果导出期间，初始化返回 `Code=-4`、`Msg="ARVR test is busy"`，保留原会话。仅等待外部普通切图确认时，仍可用重新初始化建立连接。客户端应等上一轮结束后再开始其他产品。
 
 ### 普通切图：SwitchPG 与 SwitchPGCompleted
 
@@ -297,7 +297,9 @@ W128 文件可能达到数 MB，调用端应按「TCP 消息边界」累计接�
 
 `UseLegacyARVROutput=true` 时，Data 整体换为扁平 `LegacyARVRObjectiveTestResult`，不能用标准嵌套样例直接解释。完整字段以 `ObjectiveTestResult.cs`、`LegacyARVR/LegacyARVRObjectiveTestResult.cs` 和对应处理器为准；客户端字段展开与样例见 [Demo 的公开代码边界](./project-arvr-pro-integration-demo.md#公开代码边界)。
 
-客户程序应在所选 schema 中验证必需字段、预期 SN 和明确的最终判定后，再执行产线放行动作。当前 Demo 对缺失 `TotalResult` 与最终 SN 的校验有限，其正常退出不代表上述校验全部完成。
+客户程序应在所选 schema 中验证必需字段、服务端确认的 SN 和明确的最终判定后，再执行产线放行动作。Demo 和 SemiAuto 的联机 CLI 用匹配启动请求的回复取得服务端 SN，跳过携带其他 SN 的终态，并要求 `Data.TotalResult` 明确为 `true` 才成功退出。终态先到时暂存。旧端始终未给出可用确认时，收到断开、等待超时或到达消息上限后会处理首条暂存终态。空 SN 终态仍按兼容方式接收。
+
+两个 WPF 客户端主动启动时，收到原请求 `EventName` 和 `MsgID` 均匹配的负 `Code` 即结束接收并丢弃暂存终态。初始化拒绝的事件为 `ProjectARVRInit`，成功的首条回复为 `SwitchPG`。
 
 ## 错误与无响应排查
 
@@ -307,7 +309,7 @@ W128 文件可能达到数 MB，调用端应按「TCP 消息边界」累计接�
 | 返回 `404 / Handler not found for event: ...` | EventName 大小写、Json 模式、项目 handler 是否已加载 |
 | 返回 `-1` 和 JSON/类型异常 | 报文是否完整，Params 是否误传成对象，是否出现半包或粘包 |
 | 初始化 `-2 / No enabled ARVR flow` | 活动组是否存在启用步骤 |
-| RunAll `-4 / ARVR test is busy` | 上一轮切图、Flow 或结果处理是否仍在执行，不要用初始化绕过忙状态 |
+| 初始化或 RunAll `-4 / ARVR test is busy` | 上一轮步骤启动、流程执行或结果处理是否仍在进行 |
 | 设置 `1 / Partial applied` | 对照 Applied/NotFound，重新查询活动组和索引；不能当成全量成功 |
 | 确认后没有独立回包 | 两个切图完成事件成功路径本来不发 ACK，等待后续切图/结果并查执行日志 |
 | 结果到了另一个连接 | 是否有其他客户端发送了 ARVR 请求，覆盖共享控制流 |

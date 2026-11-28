@@ -173,7 +173,7 @@ namespace ProjectARVRPro.Services
             return Application.Current.Dispatcher.Invoke(() =>
             {
                 ARVRWindow window = ProjectWindowInstance.WindowInstance;
-                if (window?.IsCompletingFlowBatch == true)
+                if (window?.IsTestExecutionBusy == true)
                     return new SocketResponse { MsgID = request.MsgID, EventName = EventName, Code = -4, Msg = "ARVR test is busy", SerialNumber = request.SerialNumber };
                 if (window == null)
                 {
@@ -186,7 +186,7 @@ namespace ProjectARVRPro.Services
 
                 _ = Application.Current.Dispatcher.BeginInvoke(() =>
                 {
-                    if (!ReferenceEquals(window, ProjectWindowInstance.WindowInstance) || window.IsCompletingFlowBatch)
+                    if (!ReferenceEquals(window, ProjectWindowInstance.WindowInstance) || window.IsTestExecutionBusy)
                         return;
                     SocketControl.Current.Stream = stream;
                     _ = window.RunTemplate();
