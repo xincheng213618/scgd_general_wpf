@@ -6,6 +6,7 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:im="clr-namespace:ColorVision.ImageEditor;assembly=ColorVision.ImageEditor"
         xmlns:local="clr-namespace:ProjectKB"
+        xmlns:uiProperties="clr-namespace:ColorVision.UI.Properties;assembly=ColorVision.UI"
         xmlns:controls="clr-namespace:ColorVision.UI.Controls;assembly=ColorVision.UI"
         xmlns:engineProperties="clr-namespace:ColorVision.Engine.Properties;assembly=ColorVision.Engine"
         xmlns:properties ="clr-namespace:ProjectKB.Properties" xmlns:hc="https://handyorg.github.io/handycontrol"
@@ -57,7 +58,8 @@
                             <Button Command="{Binding ViewResultManager.SaveCommand}" ToolTip="{display:DisplayText Key='重新导出 LV CSV'}" Padding="2" Height="25" Width="25" Margin="0,1,5,0">
                                 <Image Width="16" Height="16" Stretch="Uniform" Source="{DynamicResource DrawingImageSave}" />
                             </Button>
-                            <Button Click="Button_Click_Clear" Padding="2" Height="25" Width="25" Margin="0,1,5,0">
+                            <Button Style="{DynamicResource CV.Button.ToolbarIcon}" Click="Button_Click_Clear" Margin="1,0"
+                                    ToolTip="{x:Static uiProperties:Resources.Clear}" AutomationProperties.Name="{x:Static uiProperties:Resources.Clear}">
                                 <Button.Triggers>
                                     <EventTrigger RoutedEvent="Button.Click">
                                         <BeginStoryboard>
@@ -68,11 +70,13 @@
                                         </BeginStoryboard>
                                     </EventTrigger>
                                 </Button.Triggers>
-                                <Image  Stretch="Uniform" Source="{DynamicResource DrawingImageDelete}" RenderTransformOrigin="0.5,0.5">
-                                    <Image.RenderTransform>
+                                <Path Style="{DynamicResource PanelActionIconPathStyle}"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                      Data="M3.5,5 H14.5 M7,5 V3.3 H11 V5 M5,5 L5.75,14.5 H12.25 L13,5 M7.6,7.5 V12 M10.4,7.5 V12" RenderTransformOrigin="0.5,0.5">
+                                    <Path.RenderTransform>
                                         <ScaleTransform x:Name="ScaleTransform" ScaleX="1" ScaleY="1" />
-                                    </Image.RenderTransform>
-                                </Image>
+                                    </Path.RenderTransform>
+                                </Path>
                             </Button>
                             <Button Grid.Column="1" Margin="0,1,5,0" HorizontalAlignment="Left" Command="{Binding ViewResultManager.EditConfigCommand}" Height="25" Width="25"
                                     Style="{DynamicResource CV.Button.SettingsIcon}" ContentTemplate="{x:Null}"

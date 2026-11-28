@@ -19,13 +19,6 @@
             <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
             <Setter Property="ToolTip" Value="{ Binding Text,RelativeSource={RelativeSource Self}}"/>
         </Style>
-        <Style x:Key="ResultToolbarButton" TargetType="{x:Type Button}" BasedOn="{StaticResource CV.Button.ToolbarIcon}">
-            <Setter Property="Margin" Value="1,0"/>
-            <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}, TargetNullValue=''}"/>
-        </Style>
-        <Style x:Key="ResultToolbarGlyph" TargetType="{x:Type Path}" BasedOn="{StaticResource PanelActionIconPathStyle}">
-            <Setter Property="Stroke" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-        </Style>
     </UserControl.Resources>
     <Grid x:Name="MainGrid">
         <Grid.RowDefinitions>
@@ -62,47 +55,39 @@
                 <RowDefinition Height="32"/>
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
-            <Grid Background="{DynamicResource CV.Surface.WorkspaceChrome}">
-                <Grid Margin="6,2,6,0">
+            <Border Style="{StaticResource CV.Results.Toolbar}">
+                <Grid>
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <ToggleButton Style="{DynamicResource CV.Button.ToolbarToggle}" ToolTip="{x:Static properties:Resources.IsShowListView}"
-                                  AutomationProperties.Name="{x:Static properties:Resources.IsShowListView}" IsChecked="{Binding IsShowListView}">
-                        <Path Style="{StaticResource PanelIconPathStyle}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"
-                              Data="M4,4.5 H14 C14.55,4.5 15,4.95 15,5.5 V12.5 C15,13.05 14.55,13.5 14,13.5 H4 C3.45,13.5 3,13.05 3,12.5 V5.5 C3,4.95 3.45,4.5 4,4.5 Z M5,10.8 H13"/>
-                    </ToggleButton>
-                    <TextBlock Grid.Column="1" Margin="5,0,4,0" Text="{x:Static properties:Resources.Result}"
-                               FontSize="12" Foreground="{DynamicResource CV.Text.WorkspaceMuted}"/>
-                    <StackPanel Grid.Column="2" Orientation="Horizontal">
-                        <Button x:Name="OpenSelectedImageButton" Command="{Binding SelectedItem.OpenCVCIECommand, ElementName=listView1}"
+                    <WrapPanel VerticalAlignment="Center">
+                        <ToggleButton Style="{StaticResource CV.Button.ToolbarToggle}" ToolTip="{x:Static properties:Resources.IsShowListView}"
+                                      AutomationProperties.Name="{x:Static properties:Resources.IsShowListView}" IsChecked="{Binding IsShowListView}">
+                            <Path Style="{StaticResource CV.Results.ToggleGlyph}"
+                                  Data="{StaticResource CV.Results.ListGlyphGeometry}"/>
+                        </ToggleButton>
+                    </WrapPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="OpenSelectedImageButton" Style="{StaticResource CV.Results.OpenImageAction}" Command="{Binding SelectedItem.OpenCVCIECommand, ElementName=listView1}"
                                 ToolTip="{x:Static im:ImageViewWindow.OpenInNewWindowText}" AutomationProperties.Name="{x:Static im:ImageViewWindow.OpenInNewWindowText}">
-                            <Button.Style>
-                                <Style TargetType="Button" BasedOn="{StaticResource ResultToolbarButton}">
-                                    <Style.Triggers>
-                                        <Trigger Property="Command" Value="{x:Null}"><Setter Property="IsEnabled" Value="False"/></Trigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Button.Style>
-                            <Path Style="{StaticResource ResultToolbarGlyph}"
-                                  Data="M11,3 H15 V7 M15,3 L8,10 M8,4 H4 V14 H14 V10"/>
+                            <Path Style="{StaticResource CV.Results.ActionGlyph}"
+                                  Data="{StaticResource CV.Results.OpenImageGlyphGeometry}"/>
                         </Button>
-                        <Button Style="{StaticResource ResultToolbarButton}" ToolTip="{x:Static properties:Resources.Inquire}" Click="Search_Click">
-                            <Path Style="{StaticResource ResultToolbarGlyph}"
-                                  Data="M7.2,3.2 A4,4 0 1 1 7.2,11.2 A4,4 0 1 1 7.2,3.2 M10.2,10.2 L14.2,14.2"/>
+                        <Button Style="{StaticResource CV.Results.Action}" ToolTip="{x:Static properties:Resources.Inquire}" Click="Search_Click">
+                            <Path Style="{StaticResource CV.Results.ActionGlyph}"
+                                  Data="{StaticResource CV.Results.SearchGlyphGeometry}"/>
                         </Button>
-                        <Button x:Name="Search" Style="{StaticResource ResultToolbarButton}" ToolTip="{x:Static properties:Resources.AdvanceSearch}" Click="Search1_Click">
-                            <Path Style="{StaticResource ResultToolbarGlyph}"
-                                  Data="M3,4.5 H15 L10.5,9 V13 L7.5,14 V9 Z"/>
+                        <Button x:Name="Search" Style="{StaticResource CV.Results.Action}" ToolTip="{x:Static properties:Resources.AdvanceSearch}" Click="Search1_Click">
+                            <Path Style="{StaticResource CV.Results.ActionGlyph}"
+                                  Data="{StaticResource CV.Results.FilterGlyphGeometry}"/>
                         </Button>
-                        <Border Width="1" Height="14" Margin="5,0" VerticalAlignment="Center" Background="{DynamicResource CV.Border.Workspace}" IsHitTestVisible="False"/>
-                        <Button Style="{StaticResource ResultToolbarButton}" Click="Button_Click_Export" ToolTip="{x:Static properties:Resources.ExportCSV}">
-                            <Path Style="{StaticResource ResultToolbarGlyph}"
-                                  Data="M9,2.5 V11 M6,8 L9,11 L12,8 M3.5,11 V15 H14.5 V11"/>
+                        <Border Style="{StaticResource CV.Results.ToolbarSeparator}"/>
+                        <Button Style="{StaticResource CV.Results.Action}" Click="Button_Click_Export" ToolTip="{x:Static properties:Resources.ExportCSV}">
+                            <Path Style="{StaticResource CV.Results.ActionGlyph}"
+                                  Data="{StaticResource CV.Results.ExportGlyphGeometry}"/>
                         </Button>
-                        <Button Style="{StaticResource ResultToolbarButton}" Click="ClearList_Click" ToolTip="{x:Static properties:Resources.Clear}">
+                        <Button Style="{StaticResource CV.Results.Action}" Click="ClearList_Click" ToolTip="{x:Static properties:Resources.Clear}">
                             <Button.Triggers>
                                 <EventTrigger RoutedEvent="Button.Click">
                                     <BeginStoryboard>
@@ -113,15 +98,15 @@
                                     </BeginStoryboard>
                                 </EventTrigger>
                             </Button.Triggers>
-                            <Path Style="{StaticResource ResultToolbarGlyph}"
-                                  Data="M3.5,5 H14.5 M7,5 V3.3 H11 V5 M5,5 L5.75,14.5 H12.25 L13,5 M7.6,7.5 V12 M10.4,7.5 V12"
+                            <Path Style="{StaticResource CV.Results.ActionGlyph}"
+                                  Data="{StaticResource CV.Results.ClearGlyphGeometry}"
                                   RenderTransformOrigin="0.5,0.5">
                                 <Path.RenderTransform>
                                     <ScaleTransform x:Name="ScaleTransform" ScaleX="1" ScaleY="1" />
                                 </Path.RenderTransform>
                             </Path>
                         </Button>
-                        <Button Style="{StaticResource ResultToolbarButton}" Command="{Binding EditCommand}" ToolTip="{x:Static properties:Resources.CameraViewConfig}">
+                        <Button Style="{StaticResource CV.Results.Action}" Command="{Binding EditCommand}" ToolTip="{x:Static properties:Resources.CameraViewConfig}">
                             <Button.Triggers>
                                 <EventTrigger RoutedEvent="Button.Click">
                                     <BeginStoryboard>
@@ -139,8 +124,7 @@
                         </Button>
                     </StackPanel>
                 </Grid>
-            </Grid>
-
+            </Border>
 
             <ListView x:Name="listView1" Grid.Row="1" Height="{Binding Height}" Background="{DynamicResource CV.Surface.Window}"
                       Visibility="{Binding IsShowListView, Converter={StaticResource bool2VisibilityConverter}}" BorderThickness="0" Padding="0"
@@ -166,13 +150,7 @@
                 <ListView.View>
                     <GridView>
                         <GridView.ColumnHeaderContainerStyle>
-                            <Style TargetType="{x:Type GridViewColumnHeader}" BasedOn="{StaticResource GridViewColumnHeaderBase}">
-                                <Style.Resources>
-                                    <CornerRadius x:Key="ControlCornerRadius">0</CornerRadius>
-                                </Style.Resources>
-                                <Setter Property="Visibility" Value="Visible"/>
-                                <Setter Property="Background" Value="{DynamicResource CV.Surface.DeviceCard}"/>
-                                <Setter Property="Foreground" Value="{DynamicResource CV.Text.WorkspaceMuted}"/>
+                            <Style TargetType="{x:Type GridViewColumnHeader}" BasedOn="{StaticResource CV.Results.ColumnHeader}">
                                 <Setter Property="ContextMenu" Value="{StaticResource ItemContextMenu}" />
                                 <EventSetter Event="Click" Handler="GridViewColumnSort"/>
                             </Style>

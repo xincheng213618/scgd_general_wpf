@@ -32,87 +32,95 @@
                 <RowDefinition x:Name="ListRow1" Height="*" />
                 <RowDefinition x:Name="ListRow2" Height="Auto" />
             </Grid.RowDefinitions>
-            <Grid Grid.Row="1">
+            <Grid Grid.Row="1" Background="{DynamicResource CV.Surface.Window}">
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="32" />
+                    <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
-                <StackPanel Grid.Row="0" Margin="3,2" Orientation="Horizontal" VerticalAlignment="Center">
-                        <ToggleButton Style="{StaticResource PanelToggleButtonStyle}" ToolTip="{x:Static properties:Resources.IsShowListView}" IsChecked="{Binding IsShowListView}">
-                            <Path Style="{StaticResource PanelIconPathStyle}" Data="M4,4.5 H14 C14.55,4.5 15,4.95 15,5.5 V12.5 C15,13.05 14.55,13.5 14,13.5 H4 C3.45,13.5 3,13.05 3,12.5 V5.5 C3,4.95 3.45,4.5 4,4.5 Z M5,10.8 H13"/>
-                        </ToggleButton>
-                        <ToggleButton Style="{StaticResource PanelToggleButtonStyle}" Margin="6,0,7,0" ToolTip="{x:Static properties:Resources.ShowDataColumns}" IsChecked="{Binding IsShowSideListView}">
-                            <Path Style="{StaticResource PanelIconPathStyle}" Data="M4,4.5 H14 C14.55,4.5 15,4.95 15,5.5 V12.5 C15,13.05 14.55,13.5 14,13.5 H4 C3.45,13.5 3,13.05 3,12.5 V5.5 C3,4.95 3.45,4.5 4,4.5 Z M10.8,5.5 V12.5"/>
-                        </ToggleButton>
+                <Border x:Name="ResultToolbar" Style="{StaticResource CV.Results.Toolbar}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <WrapPanel VerticalAlignment="Center">
+                            <ToggleButton Style="{StaticResource CV.Button.ToolbarToggle}" ToolTip="{x:Static properties:Resources.IsShowListView}"
+                                          AutomationProperties.Name="{x:Static properties:Resources.IsShowListView}" IsChecked="{Binding IsShowListView}">
+                                <Path Style="{StaticResource CV.Results.ToggleGlyph}"
+                                      Data="{StaticResource CV.Results.ListGlyphGeometry}"/>
+                            </ToggleButton>
+                            <ToggleButton Style="{StaticResource CV.Button.ToolbarToggle}" ToolTip="{x:Static properties:Resources.ShowDataColumns}"
+                                          AutomationProperties.Name="{x:Static properties:Resources.ShowDataColumns}" IsChecked="{Binding IsShowSideListView}">
+                                <Path Style="{StaticResource CV.Results.ToggleGlyph}"
+                                      Data="M4,4.5 H14 C14.55,4.5 15,4.95 15,5.5 V12.5 C15,13.05 14.55,13.5 14,13.5 H4 C3.45,13.5 3,13.05 3,12.5 V5.5 C3,4.95 3.45,4.5 4,4.5 Z M10.8,5.5 V12.5"/>
+                            </ToggleButton>
+                            <Button x:Name="Button222" Style="{StaticResource CV.Results.TextAction}" Click="SideSave_Click" Content="{x:Static properties:Resources.SaveDataColumn}"/>
+                        </WrapPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="OpenSelectedImageButton" Style="{StaticResource CV.Results.OpenImageAction}" Command="{Binding SelectedItem.OpenInNewWindowCommand, ElementName=listView1}"
+                                    ToolTip="{x:Static media:ImageViewWindow.OpenInNewWindowText}" AutomationProperties.Name="{x:Static media:ImageViewWindow.OpenInNewWindowText}">
+                                <Path Style="{StaticResource CV.Results.ActionGlyph}"
+                                      Data="{StaticResource CV.Results.OpenImageGlyphGeometry}"/>
+                            </Button>
+                            <Button Style="{StaticResource CV.Results.Action}" ToolTip="{x:Static properties:Resources.Inquire}" Click="Inquire_Click">
+                                <Path Style="{StaticResource CV.Results.ActionGlyph}"
+                                      Data="{StaticResource CV.Results.SearchGlyphGeometry}"/>
+                            </Button>
+                            <Button Style="{StaticResource CV.Results.Action}" ToolTip="{x:Static properties:Resources.AdvanceSearch}" Click="SearchAdvanced_Click">
+                                <Path Style="{StaticResource CV.Results.ActionGlyph}"
+                                      Data="{StaticResource CV.Results.FilterGlyphGeometry}"/>
+                            </Button>
+                            <Border Style="{StaticResource CV.Results.ToolbarSeparator}"/>
+                            <Button Style="{StaticResource CV.Results.Action}" Click="Button_Click" ToolTip="{x:Static properties:Resources.ExportCSV}">
+                                <Path Style="{StaticResource CV.Results.ActionGlyph}"
+                                      Data="{StaticResource CV.Results.ExportGlyphGeometry}"/>
+                            </Button>
+                            <Button Style="{StaticResource CV.Results.Action}" Click="Button_Delete_Click" ToolTip="{x:Static properties:Resources.Clear}">
+                                <Button.Triggers>
+                                    <EventTrigger RoutedEvent="Button.Click">
+                                        <BeginStoryboard>
+                                            <Storyboard>
+                                                <DoubleAnimation  Storyboard.TargetName="ScaleTransform" Storyboard.TargetProperty="ScaleX" To="0.7" Duration="0:0:0.1" AutoReverse="True" />
+                                                <DoubleAnimation  Storyboard.TargetName="ScaleTransform" Storyboard.TargetProperty="ScaleY" To="0.7" Duration="0:0:0.1" AutoReverse="True" />
+                                            </Storyboard>
+                                        </BeginStoryboard>
+                                    </EventTrigger>
+                                </Button.Triggers>
+                                <Path Style="{StaticResource CV.Results.ActionGlyph}"
+                                      Data="{StaticResource CV.Results.ClearGlyphGeometry}"
+                                      RenderTransformOrigin="0.5,0.5">
+                                    <Path.RenderTransform>
+                                        <ScaleTransform x:Name="ScaleTransform" ScaleX="1" ScaleY="1" />
+                                    </Path.RenderTransform>
+                                </Path>
+                            </Button>
+                            <Button Style="{StaticResource CV.Results.Action}" Command="{Binding EditCommand}" ToolTip="{x:Static properties:Resources.AlgorithmViewConfig}">
+                                <Button.Triggers>
+                                    <EventTrigger RoutedEvent="Button.Click">
+                                        <BeginStoryboard>
+                                            <Storyboard>
+                                                <DoubleAnimation Storyboard.TargetName="rotateTransform2" Storyboard.TargetProperty="Angle" From="0" To="360" Duration="0:0:0.5" FillBehavior="Stop"/>
+                                            </Storyboard>
+                                        </BeginStoryboard>
+                                    </EventTrigger>
+                                </Button.Triggers>
+                                <TextBlock Text="&#xE713;" FontSize="14" Style="{DynamicResource CV.Text.WorkspaceIcon}" RenderTransformOrigin="0.5,0.5">
+                                    <TextBlock.RenderTransform>
+                                        <RotateTransform x:Name="rotateTransform2"/>
+                                    </TextBlock.RenderTransform>
+                                </TextBlock>
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+                </Border>
 
-                        <Button x:Name="Button222" Click="SideSave_Click" Content="{x:Static properties:Resources.SaveDataColumn}" />
-
-                </StackPanel>
-                <StackPanel HorizontalAlignment="Right" Orientation="Horizontal">
-                    <Button x:Name="OpenSelectedImageButton" Command="{Binding SelectedItem.OpenInNewWindowCommand, ElementName=listView1}"
-                            ToolTip="{x:Static media:ImageViewWindow.OpenInNewWindowText}" AutomationProperties.Name="{x:Static media:ImageViewWindow.OpenInNewWindowText}">
-                        <Button.Style>
-                            <Style TargetType="Button" BasedOn="{StaticResource PanelIconButtonStyle}">
-                                <Style.Triggers>
-                                    <Trigger Property="Command" Value="{x:Null}"><Setter Property="IsEnabled" Value="False"/></Trigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Button.Style>
-                        <Path Style="{StaticResource PanelActionIconPathStyle}" Data="M11,3 H15 V7 M15,3 L8,10 M8,4 H4 V14 H14 V10"/>
-                    </Button>
-                    <Button Style="{StaticResource PanelIconButtonStyle}" ToolTip="{x:Static properties:Resources.Inquire}" Click="Inquire_Click">
-                        <Path Style="{StaticResource PanelActionIconPathStyle}" Data="M7.2,3.2 A4,4 0 1 1 7.2,11.2 A4,4 0 1 1 7.2,3.2 M10.2,10.2 L14.2,14.2"/>
-                    </Button>
-                    <Button Style="{StaticResource PanelIconButtonStyle}" ToolTip="{x:Static properties:Resources.AdvanceSearch}" Click="SearchAdvanced_Click">
-                        <Path Style="{StaticResource PanelActionIconPathStyle}" Data="M3,4.5 H15 L10.5,9 V13 L7.5,14 V9 Z"/>
-                    </Button>
-                    <Button Width="25" Height="25" Margin="0,1,5,0" Padding="2" Click="Button_Click">
-                        <Rectangle Width="16" Height="16" Fill="{DynamicResource DISave}" />
-                    </Button>
-                    <Button Width="25" Height="25" Margin="0,1,5,0" Padding="2" Click="Button_Delete_Click">
-                        <Button.Triggers>
-                            <EventTrigger RoutedEvent="Button.Click">
-                                <BeginStoryboard>
-                                    <Storyboard>
-                                        <DoubleAnimation AutoReverse="True" Storyboard.TargetName="ScaleTransform" Storyboard.TargetProperty="ScaleX" To="0.7" Duration="0:0:0.1" />
-                                        <DoubleAnimation AutoReverse="True" Storyboard.TargetName="ScaleTransform" Storyboard.TargetProperty="ScaleY" To="0.7" Duration="0:0:0.1" />
-                                    </Storyboard>
-                                </BeginStoryboard>
-                            </EventTrigger>
-                        </Button.Triggers>
-                        <Image RenderTransformOrigin="0.5,0.5" Source="{DynamicResource DrawingImageDelete}" Stretch="Uniform">
-                            <Image.RenderTransform>
-                                <ScaleTransform x:Name="ScaleTransform" ScaleX="1" ScaleY="1" />
-                            </Image.RenderTransform>
-                        </Image>
-                    </Button>
-                    <Button Grid.Column="1" Width="25" Height="25" Margin="0,1,5,0" HorizontalAlignment="Left" Command="{Binding EditCommand}"
-                            Style="{DynamicResource CV.Button.SettingsIcon}" ContentTemplate="{x:Null}" ToolTip="{x:Static properties:Resources.AlgorithmViewConfig}">
-                        <Button.Triggers>
-                            <EventTrigger RoutedEvent="Button.Click">
-                                <BeginStoryboard>
-                                    <Storyboard>
-                                        <DoubleAnimation FillBehavior="Stop" Storyboard.TargetName="rotateTransform2" Storyboard.TargetProperty="Angle" From="0" To="360" Duration="0:0:0.5" />
-                                    </Storyboard>
-                                </BeginStoryboard>
-                            </EventTrigger>
-                        </Button.Triggers>
-                        <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}" RenderTransformOrigin="0.5,0.5">
-                            <TextBlock.RenderTransform>
-                                <RotateTransform x:Name="rotateTransform2" />
-                            </TextBlock.RenderTransform>
-                        </TextBlock>
-                    </Button>
-                </StackPanel>
-
-
-
-                <ListView x:Name="listView1" Grid.Row="1" Height="{Binding Height}" Padding="0" BorderThickness="0" PreviewKeyDown="listView1_PreviewKeyDown" ScrollViewer.VerticalScrollBarVisibility="Visible" SelectionChanged="listView1_SelectionChanged" Visibility="{Binding IsShowListView, Converter={StaticResource bool2VisibilityConverter}}">
+                <ListView x:Name="listView1" Grid.Row="1" Height="{Binding Height}" Padding="0" Background="{DynamicResource CV.Surface.Window}" BorderThickness="0" PreviewKeyDown="listView1_PreviewKeyDown" ScrollViewer.VerticalScrollBarVisibility="Visible" SelectionChanged="listView1_SelectionChanged" Visibility="{Binding IsShowListView, Converter={StaticResource bool2VisibilityConverter}}">
                     <ListView.Resources>
                         <ContextMenu x:Key="ItemContextMenu" Opened="ContextMenu_Opened" />
                     </ListView.Resources>
                     <ListView.ItemContainerStyle>
                         <Style BasedOn="{StaticResource ListViewItemBaseStyle.Small}" TargetType="{x:Type ListViewItem}">
+                            <Setter Property="Background" Value="Transparent"/>
                             <Setter Property="ContextMenu">
                                 <Setter.Value><ContextMenu /></Setter.Value>
                             </Setter>
@@ -128,9 +136,7 @@
                     <ListView.View>
                         <GridView>
                             <GridView.ColumnHeaderContainerStyle>
-                                <Style BasedOn="{StaticResource GridViewColumnHeaderBase}" TargetType="{x:Type GridViewColumnHeader}">
-                                    <Setter Property="Visibility" Value="Visible" />
-                                    <Setter Property="Background" Value="Transparent" />
+                                <Style BasedOn="{StaticResource CV.Results.ColumnHeader}" TargetType="{x:Type GridViewColumnHeader}">
                                     <Setter Property="BorderThickness" Value="0" />
                                     <Setter Property="ContextMenu" Value="{StaticResource ItemContextMenu}" />
                                     <EventSetter Event="Click" Handler="GridViewColumnSort" />
@@ -143,49 +149,49 @@
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
-                            <GridViewColumn Width="100" Header="{x:Static properties:Resources.CreateTime}">
+                            <GridViewColumn Header="{x:Static properties:Resources.CreateTime}" Width="140">
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate DataType="{x:Type se:ViewResultAlg}">
                                         <TextBlock Text="{Binding CreateTime, StringFormat=yyyy/MM/dd/HH:mm:ss}" />
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
-                            <GridViewColumn Header="ResultType">
+                            <GridViewColumn Header="ResultType" Width="88">
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate DataType="{x:Type se:ViewResultAlg}">
                                         <TextBlock Text="{Binding ResultType}" />
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
-                            <GridViewColumn Header="ResultDesc">
+                            <GridViewColumn Header="ResultDesc" Width="92">
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate DataType="{x:Type se:ViewResultAlg}">
                                         <TextBlock Text="{Binding ResultDesc}" />
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
-                            <GridViewColumn Header="{x:Static properties:Resources.File}">
+                            <GridViewColumn Header="{x:Static properties:Resources.File}" Width="120">
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate DataType="{x:Type se:ViewResultAlg}">
                                         <TextBlock Text="{Binding FilePath}" />
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
-                            <GridViewColumn Header="{x:Static properties:Resources.Template}">
+                            <GridViewColumn Header="{x:Static properties:Resources.Template}" Width="100">
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate DataType="{x:Type se:ViewResultAlg}">
                                         <TextBlock Text="{Binding POITemplateName}" />
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
-                            <GridViewColumn Header="img_result">
+                            <GridViewColumn Header="img_result" Width="115">
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate DataType="{x:Type se:ViewResultAlg}">
                                         <TextBlock Text="{Binding ResultImagFile}" />
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
-                            <GridViewColumn Header="{x:Static properties:Resources.Duration}">
+                            <GridViewColumn Header="{x:Static properties:Resources.Duration}" Width="100">
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate DataType="{x:Type se:ViewResultAlg}">
                                         <TextBlock Text="{Binding TotalTime}" />
@@ -205,7 +211,7 @@
                     </ListView.View>
                 </ListView>
             </Grid>
-            <GridSplitter Grid.Row="1" Height="2" HorizontalAlignment="Stretch" VerticalAlignment="Top" Panel.ZIndex="999" Background="#1FFFFFFF" DragCompleted="GridSplitter_DragCompleted" />
+            <GridSplitter Grid.Row="1" Height="2" HorizontalAlignment="Stretch" VerticalAlignment="Top" Panel.ZIndex="999" Background="{DynamicResource CV.Border.Workspace}" DragCompleted="GridSplitter_DragCompleted" />
         </Grid>
         <ListView x:Name="listViewSide" Grid.Column="1" Width="250" Padding="0" BorderThickness="0" Visibility="{Binding IsShowSideListView, Converter={StaticResource bool2VisibilityConverter}}">
             <ListView.Resources>

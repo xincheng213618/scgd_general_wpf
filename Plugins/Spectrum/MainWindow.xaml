@@ -562,7 +562,8 @@
                                                     <Button Width="30" Height="30" Margin="0,1,5,0" Padding="2" Click="Export_Click" ToolTip="{display:DisplayText Key=导出测量结果 CSV}">
                                                         <Rectangle Width="16" Height="16" Fill="{DynamicResource DISave}" />
                                                     </Button>
-                                                    <Button Width="30" Height="30" Margin="0,1,5,0" Padding="2" Click="Cleartable_Click" ToolTip="{display:DisplayText Key='清空当前视图（不删除数据库记录）'}">
+                                                    <Button Style="{DynamicResource CV.Button.ToolbarIcon}" Click="Cleartable_Click" Margin="1,0"
+                                                            ToolTip="{display:DisplayText Key='清空当前视图（不删除数据库记录）'}" AutomationProperties.Name="{display:DisplayText Key='清空当前视图（不删除数据库记录）'}">
                                                         <Button.Triggers>
                                                             <EventTrigger RoutedEvent="Button.Click">
                                                                 <BeginStoryboard>
@@ -573,11 +574,13 @@
                                                                 </BeginStoryboard>
                                                             </EventTrigger>
                                                         </Button.Triggers>
-                                                        <Image RenderTransformOrigin="0.5,0.5" Source="{DynamicResource DrawingImageDelete}" Stretch="Uniform">
-                                                            <Image.RenderTransform>
+                                                        <Path Style="{DynamicResource PanelActionIconPathStyle}"
+                                                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                                              Data="M3.5,5 H14.5 M7,5 V3.3 H11 V5 M5,5 L5.75,14.5 H12.25 L13,5 M7.6,7.5 V12 M10.4,7.5 V12" RenderTransformOrigin="0.5,0.5">
+                                                            <Path.RenderTransform>
                                                                 <ScaleTransform x:Name="ScaleTransform" ScaleX="1" ScaleY="1" />
-                                                            </Image.RenderTransform>
-                                                        </Image>
+                                                            </Path.RenderTransform>
+                                                        </Path>
                                                     </Button>
                                                     <Button Grid.Column="1" Width="30" Height="30" Margin="0,1,5,0" HorizontalAlignment="Left" Command="{Binding ViewResultManager.EditConfigCommand}"
                                                             Style="{DynamicResource CV.Button.SettingsIcon}" ContentTemplate="{x:Null}"

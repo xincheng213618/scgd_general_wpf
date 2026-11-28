@@ -33,81 +33,106 @@
                 <ScottPlot:WpfPlot x:Name="wpfplot1" Panel.ZIndex="9"/>
                 <ScottPlot:WpfPlot x:Name="wpfplot2" Panel.ZIndex="9" Visibility="Collapsed"/>
             </Grid>
-            <Grid x:Name="Grid1" Grid.Row="1">
+            <Grid x:Name="Grid1" Grid.Row="1" Background="{DynamicResource CV.Surface.Window}">
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="32"/>
+                    <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
-                <StackPanel Grid.Row="0" Margin="3,2" Orientation="Horizontal" VerticalAlignment="Center">
-                        <ToggleButton x:Name="ToggleSpectrumResults" Style="{StaticResource PanelToggleButtonStyle}" IsChecked="{Binding Config.IsShowListView, Mode=TwoWay}" ToolTip="{display:EngineLang Key=显示或隐藏测量列表}">
-                            <Path Style="{StaticResource PanelIconPathStyle}" Data="M4,4.5 H14 C14.55,4.5 15,4.95 15,5.5 V12.5 C15,13.05 14.55,13.5 14,13.5 H4 C3.45,13.5 3,13.05 3,12.5 V5.5 C3,4.95 3.45,4.5 4,4.5 Z M4,10.3 H14"/>
-                        </ToggleButton>
-                        <ToggleButton x:Name="ToggleSpectrumComparison" ToolTip="{display:EngineLang Key=多曲线比较}" Click="Button1_Click"  IsChecked="False" Margin="2,0,0,0" >
-                            <Image  Stretch="Uniform" Source="{DynamicResource DrawingImageSwitch}" />
-                        </ToggleButton>
-                        <ToggleButton x:Name="ToggleSpectrumType" Click="ToggleSpectrumType_Click" Margin="2,0,0,0" ToolTip="{x:Static properties:Resources.ToggleSpectrum}">
-                            <TextBlock Text="{x:Static properties:Resources.Relative}" x:Name="SpectrumTypeText"/>
-                        </ToggleButton>
+                <Border x:Name="ResultToolbar" Style="{StaticResource CV.Results.Toolbar}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <WrapPanel VerticalAlignment="Center">
+                            <ToggleButton x:Name="ToggleSpectrumResults" Style="{StaticResource CV.Button.ToolbarToggle}" ToolTip="{display:EngineLang Key=显示或隐藏测量列表}"
+                                          AutomationProperties.Name="{display:EngineLang Key=显示或隐藏测量列表}" IsChecked="{Binding Config.IsShowListView, Mode=TwoWay}">
+                                <Path Style="{StaticResource CV.Results.ToggleGlyph}"
+                                      Data="{StaticResource CV.Results.ListGlyphGeometry}"/>
+                            </ToggleButton>
+                            <ToggleButton x:Name="ToggleSpectrumComparison" Style="{StaticResource CV.Button.ToolbarToggle}" Click="Button1_Click" IsChecked="False"
+                                          ToolTip="{display:EngineLang Key=多曲线比较}" AutomationProperties.Name="{display:EngineLang Key=多曲线比较}">
+                                <Path Style="{StaticResource CV.Results.ToggleGlyph}" Data="M3.5,3.5 V14.5 H15 M5.5,11.5 L8.5,7.5 L11,9.5 L14.5,5.5 M5.5,9 L8.5,10.5 L11,5.5 L14.5,7.5"/>
+                            </ToggleButton>
+                            <ToggleButton x:Name="ToggleSpectrumType" Style="{StaticResource CV.Button.ToolbarToggle}" Click="ToggleSpectrumType_Click"
+                                          Width="Auto" Padding="6,0" FontSize="12"
+                                          ToolTip="{x:Static properties:Resources.ToggleSpectrum}" AutomationProperties.Name="{x:Static properties:Resources.ToggleSpectrum}">
+                                <TextBlock x:Name="SpectrumTypeText" Text="{x:Static properties:Resources.Relative}"
+                                           Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"/>
+                            </ToggleButton>
+                            <Button x:Name="AnalyzeSpectrumButton" Click="AnalyzeSpectrum_Click" Content="{display:EngineLang Key=分析}"
+                                    ToolTip="{display:EngineLang Key=分析选中的光谱}">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource CV.Results.TextAction}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding SelectedItem, ElementName=listView1}" Value="{x:Null}">
+                                                <Setter Property="IsEnabled" Value="False"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                        </WrapPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Style="{StaticResource CV.Results.Action}" ToolTip="{x:Static properties:Resources.Inquire}" Click="Inquire_Click">
+                                <Path Style="{StaticResource CV.Results.ActionGlyph}"
+                                      Data="{StaticResource CV.Results.SearchGlyphGeometry}"/>
+                            </Button>
+                            <Button x:Name="Search" Style="{StaticResource CV.Results.Action}" ToolTip="{x:Static properties:Resources.AdvanceSearch}" Click="SearchAdvanced_Click">
+                                <Path Style="{StaticResource CV.Results.ActionGlyph}"
+                                      Data="{StaticResource CV.Results.FilterGlyphGeometry}"/>
+                            </Button>
+                            <Border Style="{StaticResource CV.Results.ToolbarSeparator}"/>
+                            <Button Style="{StaticResource CV.Results.Action}" Click="Button_Click" ToolTip="{x:Static properties:Resources.ExportCSV}">
+                                <Path Style="{StaticResource CV.Results.ActionGlyph}"
+                                      Data="{StaticResource CV.Results.ExportGlyphGeometry}"/>
+                            </Button>
+                            <Button Style="{StaticResource CV.Results.Action}" Click="Button2_Click" ToolTip="{x:Static properties:Resources.Clear}">
+                                <Button.Triggers>
+                                    <EventTrigger RoutedEvent="Button.Click">
+                                        <BeginStoryboard>
+                                            <Storyboard>
+                                                <DoubleAnimation  Storyboard.TargetName="ScaleTransform" Storyboard.TargetProperty="ScaleX" To="0.7" Duration="0:0:0.1" AutoReverse="True" />
+                                                <DoubleAnimation  Storyboard.TargetName="ScaleTransform" Storyboard.TargetProperty="ScaleY" To="0.7" Duration="0:0:0.1" AutoReverse="True" />
+                                            </Storyboard>
+                                        </BeginStoryboard>
+                                    </EventTrigger>
+                                </Button.Triggers>
+                                <Path Style="{StaticResource CV.Results.ActionGlyph}"
+                                      Data="{StaticResource CV.Results.ClearGlyphGeometry}"
+                                      RenderTransformOrigin="0.5,0.5">
+                                    <Path.RenderTransform>
+                                        <ScaleTransform x:Name="ScaleTransform" ScaleX="1" ScaleY="1" />
+                                    </Path.RenderTransform>
+                                </Path>
+                            </Button>
+                            <Button Style="{StaticResource CV.Results.Action}" Command="{Binding Config.EditCommand}" ToolTip="{x:Static properties:Resources.Settings}">
+                                <Button.Triggers>
+                                    <EventTrigger RoutedEvent="Button.Click">
+                                        <BeginStoryboard>
+                                            <Storyboard>
+                                                <DoubleAnimation Storyboard.TargetName="rotateTransform2" Storyboard.TargetProperty="Angle" From="0" To="360" Duration="0:0:0.5" FillBehavior="Stop"/>
+                                            </Storyboard>
+                                        </BeginStoryboard>
+                                    </EventTrigger>
+                                </Button.Triggers>
+                                <TextBlock Text="&#xE713;" FontSize="14" Style="{DynamicResource CV.Text.WorkspaceIcon}" RenderTransformOrigin="0.5,0.5">
+                                    <TextBlock.RenderTransform>
+                                        <RotateTransform x:Name="rotateTransform2"/>
+                                    </TextBlock.RenderTransform>
+                                </TextBlock>
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+                </Border>
 
-                        <Button x:Name="AnalyzeSpectrumButton" Click="AnalyzeSpectrum_Click" Content="{display:EngineLang Key=分析}" ToolTip="{display:EngineLang Key=分析选中的光谱}" Padding="8,2" Margin="4,0,0,0">
-                            <Button.Style><Style TargetType="Button" BasedOn="{StaticResource ButtonDefault.Small}"><Style.Triggers><DataTrigger Binding="{Binding SelectedItem, ElementName=listView1}" Value="{x:Null}"><Setter Property="IsEnabled" Value="False"/></DataTrigger></Style.Triggers></Style></Button.Style>
-                        </Button>
-                </StackPanel>
-
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                    <Button Style="{StaticResource PanelIconButtonStyle}" ToolTip="{x:Static properties:Resources.Inquire}" Click="Inquire_Click">
-                        <Path Style="{StaticResource PanelActionIconPathStyle}" Data="M7.2,3.2 A4,4 0 1 1 7.2,11.2 A4,4 0 1 1 7.2,3.2 M10.2,10.2 L14.2,14.2"/>
-                    </Button>
-                    <Button x:Name="Search" Style="{StaticResource PanelIconButtonStyle}" ToolTip="{x:Static properties:Resources.AdvanceSearch}" Click="SearchAdvanced_Click">
-                        <Path Style="{StaticResource PanelActionIconPathStyle}" Data="M3,4.5 H15 L10.5,9 V13 L7.5,14 V9 Z"/>
-                    </Button>
-                    <Button Click="Button_Click" Padding="2" Height="25" Width="25" Margin="0,1,5,0" ToolTip="{display:EngineLang Key=导出测量结果 CSV}">
-                        <Rectangle Width="16" Height="16" Fill="{DynamicResource DISave}" />
-                    </Button>
-                    <Button  Click="Button2_Click" Padding="2" Height="25" Width="25" Margin="0,1,5,0" >
-                        <Button.Triggers>
-                            <EventTrigger RoutedEvent="Button.Click">
-                                <BeginStoryboard>
-                                    <Storyboard>
-                                        <DoubleAnimation  Storyboard.TargetName="ScaleTransform" Storyboard.TargetProperty="ScaleX" To="0.7" Duration="0:0:0.1" AutoReverse="True" />
-                                        <DoubleAnimation  Storyboard.TargetName="ScaleTransform" Storyboard.TargetProperty="ScaleY" To="0.7" Duration="0:0:0.1" AutoReverse="True" />
-                                    </Storyboard>
-                                </BeginStoryboard>
-                            </EventTrigger>
-                        </Button.Triggers>
-                        <Image  Stretch="Uniform" Source="{DynamicResource DrawingImageDelete}" RenderTransformOrigin="0.5,0.5">
-                            <Image.RenderTransform>
-                                <ScaleTransform x:Name="ScaleTransform" ScaleX="1" ScaleY="1" />
-                            </Image.RenderTransform>
-                        </Image>
-                    </Button>
-                    <Button Grid.Column="0" Margin="0,1,5,0" Command="{Binding Config.EditCommand}" Height="25" Width="25"
-                            Style="{DynamicResource CV.Button.SettingsIcon}" ContentTemplate="{x:Null}" ToolTip="{x:Static properties:Resources.Settings}">
-                        <Button.Triggers>
-                            <EventTrigger RoutedEvent="Button.Click">
-                                <BeginStoryboard>
-                                    <Storyboard>
-                                        <DoubleAnimation Storyboard.TargetName="rotateTransform2" Storyboard.TargetProperty="Angle" From="0" To="360" Duration="0:0:0.5" FillBehavior="Stop"/>
-                                    </Storyboard>
-                                </BeginStoryboard>
-                            </EventTrigger>
-                        </Button.Triggers>
-                        <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}" RenderTransformOrigin="0.5,0.5">
-                            <TextBlock.RenderTransform>
-                                <RotateTransform x:Name="rotateTransform2" />
-                            </TextBlock.RenderTransform>
-                        </TextBlock>
-                    </Button>
-
-                </StackPanel>
-
-
-                <ListView Height="{Binding Config.Height}" Visibility="{Binding Config.IsShowListView, Converter={StaticResource SpectrumDataVisibility}}" Grid.Row="1" Padding="0,5,5,0"  BorderThickness="0"  x:Name="listView1"  SelectionChanged="listView1_SelectionChanged" Style="{StaticResource ListView.Small}"  PreviewKeyDown="listView1_PreviewKeyDown" >
+                <ListView Height="{Binding Config.Height}" Visibility="{Binding Config.IsShowListView, Converter={StaticResource SpectrumDataVisibility}}" Grid.Row="1" Padding="0"  Background="{DynamicResource CV.Surface.Window}" BorderThickness="0"  x:Name="listView1"  SelectionChanged="listView1_SelectionChanged" Style="{StaticResource ListView.Small}"  PreviewKeyDown="listView1_PreviewKeyDown" >
                     <ListView.Resources>
                         <ContextMenu x:Key="ItemContextMenu" Opened="ContextMenu_Opened"/>
                     </ListView.Resources>
                     <ListView.ItemContainerStyle>
                         <Style TargetType="{x:Type ListViewItem}" BasedOn="{StaticResource ListViewItemBaseStyle.Small}">
+                            <Setter Property="Background" Value="Transparent"/>
                             <Setter Property="ContextMenu"><Setter.Value><ContextMenu/></Setter.Value></Setter>
                             <EventSetter Event="ContextMenuOpening" Handler="SpectrumResult_ContextMenuOpening"/>
                         </Style>
@@ -115,35 +140,33 @@
                     <ListView.View >
                         <GridView >
                             <GridView.ColumnHeaderContainerStyle>
-                                <Style TargetType="{x:Type GridViewColumnHeader}" BasedOn="{StaticResource  GridViewColumnHeaderBase}">
-                                    <Setter Property="Visibility" Value="Visible"/>
-                                    <Setter Property="Background" Value="Transparent"/>
+                                <Style TargetType="{x:Type GridViewColumnHeader}" BasedOn="{StaticResource  CV.Results.ColumnHeader}">
                                     <Setter Property="ContextMenu" Value="{StaticResource ItemContextMenu}" />
                                     <EventSetter Event="Click" Handler="GridViewColumnSort"/>
                                 </Style>
                             </GridView.ColumnHeaderContainerStyle>
-                            <GridViewColumn   Header="{x:Static properties:Resources.SerialNumber1}" >
+                            <GridViewColumn Header="{x:Static properties:Resources.SerialNumber1}" Width="50">
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate  DataType="{x:Type local:ViewResultSpectrum}">
                                         <TextBlock Text="{Binding Id}"/>
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
-                            <GridViewColumn  Header="{x:Static properties:Resources.CreateTime}">
+                            <GridViewColumn  Header="{x:Static properties:Resources.CreateTime}" Width="140">
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate  DataType="{x:Type local:ViewResultSpectrum}">
                                         <TextBlock Text="{ Binding  CreateTime,StringFormat=yyyy/MM/dd/HH:mm:ss}" />
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
-                            <GridViewColumn  Header="IntTime">
+                            <GridViewColumn Header="IntTime" Width="70">
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate  DataType="{x:Type local:ViewResultSpectrum}">
                                         <TextBlock Text="{Binding IntTime}"/>
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
-                            <GridViewColumn  Header="IP" >
+                            <GridViewColumn Header="IP" Width="52">
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate  DataType="{x:Type local:ViewResultSpectrum}">
                                         <TextBlock Text="{Binding IP}"/>
@@ -441,7 +464,7 @@
                 </ListView>
 
             </Grid>
-            <GridSplitter Visibility="{Binding Config.IsShowListView, Converter={StaticResource SpectrumDataVisibility}}" Grid.Row="1" Background="#01FFFFFF" Height="2" Panel.ZIndex="999" HorizontalAlignment="Stretch" VerticalAlignment="Top" DragCompleted="GridSplitter_DragCompleted"/>
+            <GridSplitter Visibility="{Binding Config.IsShowListView, Converter={StaticResource SpectrumDataVisibility}}" Grid.Row="1" Background="{DynamicResource CV.Border.Workspace}" Height="2" Panel.ZIndex="999" HorizontalAlignment="Stretch" VerticalAlignment="Top" DragCompleted="GridSplitter_DragCompleted"/>
         </Grid>
 
 

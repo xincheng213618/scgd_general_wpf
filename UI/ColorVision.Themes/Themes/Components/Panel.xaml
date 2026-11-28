@@ -113,6 +113,36 @@
         </Style.Triggers>
     </Style>
 
+    <Style x:Key="CV.Results.Toolbar" TargetType="{x:Type Border}">
+        <Setter Property="Background" Value="{DynamicResource CV.Surface.WorkspaceChrome}" />
+        <Setter Property="MinHeight" Value="32" />
+        <Setter Property="Padding" Value="6,2" />
+    </Style>
+
+    <Style x:Key="CV.Results.ToolbarSeparator" TargetType="{x:Type Border}">
+        <Setter Property="Width" Value="1" />
+        <Setter Property="Height" Value="14" />
+        <Setter Property="Margin" Value="5,0" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Background" Value="{DynamicResource CV.Border.Workspace}" />
+        <Setter Property="IsHitTestVisible" Value="False" />
+    </Style>
+
+    <Geometry x:Key="CV.Results.ListGlyphGeometry">M4,4.5 H14 C14.55,4.5 15,4.95 15,5.5 V12.5 C15,13.05 14.55,13.5 14,13.5 H4 C3.45,13.5 3,13.05 3,12.5 V5.5 C3,4.95 3.45,4.5 4,4.5 Z M5,10.8 H13</Geometry>
+    <Geometry x:Key="CV.Results.OpenImageGlyphGeometry">M11,3 H15 V7 M15,3 L8,10 M8,4 H4 V14 H14 V10</Geometry>
+    <Geometry x:Key="CV.Results.SearchGlyphGeometry">M7.2,3.2 A4,4 0 1 1 7.2,11.2 A4,4 0 1 1 7.2,3.2 M10.2,10.2 L14.2,14.2</Geometry>
+    <Geometry x:Key="CV.Results.FilterGlyphGeometry">M3,4.5 H15 L10.5,9 V13 L7.5,14 V9 Z</Geometry>
+    <Geometry x:Key="CV.Results.ExportGlyphGeometry">M9,2.5 V11 M6,8 L9,11 L12,8 M3.5,11 V15 H14.5 V11</Geometry>
+    <Geometry x:Key="CV.Results.ClearGlyphGeometry">M3.5,5 H14.5 M7,5 V3.3 H11 V5 M5,5 L5.75,14.5 H12.25 L13,5 M7.6,7.5 V12 M10.4,7.5 V12</Geometry>
+
+    <Style x:Key="CV.Results.ActionGlyph" TargetType="{x:Type Path}" BasedOn="{StaticResource PanelActionIconPathStyle}">
+        <Setter Property="Stroke" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+    </Style>
+
+    <Style x:Key="CV.Results.ToggleGlyph" TargetType="{x:Type Path}" BasedOn="{StaticResource PanelIconPathStyle}">
+        <Setter Property="Stroke" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" />
+    </Style>
+
     <Style x:Key="CV.DeviceControl.Header" TargetType="{x:Type Border}">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Margin" Value="4,0" />

@@ -536,7 +536,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
         private void GridSplitter_DragCompleted(object sender, DragCompletedEventArgs e)
         {
             if (!Config.IsShowListView) return;
-            Config.Height = Math.Max(50, ListRow2.ActualHeight - 32);
+            Config.Height = Math.Max(50, ListRow2.ActualHeight - ResultToolbar.ActualHeight);
             ListRow2.Height = GridLength.Auto;
             ListRow1.Height = new GridLength(1, GridUnitType.Star);
         }
