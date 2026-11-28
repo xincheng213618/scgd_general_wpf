@@ -3009,7 +3009,8 @@ namespace ProjectARVRPro
             outputText.Background = result.Result ? Brushes.Lime : Brushes.Red;
             outputText.Document.Blocks.Clear(); // 清除之前的内容
 
-            string outtext = $"Model:{result.Model}  SN:{result.SN}  {DateTime.Now:yyyy/MM//dd HH:mm:ss}";
+            string recordedAt = result.CreateTime == default ? "-" : $"{result.CreateTime:yyyy/MM/dd HH:mm:ss}";
+            string outtext = $"Model:{result.Model}  SN:{result.SN}  {recordedAt}";
             double outputFontSize = outputText.FontSize > 0 ? outputText.FontSize + 1 : 13;
             Run run = new Run(outtext);
             run.Foreground = result.Result ? Brushes.Black : Brushes.White;

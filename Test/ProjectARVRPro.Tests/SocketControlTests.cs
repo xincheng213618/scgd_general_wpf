@@ -1,3 +1,4 @@
+using ColorVision.Engine.FlowProcessing;
 using ColorVision.Engine.Templates;
 using ColorVision.Engine.Templates.Flow;
 using ColorVision.SocketProtocol;
@@ -14,6 +15,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Threading;
 
 namespace ProjectARVRPro.Tests;
@@ -26,6 +28,34 @@ public sealed class SocketControlTests
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
     private const BindingFlags PrivateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task CompletedResultPanelShowsOnlyTheRecordedTimestamp(bool passed, bool hasRecordedTime)
+    {
+        await WithSocketWindowAsync((window, _, _) =>
+        {
+            var output = new RichTextBox();
+            typeof(ARVRWindow).GetField("outputText", PrivateInstance)!.SetValue(window, output);
+            typeof(ARVRWindow).GetField("SNtextBox", PrivateInstance)!.SetValue(window, new TextBox());
+            typeof(ProcessManager).GetField("<Processes>k__BackingField", PrivateInstance)!
+                .SetValue(ProcessManager.GetInstance(), new ObservableCollection<IProcess>());
+
+            DateTime recorded = hasRecordedTime ? new DateTime(2016, 9, 16, 12, 30, 45) : default;
+            window.GenoutputText(new ProjectARVRReuslt
+            {
+                Model = "White51_Test", SN = "SN-HISTORY", FlowStatus = FlowStatus.Completed,
+                Result = passed, CreateTime = recorded,
+            });
+
+            Paragraph heading = Assert.IsType<Paragraph>(output.Document.Blocks.FirstBlock);
+            string timestamp = hasRecordedTime ? $"{recorded:yyyy/MM/dd HH:mm:ss}" : "-";
+            Assert.Equal($"Model:White51_Test  SN:SN-HISTORY  {timestamp}", Assert.IsType<Run>(heading.Inlines.FirstInline).Text);
+            return Task.CompletedTask;
+        });
+    }
 
     [Theory]
     [InlineData("_isFlowStartPending")]
