@@ -93,6 +93,8 @@ Copilot 的 `InspectLoadedBatchResults`／`inspect_loaded_batch_results` 只读�
 
 本地十字定位、RGB 十字和圆环鬼影都从已捕获的批次连接读取持久化输入并写入结果。成功通知和 FindCross 的失败诊断通知携带该连接。设备视图只采纳当前连接所属的通知，原库的结果仍可从原批次详情读取。
 
+发光区定位、十字定位、RGB 十字、点阵畸变和圆环鬼影读取 `IN` 的相机或校正图像结果时，正数 `MasterId` 必须与流程内存帧的 `MasterId` 一致才会复用该帧。收到不同 ID 时按输入引用读取原批次库的图像文件。无持久图像引用时仍可借用沿流程传递的内存帧。
+
 ## 注册与手动算法发现的区别
 
 `Services/ResultHandleRegistry.cs` 在惰性单例首次创建时遍历 `AssemblyHandler.GetAssemblies()`，实例化非抽象的 `IResultHandleBase`。因此需要确认程序集已经进入发现集合、类型可无参构造、匹配条件正确；不能假设之后加载程序集会自动重建这个注册表。`GetTypes` 和构造器调用没有逐类型捕获，一个类型加载或构造失败就可能中断整次初始化；集合没有显式优先级排序，handler 实例由注册表共享，而非每个视图独立创建。

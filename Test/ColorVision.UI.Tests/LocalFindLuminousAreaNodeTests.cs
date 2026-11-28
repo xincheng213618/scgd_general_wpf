@@ -779,6 +779,78 @@ public sealed class LocalFindLuminousAreaNodeTests
         }
     }
 
+    [Theory]
+    [InlineData(92, (int)CVCommCore.CVResultType.Camera_Img, true)]
+    [InlineData(92, (int)CVCommCore.CVResultType.Algorithm_Calibration, true)]
+    [InlineData(41, (int)CVCommCore.CVResultType.Camera_Img, false)]
+    [InlineData(0, (int)CVCommCore.CVResultType.Camera_Img, false)]
+    [InlineData(92, (int)ViewResultAlgType.FindLightArea, false)]
+    public void UsesSelectedUpstreamImageAfterNodeFinished(int inputId, int inputType, bool readsFile)
+    {
+        const string localPath = @"C:\capture\previous.png";
+        string inputPath = Path.Combine(Path.GetTempPath(), $"ColorVision-LuminousArea-NewInput-{Guid.NewGuid():N}.png");
+        CVStartCFC original = CreateRawAction("new-upstream-image", localPath);
+        using var resources = original.RuntimeResources;
+        Assert.True(original.TryGetCurrentFrame(out LocalFlowFrame? localFrame));
+        localFrame!.MasterId = 41;
+        original.MasterValue(null, 41, (int)CVCommCore.CVResultType.Camera_Img);
+        var input = new CVStartCFC(original);
+        new CVTransAction(input).NodeFinished("Input", JObject.FromObject(new
+        {
+            MasterId = inputId,
+            MasterResultType = inputType
+        }));
+        var services = new FakeNodeServices
+        {
+            GetImageResultHandler = id => new MeasureResultImgModel { Id = id, FileUrl = inputPath },
+            LoadFrameHandler = path => LocalFrameFileService.Load(path),
+            DetectHandler = (image, _, _) =>
+            {
+                Assert.Equal(readsFile ? 12 : 8, image.cols);
+                return CreateSuccessfulDetection();
+            },
+            PersistHandler = request =>
+            {
+                Assert.Equal(readsFile ? inputPath : localPath, request.ImageFilePath);
+                Assert.Equal(readsFile ? inputId : localFrame.MasterId, JObject.FromObject(request.Parameters).Value<int>("SourceMasterId"));
+                return 193;
+            }
+        };
+        var node = new LocalFindLuminousAreaNode(services);
+        try
+        {
+            if (readsFile) WriteGray8Png(inputPath, 12, 6);
+
+            LocalFindLuminousAreaNodeResultData result = node.ExecuteSynchronously(input);
+
+            Assert.Equal(readsFile ? 1 : 0, services.GetImageResultCount);
+            Assert.Equal(readsFile ? 1 : 0, services.LoadCount);
+            Assert.Equal(readsFile ? inputId : localFrame.MasterId, result.SourceMasterId);
+            Assert.Equal(readsFile ? inputPath : localPath, result.ImageFilePath);
+        }
+        finally
+        {
+            File.Delete(inputPath);
+        }
+    }
+
+    [Fact]
+    public void MissingSelectedImageCannotProduceAResultFromThePreviousFrame()
+    {
+        CVStartCFC action = CreateRawAction("missing-upstream-image");
+        using var resources = action.RuntimeResources;
+        action.MasterValue(null, 92, (int)CVCommCore.CVResultType.Camera_Img);
+        var services = new FakeNodeServices { GetImageResultHandler = _ => null };
+        var node = new LocalFindLuminousAreaNode(services);
+
+        var error = Assert.Throws<InvalidOperationException>(() => node.ExecuteSynchronously(action));
+
+        Assert.Contains("MasterId=92", error.Message);
+        Assert.Equal(1, services.GetImageResultCount);
+        Assert.Equal(0, services.DetectCount);
+        Assert.Equal(0, services.PersistCount);
+    }
+
     [Fact]
     public void UpstreamFrameIsReusedWithoutOpeningAnImage()
     {

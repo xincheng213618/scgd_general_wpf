@@ -9,6 +9,7 @@ using ST.Library.UI;
 using ST.Library.UI.NodeEditor;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using System.IO;
@@ -56,8 +57,8 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
 
             public static LocalFlowInputSnapshot Create(CVStartCFC action, string? imageFilePath = null)
             {
-                int masterId = ReadInt(action, "MasterId");
-                int masterResultType = ReadInt(action, "MasterResultType");
+                int masterId = ReadActionInt(action, "MasterId");
+                int masterResultType = ReadActionInt(action, "MasterResultType");
                 action.Data.TryGetValue("MasterValue", out object? masterValue);
                 return new LocalFlowInputSnapshot
                 {
@@ -67,19 +68,6 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                     MasterResultType = masterResultType,
                     MasterValue = masterValue?.ToString()
                 };
-            }
-
-            private static int ReadInt(CVStartCFC action, string key)
-            {
-                if (!action.Data.TryGetValue(key, out object? value) || value == null) return -1;
-                try
-                {
-                    return Convert.ToInt32(value);
-                }
-                catch
-                {
-                    return -1;
-                }
             }
         }
 
@@ -283,6 +271,32 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             masterResultType = input.MasterResultType;
             masterValue = input.MasterValue;
             return true;
+        }
+
+        private protected bool TryGetCurrentInputImageFrame(CVStartCFC action, out int masterId, out int masterResultType,
+            [NotNullWhen(true)] out LocalFlowFrame? frame)
+        {
+            if (!TryGetInputMasterResult(action, 0, out masterId, out masterResultType, out _))
+            {
+                masterId = ReadActionInt(action, "MasterId");
+                masterResultType = ReadActionInt(action, "MasterResultType");
+            }
+
+            // Measurements can publish a new result ID without changing the input image.
+            bool hasPersistedImage = masterId > 0 && masterResultType is
+                (int)CVCommCore.CVResultType.Camera_Img or (int)CVCommCore.CVResultType.Algorithm_Calibration;
+            if (action.TryGetCurrentFrame(out frame) && frame != null && (!hasPersistedImage || frame.MasterId == masterId))
+                return true;
+
+            frame = null;
+            return false;
+        }
+
+        private static int ReadActionInt(CVStartCFC action, string key)
+        {
+            if (!action.Data.TryGetValue(key, out object? value) || value == null) return -1;
+            try { return Convert.ToInt32(value); }
+            catch { return -1; }
         }
 
         protected CVStartCFC? GetInputActionSnapshot(CVStartCFC action, int inputIndex)

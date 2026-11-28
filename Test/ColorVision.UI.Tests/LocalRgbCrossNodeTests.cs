@@ -24,9 +24,10 @@ namespace ColorVision.UI.Tests;
 public sealed class LocalRgbCrossNodeTests
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void PersistedRgbCrossReadsAndWritesTheOriginalDatabaseAfterReconnect(bool rejectDetail)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void PersistedRgbCrossReadsAndWritesTheOriginalDatabaseAfterReconnect(bool rejectDetail, bool replacesCurrentImage)
     {
         WpfTestHost.Invoke(() =>
         {
@@ -52,7 +53,17 @@ public sealed class LocalRgbCrossNodeTests
                 var first = Seed(original, "first.png", x: 40, bind: true);
                 var other = Seed(replacement, "other.png", x: 70, bind: false);
                 Assert.Equal((first.BatchId, first.ImageId, first.TemplateId), (other.BatchId, other.ImageId, other.TemplateId));
-                action.MasterValue(null!, first.ImageId, (int)CVCommCore.CVResultType.Camera_Img);
+                if (replacesCurrentImage)
+                {
+                    LocalFlowFrame previous = LocalFrameFileService.Load(other.ImagePath);
+                    previous.MasterId = first.ImageId + 100;
+                    action.SetCurrentFrame(previous);
+                    action.MasterValue(null!, previous.MasterId, (int)CVCommCore.CVResultType.Camera_Img);
+                }
+                new CVTransAction(action).NodeFinished("Camera", JObject.FromObject(new
+                {
+                    MasterId = first.ImageId, MasterResultType = (int)CVCommCore.CVResultType.Camera_Img,
+                }));
                 if (rejectDetail)
                 {
                     using var db = original.CreateDbClient();

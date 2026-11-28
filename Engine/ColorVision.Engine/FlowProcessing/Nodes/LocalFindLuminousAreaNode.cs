@@ -584,14 +584,14 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
         {
             ownedFrame = null;
             imageFile = null;
-            if (action.TryGetCurrentFrame(out LocalFlowFrame? currentFrame) && currentFrame != null)
+            if (TryGetCurrentInputImageFrame(action, out int masterId, out int masterResultType, out LocalFlowFrame? currentFrame))
             {
                 FlowNodeTiming.Skip("OpenImage");
                 imageFile = currentFrame.ResolveResultImageFilePath();
                 return currentFrame;
             }
 
-            string? fallbackFile = ResolveFallbackFile(action, endpoint, out int sourceMasterId);
+            string? fallbackFile = ResolveFallbackFile(masterId, masterResultType, endpoint);
             if (fallbackFile != null)
             {
                 ownedFrame = FlowNodeTiming.Run("OpenImage", () =>
@@ -599,7 +599,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                     if (!File.Exists(fallbackFile)) throw new FileNotFoundException("发光区定位图像文件不存在。", fallbackFile);
                     return services.LoadFrame(fallbackFile);
                 });
-                if (sourceMasterId > 0) ownedFrame.MasterId = sourceMasterId;
+                ownedFrame.MasterId = masterId;
                 imageFile = fallbackFile;
                 return ownedFrame;
             }
@@ -607,15 +607,8 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             throw new InvalidOperationException("流程中没有可用的上游图像；请连接相机取图、校正或“加载图片”节点。");
         }
 
-        private string? ResolveFallbackFile(CVStartCFC action, MySqlConnectedEndpoint? endpoint, out int sourceMasterId)
+        private string? ResolveFallbackFile(int masterId, int masterResultType, MySqlConnectedEndpoint? endpoint)
         {
-            sourceMasterId = -1;
-            bool hasInput = TryGetInputMasterResult(action, 0, out int masterId, out int masterResultType, out _);
-            if (!hasInput)
-            {
-                masterId = ReadActionInt(action, "MasterId");
-                masterResultType = ReadActionInt(action, "MasterResultType");
-            }
             if (masterId <= 0) return null;
             if (masterResultType is not (int)CVCommCore.CVResultType.Camera_Img
                 and not (int)CVCommCore.CVResultType.Algorithm_Calibration)
@@ -626,7 +619,6 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
 
             MeasureResultImgModel imageResult = FlowNodeTiming.Run("ResolveImageResult", () => services.GetImageResult(masterId, endpoint))
                 ?? throw new InvalidOperationException($"找不到 IN 图像结果：MasterId={masterId}。");
-            sourceMasterId = masterId;
             string? firstCandidate = null;
             foreach (string? candidate in new[] { imageResult.FileUrl, imageResult.RawFile })
             {
@@ -649,19 +641,6 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
             {
                 throw new InvalidOperationException($"{source}路径无效：{value}", ex);
-            }
-        }
-
-        private static int ReadActionInt(CVStartCFC action, string key)
-        {
-            if (!action.Data.TryGetValue(key, out object? value) || value == null) return -1;
-            try
-            {
-                return Convert.ToInt32(value);
-            }
-            catch
-            {
-                return -1;
             }
         }
 

@@ -19,10 +19,11 @@ namespace ColorVision.UI.Tests;
 public sealed class LocalFindCrossDatabaseTests
 {
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    public void ImagesTemplatesResultsAndNotificationsStayWithTheBoundBatchAfterReconnect(bool detectionFailed, bool detailWriteFailed)
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    public void ImagesTemplatesResultsAndNotificationsStayWithTheBoundBatchAfterReconnect(bool detectionFailed, bool detailWriteFailed, bool replacesCurrentImage)
     {
         DirectoryInfo directory = Directory.CreateTempSubdirectory("cv-find-cross-db-");
         string resultsDirectory = Path.Combine(directory.FullName, "results");
@@ -57,8 +58,21 @@ public sealed class LocalFindCrossDatabaseTests
                 var batchB = new MeasureBatchModel { Code = action.SerialNumber, Name = action.SerialNumber, Result = "untouched B" };
                 FlowMeasurementBatch.Insert(batchB, second);
                 Assert.Equal(batchA.Id, batchB.Id);
-                action.Data["MasterId"] = imageId;
-                action.Data["MasterResultType"] = (int)CVCommCore.CVResultType.Camera_Img;
+                if (replacesCurrentImage)
+                {
+                    LocalFlowFrame previous = LocalFlowFrame.Allocate(new LocalFrameMetadata
+                    {
+                        Width = 9, Height = 8, SourceBpp = 8, Channels = 1, PrimaryBufferKind = LocalFrameBufferKind.CvRaw,
+                    }, 72, 0);
+                    previous.MasterId = imageId + 100;
+                    previous.CvRawFilePath = Path.Combine(directory.FullName, "previous.cvraw");
+                    action.SetCurrentFrame(previous);
+                    action.MasterValue(null!, previous.MasterId, (int)CVCommCore.CVResultType.Camera_Img);
+                }
+                new CVTransAction(action).NodeFinished("Camera", JObject.FromObject(new
+                {
+                    MasterId = imageId, MasterResultType = (int)CVCommCore.CVResultType.Camera_Img,
+                }));
                 if (detailWriteFailed)
                     a.Ado.ExecuteCommand("CREATE TRIGGER reject_detail BEFORE INSERT ON t_scgd_algorithm_result_detail_common BEGIN SELECT RAISE(ABORT, 'synthetic detail failure'); END");
 
@@ -121,6 +135,7 @@ public sealed class LocalFindCrossDatabaseTests
 
                 Assert.False(first.IsCurrent);
                 Assert.Equal(pathA, services.LoadedPath);
+                Assert.Equal(8, services.DetectedWidth);
                 Assert.Equal(new RoiRect(2, 1, 2, 3), services.SearchRegion);
                 Assert.Empty(b.Queryable<AlgResultMasterModel>().ToList());
                 Assert.Empty(b.Queryable<DetailCommonModel>().ToList());
@@ -166,6 +181,7 @@ public sealed class LocalFindCrossDatabaseTests
     {
         public string? LoadedPath { get; private set; }
         public RoiRect SearchRegion { get; private set; }
+        public int DetectedWidth { get; private set; }
 
         public Int32Rect LoadSearchRegionTemplate(string templateName, MySqlConnectedEndpoint? endpoint) =>
             new LocalFindCrossNodeServices(storage).LoadSearchRegionTemplate(templateName, endpoint);
@@ -191,6 +207,7 @@ public sealed class LocalFindCrossDatabaseTests
         public LocalFindCrossDetection Detect(HImage image, RoiRect roi, string parameterJson)
         {
             SearchRegion = roi;
+            DetectedWidth = image.cols;
             return detectionFailed
                 ? new() { FailureReason = "SyntheticNoIntersection" }
                 : new() { Success = true, Items = [new() { Name = "Cross", Width = 2, Height = 2, CenterX = 3, CenterY = 3 }] };

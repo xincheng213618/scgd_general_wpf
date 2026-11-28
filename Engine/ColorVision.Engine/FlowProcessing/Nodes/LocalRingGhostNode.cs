@@ -174,15 +174,11 @@ public sealed class LocalRingGhostNode : LocalFlowNodeBase
     private LocalFlowFrame ResolveFrame(CVStartCFC action, MySqlConnectedEndpoint? endpoint, out LocalFlowFrame? ownedFrame, out string? imageFile)
     {
         ownedFrame = null; imageFile = null;
-        if (action.TryGetCurrentFrame(out LocalFlowFrame? current) && current != null)
+        if (TryGetCurrentInputImageFrame(action, out int masterId, out int resultType, out LocalFlowFrame? current))
         {
             FlowNodeTiming.Skip("OpenImage");
             imageFile = current.ResolveResultImageFilePath();
             return current;
-        }
-        if (!TryGetInputMasterResult(action, 0, out int masterId, out int resultType, out _))
-        {
-            masterId = ReadInt(action, "MasterId"); resultType = ReadInt(action, "MasterResultType");
         }
         if (masterId <= 0 || resultType is not (int)CVCommCore.CVResultType.Camera_Img and not (int)CVCommCore.CVResultType.Algorithm_Calibration)
             throw new InvalidOperationException("流程中没有可用的上游图像；请连接相机取图、校正或“加载图片”节点。");
@@ -199,12 +195,5 @@ public sealed class LocalRingGhostNode : LocalFlowNodeBase
         ownedFrame.MasterId = masterId;
         imageFile = file;
         return ownedFrame;
-    }
-
-    private static int ReadInt(CVStartCFC action, string key)
-    {
-        if (!action.Data.TryGetValue(key, out object? value) || value == null) return -1;
-        try { return Convert.ToInt32(value); }
-        catch (Exception error) when (error is FormatException or InvalidCastException or OverflowException) { return -1; }
     }
 }

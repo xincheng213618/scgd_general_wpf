@@ -19,9 +19,10 @@ namespace ColorVision.UI.Tests;
 public sealed class LocalRingGhostDatabaseTests
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void BoundFlowKeepsImageResultAndSideDataOnItsDatabaseAfterReconnect(bool rejectDetail)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void BoundFlowKeepsImageResultAndSideDataOnItsDatabaseAfterReconnect(bool rejectDetail, bool replacesCurrentImage)
     {
         DirectoryInfo directory = Directory.CreateTempSubdirectory("cv-ring-ghost-db-");
         string resultDirectory = Path.Combine(directory.FullName, "results");
@@ -62,7 +63,21 @@ public sealed class LocalRingGhostDatabaseTests
                 var services = new SyntheticServices();
                 var node = new LocalRingGhostNode(services) { ResultDirectory = resultDirectory };
                 node.Create();
-                action.MasterValue(null!, imageId, (int)CVCommCore.CVResultType.Camera_Img);
+                if (replacesCurrentImage)
+                {
+                    LocalFlowFrame previous = LocalFlowFrame.Allocate(new LocalFrameMetadata
+                    {
+                        Width = 20, Height = 16, SourceBpp = 8, Channels = 1, PrimaryBufferKind = LocalFrameBufferKind.CvRaw,
+                    }, 320, 0);
+                    previous.MasterId = imageId + 100;
+                    previous.CvRawFilePath = Path.Combine(directory.FullName, "previous.cvraw");
+                    action.SetCurrentFrame(previous);
+                    action.MasterValue(null!, previous.MasterId, (int)CVCommCore.CVResultType.Camera_Img);
+                }
+                new CVTransAction(action).NodeFinished("Camera", JObject.FromObject(new
+                {
+                    MasterId = imageId, MasterResultType = (int)CVCommCore.CVResultType.Camera_Img,
+                }));
                 List<ResultMessage> messages = [];
                 using var subscription = ResultMessageBus.Default.Subscribe(message =>
                 {
@@ -90,12 +105,14 @@ public sealed class LocalRingGhostDatabaseTests
                     Assert.Equal(unrelatedMasterId, master.Id);
                     Assert.Equal(batch.Id, master.BatchId);
                     Assert.Equal(originalPath, master.ImgFile);
+                    Assert.Equal(imageId, JObject.Parse(master.Params!).Value<int>("SourceMasterId"));
                     Assert.Equal(LocalRingGhostResult.ResultVersion, master.version);
                     DetailCommonModel detail = Assert.Single(originalDb.Queryable<DetailCommonModel>().ToList());
                     Assert.Equal(master.Id, detail.PId);
                     Assert.Equal(saved.ResultFilePath, (string?)JObject.Parse(detail.ResultJson)["ResultFileName"]);
                     Assert.Equal(saved.ResultFilePath, Assert.Single(Directory.EnumerateFiles(resultDirectory)));
                     Assert.Equal((.75, 0d), (measurement.GMR1, measurement.GMR2));
+                    Assert.Equal(16, measurement.ImageWidth);
                     Assert.Equal(.75, LocalRingGhostResult.Read(saved.ResultFilePath).GMR1);
                     ResultMessage notice = Assert.Single(messages);
                     Assert.Equal((ResultRoutes.LocalFlow, ResultKinds.Algorithm, master.Id, (int)ViewResultAlgType.Ghost),

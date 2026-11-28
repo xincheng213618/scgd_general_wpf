@@ -162,16 +162,11 @@ public sealed class LocalRgbCrossNode : LocalFlowNodeBase
     {
         ownedFrame = null;
         imageFile = null;
-        if (action.TryGetCurrentFrame(out LocalFlowFrame? currentFrame) && currentFrame != null)
+        if (TryGetCurrentInputImageFrame(action, out int masterId, out int masterResultType, out LocalFlowFrame? currentFrame))
         {
             FlowNodeTiming.Skip("OpenImage");
             imageFile = currentFrame.ResolveResultImageFilePath();
             return currentFrame;
-        }
-        if (!TryGetInputMasterResult(action, 0, out int masterId, out int masterResultType, out _))
-        {
-            masterId = ReadActionInt(action, "MasterId");
-            masterResultType = ReadActionInt(action, "MasterResultType");
         }
         if (masterId <= 0) throw new InvalidOperationException("流程中没有可用的上游图像；请连接相机取图、校正或“加载图片”节点。");
         if (masterResultType is not (int)CVCommCore.CVResultType.Camera_Img and not (int)CVCommCore.CVResultType.Algorithm_Calibration)
@@ -190,12 +185,5 @@ public sealed class LocalRgbCrossNode : LocalFlowNodeBase
         ownedFrame.MasterId = masterId;
         imageFile = fallbackFile;
         return ownedFrame;
-    }
-
-    private static int ReadActionInt(CVStartCFC action, string key)
-    {
-        if (!action.Data.TryGetValue(key, out object? value) || value == null) return -1;
-        try { return Convert.ToInt32(value); }
-        catch { return -1; }
     }
 }
