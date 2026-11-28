@@ -240,7 +240,7 @@ public sealed class FlowAnalysisLoadingTests : IDisposable
             Assert.Equal(new[] { 100, 101, failedBatch }, Field<IReadOnlyList<FlowRunNavigationItem>>(window, "_sameFlowRuns").Select(run => run.BatchId));
             Assert.True(previous.IsEnabled);
             Assert.False(next.IsEnabled);
-            Assert.False(Assert.IsType<Button>(window.FindName("PreviousRunButton")).IsEnabled);
+            Assert.True(Assert.IsType<Button>(window.FindName("PreviousRunButton")).IsEnabled);
 
             previous.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             WaitForRun(101);
@@ -494,6 +494,68 @@ public sealed class FlowAnalysisLoadingTests : IDisposable
                     Assert.Equal(reason, Assert.Single(session.Events).Message);
             }
         }, () => new FlowExecutionAnalysisWindow(new FlowIdentity(1, "flow", "Test flow"), _ => false, new FlowAnalysisDataSource(path, "Offline journal")));
+    }
+
+    [Fact]
+    public void AllFlowNavigationCanOpenAndTraverseJournalOnlyRunsAcrossTemplates()
+    {
+        string path = CreateDatabase();
+        const int batch = 202;
+        const string serial = "reused-product";
+        DateTime start = new(2026, 10, 4, 8, 0, 0, DateTimeKind.Local);
+        int firstRunId, middleRunId, lastRunId, middleNodeId;
+        using (var db = new SqlSugarClient(new ConnectionConfig { ConnectionString = $"Data Source={path};Pooling=False", DbType = DbType.Sqlite }))
+        {
+            firstRunId = AddRun("flow-a", start, FlowStatus.Canceled);
+            middleRunId = AddRun("flow-b", start.AddMinutes(1), FlowStatus.Completed);
+            lastRunId = AddRun("flow-a", start.AddMinutes(2), FlowStatus.Failed);
+            middleNodeId = db.Insertable(new FlowNodeRecord
+            {
+                BatchId = batch, SerialNumber = serial, NodeId = "camera", StartTime = start.AddMinutes(1),
+                EndTime = start.AddMinutes(1).AddSeconds(1),
+            }).ExecuteReturnIdentity();
+            db.Insertable(new FlowNodeAttempt
+            {
+                RunRecordId = middleRunId, LegacyNodeRecordId = middleNodeId, NodeId = "camera", InvocationId = "camera-attempt",
+                AttemptNo = 1, StartedTimeUtc = start.AddMinutes(1).ToUniversalTime(),
+            }).ExecuteCommand();
+
+            int AddRun(string flowKey, DateTime time, FlowStatus status) => db.Insertable(new FlowRunRecord
+            {
+                BatchId = batch, SerialNumber = serial, FlowKey = flowKey, RunKey = $"{flowKey}-{status}",
+                StartedTimeUtc = time.ToUniversalTime(), CompletedTime = time.AddSeconds(1), Status = status,
+            }).ExecuteReturnIdentity();
+        }
+
+        byte[] before = File.ReadAllBytes(path);
+        WithWindow(path, window =>
+        {
+            var previous = Assert.IsType<Button>(window.FindName("PreviousRunButton"));
+            var next = Assert.IsType<Button>(window.FindName("NextRunButton"));
+            window.Show();
+            Assert.Empty(WaitForRun(lastRunId).Records);
+            Assert.False(next.IsEnabled);
+            Assert.True(previous.IsEnabled);
+            Assert.Contains($"Run #{middleRunId}", Assert.IsType<string>(previous.ToolTip));
+
+            previous.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(middleNodeId, Assert.Single(WaitForRun(middleRunId).Records).Id);
+            previous.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Empty(WaitForRun(firstRunId).Records);
+
+            next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(middleNodeId, Assert.Single(WaitForRun(middleRunId).Records).Id);
+            next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Empty(WaitForRun(lastRunId).Records);
+
+            FlowExecutionAnalysisSession WaitForRun(int id)
+            {
+                PumpUntil(() => Field<FlowExecutionAnalysisSession?>(window, "_session")?.Run?.Id == id
+                    && !Field<bool>(window, "_isNavigationLoading"));
+                return Field<FlowExecutionAnalysisSession>(window, "_session");
+            }
+        }, () => new FlowExecutionAnalysisWindow(_ => false, new FlowAnalysisDataSource(path, "Offline journal")));
+        Assert.Equal(before, File.ReadAllBytes(path));
     }
 
     [Fact]

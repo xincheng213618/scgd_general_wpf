@@ -95,6 +95,15 @@ internal sealed class FlowAnalysisDataSource
         ? FlowNodeRecordDataBaseHelper.GetLastByNodeId(nodeId) : GetByNodeId(nodeId, 1).FirstOrDefault();
     internal List<FlowNodeRecord> GetByNodeId(string nodeId, int limit) => Read<FlowNodeRecord>(
         q => q.Where(x => x.NodeId == nodeId).OrderByDescending(x => x.StartTime).Take(limit), () => FlowNodeRecordDataBaseHelper.GetByNodeId(nodeId, limit));
+    internal List<FlowRunRecord> GetRecentJournalRuns(int limit) => ReadJournal<FlowRunRecord>(
+        q => q.Where(run => run.BatchId > 0)
+            .OrderByDescending(run => run.CompletedTime).OrderByDescending(run => run.Id).Take(limit)
+            .Select(run => new FlowRunRecord
+            {
+                Id = run.Id, BatchId = run.BatchId, SerialNumber = run.SerialNumber,
+                StartedTimeUtc = run.StartedTimeUtc, CompletedTime = run.CompletedTime,
+            }), null);
+
     internal List<FlowRunNavigationSummary> GetRecentRunSummaries(int batchLimit, CancellationToken cancellationToken)
         => ReadRunNavigation(db => FlowRunNavigationReader.ReadRecent(db, batchLimit, cancellationToken));
 

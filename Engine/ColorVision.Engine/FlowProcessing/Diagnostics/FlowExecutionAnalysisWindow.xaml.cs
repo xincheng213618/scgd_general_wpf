@@ -63,8 +63,8 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         {
         }
 
-        internal FlowExecutionAnalysisWindow(Func<FlowNodeRecord, bool> focusFlowNode)
-            : this(null, null, null, null, null, null, focusFlowNode)
+        internal FlowExecutionAnalysisWindow(Func<FlowNodeRecord, bool> focusFlowNode, FlowAnalysisDataSource? dataSource = null)
+            : this(null, null, null, null, null, null, focusFlowNode, dataSource)
         {
         }
 
@@ -220,6 +220,16 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 
             FlowNodeRecord? runRecord =
                 requestedNodeRecord ?? _dataSource.GetLatestRecord();
+            if (string.IsNullOrWhiteSpace(_initialNodeId))
+            {
+                FlowRunRecord? latestJournal = _dataSource.GetRecentJournalRuns(1).FirstOrDefault();
+                if (latestJournal?.BatchId is int batchId
+                    && (runRecord == null || latestJournal.CompletedTime >= runRecord.StartTime))
+                {
+                    return new InitialRunSelection(batchId, NormalizeRunSerialNumber(latestJournal.SerialNumber),
+                        null, latestJournal.Id);
+                }
+            }
             return runRecord == null
                 ? new InitialRunSelection(null, string.Empty, null)
                 : new InitialRunSelection(
@@ -374,7 +384,11 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                     var historyTimer = Stopwatch.StartNew();
                     List<FlowRunNavigationSummary> recentRuns = _dataSource.GetRecentRunSummaries(500, cancellationToken);
                     cancellationToken.ThrowIfCancellationRequested();
-                    IReadOnlyList<FlowRunNavigationItem> allRuns = BuildFlowRunOrder(
+                    List<FlowRunRecord> journalRuns = _dataSource.GetRecentJournalRuns(500);
+                    if (session.Run != null)
+                        journalRuns.Add(session.Run);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    IReadOnlyList<FlowRunNavigationItem> allRuns = BuildAllFlowRunOrder(journalRuns,
                         recentRuns.Concat(session.Records.Select(record => new FlowRunNavigationSummary(
                             record.BatchId, record.SerialNumber, record.StartTime, record.Id))));
                     IReadOnlyList<FlowRunNavigationItem> sameFlowRuns = LoadFlowRunOrder(
@@ -387,8 +401,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 
                 _allRuns = result.AllRuns;
                 _sameFlowRuns = result.SameFlowRuns;
-                _currentAllRunIndex = session.Records.Count == 0 ? -1
-                    : FindCurrentRunIndex(_allRuns, session.BatchId, session.SerialNumber);
+                _currentAllRunIndex = FindCurrentRunIndex(_allRuns, session.BatchId, session.SerialNumber, session.Run?.Id);
                 _currentSameFlowRunIndex = FindCurrentRunIndex(_sameFlowRuns, session.BatchId, session.SerialNumber, session.Run?.Id);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -721,14 +734,15 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 _allRuns,
                 _session.BatchId,
                 _session.SerialNumber,
-                direction);
+                direction,
+                _session.Run?.Id);
             if (targetIndex < 0)
                 return;
 
             FlowRunNavigationItem targetRun = _allRuns[targetIndex];
             try
             {
-                await LoadRunAsync(targetRun.BatchId, targetRun.SerialNumber, null);
+                await LoadRunAsync(targetRun.BatchId, targetRun.SerialNumber, null, runRecordId: targetRun.RunRecordId);
             }
             catch (Exception ex)
             {
@@ -1168,6 +1182,29 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                     run.SerialNumber,
                     run.FirstStartTime))
                 .ToArray();
+        }
+
+        private static IReadOnlyList<FlowRunNavigationItem> BuildAllFlowRunOrder(
+            IEnumerable<FlowRunRecord> journalRuns, IEnumerable<FlowRunNavigationSummary> nodeRuns)
+        {
+            IReadOnlyList<FlowRunNavigationItem> nodeItems = BuildFlowRunOrder(nodeRuns);
+            var nodeItemsByPair = nodeItems.ToDictionary(item => (item.BatchId, item.SerialNumber));
+            var journalPairs = new HashSet<(int BatchId, string SerialNumber)>();
+            var journalItems = new List<FlowRunNavigationItem>();
+            foreach (FlowRunRecord run in journalRuns.Where(run => run.Id > 0 && run.BatchId > 0)
+                .DistinctBy(run => run.Id).OrderBy(run => run.Id))
+            {
+                int batchId = run.BatchId!.Value;
+                string serialNumber = NormalizeRunSerialNumber(run.SerialNumber);
+                journalPairs.Add((batchId, serialNumber));
+                DateTime executedTime = run.StartedTimeUtc?.ToLocalTime()
+                    ?? (nodeItemsByPair.TryGetValue((batchId, serialNumber), out FlowRunNavigationItem nodeItem)
+                        ? nodeItem.ExecutedTime : run.CompletedTime);
+                journalItems.Add(new(batchId, serialNumber, executedTime, run.Id));
+            }
+
+            return nodeItems.Where(item => !journalPairs.Contains((item.BatchId, item.SerialNumber)))
+                .Concat(journalItems).OrderBy(item => item.ExecutedTime).ToArray();
         }
 
         internal static int FindAdjacentRunIndex(
