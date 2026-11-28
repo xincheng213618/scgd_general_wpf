@@ -30,6 +30,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         private readonly FlowAnalysisDataSource _dataSource;
         private readonly MeasureBatchModel? _initialBatch;
         private readonly int? _initialBatchId;
+        private readonly int? _initialRunRecordId;
         private readonly string? _initialSerialNumber;
         private readonly string? _initialNodeId;
         private readonly string? _initialNodeName;
@@ -92,7 +93,8 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             int batchId,
             string? serialNumber,
             string? nodeId,
-            FlowAnalysisDataSource? dataSource = null)
+            FlowAnalysisDataSource? dataSource = null,
+            int? runRecordId = null)
             : this(
                 null,
                 batchId,
@@ -101,7 +103,8 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 null,
                 null,
                 null,
-                dataSource)
+                dataSource,
+                runRecordId)
         {
         }
 
@@ -113,11 +116,13 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             string? initialNodeName,
             FlowIdentity? initialFlowIdentity,
             Func<FlowNodeRecord, bool>? focusFlowNode,
-            FlowAnalysisDataSource? dataSource = null)
+            FlowAnalysisDataSource? dataSource = null,
+            int? runRecordId = null)
         {
             _dataSource = dataSource ?? new FlowAnalysisDataSource();
             _initialBatch = batch;
             _initialBatchId = batchId;
+            _initialRunRecordId = runRecordId;
             _initialSerialNumber = serialNumber;
             _initialNodeId = initialNodeId;
             _initialNodeName = initialNodeName;
@@ -181,8 +186,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         {
             if (_initialBatchId is > 0)
             {
-                // A supplied batch and serial identify one run, including the blank-serial group.
-                return new InitialRunSelection(_initialBatchId, _initialSerialNumber ?? string.Empty, null);
+                return new InitialRunSelection(_initialBatchId, _initialSerialNumber ?? string.Empty, null, _initialRunRecordId);
             }
 
             FlowNodeRecord? requestedNodeRecord = null;
@@ -313,13 +317,14 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 if (session.Records.Count == 0)
                 {
                     string? recordedFailure = GetRecordedRunFailure(result.Run, result.Events);
+                    bool keepCurrentRun = recordedFailure != null || (runRecordId.HasValue && result.Run != null);
                     ShowEmptyPage(
                         EngineLocalization.Format($"Batch {batchId} 没有节点记录"),
                         recordedFailure ?? (result.Flush.Completed
                             ? EngineLocalization.Get("该批次可能来自旧版本，或没有执行到可记录节点。")
                             : EngineLocalization.Get("节点记录仍在写入，请稍后点击刷新。")),
-                        keepCurrentRun: recordedFailure != null);
-                    if (recordedFailure == null)
+                        keepCurrentRun: keepCurrentRun);
+                    if (!keepCurrentRun)
                         return;
                 }
                 else
@@ -1101,28 +1106,37 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             var nodeRunsByKey = nodeItems.ToDictionary(run => (run.BatchId, run.SerialNumber));
             var nodeRunsBySerial = nodeItems.GroupBy(run => run.SerialNumber, StringComparer.Ordinal)
                 .ToDictionary(group => group.Key, group => group.MaxBy(run => run.ExecutedTime), StringComparer.Ordinal);
-            var matched = new Dictionary<(int, string), FlowRunNavigationItem>();
-            // Prefer an explicit batch match if a legacy journal also maps to that node run.
+            var matched = new List<FlowRunNavigationItem>();
+            var matchedRunIds = new HashSet<int>();
+            var matchedPairs = new HashSet<(int BatchId, string SerialNumber)>();
+            // An identified journal run takes precedence over a legacy match to the same node group.
             foreach (FlowRunRecord run in flowRuns.OrderByDescending(run => run.BatchId.HasValue)
+                .ThenByDescending(run => run.Id > 0)
                 .ThenByDescending(run => run.CompletedTime).ThenByDescending(run => run.Id))
             {
                 string serialNumber = NormalizeRunSerialNumber(run.SerialNumber);
                 if (run.BatchId is int batchId)
                 {
                     bool hasNodeRun = serialNumber.Length > 0 && nodeRunsByKey.ContainsKey((batchId, serialNumber));
-                    if (hasNodeRun || (batchId > 0 && GetTerminalFailureStatusKey(run.Status) != null))
-                        matched.TryAdd((batchId, serialNumber), new(batchId, serialNumber, run.CompletedTime, run.Id > 0 ? run.Id : null));
+                    if (!hasNodeRun && (batchId <= 0 || GetTerminalFailureStatusKey(run.Status) == null))
+                        continue;
+
+                    bool firstMatch = matchedPairs.Add((batchId, serialNumber));
+                    if (run.Id > 0 ? matchedRunIds.Add(run.Id) : firstMatch)
+                        matched.Add(new(batchId, serialNumber, run.CompletedTime, run.Id > 0 ? run.Id : null));
                 }
-                else if (serialNumber.Length > 0 && nodeRunsBySerial.TryGetValue(serialNumber, out FlowRunNavigationItem nodeRun))
+                else if (serialNumber.Length > 0 && nodeRunsBySerial.TryGetValue(serialNumber, out FlowRunNavigationItem nodeRun)
+                    && matchedPairs.Add((nodeRun.BatchId, nodeRun.SerialNumber)))
                 {
-                    matched.TryAdd((nodeRun.BatchId, nodeRun.SerialNumber), nodeRun with { ExecutedTime = run.CompletedTime });
+                    matched.Add(nodeRun with { ExecutedTime = run.CompletedTime });
                 }
             }
 
-            return matched.Values
+            return matched
                 .OrderBy(run => run.ExecutedTime)
                 .ThenBy(run => run.BatchId)
                 .ThenBy(run => run.SerialNumber, StringComparer.Ordinal)
+                .ThenBy(run => run.RunRecordId)
                 .ToArray();
         }
 
@@ -1203,7 +1217,8 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 
         private static string FormatRunLabel(FlowRunNavigationItem run)
         {
-            return $"Batch {run.BatchId} · {FormatRunLabel(run.SerialNumber)}";
+            string label = $"Batch {run.BatchId} · {FormatRunLabel(run.SerialNumber)}";
+            return run.RunRecordId is int id ? $"{label} · Run #{id}" : label;
         }
 
         private static string NormalizeRunSerialNumber(string? serialNumber)

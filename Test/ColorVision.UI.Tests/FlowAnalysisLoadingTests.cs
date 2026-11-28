@@ -1,6 +1,7 @@
 using ColorVision.Engine;
 using ColorVision.Engine.FlowProcessing;
 using ColorVision.Engine.FlowProcessing.Diagnostics;
+using ColorVision.Engine.FlowProcessing.PostProcess;
 using ColorVision.Themes;
 using ColorVision.UI;
 using SqlSugar;
@@ -403,6 +404,96 @@ public sealed class FlowAnalysisLoadingTests : IDisposable
             Id = id, BatchId = node.BatchId, SerialNumber = serial, NodeRecordId = nodeId, NodeId = node.NodeId,
             SendTime = node.StartTime, State = state,
         };
+    }
+
+    [Fact]
+    public void TemplateAnalysisCanNavigateDistinctJournalRunsWithTheSameBatchAndSerial()
+    {
+        string path = CreateDatabase();
+        const int batchId = 201;
+        const string serial = "same-product";
+        DateTime start = new(2026, 10, 4, 8, 0, 0, DateTimeKind.Utc);
+        int firstId, middleId, lastId;
+
+        using (var db = new SqlSugarClient(new ConnectionConfig { ConnectionString = $"Data Source={path};Pooling=False", DbType = DbType.Sqlite }))
+        using (var journal = new FlowExecutionJournal(db))
+        {
+            var snapshot = FlowTemplateSnapshotFactory.Create(1, [83, 84, 78, 68, 1], flowKey: "flow");
+            firstId = RecordRun("first-attempt", 0, "Earlier startup failure.");
+            middleId = RecordRun("second-attempt", 1, null);
+            lastId = RecordRun("third-attempt", 2, "Latest startup failure.");
+
+            int foreignId = db.Insertable(new FlowRunRecord
+            {
+                BatchId = batchId, SerialNumber = serial, TemplateId = 2, FlowKey = "another-flow", RunKey = "foreign-run",
+                Status = FlowStatus.Completed, StartedTimeUtc = start.AddMinutes(3), CompletedTime = start.AddMinutes(4).ToLocalTime(),
+            }).ExecuteReturnIdentity();
+            int foreignNodeId = db.Insertable(new FlowNodeRecord
+            {
+                BatchId = batchId, SerialNumber = serial, NodeId = "foreign-node", StartTime = start.AddMinutes(3),
+            }).ExecuteReturnIdentity();
+            db.Insertable(new FlowNodeAttempt
+            {
+                RunRecordId = foreignId, LegacyNodeRecordId = foreignNodeId, NodeId = "foreign-node",
+                InvocationId = "foreign-attempt", AttemptNo = 1, StartedTimeUtc = start.AddMinutes(3),
+            }).ExecuteCommand();
+            db.Insertable(new FlowRunRecord
+            {
+                SerialNumber = serial, TemplateId = 1, FlowKey = "flow", Status = FlowStatus.Completed,
+                CompletedTime = start.AddMinutes(5).ToLocalTime(),
+            }).ExecuteCommand();
+
+            int RecordRun(string runKey, int minute, string? reason)
+            {
+                DateTime begin = start.AddMinutes(minute);
+                FlowRunRecord run = journal.BeginRun(snapshot, new FlowRunRecord
+                {
+                    RunKey = runKey, BatchId = batchId, SerialNumber = serial, TemplateId = 1, FlowKey = "flow", StartedTimeUtc = begin,
+                });
+                if (reason != null)
+                    journal.AppendEvent(new FlowExecutionEvent
+                    {
+                        RunRecordId = run.Id, EventKey = "run-ended", EventType = "RunEndedBeforeFinalization", Message = reason,
+                        OccurredTimeUtc = begin.AddSeconds(1),
+                    });
+                journal.CompleteRun(run.Id, reason == null ? FlowStatus.Completed : FlowStatus.Failed, 1000,
+                    begin.AddSeconds(1), reason == null ? FlowFinalOutcome.Succeeded : FlowFinalOutcome.Failed);
+                return run.Id;
+            }
+        }
+
+        WithWindow(path, window =>
+        {
+            var previous = Assert.IsType<Button>(window.FindName("PreviousSameFlowRunButton"));
+            var next = Assert.IsType<Button>(window.FindName("NextSameFlowRunButton"));
+            window.Show();
+            AssertRun(lastId, "Latest startup failure.");
+            var order = Field<IReadOnlyList<FlowRunNavigationItem>>(window, "_sameFlowRuns");
+            Assert.Equal(new int?[] { firstId, middleId, lastId }, order.Where(item => item.BatchId == batchId).Select(item => item.RunRecordId));
+
+            previous.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            AssertRun(middleId, null);
+            Assert.True(previous.IsEnabled);
+            Assert.True(next.IsEnabled);
+            previous.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            AssertRun(firstId, "Earlier startup failure.");
+            next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            AssertRun(middleId, null);
+            next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            AssertRun(lastId, "Latest startup failure.");
+
+            void AssertRun(int id, string? reason)
+            {
+                PumpUntil(() => Field<FlowExecutionAnalysisSession?>(window, "_session")?.Run?.Id == id
+                    && !Field<bool>(window, "_isNavigationLoading"));
+                var session = Field<FlowExecutionAnalysisSession>(window, "_session");
+                Assert.Empty(session.Records);
+                if (reason == null)
+                    Assert.Empty(session.Events);
+                else
+                    Assert.Equal(reason, Assert.Single(session.Events).Message);
+            }
+        }, () => new FlowExecutionAnalysisWindow(new FlowIdentity(1, "flow", "Test flow"), _ => false, new FlowAnalysisDataSource(path, "Offline journal")));
     }
 
     [Fact]

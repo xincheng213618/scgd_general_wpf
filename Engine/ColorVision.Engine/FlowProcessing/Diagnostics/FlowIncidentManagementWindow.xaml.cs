@@ -317,7 +317,8 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 var window = new FlowExecutionAnalysisWindow(
                     selectedDetail.Run.BatchId.Value,
                     selectedDetail.Run.SerialNumber,
-                    selectedDetail.Incident.NodeId)
+                    selectedDetail.Incident.NodeId,
+                    runRecordId: selectedDetail.Run.Id)
                 {
                     Owner = this,
                     WindowStartupLocation = WindowStartupLocation.CenterOwner,

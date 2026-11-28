@@ -1,4 +1,6 @@
+using ColorVision.Engine.FlowProcessing;
 using ColorVision.Engine.FlowProcessing.Diagnostics;
+using ColorVision.Themes;
 using ColorVision.UI;
 using SqlSugar;
 using System.IO;
@@ -13,16 +15,7 @@ public sealed class FlowIncidentWindowActionTests
     [Fact]
     public void ConfirmAndCloseButtonsPersistTheSelectedIncidentWithTheEnteredText()
     {
-        string path = Path.GetFullPath(ConfigService.Instance.GetRequiredService<FlowNodeRecordConfig>().SqliteDbPath);
-        string tempRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath())) + Path.DirectorySeparatorChar;
-        Assert.StartsWith(tempRoot, path, StringComparison.OrdinalIgnoreCase);
-        using var db = new SqlSugarClient(new ConnectionConfig
-        {
-            ConnectionString = $"Data Source={path};Pooling=False",
-            DbType = DbType.Sqlite,
-            IsAutoCloseConnection = true,
-        });
-        FlowDiagnosticsMaintenanceGate.RunExclusive(() => FlowDiagnosticsSchemaMigrator.EnsureSchema(db));
+        using var db = OpenTestDatabase();
         string key = Guid.NewGuid().ToString("N");
         int runId = db.Insertable(new FlowRunRecord { RunKey = key }).ExecuteReturnIdentity();
         try
@@ -100,6 +93,134 @@ public sealed class FlowIncidentWindowActionTests
             Severity = "Error",
             DetectedTimeUtc = DateTime.UtcNow.AddDays(1),
         }).ExecuteReturnBigIdentity();
+    }
+
+    [Fact]
+    public void OpenRunAnalysisButtonOpensTheSelectedIncidentRunWhenBatchAndSerialAreReused()
+    {
+        using var db = OpenTestDatabase();
+        string serial = Guid.NewGuid().ToString("N");
+        const int batchId = int.MaxValue - 764;
+        const string selectedReason = "Selected incident failure.";
+        const string otherReason = "Newer run failure.";
+        DateTime start = new(2026, 10, 3, 8, 0, 0, DateTimeKind.Utc);
+        var runIds = new List<int>();
+        try
+        {
+            int selectedRunId = AddFailedRun("selected", start, selectedReason);
+            AddFailedRun("newer", start.AddMinutes(1), otherReason);
+            long incidentId = db.Insertable(new FlowIncident
+            {
+                RunRecordId = selectedRunId,
+                IncidentKey = "selected",
+                Kind = "NodeFailure",
+                Severity = "Error",
+                State = FlowIncidentStates.Open,
+                Summary = selectedReason,
+                DetectedTimeUtc = DateTime.UtcNow.AddDays(1),
+            }).ExecuteReturnBigIdentity();
+
+            WpfTestHost.Invoke(() =>
+            {
+                var resources = ThemeManager.ResourceDictionaryWhite.Concat(ThemeManager.ResourceDictionaryBase)
+                    .Select(uri => new ResourceDictionary { Source = new Uri(uri, UriKind.RelativeOrAbsolute) }).ToList();
+                foreach (var resource in resources)
+                    Application.Current.Resources.MergedDictionaries.Add(resource);
+                FlowIncidentManagementWindow? window = null;
+                try
+                {
+                    Exception? error = null;
+                    window = new FlowIncidentManagementWindow(reportError: (_, exception) => error = exception)
+                    {
+                        ShowInTaskbar = false,
+                        ShowActivated = false,
+                        Left = -20000,
+                    };
+                    var grid = Assert.IsType<DataGrid>(window.FindName("IncidentDataGrid"));
+                    var open = Assert.IsType<Button>(window.FindName("OpenRunAnalysisButton"));
+                    window.Show();
+                    PumpUntil(() => error != null || FindIncident() != null);
+                    Assert.Null(error);
+                    grid.SelectedItem = FindIncident();
+                    PumpUntil(() => error != null || (open.IsEnabled && window.DataContext is FlowIncidentDetail detail
+                        && detail.Incident.Id == incidentId));
+                    Assert.Null(error);
+
+                    open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Assert.Null(error);
+                    var analysis = Assert.Single(window.OwnedWindows.OfType<FlowExecutionAnalysisWindow>());
+                    var frame = Assert.IsType<Frame>(analysis.FindName("AnalysisFrame"));
+                    PumpUntil(() => frame.Content is Page { Content: Border });
+                    var subtitle = Assert.IsType<TextBlock>(analysis.FindName("HeaderSubtitleText"));
+                    Assert.Contains(selectedReason, subtitle.Text);
+                    Assert.DoesNotContain(otherReason, subtitle.Text);
+
+                    FlowIncidentListItem? FindIncident() =>
+                        grid.Items.OfType<FlowIncidentListItem>().FirstOrDefault(item => item.IncidentId == incidentId);
+                }
+                finally
+                {
+                    window?.Close();
+                    foreach (var resource in resources)
+                        Application.Current.Resources.MergedDictionaries.Remove(resource);
+                }
+            });
+        }
+        finally
+        {
+            foreach (int runId in runIds)
+            {
+                db.Deleteable<FlowIncident>().Where(item => item.RunRecordId == runId).ExecuteCommand();
+                db.Deleteable<FlowExecutionEvent>().Where(item => item.RunRecordId == runId).ExecuteCommand();
+                db.Deleteable<FlowRunRecord>().Where(item => item.Id == runId).ExecuteCommand();
+            }
+        }
+
+        int AddFailedRun(string key, DateTime time, string reason)
+        {
+            int id = db.Insertable(new FlowRunRecord
+            {
+                BatchId = batchId,
+                SerialNumber = serial,
+                RunKey = serial + key,
+                StartedTimeUtc = time,
+                CompletedTime = time,
+                Status = FlowStatus.Failed,
+            }).ExecuteReturnIdentity();
+            runIds.Add(id);
+            db.Insertable(new FlowExecutionEvent
+            {
+                RunRecordId = id,
+                SequenceNo = 1,
+                EventType = "RunEndedBeforeFinalization",
+                OccurredTimeUtc = time,
+                Message = reason,
+            }).ExecuteCommand();
+            return id;
+        }
+    }
+
+    private static SqlSugarClient OpenTestDatabase()
+    {
+        string path = Path.GetFullPath(ConfigService.Instance.GetRequiredService<FlowNodeRecordConfig>().SqliteDbPath);
+        string tempRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath())) + Path.DirectorySeparatorChar;
+        Assert.StartsWith(tempRoot, path, StringComparison.OrdinalIgnoreCase);
+        var db = new SqlSugarClient(new ConnectionConfig
+        {
+            ConnectionString = $"Data Source={path};Pooling=False",
+            DbType = DbType.Sqlite,
+            IsAutoCloseConnection = true,
+        });
+        try
+        {
+            FlowDiagnosticsMaintenanceGate.RunExclusive(() => FlowDiagnosticsSchemaMigrator.EnsureSchema(db));
+            return db;
+        }
+        catch
+        {
+            db.Dispose();
+            throw;
+        }
     }
 
     private static void PumpUntil(Func<bool> completed)
