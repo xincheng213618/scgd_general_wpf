@@ -20,6 +20,8 @@ public sealed class ArvrOfflineDataSource
     public string? SocketDatabasePath => FindDatabase("SocketMessages.db");
     public string? MqttDatabasePath => FindDatabase("MsgRecords.db");
     public DateTime LatestDate { get; }
+    internal DateTime? LatestBatchDate { get; }
+    internal DateTime? LatestFlowDate { get; }
     public ResultStatisticsDataStore Statistics { get; }
     public string Description => $"现场只读：{Label} · 节点库{(FlowDatabasePath != null ? "已包含" : "未提供")} · Socket{(SocketDatabasePath != null ? "已包含" : "未提供")} · MQTT{(MqttDatabasePath != null ? "已包含" : "未提供")}";
 
@@ -34,10 +36,29 @@ public sealed class ArvrOfflineDataSource
             : System.IO.Directory.Exists(sourcePath) ? parent.Name : $"{parent.Name} / {Path.GetFileName(sourcePath)}");
         Statistics = new ResultStatisticsDataStore(ProjectDatabasePath, readOnly: true);
         var source = new ReadOnlySqliteDatabase(ProjectDatabasePath);
-        using var db = source.OpenClient();
-        object? latest = db.Ado.GetScalar("SELECT MAX(UpdateTime) FROM ObjectiveTestResultRecord");
-        LatestDate = DateTime.TryParse(Convert.ToString(latest, CultureInfo.InvariantCulture), CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date.Date : DateTime.Today;
+        // Match the statistics filter. Legacy NULL or missing finalization values remain visible.
+        string completedBatches = source.HasColumn("ObjectiveTestResultRecord", "IsFinalized")
+            ? "WHERE IsFinalized = 1 OR IsFinalized IS NULL"
+            : string.Empty;
+        using var connection = new SqliteConnection(source.ConnectionString);
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            SELECT (SELECT MAX(UpdateTime) FROM ObjectiveTestResultRecord {completedBatches}),
+                   (SELECT MAX(CreateTime) FROM ARVRReuslt)
+            """;
+        using var reader = command.ExecuteReader();
+        if (reader.Read())
+        {
+            LatestBatchDate = ReadDate(reader.GetValue(0));
+            LatestFlowDate = ReadDate(reader.GetValue(1));
+        }
+        LatestDate = LatestBatchDate ?? LatestFlowDate ?? DateTime.Today;
     }
+
+    private static DateTime? ReadDate(object value) =>
+        DateTime.TryParse(Convert.ToString(value, CultureInfo.InvariantCulture), CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime date)
+            ? date.Date : null;
 
     public static ArvrOfflineDataSource Open(string path, string? cacheRoot = null)
     {

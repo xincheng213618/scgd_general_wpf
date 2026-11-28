@@ -107,7 +107,8 @@ namespace ProjectARVRPro
                 _windowState = new ResultStatisticsWindowState
                 {
                     HomeAnchorDate = offlineSource.LatestDate, RecordAnchorDate = offlineSource.LatestDate,
-                    FlowAnchorDate = offlineSource.LatestDate, SelectedTabIndex = 1,
+                    CombinedAnchorDate = offlineSource.LatestDate,
+                    FlowAnchorDate = offlineSource.LatestFlowDate ?? offlineSource.LatestDate, SelectedTabIndex = 1,
                 };
             }
             InitializeComponent();
@@ -471,7 +472,10 @@ namespace ProjectARVRPro
             // In builds before the combined page existed, index 2 meant the flow-query page.
             if (!IsCombinedStatisticsEnabled && selectedTabIndex == 2)
                 selectedTabIndex = 3;
-            StatisticsTabs.SelectedIndex = selectedTabIndex;
+            if (_offlineSource is { LatestBatchDate: null, LatestFlowDate: not null })
+                StatisticsTabs.SelectedItem = FlowQueryTab;
+            else
+                StatisticsTabs.SelectedIndex = selectedTabIndex;
         }
 
         private void CaptureSearchState()
