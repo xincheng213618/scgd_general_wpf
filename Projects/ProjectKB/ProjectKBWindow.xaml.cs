@@ -29,6 +29,7 @@ using SqlSugar;
 using ST.Library.UI.NodeEditor;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Reflection;
 using System.Text;
@@ -61,7 +62,7 @@ namespace ProjectKB
         private const int CenterDistanceLcNeighborhoodVersion = 2;
         private const double LegacyLcNeighborhoodPaddingPixels = 300;
         private static readonly Regex OutputDetailHeaderRegex = new(@"^\s*按键\s+\(PT\)\s+亮度\s+\(Lv\)\s+局部对比度\s+\(LC\)\s*$", RegexOptions.CultureInvariant);
-        private static readonly Regex OutputDetailRowRegex = new(@"^\s*(?<key>\[[^\]\r\n]+\])\s+(?<lv>\S+)\s+(?<lc>\S+%)\s*(?<result>Fail)?\s*$", RegexOptions.CultureInvariant);
+        private static readonly Regex OutputDetailRowRegex = new(@"^\s*(?<key>\[[^\r\n]+\])\s+(?<lv>\S+)\s+(?<lc>\S+%)\s*(?<result>Fail)?\s*$", RegexOptions.CultureInvariant);
         private readonly KBFlowGraphRefresh _flowGraphRefresh = new();
         private readonly FlowNodeExecutionRecorder _flowNodeExecutionRecorder = new();
         private readonly KBMesWipState _mesWip = new();
@@ -1724,8 +1725,7 @@ namespace ProjectKB
             ViewResultManager.ViewReslutsSelectedIndex = -1;
             ViewResluts.Clear();
             ImageView.Clear();
-            outputText.Document.Blocks.Clear();
-            outputText.Background = Brushes.Transparent;
+            ClearResultText(outputText);
         }
 
         private async void listView1_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
@@ -1734,21 +1734,15 @@ namespace ProjectKB
             if (sender is not ListView listView) return;
 
             int requestId = Interlocked.Increment(ref _resultImageRequestId);
-            if (listView.SelectedItem is not KBItemMaster kBItem)
+            var kBItem = listView.SelectedItem as KBItemMaster;
+            if (!TryLoadSelectedResult(kBItem, outputText, result => ViewResultManager.LoadResultPayload(result), out Exception? error))
             {
                 ClearResultImageSurface();
-                return;
-            }
-
-            try
-            {
-                ViewResultManager.LoadResultPayload(kBItem);
-            }
-            catch (Exception ex)
-            {
-                ClearResultImageSurface();
-                log.Error($"读取 KB 历史结果失败，Id={kBItem.Id}", ex);
-                MessageBox.Show(this, LocalizedText.Format($"结果明细读取失败：{ex.Message}"), "ProjectKB");
+                if (error != null)
+                {
+                    log.Error($"读取 KB 历史结果失败，Id={kBItem!.Id}", error);
+                    MessageBox.Show(this, LocalizedText.Format($"结果明细读取失败：{error.Message}"), "ProjectKB");
+                }
                 return;
             }
             listView.ScrollIntoView(kBItem);
@@ -1802,6 +1796,32 @@ namespace ProjectKB
                 ClearResultImageSurface();
                 log.Warn($"KB 结果图片不存在且没有可用尺寸，已清除旧底图：resultId={kBItem.Id}, file={kBItem.ResultImagFile}");
             }
+        }
+
+        internal static bool TryLoadSelectedResult([NotNullWhen(true)] KBItemMaster? result, RichTextBox details,
+            Action<KBItemMaster> loadPayload, out Exception? error)
+        {
+            error = null;
+            if (result != null)
+            {
+                try
+                {
+                    loadPayload(result);
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    error = ex;
+                }
+            }
+            ClearResultText(details);
+            return false;
+        }
+
+        private static void ClearResultText(RichTextBox details)
+        {
+            details.Document.Blocks.Clear();
+            details.Background = Brushes.Transparent;
         }
 
         internal static void DetachResultListView(ListView listView, SelectionChangedEventHandler selectionChangedHandler)
