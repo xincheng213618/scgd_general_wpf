@@ -77,7 +77,7 @@ public sealed class ArvrOfflineDataSource
         }
         catch
         {
-            if (ownsDirectory) DiscardFailedImport(directory);
+            if (ownsDirectory) DiscardImportCopy(directory);
             throw;
         }
     }
@@ -143,7 +143,9 @@ public sealed class ArvrOfflineDataSource
         return new ArvrOfflineDataSource(sourcePath, directory, aggregateLabel);
     }
 
-    private static void DiscardFailedImport(string directory)
+    internal void DiscardUnpublishedImport() => DiscardImportCopy(DirectoryPath);
+
+    private static void DiscardImportCopy(string directory)
     {
         try
         {

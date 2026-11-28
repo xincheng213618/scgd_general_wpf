@@ -38,7 +38,7 @@ public sealed class HistoryDetailSelectionTests
             item => Equals(item.Header, ProjectARVRPro.DisplayText.Get("流程分析"))).Command;
         Assert.True(analysis.CanExecute(null));
 
-        var pending = WithArchiveReadBlocked(source, () =>
+        var pending = WithArchiveReadBlocked(source.ProjectDatabasePath, () =>
         {
             records.SelectedIndex = 1;
             Assert.StartsWith("B", header.Text);
@@ -78,7 +78,7 @@ public sealed class HistoryDetailSelectionTests
 
         string member = flow ? "ViewSelectedFlowResultAsync" : "ViewSelectedItemsAsync";
         var viewResult = typeof(CycleTimeStatisticsWindow).GetMethod(member, BindingFlags.Instance | BindingFlags.NonPublic)!;
-        Task pending = WithArchiveReadBlocked(source, () =>
+        Task pending = WithArchiveReadBlocked(source.ProjectDatabasePath, () =>
         {
             Task reading = Assert.IsAssignableFrom<Task>(viewResult.Invoke(window, null));
             Assert.False(reading.IsCompleted);
@@ -87,6 +87,63 @@ public sealed class HistoryDetailSelectionTests
         });
 
         await pending.WaitAsync(TimeSpan.FromSeconds(5));
+    });
+
+    [Fact]
+    public Task ClosingHistoryWindowDuringOfflineImportRemovesOnlyTheUnpublishedCopy() => WithHistoryWindowAsync(async (source, window) =>
+    {
+        string cache = Path.GetDirectoryName(source.DirectoryPath)!;
+        string existingMarker = source.DirectoryPath + ".owner.json";
+        byte[] originalBytes = File.ReadAllBytes(source.SourcePath);
+        byte[] existingCopyBytes = File.ReadAllBytes(source.ProjectDatabasePath);
+        byte[] markerBytes = File.ReadAllBytes(existingMarker);
+        var import = typeof(CycleTimeStatisticsWindow).GetMethod("OpenOfflineAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        Task pending = WithArchiveReadBlocked(source.SourcePath, () =>
+        {
+            Task opening = Assert.IsAssignableFrom<Task>(import.Invoke(window, [source.SourcePath, cache]));
+            Assert.False(opening.IsCompleted);
+            window.Close();
+            return opening;
+        });
+
+        await pending.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(source.DirectoryPath, Assert.Single(Directory.EnumerateDirectories(cache)));
+        Assert.Equal(existingMarker, Assert.Single(Directory.EnumerateFiles(cache)));
+        Assert.Equal(originalBytes, File.ReadAllBytes(source.SourcePath));
+        Assert.Equal(existingCopyBytes, File.ReadAllBytes(source.ProjectDatabasePath));
+        Assert.Equal(markerBytes, File.ReadAllBytes(existingMarker));
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task OfflineCopyFollowsTheChildWindowsPublication(bool ownerShown) => WithHistoryWindowAsync(async (source, window) =>
+    {
+        string cache = Path.GetDirectoryName(source.DirectoryPath)!;
+        var imported = ArvrOfflineDataSource.Open(source.SourcePath, cache);
+        var showCopy = typeof(CycleTimeStatisticsWindow).GetMethod("ShowOfflineCopyAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        if (ownerShown)
+            window.Show();
+
+        Task publishing = Assert.IsAssignableFrom<Task>(showCopy.Invoke(window, [imported]));
+        if (ownerShown)
+        {
+            await publishing;
+            var child = Assert.IsType<CycleTimeStatisticsWindow>(Assert.Single(window.OwnedWindows.Cast<Window>()));
+            Assert.True(child.IsVisible);
+            child.Close();
+        }
+        else
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() => publishing);
+            Assert.Empty(window.OwnedWindows.Cast<Window>());
+        }
+
+        Assert.Equal(ownerShown, Directory.Exists(imported.DirectoryPath));
+        Assert.Equal(ownerShown, File.Exists(imported.DirectoryPath + ".owner.json"));
+        Assert.True(File.Exists(source.ProjectDatabasePath));
+        Assert.True(File.Exists(source.SourcePath));
     });
 
     private static async Task WithHistoryWindowAsync(Func<ArvrOfflineDataSource, CycleTimeStatisticsWindow, Task> exercise)
@@ -132,9 +189,9 @@ public sealed class HistoryDetailSelectionTests
         }
     }
 
-    private static T WithArchiveReadBlocked<T>(ArvrOfflineDataSource source, Func<T> action)
+    private static T WithArchiveReadBlocked<T>(string path, Func<T> action)
     {
-        using var writer = OpenDatabase(source.ProjectDatabasePath);
+        using var writer = OpenDatabase(path);
         using var command = writer.CreateCommand();
         command.CommandText = "BEGIN EXCLUSIVE;";
         command.ExecuteNonQuery();

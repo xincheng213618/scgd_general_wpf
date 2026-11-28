@@ -205,7 +205,7 @@ namespace ProjectARVRPro
             if (dialog.ShowDialog(this) == true) await OpenOfflineAsync(dialog.FolderName);
         }
 
-        private async Task OpenOfflineAsync(string path)
+        private async Task OpenOfflineAsync(string path, string? cacheRoot = null)
         {
             if (_openingOffline || _closed) return;
             _openingOffline = true;
@@ -213,12 +213,38 @@ namespace ProjectARVRPro
             DataSourceText.Text = LocalizedText.Get("正在准备现场只读副本…");
             try
             {
-                Offline.ArvrOfflineDataSource source = await Task.Run(() => Offline.ArvrOfflineDataSource.Open(path));
-                if (_closed) return;
-                new CycleTimeStatisticsWindow(source) { Owner = this, WindowStartupLocation = WindowStartupLocation.CenterOwner }.Show();
+                Offline.ArvrOfflineDataSource source = await Task.Run(() => Offline.ArvrOfflineDataSource.Open(path, cacheRoot));
+                await ShowOfflineCopyAsync(source);
             }
             catch (Exception ex) { if (!_closed) MessageBox.Show(this, LocalizedText.Format($"打开现场数据失败：{ex.Message}"), "ColorVision", MessageBoxButton.OK, MessageBoxImage.Error); }
             finally { DataSourceText.Text = previous; _openingOffline = false; }
+        }
+
+        private async Task ShowOfflineCopyAsync(Offline.ArvrOfflineDataSource source)
+        {
+            CycleTimeStatisticsWindow? child = null;
+            bool published = false;
+            void RememberVisibility(object sender, DependencyPropertyChangedEventArgs args) => published |= args.NewValue is true;
+
+            try
+            {
+                if (_closed) return;
+                child = new CycleTimeStatisticsWindow(source) { WindowStartupLocation = WindowStartupLocation.CenterOwner };
+                child.IsVisibleChanged += RememberVisibility;
+                child.Owner = this;
+                child.Show();
+                published = true;
+            }
+            finally
+            {
+                if (child != null) child.IsVisibleChanged -= RememberVisibility;
+                if (!published)
+                {
+                    try { if (child is { _closed: false }) child.Close(); }
+                    catch (Exception ex) { Log.Warn("关闭未显示的现场数据窗口失败。", ex); }
+                    await Task.Run(source.DiscardUnpublishedImport);
+                }
+            }
         }
 
         private void OfflineMessages_Click(object sender, RoutedEventArgs e)
