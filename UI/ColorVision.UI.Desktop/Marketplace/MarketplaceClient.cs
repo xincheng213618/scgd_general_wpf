@@ -234,6 +234,7 @@ namespace ColorVision.UI.Desktop.Marketplace
 
             List<string> normalizedPluginIds = pluginIds
                 .Where(pluginId => !string.IsNullOrWhiteSpace(pluginId))
+                .Select(pluginId => pluginId.Trim())
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .OrderBy(pluginId => pluginId, StringComparer.OrdinalIgnoreCase)
                 .ToList();
@@ -256,13 +257,30 @@ namespace ColorVision.UI.Desktop.Marketplace
                         cancellationToken);
                     response.EnsureSuccessStatusCode();
                     string json = await response.Content.ReadAsStringAsync(cancellationToken);
-                    List<BatchVersionItem> items = JsonConvert.DeserializeObject<List<BatchVersionItem>>(json) ?? new List<BatchVersionItem>();
+                    List<BatchVersionItem?> items = JsonConvert.DeserializeObject<List<BatchVersionItem?>>(json)
+                        ?? throw new InvalidDataException("The plugin version check did not return a result list.");
+                    // Older servers return only found versions and omit the status property on every row.
+                    bool hasPerPluginStatus = items.Any(item => item?.Status != null);
                     Dictionary<string, string?> versions = new(StringComparer.OrdinalIgnoreCase);
-                    foreach (BatchVersionItem item in items)
+                    foreach (BatchVersionItem? item in items)
                     {
-                        if (!string.IsNullOrWhiteSpace(item.PluginId))
-                            versions[item.PluginId] = item.LatestVersion;
+                        if (item == null || string.IsNullOrWhiteSpace(item.PluginId))
+                            throw new InvalidDataException("The plugin version check returned a row without a plugin ID.");
+
+                        bool validStatus = item.Status switch
+                        {
+                            "ok" => !string.IsNullOrWhiteSpace(item.LatestVersion),
+                            "missing" or "invalid" => item.LatestVersion == null,
+                            _ => false,
+                        };
+                        if (hasPerPluginStatus && !validStatus)
+                            throw new InvalidDataException($"The plugin version check returned an invalid status for {item.PluginId}.");
+
+                        versions[item.PluginId] = item.LatestVersion;
                     }
+
+                    if (hasPerPluginStatus && normalizedPluginIds.Any(pluginId => !versions.ContainsKey(pluginId)))
+                        throw new InvalidDataException("The plugin version check did not return every requested plugin.");
 
                     _batchVersionCacheKey = cacheKey;
                     _batchVersionCache = versions;
@@ -494,6 +512,9 @@ namespace ColorVision.UI.Desktop.Marketplace
 
             [JsonProperty("latestVersion")]
             public string? LatestVersion { get; set; }
+
+            [JsonProperty("status")]
+            public string? Status { get; set; }
         }
 
     }
