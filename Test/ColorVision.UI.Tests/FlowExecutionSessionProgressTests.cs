@@ -51,6 +51,45 @@ public sealed class FlowExecutionSessionProgressTests
         });
     }
 
+    [Fact]
+    public void RepeatedCompletionLeavesOtherMessageIdRunning()
+    {
+        WithSession(fixture =>
+        {
+            const string serialNumber = "SN-OVERLAPPING-NODE";
+            var node = new CVCommonNode("Repeating node", "test", "test");
+            node.Create();
+            fixture.Begin(serialNumber, node.Title);
+            var statusCodes = new List<int?>();
+            fixture.Session.NodeExecutionCompleted += (_, args) => statusCodes.Add(args.StatusCode);
+            try
+            {
+                fixture.PublishNodeStart(node, serialNumber, "first");
+                fixture.PublishNodeStart(node, serialNumber, "second");
+                fixture.PublishNodeEnd(node, serialNumber, "second");
+                fixture.PublishNodeEnd(node, serialNumber, "second", -1);
+
+                Assert.Equal(1, fixture.PendingInvocationBuckets);
+                Assert.True(node.IsSelected);
+                Assert.Equal(0, Assert.Single(statusCodes));
+
+                fixture.PublishNodeEnd(node, serialNumber, "first", -2);
+                Assert.Equal(0, fixture.PendingInvocationBuckets);
+                Assert.False(node.IsSelected);
+                Assert.Equal(new int?[] { 0, -2 }, statusCodes);
+
+                fixture.PublishNodeStart(node, serialNumber, string.Empty);
+                fixture.PublishNodeEnd(node, serialNumber, "legacy-response");
+                Assert.Equal(0, fixture.PendingInvocationBuckets);
+                Assert.Equal(new int?[] { 0, -2, 0 }, statusCodes);
+            }
+            finally
+            {
+                FlowNodeRecordDataBaseHelper.FlushPendingWrites();
+            }
+        });
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -222,8 +261,8 @@ public sealed class FlowExecutionSessionProgressTests
         public void PublishNodeStart(CVCommonNode node, string serialNumber, string messageId)
             => Invoke("NodeRunEvent", [node, new FlowEngineNodeRunEventArgs { SerialNumber = serialNumber, SendMsgId = messageId }]);
 
-        public void PublishNodeEnd(CVCommonNode node, string serialNumber, string? messageId)
-            => Invoke("NodeEndEvent", [node, new FlowEngineNodeEndEventArgs { SerialNumber = serialNumber, RecvMsgId = messageId!, RecvStatusCode = 0 }]);
+        public void PublishNodeEnd(CVCommonNode node, string serialNumber, string? messageId, int statusCode = 0)
+            => Invoke("NodeEndEvent", [node, new FlowEngineNodeEndEventArgs { SerialNumber = serialNumber, RecvMsgId = messageId!, RecvStatusCode = statusCode }]);
 
         public void Dispose()
         {

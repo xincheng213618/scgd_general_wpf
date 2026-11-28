@@ -281,6 +281,60 @@ public class FlowNodeExecutionRecorderTests
     }
 
     [Fact]
+    public async Task RepeatedCompletionDoesNotOverwriteAnotherMessageId()
+    {
+        const string serialNumber = "overlapping-node-run";
+        var updatedMessages = new ConcurrentBag<FlowNodeMessage>();
+        int nextId = 0;
+        using var recorder = new FlowNodeExecutionRecorder(
+            (record, message) =>
+            {
+                record.Id = Interlocked.Increment(ref nextId);
+                if (message != null)
+                    message.Id = record.Id;
+                return Task.FromResult(record.Id);
+            },
+            (_, message) =>
+            {
+                if (message != null)
+                    updatedMessages.Add(message);
+                return Task.CompletedTask;
+            },
+            _ => true,
+            _ => { });
+        var node = new CVDeviceNode("Algorithm", "AlgorithmType", "AlgorithmNode", "Device");
+        recorder.AttachNodes([node]);
+        recorder.StartRun(100, serialNumber);
+
+        Start("first");
+        Start("second");
+        End("second", 0, "Second completed");
+        End("second", -1, "Repeated second completion");
+        End("first", -2, "First completed");
+
+        Assert.True(await recorder.CompleteRunAsync(serialNumber));
+        Assert.Equal(2, updatedMessages.Count);
+        FlowNodeMessage first = Assert.Single(updatedMessages, message => message.MsgId == "first");
+        Assert.Equal(-2, first.StatusCode);
+        Assert.Equal("First completed", first.StatusMessage);
+        FlowNodeMessage second = Assert.Single(updatedMessages, message => message.MsgId == "second");
+        Assert.Equal(0, second.StatusCode);
+        Assert.Equal("Second completed", second.StatusMessage);
+
+        void Start(string messageId) => node.nodeRunEvent.Invoke(node,
+            new FlowEngineNodeRunEventArgs { SerialNumber = serialNumber, SendMsgId = messageId });
+
+        void End(string messageId, int statusCode, string statusMessage) => node.nodeEndEvent.Invoke(node,
+            new FlowEngineNodeEndEventArgs
+            {
+                SerialNumber = serialNumber,
+                RecvMsgId = messageId,
+                RecvStatusCode = statusCode,
+                RecvStatusMessage = statusMessage,
+            });
+    }
+
+    [Fact]
     public async Task FinalizesUnmatchedNodeAndDetachesReplacedNodes()
     {
         var updatedRecords = new ConcurrentBag<FlowNodeRecord>();

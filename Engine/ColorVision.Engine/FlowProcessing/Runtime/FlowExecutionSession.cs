@@ -936,6 +936,15 @@ namespace ColorVision.Engine.FlowProcessing
                     return true;
                 }
 
+                if (writeKey.MessageId.Length > 0)
+                {
+                    NodeExecutionKey unidentifiedKey = writeKey with { MessageId = string.Empty };
+                    execution = _pendingNodeExecutions.TryGetValue(unidentifiedKey, out var unidentifiedQueue)
+                        ? TakePendingNodeExecution(unidentifiedKey, unidentifiedQueue)
+                        : null;
+                    return execution != null;
+                }
+
                 NodeExecutionKey oldestKey = default;
                 Queue<PendingNodeExecution>? oldestQueue = null;
                 DateTime oldestStart = DateTime.MaxValue;

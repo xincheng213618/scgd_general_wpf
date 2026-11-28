@@ -228,8 +228,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                     if (sender is not CVCommonNode node || e == null || !CanRecord(e.SerialNumber))
                         return;
 
-                    string writeKey = GetNodeExecutionKey(node, e.RecvMsgId, e.SerialNumber);
-                    PendingNodeExecution? execution = TakePendingExecution(writeKey, node, e.SerialNumber);
+                    PendingNodeExecution? execution = TakePendingExecution(node, e.SerialNumber, e.RecvMsgId);
                     if (execution == null)
                         return;
 
@@ -270,9 +269,16 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             && !string.IsNullOrWhiteSpace(serialNumber)
             && string.Equals(serialNumber, _activeSerialNumber, StringComparison.Ordinal);
 
-        private PendingNodeExecution? TakePendingExecution(string writeKey, CVCommonNode node, string serialNumber)
+        private PendingNodeExecution? TakePendingExecution(CVCommonNode node, string serialNumber, string? receivedMessageId)
         {
-            if (!_pendingExecutions.TryGetValue(writeKey, out var pending))
+            string writeKey = GetNodeExecutionKey(node, receivedMessageId, serialNumber);
+            _pendingExecutions.TryGetValue(writeKey, out var pending);
+            if (pending == null && !string.IsNullOrEmpty(receivedMessageId))
+            {
+                writeKey = GetNodeExecutionKey(node, null, serialNumber);
+                _pendingExecutions.TryGetValue(writeKey, out pending);
+            }
+            else if (pending == null)
             {
                 string prefix = $"{serialNumber}|{node.NodeID}|";
                 foreach (var (key, queue) in _pendingExecutions)
@@ -284,9 +290,9 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                         pending = queue;
                     }
                 }
-                if (pending == null)
-                    return null;
             }
+            if (pending == null)
+                return null;
 
             PendingNodeExecution execution = pending.Dequeue();
             if (pending.Count == 0)
