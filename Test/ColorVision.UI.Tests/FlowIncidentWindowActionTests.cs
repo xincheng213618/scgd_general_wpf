@@ -40,6 +40,19 @@ public sealed class FlowIncidentWindowActionTests
                     WaitFor(() => acknowledge.IsEnabled);
 
                     operatorBox.Text = " inspector ";
+                    noteBox.Text = " draft for target ";
+                    grid.SelectedItem = FindRow(otherId);
+                    WaitFor(() => acknowledge.IsEnabled && window.DataContext is FlowIncidentDetail other
+                        && other.Incident.Id == otherId);
+                    Assert.Empty(noteBox.Text);
+                    Assert.Equal(" inspector ", operatorBox.Text);
+
+                    noteBox.Text = " draft for other ";
+                    grid.SelectedItem = FindRow(targetId);
+                    WaitFor(() => acknowledge.IsEnabled && window.DataContext is FlowIncidentDetail target
+                        && target.Incident.Id == targetId);
+                    Assert.Empty(noteBox.Text);
+
                     noteBox.Text = " initial check ";
                     acknowledge.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     WaitFor(() => resolve.IsEnabled

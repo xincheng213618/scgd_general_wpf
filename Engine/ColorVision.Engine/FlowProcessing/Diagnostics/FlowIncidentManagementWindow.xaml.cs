@@ -19,6 +19,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         private FlowIncidentQuery? appliedQuery;
         private FlowIncidentPage? currentPage;
         private FlowIncidentDetail? selectedDetail;
+        private long? actionNoteIncidentId;
         private bool isBusy;
         private bool isClosed;
         private int selectionVersion;
@@ -138,6 +139,11 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 || isClosed || service == null && detailLoader == null)
             {
                 return;
+            }
+            if (actionNoteIncidentId != selected.IncidentId)
+            {
+                actionNoteIncidentId = selected.IncidentId;
+                ActionNoteTextBox.Clear();
             }
 
             try
@@ -404,6 +410,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                     StringComparison.Ordinal);
             AcknowledgeButton.IsEnabled = !isBusy && canAcknowledge;
             ResolveButton.IsEnabled = !isBusy && canResolve;
+            ActionNoteTextBox.IsEnabled = !isBusy && canResolve;
             PreviousPageButton.IsEnabled = !isBusy && currentPage?.PageNumber > 1;
             NextPageButton.IsEnabled = !isBusy && currentPage is { } page && page.PageNumber < page.TotalPages;
             OpenRunAnalysisButton.IsEnabled =
