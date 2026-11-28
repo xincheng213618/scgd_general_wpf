@@ -2,10 +2,8 @@ using ColorVision.Common.MVVM;
 using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices.SMU;
 using ColorVision.Engine.Services.Devices.SMU.Dao;
-using ColorVision.Engine.Templates.POI.AlgorithmImp;
 using log4net;
 using System;
-using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.IO;
 using System.Linq;
@@ -38,70 +36,28 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess.IVL
 
             var batchConfig = ctx.Config;
 
-            IVLViewTestResult testResult = new IVLViewTestResult();
             try
             {
                 using var db = ctx.CreateBatchDatabaseClient();
-                var masters = db.Queryable<AlgResultMasterModel>().Where(item => item.BatchId == ctx.Batch.Id).ToList();
-                int cout = 0;
-                foreach (var master in masters)
-                {
-                    if (master.ImgFileType == ViewResultAlgType.POI_XYZ)
-                    {
-                        var poiPoints = db.Queryable<PoiPointResultModel>().Where(item => item.Pid == master.Id).ToList();
-                        cout = poiPoints.Count;
-                        foreach (var item in poiPoints)
-                        {
-                            testResult.PoixyuvDatas.Add(new PoiResultCIExyuvData(item));
-                        }
-                    }
-                }
-
-                foreach (var item in db.Queryable<SMUResultModel>().Where(x => x.BatchId == ctx.Batch.Id).ToList())
-                {
-                    testResult.SMUResultModels.Add(item);
-                }
+                var measurements = db.Queryable<SMUResultModel>().Where(row => row.BatchId == ctx.Batch.Id).ToList();
+                var cameraResults = IvlCameraResults.Read(db, ctx.Batch.Id, measurements);
                 string timeStr = DateTime.Now.ToString("yyyyMMdd_HHmmss");
 
                 // Save to CSV if enabled
                 if (Config.SaveToCsv)
                 {
-                    if (!Directory.Exists(batchConfig.SavePath))
-                    {
-                        Directory.CreateDirectory(batchConfig.SavePath);
-                    }
-
-                    string filePath = Path.Combine(batchConfig.SavePath, $"Camera_IVL_{timeStr}.csv");
-                    var rows = new List<string> { "Time,Meas_id,PoiName,Voltage(V),Current(mA),Lv(cd/m2),X,Y,Z,cx,cy,u',v',CCT(K),Dominant Wavelength" };
-
-                    string DateTimeNow = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
-
-                    int z = 0;
-                    for (int i = 0; i < testResult.PoixyuvDatas.Count; i++)
-                    {
-                        z = i / cout;
-                        if (testResult.SMUResultModels.Count > z )
-                        {
-                            var SMUResultModel = testResult.SMUResultModels[z];
-                            rows.Add($"{DateTimeNow},{i + 1 },{testResult.PoixyuvDatas[i].POIPointResultModel.PoiName},{SMUResultModel.VResult},{SMUResultModel.IResult},{testResult.PoixyuvDatas[i].Y},{testResult.PoixyuvDatas[i].X},{testResult.PoixyuvDatas[i].Y},{testResult.PoixyuvDatas[i].Z},{testResult.PoixyuvDatas[i].x},{testResult.PoixyuvDatas[i].y},{testResult.PoixyuvDatas[i].u},{testResult.PoixyuvDatas[i].v},{testResult.PoixyuvDatas[i].CCT},{testResult.PoixyuvDatas[i].Wave}");
-                        }
-                        else
-                        {
-                            rows.Add($"{DateTimeNow},{i + 1 },{testResult.PoixyuvDatas[i].POIPointResultModel.PoiName},,,{testResult.PoixyuvDatas[i].Y},{testResult.PoixyuvDatas[i].X},{testResult.PoixyuvDatas[i].Y},{testResult.PoixyuvDatas[i].Z},{testResult.PoixyuvDatas[i].x},{testResult.PoixyuvDatas[i].y},{testResult.PoixyuvDatas[i].u},{testResult.PoixyuvDatas[i].v},{testResult.PoixyuvDatas[i].CCT},{testResult.PoixyuvDatas[i].Wave}");
-
-                        }
-                    }
-                    File.WriteAllLines(filePath, rows);
+                    Directory.CreateDirectory(batchConfig.SavePath);
+                    IvlCameraResults.SaveToCsv(cameraResults, Path.Combine(batchConfig.SavePath, $"Camera_IVL_{timeStr}.csv"));
                 }
 
                 // Show plot if enabled
-                if (Config.ShowPlot && testResult.SMUResultModels.Count > 0 && testResult.PoixyuvDatas.Count > 0)
+                if (Config.ShowPlot && ILvPlotWindow.GetCameraPlotPoints(cameraResults).Any())
                 {
                     System.Windows.Application.Current?.Dispatcher.Invoke(() =>
                     {
                         try
                         {
-                            var plotWindow = new ILvPlotWindow(testResult.SMUResultModels, testResult.PoixyuvDatas);
+                            var plotWindow = new ILvPlotWindow(cameraResults);
                             plotWindow.Show();
                         }
                         catch (Exception ex)
@@ -117,7 +73,6 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess.IVL
                     DeviceSMUs[0].DisplayConfig.V = null;
                     DeviceSMUs[0].DisplayConfig.I = null;
                 }
-                //ctx.Result.ViewResultJson = JsonConvert.SerializeObject(testResult);
                 return true;
             }
             catch (Exception ex)

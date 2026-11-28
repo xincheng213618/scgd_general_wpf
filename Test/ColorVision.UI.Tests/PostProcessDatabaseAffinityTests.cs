@@ -151,17 +151,7 @@ public sealed partial class PostProcessDatabaseAffinityTests
             processor = spectrum;
         }
 
-        var serviceManager = new ServiceManager(Dispatcher.CurrentDispatcher);
-        FieldInfo instanceField = typeof(ServiceManager).GetField("_instance", BindingFlags.Static | BindingFlags.NonPublic)!;
-        object? previous = instanceField.GetValue(null);
-        instanceField.SetValue(null, serviceManager);
-        try { Assert.True(processor.Process(context)); }
-        finally
-        {
-            instanceField.SetValue(null, previous);
-            (typeof(ServiceManager).GetField("_copilotAgentExtensionRegistration", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .GetValue(serviceManager) as IDisposable)?.Dispose();
-        }
+        ProcessWithoutDevices(processor, context);
 
         string csvPath = Assert.Single(Directory.GetFiles(databases.DirectoryPath, "SP_IVL_*.csv"));
         var rows = File.ReadAllLines(csvPath).Skip(1).Select(row => row.Split(',')).ToDictionary(columns => columns[4]);
@@ -183,6 +173,94 @@ public sealed partial class PostProcessDatabaseAffinityTests
         Assert.Equal((13d, 17d), (plotPoints[22].Voltage, plotPoints[22].Current));
         Assert.Equal((4d, 6d), (plotPoints[24].Voltage, plotPoints[24].Current));
         Assert.Equal((13d, 17d), (plotPoints[25].Voltage, plotPoints[25].Current));
+        Assert.Equal(0, databases.SecondReadCount);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void IvlCameraExportsEachPoiUsingItsOwnAlgorithmMaster(bool combined) => StaTest.Run(() =>
+    {
+        using var databases = new ResultDatabases();
+        using (var db = databases.First.CreateDbClient())
+        {
+            db.CodeFirst.InitTables<SpectumResultEntity>();
+            DateTime start = DateTime.UnixEpoch;
+            db.Updateable<SMUResultModel>().SetColumns(row => row.CreateDate == start).Where(row => row.BatchId == BatchId).ExecuteCommand();
+            int sharedSmuId = db.Insertable(new SMUResultModel { BatchId = BatchId, ZIndex = -1, VResult = 13, IResult = 17, CreateDate = start.AddSeconds(1) }).ExecuteReturnIdentity();
+            int otherBatchSmuId = db.Insertable(new SMUResultModel { BatchId = BatchId + 1, VResult = 97, IResult = 99, CreateDate = start.AddSeconds(2) }).ExecuteReturnIdentity();
+            db.Insertable(new SMUResultModel { BatchId = BatchId, ZIndex = -1, VResult = 29, IResult = 31, CreateDate = start.AddSeconds(4) }).ExecuteCommand();
+
+            AddMaster(BatchId, sharedSmuId, null, null, null, "center");
+            AddMaster(BatchId, sharedSmuId, 0, null, null, "side-a", "side-b");
+            AddMaster(BatchId, otherBatchSmuId, 0, null, null, "unpaired");
+            AddMaster(BatchId, sharedSmuId, 0, 4, 6, "saved-values");
+            AddMaster(BatchId, null, 0, null, null, "legacy-time");
+            AddMaster(BatchId, otherBatchSmuId, 0, 2, null, "partial-values");
+            AddMaster(BatchId, sharedSmuId, 8, null, null, "failed-xyz");
+            AddMaster(BatchId + 1, otherBatchSmuId, 0, null, null, "different-batch");
+            AddMaster(BatchId, sharedSmuId, 0, null, null);
+
+            void AddMaster(int batchId, int? smuId, int? status, float? voltage, float? current, params string[] pointNames)
+            {
+                int masterId = db.Insertable(new AlgResultMasterModel
+                {
+                    BatchId = batchId, ImgFileType = ViewResultAlgType.POI_XYZ, SMUDataID = smuId, ResultCode = status,
+                    VResult = voltage, IResult = current, CreateDate = start.AddSeconds(3),
+                }).ExecuteReturnIdentity();
+                int pointId = 0;
+                foreach (string name in pointNames)
+                {
+                    db.Insertable(new PoiPointResultModel
+                    {
+                        Pid = masterId, PoiId = ++pointId, PoiName = name, PoiX = 1, PoiY = 2, PoiWidth = 1, PoiHeight = 1,
+                        Value = """{"X":1,"Y":11,"Z":2}""",
+                    }).ExecuteCommand();
+                }
+            }
+        }
+        databases.Current = databases.Second;
+        var context = new PostProcessContext(new PostProcessConfig { SavePath = databases.DirectoryPath })
+        {
+            Batch = new MeasureBatchModel { Id = BatchId, FlowStatus = FlowStatus.Completed, DatabaseEndpoint = databases.First },
+        };
+        IPostProcessor processor;
+        if (combined)
+        {
+            var ivl = new IvlPostProcessor();
+            ivl.Config.ShowPlot = false;
+            ivl.Config.SaveSpectrumCsv = false;
+            processor = ivl;
+        }
+        else
+        {
+            var camera = new IvlCameraPostProcessor();
+            camera.Config.ShowPlot = false;
+            processor = camera;
+        }
+        ProcessWithoutDevices(processor, context);
+
+        string csvPath = Assert.Single(Directory.GetFiles(databases.DirectoryPath, "Camera_IVL_*.csv"));
+        var rows = File.ReadAllLines(csvPath).Skip(1).Select(row => row.Split(',')).ToDictionary(columns => columns[2]);
+        foreach (string name in new[] { "center", "side-a", "side-b", "legacy-time" })
+            Assert.Equal(("13", "17"), (rows[name][3], rows[name][4]));
+        Assert.Equal((string.Empty, string.Empty), (rows["unpaired"][3], rows["unpaired"][4]));
+        Assert.Equal(("4", "6"), (rows["saved-values"][3], rows["saved-values"][4]));
+        Assert.Equal(("2", string.Empty), (rows["partial-values"][3], rows["partial-values"][4]));
+        Assert.DoesNotContain("failed-xyz", rows.Keys);
+        Assert.DoesNotContain("different-batch", rows.Keys);
+        Assert.Equal(7, rows.Count);
+
+        using var original = databases.First.CreateDbClient();
+        var measurements = original.Queryable<SMUResultModel>().ToList();
+        var cameraResults = IvlCameraResults.Read(original, BatchId, measurements);
+        var plotPoints = ILvPlotWindow.GetCameraPlotPoints(cameraResults).ToDictionary(row => row.Name, row => row.Point);
+        foreach (string name in new[] { "center", "side-a", "side-b", "legacy-time" })
+            Assert.Equal((13d, 17d), (plotPoints[name].Voltage, plotPoints[name].Current));
+        Assert.Equal((4d, 6d), (plotPoints["saved-values"].Voltage, plotPoints["saved-values"].Current));
+        Assert.DoesNotContain("unpaired", plotPoints.Keys);
+        Assert.DoesNotContain("partial-values", plotPoints.Keys);
+        Assert.Equal(5, plotPoints.Count);
         Assert.Equal(0, databases.SecondReadCount);
     });
 
@@ -248,6 +326,21 @@ public sealed partial class PostProcessDatabaseAffinityTests
                 TestEnvironment.SetConfig(previousConfig);
             }
         });
+    }
+
+    private static void ProcessWithoutDevices(IPostProcessor processor, PostProcessContext context)
+    {
+        var serviceManager = new ServiceManager(Dispatcher.CurrentDispatcher);
+        FieldInfo instanceField = typeof(ServiceManager).GetField("_instance", BindingFlags.Static | BindingFlags.NonPublic)!;
+        object? previous = instanceField.GetValue(null);
+        instanceField.SetValue(null, serviceManager);
+        try { Assert.True(processor.Process(context)); }
+        finally
+        {
+            instanceField.SetValue(null, previous);
+            (typeof(ServiceManager).GetField("_copilotAgentExtensionRegistration", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(serviceManager) as IDisposable)?.Dispose();
+        }
     }
 
     private static ResultMessage LocalMessage(MySqlConnectedEndpoint endpoint, string serialNumber) => new(

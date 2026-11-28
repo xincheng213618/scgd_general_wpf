@@ -5,7 +5,6 @@ using ColorVision.Engine.Services.Devices.SMU;
 using ColorVision.Engine.Services.Devices.SMU.Dao;
 using ColorVision.Engine.Services.Devices.Spectrum.Dao;
 using ColorVision.Engine.Services.Devices.Spectrum.Views;
-using ColorVision.Engine.Templates.POI.AlgorithmImp;
 using log4net;
 using System;
 using System.Collections.Generic;
@@ -138,66 +137,24 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess.IVL
 
             var batchConfig = ctx.Config;
 
-            IVLViewTestResult testResult = new IVLViewTestResult();
             try
             {
                 using var db = ctx.CreateBatchDatabaseClient();
-                var masters = db.Queryable<AlgResultMasterModel>().Where(item => item.BatchId == ctx.Batch.Id).ToList();
-                int cout = 0;
-                foreach (var master in masters)
-                {
-                    if (master.ImgFileType == ViewResultAlgType.POI_XYZ)
-                    {
-                        var poiPoints = db.Queryable<PoiPointResultModel>().Where(item => item.Pid == master.Id).ToList();
-                        cout = poiPoints.Count;
-                        foreach (var item in poiPoints)
-                        {
-                            testResult.PoixyuvDatas.Add(new PoiResultCIExyuvData(item));
-                        }
-                    }
-                }
-
-                foreach (var item in db.Queryable<SMUResultModel>().Where(x => x.BatchId == ctx.Batch.Id).ToList())
-                {
-                    testResult.SMUResultModels.Add(item);
-                }
+                var measurements = db.Queryable<SMUResultModel>().Where(row => row.BatchId == ctx.Batch.Id).ToList();
+                var cameraResults = IvlCameraResults.Read(db, ctx.Batch.Id, measurements);
                 string timeStr = DateTime.Now.ToString("yyyyMMdd_HHmmss");
                 
                 // Save Camera CSV if enabled
                 if (Config.SaveCameraCsv)
                 {
-                    if (!Directory.Exists(batchConfig.SavePath))
-                    {
-                        Directory.CreateDirectory(batchConfig.SavePath);
-                    }
-                    
-                    string filePath = Path.Combine(batchConfig.SavePath, $"Camera_IVL_{timeStr}.csv");
-                    var rows = new List<string> { "Time,Meas_id,PoiName,Voltage(V),Current(mA),Lv(cd/m2),X,Y,Z,cx,cy,u',v',CCT(K),Dominant Wavelength" };
-
-                    string DateTimeNow = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
-
-                    int z = 0;
-                    for (int i = 0; i < testResult.PoixyuvDatas.Count; i++)
-                    {
-                        z = i / cout;
-                        if (testResult.SMUResultModels.Count > z)
-                        {
-                            var SMUResultModel = testResult.SMUResultModels[z];
-                            rows.Add($"{DateTimeNow},{i + 1},{testResult.PoixyuvDatas[i].POIPointResultModel.PoiName},{SMUResultModel.VResult},{SMUResultModel.IResult},{testResult.PoixyuvDatas[i].Y},{testResult.PoixyuvDatas[i].X},{testResult.PoixyuvDatas[i].Y},{testResult.PoixyuvDatas[i].Z},{testResult.PoixyuvDatas[i].x},{testResult.PoixyuvDatas[i].y},{testResult.PoixyuvDatas[i].u},{testResult.PoixyuvDatas[i].v},{testResult.PoixyuvDatas[i].CCT},{testResult.PoixyuvDatas[i].Wave}");
-                        }
-                        else
-                        {
-                            rows.Add($"{DateTimeNow},{i + 1},{testResult.PoixyuvDatas[i].POIPointResultModel.PoiName},,,{testResult.PoixyuvDatas[i].Y},{testResult.PoixyuvDatas[i].X},{testResult.PoixyuvDatas[i].Y},{testResult.PoixyuvDatas[i].Z},{testResult.PoixyuvDatas[i].x},{testResult.PoixyuvDatas[i].y},{testResult.PoixyuvDatas[i].u},{testResult.PoixyuvDatas[i].v},{testResult.PoixyuvDatas[i].CCT},{testResult.PoixyuvDatas[i].Wave}");
-
-                        }
-                    }
-                    File.WriteAllLines(filePath, rows);
+                    Directory.CreateDirectory(batchConfig.SavePath);
+                    IvlCameraResults.SaveToCsv(cameraResults, Path.Combine(batchConfig.SavePath, $"Camera_IVL_{timeStr}.csv"));
                 }
 
                 var spectrum = db.Queryable<SpectumResultEntity>().Where(x => x.BatchId == ctx.Batch.Id).ToList();
                 if (spectrum.Count == 0)
                     log.Info("找不到光谱数据");
-                var viewResults = IVLViewResultSpectrumExt.CreateSpectrumResults(ctx.Batch.Id, spectrum, testResult.SMUResultModels);
+                var viewResults = IVLViewResultSpectrumExt.CreateSpectrumResults(ctx.Batch.Id, spectrum, measurements);
                 if (Config.SaveSpectrumCsv)
                 {
                     Directory.CreateDirectory(batchConfig.SavePath);
@@ -205,14 +162,14 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess.IVL
                 }
                 
                 // Show I-Lv curve plot window if enabled
-                if (Config.ShowPlot && ((testResult.SMUResultModels.Count > 0 && testResult.PoixyuvDatas.Count > 0)
+                if (Config.ShowPlot && (ILvPlotWindow.GetCameraPlotPoints(cameraResults).Any()
                     || ILvPlotWindow.GetSpectrumPlotPoints(viewResults).Any()))
                 {
                     System.Windows.Application.Current?.Dispatcher.Invoke(() =>
                     {
                         try
                         {
-                            var plotWindow = new ILvPlotWindow(testResult.SMUResultModels, testResult.PoixyuvDatas, viewResults);
+                            var plotWindow = new ILvPlotWindow(cameraResults, viewResults);
                             plotWindow.Show();
                         }
                         catch (Exception ex)
@@ -221,8 +178,6 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess.IVL
                         }
                     });
                 }
-
-                //ctx.Result.ViewResultJson = JsonConvert.SerializeObject(testResult);
 
                 var DeviceSMUs = ServiceManager.GetInstance().DeviceServices.OfType<DeviceSMU>().ToList();
                 if (DeviceSMUs.Count > 0)
