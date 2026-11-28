@@ -4,6 +4,7 @@ using FlowEngineLib.Runtime;
 using log4net;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -114,6 +115,8 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             string? serialNumber = null,
             TimeSpan? flushTimeout = null)
         {
+            long startedAt = Stopwatch.GetTimestamp();
+            TimeSpan timeout = flushTimeout ?? TimeSpan.FromSeconds(5);
             Task[] queuedWrites;
             lock (_lifecycleSync)
             {
@@ -131,15 +134,41 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                     queuedWrites = _writeTasks.Values.ToArray();
             }
 
-            await WaitForQueuedWritesAsync(queuedWrites).ConfigureAwait(false);
-
-            bool flushed = await Task.Run(
-                () => _flushPendingWrites(flushTimeout ?? TimeSpan.FromSeconds(5)))
-                .ConfigureAwait(false);
+            TimeSpan remaining = timeout - Stopwatch.GetElapsedTime(startedAt);
+            bool flushed = false;
+            if (remaining > TimeSpan.Zero)
+            {
+                using var deadline = new CancellationTokenSource(remaining);
+                Task<bool> pendingFlush = FlushQueuedWritesAsync(queuedWrites, startedAt, timeout);
+                try
+                {
+                    flushed = await pendingFlush.WaitAsync(deadline.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+                {
+                    // The queued writes still own their original records and can finish after the host returns.
+                    _ = pendingFlush.ContinueWith(task => log.Warn("结束流程节点统计后落库失败。", task.Exception),
+                        CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                        TaskScheduler.Default);
+                }
+            }
             if (!flushed)
                 log.Warn($"流程节点统计落库超时 => serialNumber={serialNumber}");
 
             return flushed;
+        }
+
+        private async Task<bool> FlushQueuedWritesAsync(Task[] queuedWrites, long startedAt, TimeSpan timeout)
+        {
+            await WaitForQueuedWritesAsync(queuedWrites).ConfigureAwait(false);
+            if (Stopwatch.GetElapsedTime(startedAt) >= timeout)
+                return false;
+
+            return await Task.Run(() =>
+            {
+                TimeSpan remaining = timeout - Stopwatch.GetElapsedTime(startedAt);
+                return remaining > TimeSpan.Zero && _flushPendingWrites(remaining);
+            }).ConfigureAwait(false);
         }
 
         private void NodeRunEvent(object sender, FlowEngineNodeRunEventArgs e)

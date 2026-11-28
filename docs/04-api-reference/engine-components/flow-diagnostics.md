@@ -160,6 +160,8 @@ journal 会校验重复键对应的内容，不是拿相同键就能覆盖旧事
 
 节点明确报告超时或取消时，诊断消息保存相应状态，供消息列表筛选和统计。原请求消息 ID 仍用于配对。
 
+独立节点记录器结束运行时，等待本次排队写入和数据库刷新的时间共用一个超时预算。超时后调用方可结束等待，已排队的写入仍可按原运行归属完成。
+
 `FlowExecutionJournalCoordinator.Shared` 默认每5秒更新 scope 心跳。首次初始化失败后，30秒内的后续访问不再重试工厂；到期后由新的访问触发重试，不是每30秒自动重新连接。成功创建 journal 时尝试一次 abandoned-run recovery；恢复查询失败会记日志，但不禁用新运行记录。
 
 `FlowRunFinalizer` 先确定业务结果，再由 journal 固定 `(Status, ElapsedMs, FinalOutcome)` 并停止心跳。两次写入都失败时，运行退出前再补写同一终态一次。尚无终态请求的运行会记录 `RunEndedBeforeFinalization` 及提前退出的状态。收到业务结果后仍须单独核对 SQLite 终态。

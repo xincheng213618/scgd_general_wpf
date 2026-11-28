@@ -81,6 +81,82 @@ public class FlowNodeExecutionRecorderTests
         Assert.True(recorder.IsRecording("next-run"));
     }
 
+    [Fact]
+    public async Task CompletionDeadlineLeavesQueuedWritesWithTheirOriginalRun()
+    {
+        var insertStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseInsert = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var updatedRecord = new TaskCompletionSource<FlowNodeRecord>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int flushCalls = 0;
+        using var recorder = new FlowNodeExecutionRecorder(async (record, _) =>
+        {
+            insertStarted.SetResult();
+            await releaseInsert.Task;
+            record.Id = 1;
+            return record.Id;
+        }, (record, _) =>
+        {
+            updatedRecord.SetResult(record);
+            return Task.CompletedTask;
+        }, _ =>
+        {
+            Interlocked.Increment(ref flushCalls);
+            return true;
+        }, _ => { });
+        var node = new CVDeviceNode("Camera", "CameraType", "CameraNode", "Device");
+        recorder.AttachNodes([node]);
+        recorder.StartRun(100, "blocked-run");
+        try
+        {
+            node.nodeRunEvent.Invoke(node, new FlowEngineNodeRunEventArgs { SerialNumber = "blocked-run" });
+            await insertStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Task<bool> completion = recorder.CompleteRunAsync("blocked-run", TimeSpan.FromMilliseconds(50));
+
+            Assert.False(await completion.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.False(recorder.IsRecording());
+            Assert.Equal(0, Volatile.Read(ref flushCalls));
+            recorder.StartRun(101, "next-run");
+        }
+        finally
+        {
+            releaseInsert.TrySetResult();
+        }
+
+        FlowNodeRecord record = await updatedRecord.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(100, record.BatchId);
+        Assert.Equal("blocked-run", record.SerialNumber);
+        Assert.True(recorder.IsRecording("next-run"));
+        Assert.True(await recorder.CompleteRunAsync("next-run"));
+    }
+
+    [Fact]
+    public async Task CompletionDeadlineAlsoBoundsTheFinalFlush()
+    {
+        var flushStarted = new TaskCompletionSource<TimeSpan?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFlush = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var recorder = new FlowNodeExecutionRecorder(
+            (_, _) => Task.FromResult(1), (_, _) => Task.CompletedTask, remaining =>
+            {
+                flushStarted.SetResult(remaining);
+                return releaseFlush.Task.GetAwaiter().GetResult();
+            }, _ => { });
+        recorder.StartRun(100, "blocked-flush");
+        try
+        {
+            TimeSpan timeout = TimeSpan.FromSeconds(1);
+            Task<bool> completion = recorder.CompleteRunAsync("blocked-flush", timeout);
+            TimeSpan? remaining = await flushStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.NotNull(remaining);
+            Assert.InRange(remaining.Value, TimeSpan.Zero, timeout);
+            Assert.False(await completion.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.False(recorder.IsRecording());
+        }
+        finally
+        {
+            releaseFlush.TrySetResult(true);
+        }
+    }
+
     [Theory]
     [InlineData(null, 0, true, FlowMessageState.Success)]
     [InlineData(FlowFailureKind.Technical, -1, true, FlowMessageState.Fail)]
