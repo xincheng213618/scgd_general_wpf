@@ -246,6 +246,66 @@ public class KBItemMasterExportTests
     }
 
     [Theory]
+    [InlineData("UTF-8")]
+    [InlineData("UTF-8 BOM")]
+    [InlineData("UTF-16 LE")]
+    [InlineData("UTF-16 BE")]
+    [InlineData("UTF-32 LE")]
+    [InlineData("UTF-32 BE")]
+    public void CsvAppendRejectsInvalidEncodingAndCanRetryAfterRepair(string encodingName)
+    {
+        (Encoding encoding, byte[] invalidBytes) = encodingName switch
+        {
+            "UTF-8" => (new UTF8Encoding(false), new byte[] { 0xFF }),
+            "UTF-8 BOM" => (Encoding.UTF8, new byte[] { 0xFF }),
+            "UTF-16 LE" => (Encoding.Unicode, new byte[] { 0x00, 0xD8 }),
+            "UTF-16 BE" => (Encoding.BigEndianUnicode, new byte[] { 0xD8, 0x00 }),
+            "UTF-32 LE" => (Encoding.UTF32, new byte[] { 0x00, 0x00, 0x11, 0x00 }),
+            "UTF-32 BE" => (new UTF32Encoding(true, true), new byte[] { 0x00, 0x11, 0x00, 0x00 }),
+            _ => throw new ArgumentOutOfRangeException(nameof(encodingName))
+        };
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("ProjectKB-InvalidCsvEncoding-");
+        string path = Path.Combine(directory.FullName, "results.csv");
+        try
+        {
+            const string oldSerialNumber = "OLD-键盘";
+            var first = CreateResult(oldSerialNumber, "A");
+            first.FlowStatus = FlowStatus.Completed;
+            first.SaveCsv(path, KBCsvDataType.Lv, appendFalloutSummary: true);
+            string validCsv = File.ReadAllText(path);
+            int serialStart = validCsv.IndexOf(oldSerialNumber, StringComparison.Ordinal);
+            Assert.True(serialStart >= 0);
+            byte[] invalidCsv = [.. encoding.GetPreamble(), .. encoding.GetBytes(validCsv[..serialStart]),
+                .. invalidBytes, .. encoding.GetBytes(validCsv[(serialStart + 1)..])];
+            File.WriteAllBytes(path, invalidCsv);
+
+            var second = CreateResult("NEW-键盘", "A", result: false);
+            second.FlowStatus = FlowStatus.Completed;
+            IOException error = Assert.Throws<IOException>(() => second.SaveCsv(path, KBCsvDataType.Lv, appendFalloutSummary: true));
+            Assert.Contains(path, error.Message, StringComparison.Ordinal);
+            Assert.IsType<DecoderFallbackException>(error.InnerException);
+            Assert.Equal(invalidCsv, File.ReadAllBytes(path));
+            Assert.Empty(Directory.EnumerateFiles(directory.FullName, "*.kbcsv.tmp"));
+
+            File.WriteAllText(path, validCsv, encoding);
+            second.SaveCsv(path, KBCsvDataType.Lv, appendFalloutSummary: true);
+
+            Assert.True(File.ReadAllBytes(path).AsSpan().StartsWith(Encoding.UTF8.Preamble));
+            string[] rows = File.ReadAllLines(path);
+            Assert.Equal(4, rows.Length);
+            Assert.Contains(oldSerialNumber, rows[1], StringComparison.Ordinal);
+            Assert.Contains(second.SN, rows[2], StringComparison.Ordinal);
+            Assert.Equal("Fallout=,50.00% (1/2)", rows[3]);
+        }
+        finally
+        {
+            foreach (string file in Directory.EnumerateFiles(directory.FullName))
+                File.Delete(file);
+            directory.Delete();
+        }
+    }
+
+    [Theory]
     [InlineData(FlowStatus.Failed, KBCsvDataType.Lv, false)]
     [InlineData(FlowStatus.OverTime, KBCsvDataType.Lc, false)]
     [InlineData(FlowStatus.Canceled, KBCsvDataType.Lv, true)]

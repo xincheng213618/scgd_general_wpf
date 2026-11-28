@@ -18,6 +18,7 @@ namespace ProjectKB
     {
         private const string FalloutLabel = "Fallout=";
         private static readonly SearchValues<char> RecordDelimiters = SearchValues.Create("\"\r\n");
+        private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: true, throwOnInvalidBytes: true);
         private static readonly object CsvWriteGate = new();
         private static readonly Regex DailyCsvName = new(@"_[0-9]{8}(?:_[0-9A-F]{12})?-(LV|LC)\.csv\z",
             RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
@@ -282,12 +283,38 @@ namespace ProjectKB
                 : selector(recipe).ToString("F2", CultureInfo.InvariantCulture);
         }
 
+        private static string ReadExistingCsv(string fileName)
+        {
+            using FileStream input = File.OpenRead(fileName);
+            Span<byte> prefix = stackalloc byte[4];
+            int bytesRead = input.ReadAtLeast(prefix, prefix.Length, throwOnEndOfStream: false);
+            Encoding encoding = prefix[..bytesRead] switch
+            {
+                [0xFF, 0xFE, 0, 0] => new UTF32Encoding(bigEndian: false, byteOrderMark: true, throwOnInvalidCharacters: true),
+                [0, 0, 0xFE, 0xFF] => new UTF32Encoding(bigEndian: true, byteOrderMark: true, throwOnInvalidCharacters: true),
+                [0xFF, 0xFE, ..] => new UnicodeEncoding(bigEndian: false, byteOrderMark: true, throwOnInvalidBytes: true),
+                [0xFE, 0xFF, ..] => new UnicodeEncoding(bigEndian: true, byteOrderMark: true, throwOnInvalidBytes: true),
+                _ => StrictUtf8,
+            };
+            input.Position = 0;
+            // Automatic BOM detection can replace a strict decoder with a replacement-fallback encoding.
+            using var reader = new StreamReader(input, encoding, detectEncodingFromByteOrderMarks: false);
+            try
+            {
+                return reader.ReadToEnd();
+            }
+            catch (DecoderFallbackException ex)
+            {
+                throw new IOException($"现有 CSV 包含无效的 {encoding.WebName} 编码字节，请修复文件或选择新的文件名。{Environment.NewLine}{fileName}", ex);
+            }
+        }
+
         private static List<ReadOnlyMemory<char>>? LoadAppendableRecords(string fileName, string headers)
         {
             string csv;
             try
             {
-                csv = File.ReadAllText(fileName, Encoding.UTF8);
+                csv = ReadExistingCsv(fileName);
             }
             catch (FileNotFoundException)
             {
