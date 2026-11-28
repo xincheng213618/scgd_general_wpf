@@ -1,6 +1,7 @@
 using ColorVision.Common.NativeMethods;
 using ColorVision.Engine.Templates.Jsons.MTF2;
 using ProjectARVRPro.Recipe;
+using System.Globalization;
 
 namespace ProjectARVRPro.Process.MTF.VRPartition;
 
@@ -22,10 +23,14 @@ internal static class VRMtfPartitionCalculator
         if (source.Any(point => point == null || string.IsNullOrWhiteSpace(point.name)
             || !point.mtfValue.HasValue || !double.IsFinite(point.mtfValue.Value)))
             throw new ArgumentException("VR分区包含缺少名称、测量值或非有限值的点。");
-        if (source.Select(point => point.name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != source.Count)
-            throw new ArgumentException("VR分区点名称重复，无法确定网格顺序。");
-
-        MTFItem[] sorted = source.OrderBy(point => point.name, Comparer<string>.Create(Shlwapi.CompareLogical)).ToArray();
+        // A complete set of canonical P_1 through P_N already has a unique slot for each point.
+        MTFItem[]? sorted = TryOrderNumberedPoints(source);
+        if (sorted == null)
+        {
+            if (source.Select(point => point.name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != source.Count)
+                throw new ArgumentException("VR分区点名称重复，无法确定网格顺序。");
+            sorted = source.OrderBy(point => point.name, Comparer<string>.Create(Shlwapi.CompareLogical)).ToArray();
+        }
         var result = new VRMtfPartitionViewTestResult { PointCount = sorted.Length };
         List<double>[] regions = [new(), new(), new(), new()];
         for (int index = 0; index < sorted.Length; index++)
@@ -65,6 +70,29 @@ internal static class VRMtfPartitionCalculator
             AddMetric(result, config, regionName, "Average", values.Average(), correction);
         }
         return result;
+    }
+
+    private static MTFItem[]? TryOrderNumberedPoints(IReadOnlyList<MTFItem> source)
+    {
+        MTFItem[]? ordered = null;
+        foreach (MTFItem point in source)
+        {
+            ReadOnlySpan<char> name = point.name.AsSpan();
+            if (name.Length < 3 || !name.StartsWith("P_", StringComparison.Ordinal) || name[2] == '0')
+                return null;
+
+            ReadOnlySpan<char> digits = name[2..];
+            if (digits.ContainsAnyExceptInRange('0', '9')
+                || !int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out int number)
+                || number > source.Count)
+                return null;
+
+            ordered ??= new MTFItem[source.Count];
+            if (ordered[number - 1] != null)
+                return null;
+            ordered[number - 1] = point;
+        }
+        return ordered;
     }
 
     private static void AddMetric(VRMtfPartitionTestResult result, VRMtfPartitionProcessConfig config, string region, string statistic, double rawValue, MtfRecipeCorrection correction)
