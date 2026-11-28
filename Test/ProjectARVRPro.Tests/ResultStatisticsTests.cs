@@ -1315,6 +1315,72 @@ public sealed class ResultStatisticsTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CombinedDayPagingPreservesOwnershipAcrossDateAndPageBoundaries(bool readOnly)
+    {
+        using var database = new TemporaryResultDatabase();
+        new ResultStatisticsDataStore(database.Path).InitializeSchema();
+        DateTime day = new(2026, 11, 29);
+        InsertSide("LEGACY_L_235930", day.AddDays(-2), day.AddDays(-2).AddSeconds(5), 100);
+        InsertSide("LEGACY_L_235930", day.AddSeconds(-30), day.AddSeconds(-5), 200);
+        InsertSide("LEGACY_R_000000", day, day.AddSeconds(5), 300, pass: false);
+        InsertSide("CLOCK_L_120010", day.AddHours(12).AddSeconds(10), day.AddHours(12).AddSeconds(20), 400, keyed: true);
+        InsertSide("CLOCK_R_115959", day.AddHours(12).AddSeconds(-1), day.AddHours(12).AddSeconds(5), 500, keyed: true);
+        InsertSide("ORPHAN_L_130000", day.AddHours(13), day.AddHours(13).AddSeconds(10), 600, saveSummary: false);
+        InsertSide("ORPHAN_R_130010", day.AddHours(13).AddSeconds(10), day.AddHours(13).AddSeconds(20), 700);
+        DateTime nextDay = day.AddDays(1);
+        InsertSide("NEXT_L_235945", nextDay.AddSeconds(-15), nextDay.AddSeconds(-5), 800);
+        InsertSide("NEXT_R_235955", nextDay.AddSeconds(-5), nextDay, 900);
+        if (readOnly)
+            database.DropFlowSerialIndexes();
+        var store = new ResultStatisticsDataStore(database.Path, readOnly);
+
+        ResultStatisticsCombinedPage all = ReadEquivalentPage(page: 1, size: 2);
+        Assert.Equal(2, all.TotalCount);
+        Assert.Equal(["CLOCK", "LEGACY"], all.Rows.Select(row => row.SN));
+        Assert.Equal(900, all.Rows[0].FlowRunTimeMilliseconds);
+        Assert.Equal(0, all.Rows[0].CycleTimeMilliseconds);
+        Assert.NotNull(all.Rows[0].Right.ObjectiveSessionKey);
+        Assert.Equal(500, all.Rows[1].FlowRunTimeMilliseconds);
+        Assert.Equal(2, all.Rows[1].Left.ExecutionIndex);
+        Assert.Equal(0, all.Rows[1].Right.ResultId);
+        Assert.Equal(day.AddSeconds(-5), all.Rows[1].LeftEndTime);
+        Assert.Equal("CLOCK", Assert.Single(ReadEquivalentPage(page: 1, size: 1).Rows).SN);
+        Assert.Equal("LEGACY", Assert.Single(ReadEquivalentPage(page: 2, size: 1).Rows).SN);
+        ResultStatisticsCombinedPage pastEnd = ReadEquivalentPage(page: 99, size: 1);
+        Assert.Equal(2, pastEnd.TotalCount);
+        Assert.Empty(pastEnd.Rows);
+        Assert.Equal("LEGACY", Assert.Single(ReadEquivalentPage(page: 1, size: 1, sn: "legacy_R", result: false).Rows).SN);
+
+        ResultStatisticsCombinedPage ReadEquivalentPage(int page, int size, string? sn = null, bool? result = null)
+        {
+            ResultStatisticsCombinedPage ReadFrom(DateTime from) => store.QueryCombinedRecords(new()
+            {
+                From = from, ToExclusive = nextDay, PageNumber = page, PageSize = size, SN = sn, Result = result,
+            });
+            var daily = ReadFrom(day);
+            var extended = ReadFrom(day.AddSeconds(-1));
+            Assert.Equal(System.Text.Json.JsonSerializer.Serialize(extended), System.Text.Json.JsonSerializer.Serialize(daily));
+            return daily;
+        }
+
+        void InsertSide(string sn, DateTime start, DateTime end, long runtime, bool pass = true, bool keyed = false, bool saveSummary = true)
+        {
+            string? key = keyed ? Guid.NewGuid().ToString("N") : null;
+            var step = database.InsertFlow(new() { SN = sn, ObjectiveSessionKey = key, CreateTime = start.AddSeconds(1), RunTime = runtime });
+            if (!saveSummary)
+                return;
+
+            var row = CreateRecord(sn, pass, start, 0, "flow", true);
+            row.UpdateTime = end;
+            row.ObjectiveSessionKey = key;
+            row.ResultId = keyed ? step.Id : 0;
+            database.Insert(row);
+        }
+    }
+
     [Fact]
     public void DataStoreBuildsCombinedBatchAcrossTheQueryBoundaryAndKeepsUnmatchedRecordsOut()
     {

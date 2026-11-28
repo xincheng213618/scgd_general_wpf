@@ -1172,17 +1172,8 @@ namespace ProjectARVRPro
             int skip = checked((query.PageNumber - 1) * query.PageSize);
             InitializeSchema();
             using SqlSugarClient db = CreateClient();
-            // A short range already uses the bounded serial number lookup.
-            if (query.ToExclusive - query.From <= TimeSpan.FromDays(1))
-            {
-                var records = ReadCombinedRecords(db, CombinedCandidateRecordsSql, HasRecordsOutsideRange(db, query), includeRecordDetails: true, fullHistory: false,
-                    new SugarParameter("@From", query.From), new SugarParameter("@ToExclusive", query.ToExclusive));
-                var matches = MatchCombinedRecords(records, query);
-                return new ResultStatisticsCombinedPage { TotalCount = matches.Count, Rows = SliceCombinedPage(matches, skip, query.PageSize) };
-            }
-
             db.Ado.Open();
-            // Match and hydrate the page from one snapshot while the test loop writes new results.
+            // Match sides from summary metadata and load details only for the requested page, using one snapshot.
             db.Ado.Transaction = ((SqliteConnection)db.Ado.Connection).BeginTransaction(deferred: true);
             try
             {
