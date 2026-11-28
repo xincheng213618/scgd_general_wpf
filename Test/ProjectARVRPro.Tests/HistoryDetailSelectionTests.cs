@@ -3,6 +3,7 @@ using Microsoft.Data.Sqlite;
 using ProjectARVRPro.Offline;
 using System.Collections;
 using System.IO;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -13,7 +14,82 @@ public sealed class HistoryDetailSelectionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ChangingHistorySelectionWithdrawsOldDetailsUntilNewDetailsLoad(bool combined)
+    public Task ChangingHistorySelectionWithdrawsOldDetailsUntilNewDetailsLoad(bool combined) => WithHistoryWindowAsync(async (source, window) =>
+    {
+        var query = new ResultStatisticsQuery { From = source.LatestDate, ToExclusive = source.LatestDate.AddDays(1) };
+        IEnumerable<object> rows = combined
+            ? source.Statistics.QueryCombinedRecords(query).Rows.Reverse()
+            : source.Statistics.QueryRecords(query).Where(row => row.SN.Contains("_L_", StringComparison.Ordinal)).Reverse();
+        var records = Assert.IsType<DataGrid>(window.FindName(combined ? "CombinedRecordDataGrid" : "RecordDataGrid"));
+        var details = Assert.IsType<DataGrid>(window.FindName(combined ? "CombinedDetailList" : "DetailList"));
+        var header = Assert.IsType<TextBlock>(window.FindName(combined ? "CombinedDetailHeader" : "DetailHeader"));
+        foreach (object row in rows)
+            ((IList)records.ItemsSource).Add(row);
+        Assert.Equal(2, records.Items.Count);
+
+        int expectedFlowCount = combined ? 2 : 1;
+        bool VisibleDetailsBelongTo(string prefix) => details.Items.Count == expectedFlowCount
+            && details.Items.Cast<ProjectARVRReuslt>().All(step => step.SN.StartsWith(prefix, StringComparison.Ordinal));
+
+        records.SelectedIndex = 0;
+        await WaitUntilAsync(() => VisibleDetailsBelongTo("A_"));
+        details.SelectedIndex = 0;
+        var analysis = Assert.Single(details.ContextMenu.Items.OfType<MenuItem>(),
+            item => Equals(item.Header, ProjectARVRPro.DisplayText.Get("流程分析"))).Command;
+        Assert.True(analysis.CanExecute(null));
+
+        var pending = WithArchiveReadBlocked(source, () =>
+        {
+            records.SelectedIndex = 1;
+            Assert.StartsWith("B", header.Text);
+            return (Count: details.Items.Count, Selection: details.SelectedItem, CanAnalyze: analysis.CanExecute(null));
+        });
+
+        await WaitUntilAsync(() => VisibleDetailsBelongTo("B_"));
+        Assert.Equal(0, pending.Count);
+        Assert.Null(pending.Selection);
+        Assert.False(pending.CanAnalyze);
+        details.SelectedIndex = 0;
+        Assert.True(analysis.CanExecute(null));
+
+        records.SelectedItem = null;
+        Assert.Empty(details.Items);
+        Assert.False(analysis.CanExecute(null));
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ClosingHistoryWindowDuringResultReadDoesNotOpenOwnedDialog(bool flow) => WithHistoryWindowAsync(async (source, window) =>
+    {
+        DateTime from = source.LatestDate;
+        DateTime toExclusive = from.AddDays(1);
+        var records = Assert.IsType<DataGrid>(window.FindName(flow ? "FlowDataGrid" : "RecordDataGrid"));
+        object row = flow
+            ? source.Statistics.QueryFlowExecutions(new() { From = from, ToExclusive = toExclusive })[0]
+            : source.Statistics.QueryRecords(new() { From = from, ToExclusive = toExclusive })[0];
+        ((IList)records.ItemsSource).Add(row);
+        records.SelectedIndex = 0;
+        if (!flow)
+        {
+            var details = Assert.IsType<DataGrid>(window.FindName("DetailList"));
+            await WaitUntilAsync(() => details.Items.Count == 1);
+        }
+
+        string member = flow ? "ViewSelectedFlowResultAsync" : "ViewSelectedItemsAsync";
+        var viewResult = typeof(CycleTimeStatisticsWindow).GetMethod(member, BindingFlags.Instance | BindingFlags.NonPublic)!;
+        Task pending = WithArchiveReadBlocked(source, () =>
+        {
+            Task reading = Assert.IsAssignableFrom<Task>(viewResult.Invoke(window, null));
+            Assert.False(reading.IsCompleted);
+            window.Close();
+            return reading;
+        });
+
+        await pending.WaitAsync(TimeSpan.FromSeconds(5));
+    });
+
+    private static async Task WithHistoryWindowAsync(Func<ArvrOfflineDataSource, CycleTimeStatisticsWindow, Task> exercise)
     {
         DirectoryInfo root = Directory.CreateTempSubdirectory("cv-arvr-history-detail-");
         try
@@ -21,11 +97,6 @@ public sealed class HistoryDetailSelectionTests
             string path = Path.Combine(root.FullName, "ProjectARVRPro.db");
             SeedArchive(path);
             var source = ArvrOfflineDataSource.Open(path, Path.Combine(root.FullName, "cache"));
-            var query = new ResultStatisticsQuery { From = source.LatestDate, ToExclusive = source.LatestDate.AddDays(1) };
-            IEnumerable<object> rows = combined
-                ? source.Statistics.QueryCombinedRecords(query).Rows.Reverse()
-                : source.Statistics.QueryRecords(query).Where(row => row.SN.Contains("_L_", StringComparison.Ordinal)).Reverse();
-
             await ArvrDrawingOverlayCompatibilityTests.RunAsyncOnStaThread(async () =>
             {
                 var resources = Application.Current.Resources.MergedDictionaries;
@@ -36,63 +107,16 @@ public sealed class HistoryDetailSelectionTests
                 try
                 {
                     var window = new CycleTimeStatisticsWindow(source);
+                    bool closed = false;
+                    window.Closed += (_, _) => closed = true;
                     try
                     {
-                        var records = Assert.IsType<DataGrid>(window.FindName(combined ? "CombinedRecordDataGrid" : "RecordDataGrid"));
-                        var details = Assert.IsType<DataGrid>(window.FindName(combined ? "CombinedDetailList" : "DetailList"));
-                        var header = Assert.IsType<TextBlock>(window.FindName(combined ? "CombinedDetailHeader" : "DetailHeader"));
-                        foreach (object row in rows)
-                            ((IList)records.ItemsSource).Add(row);
-                        Assert.Equal(2, records.Items.Count);
-
-                        int expectedFlowCount = combined ? 2 : 1;
-                        bool VisibleDetailsBelongTo(string prefix) => details.Items.Count == expectedFlowCount
-                            && details.Items.Cast<ProjectARVRReuslt>().All(step => step.SN.StartsWith(prefix, StringComparison.Ordinal));
-
-                        records.SelectedIndex = 0;
-                        await WaitUntilAsync(() => VisibleDetailsBelongTo("A_"));
-                        details.SelectedIndex = 0;
-                        var analysis = Assert.Single(details.ContextMenu.Items.OfType<MenuItem>(),
-                            item => Equals(item.Header, ProjectARVRPro.DisplayText.Get("流程分析"))).Command;
-                        Assert.True(analysis.CanExecute(null));
-
-                        int pendingDetailCount;
-                        object? pendingDetailSelection;
-                        bool pendingCanAnalyze;
-                        using (var writer = OpenDatabase(source.ProjectDatabasePath))
-                        using (var command = writer.CreateCommand())
-                        {
-                            command.CommandText = "BEGIN EXCLUSIVE;";
-                            command.ExecuteNonQuery();
-                            try
-                            {
-                                records.SelectedIndex = 1;
-                                Assert.StartsWith("B", header.Text);
-                                pendingDetailCount = details.Items.Count;
-                                pendingDetailSelection = details.SelectedItem;
-                                pendingCanAnalyze = analysis.CanExecute(null);
-                            }
-                            finally
-                            {
-                                command.CommandText = "ROLLBACK;";
-                                command.ExecuteNonQuery();
-                            }
-                        }
-
-                        await WaitUntilAsync(() => VisibleDetailsBelongTo("B_"));
-                        Assert.Equal(0, pendingDetailCount);
-                        Assert.Null(pendingDetailSelection);
-                        Assert.False(pendingCanAnalyze);
-                        details.SelectedIndex = 0;
-                        Assert.True(analysis.CanExecute(null));
-
-                        records.SelectedItem = null;
-                        Assert.Empty(details.Items);
-                        Assert.False(analysis.CanExecute(null));
+                        await exercise(source, window);
                     }
                     finally
                     {
-                        window.Close();
+                        if (!closed)
+                            window.Close();
                     }
                 }
                 finally
@@ -105,6 +129,23 @@ public sealed class HistoryDetailSelectionTests
         finally
         {
             root.Delete(recursive: true);
+        }
+    }
+
+    private static T WithArchiveReadBlocked<T>(ArvrOfflineDataSource source, Func<T> action)
+    {
+        using var writer = OpenDatabase(source.ProjectDatabasePath);
+        using var command = writer.CreateCommand();
+        command.CommandText = "BEGIN EXCLUSIVE;";
+        command.ExecuteNonQuery();
+        try
+        {
+            return action();
+        }
+        finally
+        {
+            command.CommandText = "ROLLBACK;";
+            command.ExecuteNonQuery();
         }
     }
 
@@ -139,6 +180,10 @@ public sealed class HistoryDetailSelectionTests
               (2, 'A_R_120030', 8, 'A-right', '2026-11-29 12:00:40', 5000, 1),
               (3, 'B_L_130000', 9, 'B-left', '2026-11-29 13:00:10', 3300, 1),
               (4, 'B_R_130030', 10, 'B-right', '2026-11-29 13:00:40', 4400, 1);
+            ALTER TABLE ObjectiveTestResultRecord ADD COLUMN ObjectiveTestResultJson TEXT;
+            ALTER TABLE ARVRReuslt ADD COLUMN ViewResultJson TEXT;
+            UPDATE ObjectiveTestResultRecord SET ObjectiveTestResultJson = '{"TotalResult":true}';
+            UPDATE ARVRReuslt SET ViewResultJson = '{"TotalResult":true}';
             """;
         command.ExecuteNonQuery();
     }

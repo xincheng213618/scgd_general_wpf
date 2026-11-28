@@ -1532,7 +1532,7 @@ namespace ProjectARVRPro
         private async Task ViewSelectedFlowResultAsync()
         {
             (FlowExecutionRecordRow Row, string Json)? loaded = await LoadSelectedFlowResultAsync();
-            if (!loaded.HasValue)
+            if (_closed || !loaded.HasValue)
                 return;
 
             new TestResultViewWindow(loaded.Value.Json)
@@ -1545,7 +1545,7 @@ namespace ProjectARVRPro
         private async void FlowViewJson_Click(object sender, RoutedEventArgs e)
         {
             (FlowExecutionRecordRow Row, string Json)? loaded = await LoadSelectedFlowResultAsync();
-            if (!loaded.HasValue)
+            if (_closed || !loaded.HasValue)
                 return;
 
             var control = new AvalonEditControll();
@@ -1563,6 +1563,9 @@ namespace ProjectARVRPro
 
         private async Task<(FlowExecutionRecordRow Row, string Json)?> LoadSelectedFlowResultAsync()
         {
+            if (_closed)
+                return null;
+
             FlowExecutionRecordRow? row = SelectedFlowRow;
             if (row == null)
             {
@@ -1582,6 +1585,9 @@ namespace ProjectARVRPro
                     Result = row.Result,
                 };
                 string? viewResultJson = await Task.Run(() => _statisticsStore.LoadViewResultJson(result));
+                if (_closed)
+                    return null;
+
                 if (string.IsNullOrEmpty(viewResultJson))
                 {
                     MessageBox.Show(this, LocalizedText.Get("该流程没有可查看的测试结果。"), "ColorVision", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -1592,7 +1598,8 @@ namespace ProjectARVRPro
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, LocalizedText.Format($"读取流程测试结果失败：{ex.Message}"), "ColorVision", MessageBoxButton.OK, MessageBoxImage.Error);
+                if (!_closed)
+                    MessageBox.Show(this, LocalizedText.Format($"读取流程测试结果失败：{ex.Message}"), "ColorVision", MessageBoxButton.OK, MessageBoxImage.Error);
                 return null;
             }
         }
@@ -1600,7 +1607,7 @@ namespace ProjectARVRPro
         private async Task ViewSelectedItemsAsync()
         {
             ObjectiveTestResultRecord? record = await LoadSelectedRecordAsync();
-            if (record == null)
+            if (_closed || record == null)
                 return;
 
             string json = record.ObjectiveTestResultJson ?? string.Empty;
@@ -1620,7 +1627,7 @@ namespace ProjectARVRPro
         private async void ViewJson_Click(object sender, RoutedEventArgs e)
         {
             ObjectiveTestResultRecord? record = await LoadSelectedRecordAsync();
-            if (record == null)
+            if (_closed || record == null)
                 return;
 
             string json = record.ObjectiveTestResultJson ?? string.Empty;
@@ -1757,9 +1764,20 @@ namespace ProjectARVRPro
 
         private async Task<ObjectiveTestResultRecord?> LoadSelectedRecordAsync()
         {
-            return TryGetSelectedRecordRow(out ResultStatisticsRecordRow row)
-                ? await LoadRecordAsync(row)
-                : null;
+            if (_closed || !TryGetSelectedRecordRow(out ResultStatisticsRecordRow row))
+                return null;
+
+            try
+            {
+                return await LoadRecordAsync(row);
+            }
+            catch (Exception ex)
+            {
+                Log.Warn($"读取历史批次结果失败：Id={row.Id}", ex);
+                if (!_closed)
+                    MessageBox.Show(this, LocalizedText.Format($"读取批次记录失败：{ex.Message}"), "ColorVision", MessageBoxButton.OK, MessageBoxImage.Error);
+                return null;
+            }
         }
 
         private async Task<ObjectiveTestResultRecord?> LoadRecordAsync(ResultStatisticsRecordRow row)
