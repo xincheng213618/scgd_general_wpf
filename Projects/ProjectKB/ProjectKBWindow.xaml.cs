@@ -1174,9 +1174,10 @@ namespace ProjectKB
             }
 
             string stage = Summary.Stage;
-            bool hasWipApproval = _mesWip.ConsumeRunApproval(KBItemMaster.SN, stage);
-            log.Info($"UseMes{Summary.UseMes} IsCheckWIP{hasWipApproval}");
-            if (Summary.UseMes && hasWipApproval)
+            KBMesWipApproval wipApproval = _mesWip.ConsumeRunApproval(KBItemMaster.SN, stage);
+            bool useMes = Summary.UseMes;
+            log.Info($"UseMes{useMes} CheckWIP{wipApproval.Status}");
+            if (useMes && wipApproval.Status == KBMesWipApprovalStatus.Approved)
             {
                 try
                 {
@@ -1200,6 +1201,23 @@ namespace ProjectKB
                     log.Error(ex);
                 }
 
+            }
+            else if (useMes)
+            {
+                string reason = LocalizedText.Get(wipApproval.Status switch
+                {
+                    KBMesWipApprovalStatus.Pending => "匹配的 MES 审核仍在等待回执。",
+                    KBMesWipApprovalStatus.Rejected => "匹配的 MES 审核未通过。",
+                    KBMesWipApprovalStatus.Unavailable => "匹配的 MES 审核调用失败或未返回有效回执。",
+                    _ => "本轮没有匹配的 MES 审核。",
+                });
+                if (!string.IsNullOrWhiteSpace(wipApproval.Detail))
+                    reason += Environment.NewLine + wipApproval.Detail;
+
+                string title = LocalizedText.Get("MES 未上报");
+                log.Warn($"{title}，检测号 {KBItemMaster.Code}{Environment.NewLine}{reason}");
+                if (!_isDisposed)
+                    ExecutionStatus.Status = ExecutionStatus.Status.WithAdditionalMessage(title, reason);
             }
             if (receipt.Station is ModbusStation station)
             {
@@ -2260,6 +2278,7 @@ namespace ProjectKB
             var check = _mesWip.BeginCheck(serialNumber, stage);
             if (!Summary.UseMes)
             {
+                check.MarkNotRequested();
                 config.SNlocked = true;
                 return;
             }
@@ -2277,7 +2296,7 @@ namespace ProjectKB
                 if (_isDisposed)
                     return;
 
-                check.IsApproved = result == "N";
+                check.Complete(result);
                 if (!Summary.UseMes || !_mesWip.IsCurrentInputCheck(check, Summary.Stage))
                     return;
 
@@ -2292,6 +2311,7 @@ namespace ProjectKB
             }
             catch (Exception ex)
             {
+                check.Fail(ex.Message);
                 log.Error("CheckWIP 调用失败", ex);
             }
             finally
