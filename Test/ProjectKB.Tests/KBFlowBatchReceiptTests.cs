@@ -310,6 +310,65 @@ public sealed class KBFlowBatchReceiptTests
         Assert.Empty(store.QueryRecords(Query(false)));
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void CompletedResultDistinguishesRejectedHistoryFromFailureAfterCommit(bool rejectWrite, bool productPassed)
+    {
+        using var databases = new TestDatabases();
+        var originalBatch = new MeasureBatchModel { Code = "measured-keyboard", Name = "SN-MEASURED", FlowStatus = FlowStatus.Completed };
+        databases.Insert("batch", originalBatch);
+        var attempt = new KBItemMaster
+        {
+            BatchId = originalBatch.Id, Code = originalBatch.Code, SN = originalBatch.Name, Model = "MODEL-A",
+            FlowStatus = FlowStatus.Completed, Result = productPassed, Items = [new KBItem { Name = "A", Lv = 5 }],
+        };
+        using var history = new ViewResultManager(new ViewResultManagerConfig { AutoRefresh = false }, databases.Capture("history")());
+        using var historyDb = databases.Capture("history")();
+        const string writeError = "KB completed history rejected";
+        const string viewError = "KB committed result list failed";
+        if (rejectWrite)
+        {
+            historyDb.Ado.ExecuteCommand("""
+                CREATE TRIGGER reject_completed_history BEFORE INSERT ON "KBItemMaster"
+                BEGIN
+                    SELECT RAISE(ABORT, 'KB completed history rejected');
+                END;
+                """);
+        }
+        else
+        {
+            history.ViewResluts.CollectionChanged += (_, _) => throw new InvalidOperationException(viewError);
+        }
+
+        KBResultHistorySaveFailure? failure = history.SaveCompletedResult(attempt, _ => []);
+
+        Assert.NotNull(failure);
+        Assert.Equal(!rejectWrite, failure.RecordCommitted);
+        Assert.Contains(rejectWrite ? writeError : viewError, failure.Error.ToString());
+        Assert.Equal(FlowStatus.Completed, attempt.FlowStatus);
+        Assert.Equal(productPassed, attempt.Result);
+        Assert.Equal(FlowStatus.Completed, databases.Read("batch", originalBatch.Id).FlowStatus);
+
+        var rows = historyDb.Queryable<KBItemMaster>().ToList();
+        if (rejectWrite)
+        {
+            Assert.Equal(0, attempt.Id);
+            Assert.Empty(rows);
+            Assert.Empty(history.ViewResluts);
+        }
+        else
+        {
+            var saved = Assert.Single(rows);
+            Assert.Equal(attempt.Id, saved.Id);
+            Assert.Equal(originalBatch.Id, saved.BatchId);
+            Assert.Equal(FlowStatus.Completed, saved.FlowStatus);
+            Assert.Equal(productPassed, saved.Result);
+            history.LoadResultPayload(saved);
+            Assert.Equal(5, Assert.Single(saved.Items).Lv);
+        }
+    }
+
     private sealed class TestDatabases : IDisposable
     {
         private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("CV-kb-batch-receipt-");

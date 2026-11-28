@@ -1125,7 +1125,22 @@ namespace ProjectKB
 
             KBItemMaster.Exposure = "50";
 
-            ViewResultManager.Save(KBItemMaster, readMeasureResults: ReadImages);
+            KBResultHistorySaveFailure? historyFailure = ViewResultManager.SaveCompletedResult(KBItemMaster, ReadImages);
+            if (historyFailure != null)
+            {
+                string title = LocalizedText.Get(historyFailure.RecordCommitted
+                    ? "本地检测历史已保存，结果列表刷新失败"
+                    : "本地检测历史写入失败");
+                string verdict = KBItemMaster.Result ? "PASS" : "FAIL";
+                string details = $"{LocalizedText.Get("产品判定")} {verdict}{Environment.NewLine}{historyFailure.Error.Message}";
+                log.Error($"{title}，检测号 {KBItemMaster.Code}", historyFailure.Error);
+                if (!_isDisposed)
+                {
+                    ShowExecutionResult("Failed", $"{title}{Environment.NewLine}{details}");
+                    MessageBox.Show(this, details, title);
+                }
+                return;
+            }
 
             var outputFailures = KBResultFileOutputs.Write(KBItemMaster, ViewResultManager.Config, BuildSummaryText, log.Info);
             if (outputFailures.Count > 0)

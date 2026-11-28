@@ -71,6 +71,8 @@ namespace ProjectKB
         private bool _AppendFalloutSummary = true;
     }
 
+    internal sealed record KBResultHistorySaveFailure(Exception Error, bool RecordCommitted);
+
     public class ViewResultManager : ViewModelBase,IDisposable
     {
         private static ViewResultManager _instance;
@@ -226,6 +228,41 @@ namespace ProjectKB
         {
             if (item == null) return;
 
+            var (saved, isNew) = PersistResult(item, readMeasureResults);
+            if (saved)
+                PublishSavedResult(item, isNew);
+        }
+
+        internal KBResultHistorySaveFailure? SaveCompletedResult(KBItemMaster item,
+            Func<int, IReadOnlyList<MeasureResultImgModel>>? readMeasureResults)
+        {
+            bool isNew;
+            try
+            {
+                var persistence = PersistResult(item, readMeasureResults);
+                if (!persistence.Saved)
+                    return new(new InvalidOperationException(LocalizedText.Get("找不到要更新的本地检测记录。")), RecordCommitted: false);
+
+                isNew = persistence.IsNew;
+            }
+            catch (Exception ex)
+            {
+                return new(ex, RecordCommitted: false);
+            }
+
+            try
+            {
+                PublishSavedResult(item, isNew);
+                return null;
+            }
+            catch (Exception ex)
+            {
+                return new(ex, RecordCommitted: true);
+            }
+        }
+
+        private (bool Saved, bool IsNew) PersistResult(KBItemMaster item, Func<int, IReadOnlyList<MeasureResultImgModel>>? readMeasureResults)
+        {
             KBResultImageDimensions.TryPopulate(item, readMeasureResults);
             bool isNew = item.Id <= 0;
             bool savePayload = isNew || item.IsResultPayloadLoaded;
@@ -257,8 +294,11 @@ namespace ProjectKB
                     throw;
                 }
             });
+            return (saved, isNew);
+        }
 
-            if (!saved) return;
+        private void PublishSavedResult(KBItemMaster item, bool isNew)
+        {
             if (isNew || !ViewResluts.Any(x => ReferenceEquals(x, item) || x.Id == item.Id))
                 AddViewResult(item);
         }
