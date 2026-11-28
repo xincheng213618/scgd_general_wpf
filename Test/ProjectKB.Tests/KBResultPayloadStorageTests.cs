@@ -97,6 +97,70 @@ public class KBResultPayloadStorageTests
     }
 
     [Theory]
+    [InlineData(false, KBCsvDataType.Lv)]
+    [InlineData(false, KBCsvDataType.Lc)]
+    [InlineData(true, KBCsvDataType.Lv)]
+    [InlineData(true, KBCsvDataType.Lc)]
+    public void MissingStoredKeyMeasurementCannotBecomeZeroOnExport(bool compressed, KBCsvDataType missingMeasurement)
+    {
+        string databasePath = CreateDatabasePath();
+        string csvPath = Path.ChangeExtension(databasePath, ".csv");
+        try
+        {
+            using var manager = new ViewResultManager(new ViewResultManagerConfig { AutoRefresh = false }, CreateDbClient(databasePath));
+            using SqlSugarClient db = CreateDbClient(databasePath);
+            var original = new KBItemMaster
+            {
+                SN = "EXPLICIT-ZERO", FlowStatus = FlowStatus.Completed, Result = true, Items = [new() { Name = "A", Lv = 0, Lc = 0 }],
+            };
+            manager.Save(original);
+            original.SaveCsv(csvPath, missingMeasurement);
+            byte[] originalCsv = File.ReadAllBytes(csvPath);
+
+            WriteStoredItems(missingMeasurement == KBCsvDataType.Lv ? """[{"Name":"A","Lc":0}]""" : """[{"Name":"A","Lv":0}]""");
+            manager.LoadAll();
+            KBItemMaster selected = Assert.Single(manager.ViewResluts);
+
+            var error = Assert.Throws<InvalidDataException>(() => manager.LoadCsvExportPayload(selected));
+            Assert.Contains(missingMeasurement.ToString(), error.Message, StringComparison.Ordinal);
+            Assert.False(selected.IsResultPayloadLoaded);
+            Assert.Empty(selected.Items);
+            Assert.Equal(originalCsv, File.ReadAllBytes(csvPath));
+
+            WriteStoredItems("""[{"Name":"A","lv":"0","Lc":0}]""");
+            manager.LoadCsvExportPayload(selected);
+            Assert.True(selected.IsResultPayloadLoaded);
+            KBItem measured = Assert.Single(selected.Items);
+            Assert.Equal(0, measured.Lv);
+            Assert.Equal(0, measured.Lc);
+            selected.SaveCsv(csvPath, missingMeasurement);
+            string[] rows = File.ReadAllLines(csvPath);
+            Assert.Equal(3, rows.Length);
+            Assert.Equal("0.00", rows[2].Split(',')[Array.IndexOf(rows[0].Split(','), "A")]);
+
+            void WriteStoredItems(string itemsJson)
+            {
+                if (compressed)
+                {
+                    byte[] payload = KBResultPayloadStorage.Compress("{\"SchemaVersion\":1,\"Items\":" + itemsJson + "}")!;
+                    db.Ado.ExecuteCommand("UPDATE KBItemMaster SET ResultPayloadGzip = @payload WHERE Id = @id;",
+                        new SugarParameter("@payload", payload, System.Data.DbType.Binary), new SugarParameter("@id", original.Id));
+                }
+                else
+                {
+                    db.Ado.ExecuteCommand("UPDATE KBItemMaster SET ResultPayloadGzip = NULL, ItemsJson = @items WHERE Id = @id;",
+                        new SugarParameter("@items", itemsJson), new SugarParameter("@id", original.Id));
+                }
+            }
+        }
+        finally
+        {
+            File.Delete(csvPath);
+            DeleteDatabase(databasePath);
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void CompletedResultWithoutKeyDetailsCannotExportAndCanRetryAfterRepair(bool hasEmptyCompressedPayload)
@@ -263,6 +327,39 @@ public class KBResultPayloadStorageTests
             var rebuilt = Assert.IsType<KBRecipeSnapshot>(KBResultPayloadStorage.LoadRecipeSnapshot(verified, 3));
             Assert.Equal(15, rebuilt.Recipe.MinKeyLv);
             Assert.Equal(KBRecipeSnapshotOrigin.RebuiltFromCurrentRecipe, rebuilt.Origin);
+        }
+        finally
+        {
+            DeleteDatabase(databasePath);
+        }
+    }
+
+    [Fact]
+    public void LegacyMigrationKeepsOriginalItemsWhenAStoredMeasurementIsMissing()
+    {
+        const string incompleteItems = """[{"Name":"A","Lv":0}]""";
+        string databasePath = CreateDatabasePath();
+        try
+        {
+            using SqlSugarClient db = CreateDbClient(databasePath);
+            db.CodeFirst.InitTables<KBItemMaster>();
+            int id = db.Insertable(new KBItemMaster { SN = "OLD", LegacyItemsJson = incompleteItems }).ExecuteReturnIdentity();
+            var recipes = new Dictionary<string, KBRecipeConfig>();
+
+            var error = Assert.Throws<InvalidDataException>(() => LegacyKbResultMigration.Execute(databasePath, recipes));
+            Assert.Contains("Lc", error.Message, StringComparison.Ordinal);
+            DataRow row = Assert.Single(db.Ado.GetDataTable("SELECT ItemsJson, ResultPayloadGzip FROM KBItemMaster;").Rows.Cast<DataRow>());
+            Assert.Equal(incompleteItems, row["ItemsJson"]);
+            Assert.True(row.IsNull("ResultPayloadGzip"));
+
+            db.Ado.ExecuteCommand("UPDATE KBItemMaster SET ItemsJson = @items WHERE Id = @id;",
+                new SugarParameter("@items", """[{"Name":"A","Lv":0,"Lc":0}]"""), new SugarParameter("@id", id));
+            Assert.Equal(1, LegacyKbResultMigration.Execute(databasePath, recipes).ItemsRowsMigrated);
+            var restored = new KBItemMaster { Id = id };
+            KBResultPayloadStorage.LoadResult(db, restored);
+            KBItem item = Assert.Single(restored.Items);
+            Assert.Equal(0, item.Lv);
+            Assert.Equal(0, item.Lc);
         }
         finally
         {

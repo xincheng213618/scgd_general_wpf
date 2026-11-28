@@ -100,11 +100,11 @@ namespace ProjectKB
                     ObservableCollection<KBItem>? items;
                     try
                     {
-                        items = JsonConvert.DeserializeObject<ObservableCollection<KBItem>>(row.Json);
+                        items = KBResultPayloadStorage.DeserializeLegacyItems(row.Json);
                     }
                     catch (Exception ex)
                     {
-                        throw new InvalidDataException($"KBItemMaster Id={row.Id} 的旧 ItemsJson 无法反序列化，旧字段已保留。", ex);
+                        throw new InvalidDataException($"KBItemMaster Id={row.Id} 的旧 ItemsJson 无法反序列化，旧字段已保留。{ex.Message}", ex);
                     }
                     if (items == null)
                         throw new InvalidDataException($"KBItemMaster Id={row.Id} 的旧 ItemsJson 为空对象，旧字段已保留。");
@@ -181,7 +181,7 @@ namespace ProjectKB
                     }
                     catch (Exception ex)
                     {
-                        throw new InvalidDataException($"KBItemMaster Id={row.Id} 的压缩字段损坏，旧 ItemsJson 已保留。", ex);
+                        throw new InvalidDataException($"KBItemMaster Id={row.Id} 的压缩字段与旧 ItemsJson 无法核对，旧字段已保留。{ex.Message}", ex);
                     }
                 }
 
@@ -322,7 +322,7 @@ namespace ProjectKB
 
         private static void VerifyPayloadMatchesLegacy(int id, string legacyJson, byte[] payload)
         {
-            ObservableCollection<KBItem> legacyItems = JsonConvert.DeserializeObject<ObservableCollection<KBItem>>(legacyJson)
+            ObservableCollection<KBItem> legacyItems = KBResultPayloadStorage.DeserializeLegacyItems(legacyJson)
                 ?? throw new InvalidDataException($"KBItemMaster Id={id} 的旧 ItemsJson 为空对象。");
             string expectedPayloadJson = KBResultPayloadStorage.SerializeResultPayload(legacyItems);
             VerifyCompressedPayload(id, expectedPayloadJson, payload);

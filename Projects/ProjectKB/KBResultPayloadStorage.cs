@@ -1,9 +1,11 @@
 using Newtonsoft.Json;
+using Newtonsoft.Json.Serialization;
 using SqlSugar;
 using System.Collections.ObjectModel;
 using System.Data;
 using System.IO;
 using System.IO.Compression;
+using System.Reflection;
 using System.Text;
 
 namespace ProjectKB
@@ -16,6 +18,7 @@ namespace ProjectKB
     internal static class KBResultPayloadStorage
     {
         private static readonly object DatabaseMaintenanceGate = new();
+        private static readonly JsonSerializerSettings StoredItemsJsonSettings = new() { ContractResolver = new StoredItemsContractResolver() };
 
         internal const string TableName = "KBItemMaster";
         internal const string LegacyItemsColumnName = "ItemsJson";
@@ -90,16 +93,23 @@ namespace ProjectKB
             DataRow row = table.Rows[0];
             string? resultPayloadJson = Decompress(ReadBytes(row[ResultPayloadColumnName]));
             ObservableCollection<KBItem> items;
-            if (!string.IsNullOrEmpty(resultPayloadJson))
+            try
             {
-                items = DeserializeResultPayload(resultPayloadJson);
+                if (!string.IsNullOrEmpty(resultPayloadJson))
+                {
+                    items = DeserializeResultPayload(resultPayloadJson);
+                }
+                else
+                {
+                    string? legacyItemsJson = ReadText(row[LegacyItemsColumnName]);
+                    items = string.IsNullOrEmpty(legacyItemsJson)
+                        ? new ObservableCollection<KBItem>()
+                        : RequireValidItems(DeserializeLegacyItems(legacyItemsJson) ?? new());
+                }
             }
-            else
+            catch (JsonException ex)
             {
-                string? legacyItemsJson = ReadText(row[LegacyItemsColumnName]);
-                items = string.IsNullOrEmpty(legacyItemsJson)
-                    ? new ObservableCollection<KBItem>()
-                    : RequireValidItems(JsonConvert.DeserializeObject<ObservableCollection<KBItem>>(legacyItemsJson) ?? new());
+                throw new InvalidDataException(DisplayText.Format($"检测记录 {item.Id} 的按键明细无法读取：{ex.Message}"), ex);
             }
 
             string? recipeSnapshotJson = Decompress(ReadBytes(row[RecipeSnapshotColumnName]));
@@ -160,18 +170,21 @@ namespace ProjectKB
             return JsonConvert.SerializeObject(new KBResultPayload
             {
                 Items = RequireValidItems(new ObservableCollection<KBItem>(items)),
-            });
+            }, StoredItemsJsonSettings);
         }
 
         internal static ObservableCollection<KBItem> DeserializeResultPayload(string json)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(json);
-            KBResultPayload payload = JsonConvert.DeserializeObject<KBResultPayload>(json)
+            KBResultPayload payload = JsonConvert.DeserializeObject<KBResultPayload>(json, StoredItemsJsonSettings)
                 ?? throw new InvalidDataException("KB 结果载荷为空。");
             if (payload.SchemaVersion <= 0 || payload.SchemaVersion > KBResultPayload.CurrentSchemaVersion)
                 throw new InvalidDataException($"不支持的 KB 结果载荷版本：{payload.SchemaVersion}。");
             return RequireValidItems(payload.Items ?? new());
         }
+
+        internal static ObservableCollection<KBItem>? DeserializeLegacyItems(string json) =>
+            JsonConvert.DeserializeObject<ObservableCollection<KBItem>>(json, StoredItemsJsonSettings);
 
         internal static string? GetInvalidItemsReason(IEnumerable<KBItem>? items) =>
             items == null || items.Any(item => item is null)
@@ -202,6 +215,20 @@ namespace ProjectKB
         private static string? ReadText(object value)
         {
             return value == DBNull.Value ? null : Convert.ToString(value);
+        }
+
+        private sealed class StoredItemsContractResolver : DefaultContractResolver
+        {
+            protected override JsonProperty CreateProperty(MemberInfo member, MemberSerialization memberSerialization)
+            {
+                JsonProperty property = base.CreateProperty(member, memberSerialization);
+                if (member.DeclaringType == typeof(KBItem) && (member.Name is nameof(KBItem.Lv) or nameof(KBItem.Lc)))
+                {
+                    property.Required = Required.Always;
+                    property.DefaultValueHandling = DefaultValueHandling.Include;
+                }
+                return property;
+            }
         }
     }
 
