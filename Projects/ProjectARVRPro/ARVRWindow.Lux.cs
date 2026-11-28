@@ -89,7 +89,7 @@ public partial class ARVRWindow
                 return;
             }
 
-            ProjectConfig.SN = session.Request.SerialNumber;
+            InitializeTestSession(session.Request.SerialNumber);
             CurrentTestType = ProcessMetas.IndexOf(_luxFlowMeta);
             FlowTemplate.SelectedValue = _luxFlowTemplate.Value;
             await RunLuxTemplateAsync();
@@ -115,6 +115,7 @@ public partial class ARVRWindow
     {
         LuxCommandSession? session = _luxSession;
         if (session == null) return;
+        _objectiveSessionCompleted = true;
         bool wasExportPending = IsResultExportPending;
         IsResultExportPending = true;
         try

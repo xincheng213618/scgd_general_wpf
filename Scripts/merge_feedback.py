@@ -23,6 +23,8 @@ import zipfile
 
 DATABASES = ("ProjectARVRPro.db", "FlowNodeRecords.db", "SocketMessages.db", "MsgRecords.db")
 KIND = "ColorVisionFeedbackAggregate"
+ARVR_SESSION_KEY = "objectivesessionkey"
+ARVR_SESSION_TABLES = {"arvrreuslt", "objectivetestresultrecord"}
 IDENTITIES = {
     "arvrreuslt": ("sn", "batchid", "testtype", "model", "createtime"),
     "objectivetestresultrecord": ("sn", "createtime"),
@@ -261,7 +263,11 @@ def merge_database(source: Path, destination: Path, feedback: dict) -> dict:
                             raise MergeError(f"字段类型变化：{table}.{row[1]}")
                 dst = columns(db, table)
                 common = [key for key in src if key in dst]
-                identities = [key for key in IDENTITIES.get(table.lower(), tuple(common)) if key in src]
+                table_key = table.lower()
+                has_session_key = destination.name == "ProjectARVRPro.db" and table_key in ARVR_SESSION_TABLES and ARVR_SESSION_KEY in common
+                session_column = quote(ARVR_SESSION_KEY)
+                key_fill = f"NULLIF(d.{session_column},'') IS NULL AND NULLIF(s.{session_column},'') IS NOT NULL" if has_session_key else "0"
+                identities = [key for key in IDENTITIES.get(table_key, tuple(common)) if key in src]
                 has_time_identity = any("time" in key or key in ("content_hash", "run_key") for key in identities)
                 legacy_run = table.lower() == "flowrunrecord" and "completed_time" in src
                 if not identities or (table.lower() in IDENTITIES and not has_time_identity and not legacy_run):
@@ -279,13 +285,16 @@ def merge_database(source: Path, destination: Path, feedback: dict) -> dict:
                     anchors.append("(NULLIF(d.completed_time,'') IS NOT NULL AND NULLIF(s.completed_time,'') IS NOT NULL)")
                 if known_identity:
                     identity_diff += f" OR NOT ({' OR '.join(anchors) or '0'})"
+                if has_session_key:
+                    identity_diff += (f" OR (NULLIF(d.{session_column},'') IS NOT NULL AND NULLIF(s.{session_column},'') IS NOT NULL"
+                                      f" AND d.{session_column} COLLATE BINARY IS NOT s.{session_column} COLLATE BINARY)")
                 conflict = db.execute(f"SELECT s.id FROM incoming.{quote(table)} s JOIN {quote(table)} d ON d.id=s.id WHERE {identity_diff} LIMIT 1").fetchone()
                 if conflict:
                     raise MergeError(f"记录身份冲突：{feedback['feedbackId']}/{destination.name}/{table}/id={conflict[0]}。可能删库重建或来源不同，停止合并；不重新编号。")
                 count = db.execute(f"SELECT COUNT(*) FROM incoming.{quote(table)}").fetchone()[0]
                 duplicates = db.execute(f"SELECT COUNT(*) FROM incoming.{quote(table)} s JOIN {quote(table)} d ON d.id=s.id").fetchone()[0]
-                changed = " OR ".join(f"d.{quote(k)} IS NOT s.{quote(k)}" for k in common if k != "id") or "0"
-                table_key = table.lower()
+                update_columns = [key for key in common if key != "id" and (not has_session_key or key != ARVR_SESSION_KEY)]
+                changed = " OR ".join(f"d.{quote(k)} IS NOT s.{quote(k)}" for k in update_columns) or "0"
                 newer = "(h.received_at < ? OR (h.received_at=? AND h.feedback_id<=?))"
                 order = (feedback["receivedAt"], feedback["receivedAt"], feedback["feedbackId"])
                 incoming_rows = "1"
@@ -295,18 +304,27 @@ def merge_database(source: Path, destination: Path, feedback: dict) -> dict:
                 if duplicates and destination.name == "ProjectARVRPro.db" and table_key == "objectivetestresultrecord" and "isfinalized" in common:
                     select_arvr_objective_snapshots(db, table, newer, order)
                     incoming_rows = "s.id IN (SELECT id FROM selected_arvr_objectives)"
-                    updated = db.execute(f"SELECT COUNT(*) FROM incoming.{quote(table)} s JOIN {quote(table)} d ON d.id=s.id WHERE {incoming_rows} AND ({changed})").fetchone()[0]
+                    updated = db.execute(f"SELECT COUNT(*) FROM incoming.{quote(table)} s JOIN {quote(table)} d ON d.id=s.id WHERE ({incoming_rows} AND ({changed})) OR ({key_fill})").fetchone()[0]
                     head_update = ""
                     existing_row_update = ""
                     existing_row_parameters = ()
                 else:
-                    updated = db.execute(f"SELECT COUNT(*) FROM incoming.{quote(table)} s JOIN {quote(table)} d ON d.id=s.id JOIN _aggregate_row_head h ON h.table_name=? AND h.row_id=d.id WHERE {newer} AND ({changed})", (table_key, *order)).fetchone()[0]
+                    updated = db.execute(f"SELECT COUNT(*) FROM incoming.{quote(table)} s JOIN {quote(table)} d ON d.id=s.id JOIN _aggregate_row_head h ON h.table_name=? AND h.row_id=d.id WHERE ({newer} AND ({changed})) OR ({key_fill})", (table_key, *order)).fetchone()[0]
                 names = ",".join(quote(row[1]) for row in src.values())
-                assignments = ",".join(f"{quote(k)}=excluded.{quote(k)}" for k in common if k != "id")
-                difference = " OR ".join(f"{quote(table)}.{quote(k)} IS NOT excluded.{quote(k)}" for k in common if k != "id") or "0"
+                assignments = ",".join(f"{quote(k)}=excluded.{quote(k)}" for k in update_columns)
+                difference = " OR ".join(f"{quote(table)}.{quote(k)} IS NOT excluded.{quote(k)}" for k in update_columns) or "0"
                 action = f"DO UPDATE SET {assignments} WHERE ({difference}){existing_row_update}" if assignments else "DO NOTHING"
                 parameters = existing_row_parameters if assignments else ()
                 db.execute(f"INSERT INTO {quote(table)}({names}) SELECT {names} FROM incoming.{quote(table)} s WHERE {incoming_rows} ON CONFLICT(id) {action}", parameters)
+                if has_session_key and duplicates:
+                    # Ownership survives snapshot replacement and can be learned from an older or unfinished snapshot.
+                    db.execute(f"""
+                        UPDATE {quote(table)} AS d
+                        SET {session_column}=(SELECT s.{session_column} FROM incoming.{quote(table)} AS s WHERE s.id=d.id)
+                        WHERE NULLIF(d.{session_column},'') IS NULL AND d.id IN (
+                            SELECT s.id FROM incoming.{quote(table)} AS s WHERE NULLIF(s.{session_column},'') IS NOT NULL
+                        )
+                        """)
                 db.execute(f"INSERT INTO _aggregate_row_head SELECT ?,s.id,?,? FROM incoming.{quote(table)} s WHERE {incoming_rows} ON CONFLICT(table_name,row_id) DO UPDATE SET feedback_id=excluded.feedback_id,received_at=excluded.received_at {head_update}", (table_key, feedback["feedbackId"], feedback["receivedAt"]))
                 db.execute(f"INSERT INTO _aggregate_row_source SELECT ?,id,? FROM incoming.{quote(table)} WHERE 1 ON CONFLICT DO NOTHING", (table_key, feedback["feedbackId"]))
                 for index in db.execute(f"PRAGMA incoming.index_list({quote(table)})").fetchall():

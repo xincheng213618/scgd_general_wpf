@@ -205,7 +205,7 @@ namespace ProjectARVRPro
         private string InitializeTestSession(string? serialNumber)
         {
             ResetStepProgress();
-            ObjectiveTestResult = new ObjectiveTestResult { SessionStartTime = DateTime.Now };
+            ObjectiveTestResult = global::ProjectARVRPro.ObjectiveTestResult.StartSession(DateTime.Now);
             ObjectiveTestResultRecordId = 0;
             _lastObjectiveSummaryStep = null;
             _objectiveSessionCompleted = false;
@@ -984,7 +984,7 @@ namespace ProjectARVRPro
                 _legacySocketRetryTemplate = legacySocketFlow ? flowTemplate : null;
                 TryCount++;
                 _currentFlowTemplateId = flowTemplate.Id;
-                CurrentFlowResult = new ProjectARVRReuslt();
+                CurrentFlowResult = new ProjectARVRReuslt { ObjectiveSessionKey = ObjectiveTestResult.ObjectiveSessionKey };
                 CurrentFlowResult.SN = ProjectARVRProConfig.Instance.SN;
                 CurrentFlowResult.Model = flowTemplate.Key;
                 ApplyPendingSwitchTiming(CurrentFlowResult);
@@ -1708,7 +1708,7 @@ namespace ProjectARVRPro
                 return false;
             }
 
-            ProjectARVRReuslt result = CurrentFlowResult ?? new ProjectARVRReuslt();
+            ProjectARVRReuslt result = CurrentFlowResult ?? new ProjectARVRReuslt { ObjectiveSessionKey = ObjectiveTestResult.ObjectiveSessionKey };
 
             result.BatchId = receipt!.BatchId;
             result.FlowStatus = FlowStatus.Completed;
@@ -2294,7 +2294,7 @@ namespace ProjectARVRPro
             }
 
             string serialNumber = batch.Name ?? batch.Code ?? string.Empty;
-            var replayObjective = new ObjectiveTestResult { SessionStartTime = batch.CreateDate ?? DateTime.Now };
+            var replayObjective = global::ProjectARVRPro.ObjectiveTestResult.StartSession(batch.CreateDate ?? DateTime.Now);
 
             var result = new ProjectARVRReuslt
             {
@@ -2302,6 +2302,7 @@ namespace ProjectARVRPro
                 BatchDatabaseKey = databaseKey,
                 Model = flowName,
                 SN = serialNumber,
+                ObjectiveSessionKey = replayObjective.ObjectiveSessionKey,
                 Code = batch.Code ?? string.Empty,
                 FlowStatus = batch.FlowStatus,
                 Result = batch.FlowStatus == FlowStatus.Completed,
@@ -3164,6 +3165,7 @@ namespace ProjectARVRPro
                     CurrentFlowResult = new ProjectARVRReuslt
                     {
                         SN = ProjectARVRProConfig.Instance.SN,
+                        ObjectiveSessionKey = ObjectiveTestResult.ObjectiveSessionKey,
                         Model = string.IsNullOrWhiteSpace(meta.FlowTemplate) ? meta.Name : meta.FlowTemplate,
                         TestType = CurrentTestType,
                     };

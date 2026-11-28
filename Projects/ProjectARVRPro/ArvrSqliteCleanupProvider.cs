@@ -111,36 +111,52 @@ namespace ProjectARVRPro
 
         private static int DeleteExpiredStepsAndCaptureBoundaries(SqlSugarClient db, DateTime cutoffDate)
         {
-            if (!HasColumns(db, ResultTableName, "Id", "SN", "CreateTime")
-                || !HasColumns(db, ObjectiveResultTableName, "Id", "SN", "ResultId", "UpdateTime"))
+            var stepColumns = ReadColumns(db, ResultTableName);
+            var objectiveColumns = ReadColumns(db, ObjectiveResultTableName);
+            if (!stepColumns.IsSupersetOf(["SN", "CreateTime"]) || !objectiveColumns.IsSupersetOf(["SN", "UpdateTime"]))
                 return db.Deleteable<ProjectARVRReuslt>().Where(item => item.CreateTime < cutoffDate).ExecuteCommand();
 
-            ResultFlowBoundaries.EnsureCreated(db);
-            // Evaluate the same SN and preceding-result ID boundary as history before removing any objective rows.
-            // A timestamp-only legacy match can overlap a different run of the same serial number.
+            bool keyedSteps = stepColumns.Contains(ResultFlowBoundaries.SessionKeyColumn);
+            bool keyedObjectives = objectiveColumns.Contains(ResultFlowBoundaries.SessionKeyColumn);
+            bool hasLegacyBounds = stepColumns.Contains("Id") && objectiveColumns.IsSupersetOf(["Id", "ResultId"]);
+            var ownership = new List<string>();
+            if (keyedSteps && keyedObjectives)
+                ownership.Add($"O.\"{ResultFlowBoundaries.SessionKeyColumn}\" = F.\"{ResultFlowBoundaries.SessionKeyColumn}\" AND NOT ({ResultFlowBoundaries.LegacyRowSql("O")})");
+
+            if (hasLegacyBounds)
+            {
+                ResultFlowBoundaries.EnsureCreated(db);
+                // A timestamp-only legacy match can overlap a different run of the same serial number.
+                ownership.Add($$"""
+                    {{(keyedObjectives ? ResultFlowBoundaries.LegacyRowSql("O") : "1")}} AND
+                    {{(keyedSteps ? ResultFlowBoundaries.LegacyRowSql("F") : "1")}} AND
+                    TRIM(O."SN") <> '' AND F."Id" <= O."ResultId" AND
+                    F."Id" > MAX(0, {{ResultFlowBoundaries.PreviousResultIdSql("O", excludeKeyedPredecessors: keyedObjectives)}})
+                    """);
+            }
+            if (ownership.Count == 0)
+                return db.Deleteable<ProjectARVRReuslt>().Where(item => item.CreateTime < cutoffDate).ExecuteCommand();
+
             string sql = $$"""
                 DELETE FROM "ARVRReuslt" AS F
                 WHERE F."CreateTime" < @cutoff
                   AND NOT EXISTS (
                       SELECT 1
                       FROM "ObjectiveTestResultRecord" AS O
-                      WHERE O."SN" = F."SN" AND TRIM(O."SN") <> ''
+                      WHERE O."SN" = F."SN"
                         AND (O."UpdateTime" >= @cutoff OR O."UpdateTime" IS NULL)
-                        AND F."Id" <= O."ResultId"
-                        AND F."Id" > MAX(0, {{ResultFlowBoundaries.PreviousResultIdSql("O")}})
+                        AND (({{string.Join(") OR (", ownership)}}))
                   );
                 """;
             int deleted = db.Ado.ExecuteCommand(sql, new SugarParameter("@cutoff", cutoffDate));
-            ResultFlowBoundaries.PreserveExpired(db, cutoffDate);
+            if (hasLegacyBounds)
+                ResultFlowBoundaries.PreserveExpired(db, cutoffDate, excludeKeyed: keyedObjectives);
             return deleted;
         }
 
-        private static bool HasColumns(SqlSugarClient db, string table, params string[] names)
-        {
-            var columns = db.Ado.SqlQuery<string>("SELECT name FROM temp.pragma_table_info(@tableName, 'main');",
+        private static HashSet<string> ReadColumns(SqlSugarClient db, string table) =>
+            db.Ado.SqlQuery<string>("SELECT name FROM temp.pragma_table_info(@tableName, 'main');",
                 new SugarParameter("@tableName", table)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            return names.All(columns.Contains);
-        }
 
         public DatabaseCleanupExecutionResult CleanupAll()
         {

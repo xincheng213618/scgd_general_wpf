@@ -307,6 +307,7 @@ namespace ProjectARVRPro
         public string LastModel { get; set; } = string.Empty;
         public int BatchId { get; set; }
         public int ResultId { get; set; }
+        public string? ObjectiveSessionKey { get; set; }
         public string Msg { get; set; } = string.Empty;
         public int PreviousResultId { get; set; }
         public int FlowCount { get; set; }
@@ -720,6 +721,51 @@ namespace ProjectARVRPro
         private string DatabasePath => _databasePath ?? ViewResultManager.SqliteDbPath;
         private bool HasFlowBoundaryTable => _readOnlyDatabase?.HasTable(ResultFlowBoundaries.TableName) != false;
 
+        private SessionSchema ReadSessionSchema(SqlSugarClient db)
+        {
+            const string column = ResultFlowBoundaries.SessionKeyColumn;
+            if (_readOnlyDatabase != null)
+                return new SessionSchema
+                {
+                    HasObjectiveKey = _readOnlyDatabase.HasColumn("ObjectiveTestResultRecord", column),
+                    HasFlowKey = _readOnlyDatabase.HasColumn("ARVRReuslt", column),
+                };
+
+            const string sql = """
+                SELECT EXISTS(SELECT 1 FROM temp.pragma_table_info('ObjectiveTestResultRecord', 'main') WHERE name = @Column COLLATE NOCASE) AS HasObjectiveKey,
+                       EXISTS(SELECT 1 FROM temp.pragma_table_info('ARVRReuslt', 'main') WHERE name = @Column COLLATE NOCASE) AS HasFlowKey;
+                """;
+            return db.Ado.SqlQuery<SessionSchema>(sql, new SugarParameter("@Column", column)).Single();
+        }
+
+        private string PreviousStatisticsResultIdSql(string row, SessionSchema schema, bool useVisibleWindow)
+        {
+            if (schema.HasObjectiveKey)
+            {
+                string previous = ResultFlowBoundaries.PreviousResultIdSql(row, includeRetired: HasFlowBoundaryTable, excludeKeyedPredecessors: true);
+                return $"CASE WHEN {ResultFlowBoundaries.LegacyRowSql(row)} THEN {previous} ELSE 0 END";
+            }
+            return useVisibleWindow ? ResultFlowBoundaries.IncludeRetiredBoundsSql(row, HasFlowBoundaryTable)
+                : ResultFlowBoundaries.PreviousResultIdSql(row, includeRetired: HasFlowBoundaryTable);
+        }
+
+        private static string FlowAggregateSql(string source, string row, SessionSchema schema, string aggregate, bool exists = false)
+        {
+            string prefix = $"{(exists ? "EXISTS " : string.Empty)}(SELECT {aggregate} FROM {source} AS F WHERE";
+            string legacy = $"{prefix} F.\"SN\" = {row}.\"SN\" AND F.\"Id\" > {row}.\"PreviousResultId\" AND F.\"Id\" <= {row}.\"ResultId\"";
+            if (schema.HasFlowKey)
+                legacy += $" AND {ResultFlowBoundaries.LegacyRowSql("F")}";
+            legacy += ")";
+            if (!schema.HasObjectiveKey)
+                return legacy;
+
+            string keyed = schema.HasFlowKey ? $"{prefix} {ExactFlowOwnerSql("F", row)})" : "NULL";
+            return $"CASE WHEN {ResultFlowBoundaries.LegacyRowSql(row)} THEN {legacy} ELSE {keyed} END";
+        }
+
+        private static string ExactFlowOwnerSql(string flow, string objective) =>
+            $"{flow}.\"{ResultFlowBoundaries.SessionKeyColumn}\" = {objective}.\"{ResultFlowBoundaries.SessionKeyColumn}\" COLLATE BINARY AND {flow}.\"SN\" = {objective}.\"SN\" COLLATE BINARY";
+
         public void InitializeSchema()
         {
             if (_readOnlyDatabase != null)
@@ -782,6 +828,7 @@ namespace ProjectARVRPro
             db.Ado.Transaction = ((SqliteConnection)db.Ado.Connection).BeginTransaction(deferred: true);
             try
             {
+                SessionSchema schema = ReadSessionSchema(db);
                 const string cycleTimeExpression = "CASE WHEN julianday(\"UpdateTime\") >= julianday(\"CreateTime\") THEN (julianday(\"UpdateTime\") - julianday(\"CreateTime\")) * 86400000.0 ELSE 0.0 END";
                 string optionalFilter = string.Empty;
                 if (!string.IsNullOrWhiteSpace(query.SN))
@@ -808,20 +855,20 @@ namespace ProjectARVRPro
                     WHERE TRIM("SN") IN (SELECT "NormalizedSerialNumber" FROM SelectedSerialNumbers)
                        OR ("SN" IS NULL AND EXISTS (SELECT 1 FROM SelectedSerialNumbers WHERE "NormalizedSerialNumber" IS NULL))
                     """;
-                var (flowSource, flowCte) = GetStatisticsFlowSource(db, $$"""
+                var (flowSource, flowCte) = GetStatisticsFlowSource(db, schema, $$"""
                     SELECT DISTINCT "SN" FROM "ObjectiveTestResultRecord" WHERE {{resultFilter}}
                     """);
-                string visibleBounds = ResultFlowBoundaries.PreviousVisibleBoundsSql("SerialNumberHistory");
-                string previousResultId = ResultFlowBoundaries.IncludeRetiredBoundsSql("W", HasFlowBoundaryTable);
+                string sessionKey = schema.HasObjectiveKey ? $", \"{ResultFlowBoundaries.SessionKeyColumn}\"" : string.Empty;
+                string visibleBounds = schema.HasObjectiveKey ? string.Empty : $", {ResultFlowBoundaries.PreviousVisibleBoundsSql("SerialNumberHistory")}";
                 string flowBoundaries = seekHistory ? $$"""
-                    SELECT O."SN", O."ResultId", O."CreateTime", O."UpdateTime", O."TotalResult", O."IsFinalized",
-                           {{ResultFlowBoundaries.PreviousResultIdSql("O")}} AS "PreviousResultId"
+                    SELECT O."SN", O."ResultId", O."CreateTime", O."UpdateTime", O."TotalResult", O."IsFinalized"{{sessionKey}},
+                           {{PreviousStatisticsResultIdSql("O", schema, useVisibleWindow: false)}} AS "PreviousResultId"
                     FROM "ObjectiveTestResultRecord" AS O
                     WHERE {{resultFilter}}
                     """ : $$"""
-                    SELECT W.*, {{previousResultId}} AS "PreviousResultId"
+                    SELECT W.*, {{PreviousStatisticsResultIdSql("W", schema, useVisibleWindow: true)}} AS "PreviousResultId"
                     FROM (
-                        SELECT "Id", "SN", "ResultId", "CreateTime", "UpdateTime", "TotalResult", "IsFinalized", {{visibleBounds}}
+                        SELECT "Id", "SN", "ResultId", "CreateTime", "UpdateTime", "TotalResult", "IsFinalized"{{sessionKey}}{{visibleBounds}}
                         FROM "ObjectiveTestResultRecord"
                         {{(restrictHistory ? selectedHistoryFilter : string.Empty)}}
                         WINDOW SerialNumberHistory AS (PARTITION BY TRIM("SN") ORDER BY "Id")
@@ -835,12 +882,7 @@ namespace ProjectARVRPro
                     ),
                     TimedRecords AS
                     (
-                        SELECT R.*,
-                               (SELECT SUM(F."RunTime")
-                                FROM {{flowSource}} AS F
-                                WHERE F."SN" = R."SN"
-                                  AND F."Id" > R."PreviousResultId"
-                                  AND F."Id" <= R."ResultId") AS "FlowRunTimeMilliseconds"
+                        SELECT R.*, {{FlowAggregateSql(flowSource, "R", schema, "SUM(F.\"RunTime\")")}} AS "FlowRunTimeMilliseconds"
                         FROM RecordFlowBoundaries AS R
                         WHERE {{resultFilter}}
                     )
@@ -940,6 +982,7 @@ namespace ProjectARVRPro
 
         private IReadOnlyList<ResultStatisticsRecordRow> ReadRecordPageRows(SqlSugarClient db, ResultStatisticsQuery query, int skip)
         {
+            SessionSchema schema = ReadSessionSchema(db);
             // An unfiltered full-history page can stop in ID order as soon as the page is full.
             string pageScan = IsUnfilteredLocalHistory(query.From, query.ToExclusive, query.SN, query.Result)
                 ? "NOT INDEXED"
@@ -959,14 +1002,15 @@ namespace ProjectARVRPro
                   AND (TRIM(H."SN") IN (SELECT TRIM("SN") FROM PageRecords)
                        OR (TRIM(H."SN") IS NULL AND EXISTS (SELECT 1 FROM PageRecords WHERE "SN" IS NULL)))
                 """;
-            var (flowSource, flowCte) = GetStatisticsFlowSource(db, """SELECT DISTINCT "SN" FROM PageRecords""");
-            string visibleBounds = ResultFlowBoundaries.PreviousVisibleBoundsSql("SerialNumberHistory");
-            string previousResultId = ResultFlowBoundaries.IncludeRetiredBoundsSql("P", HasFlowBoundaryTable);
+            var (flowSource, flowCte) = GetStatisticsFlowSource(db, schema, """SELECT DISTINCT "SN" FROM PageRecords""");
+            string sessionKey = schema.HasObjectiveKey ? $", \"{ResultFlowBoundaries.SessionKeyColumn}\"" : string.Empty;
+            string visibleBounds = schema.HasObjectiveKey ? string.Empty : $"{ResultFlowBoundaries.PreviousVisibleBoundsSql("SerialNumberHistory")},";
+            const string rankedBoundaryColumns = ", R.\"PreviousVisibleId\", R.\"PreviousVisibleResultId\"";
             string sql = $$"""
                 WITH PageRecords AS
                 (
                     SELECT "Id", "SN", "CreateTime" AS "StartTime", "UpdateTime" AS "EndTime", "TotalResult" AS "Result",
-                           "LastModel", "BatchId", "ResultId", "Msg"
+                           "LastModel", "BatchId", "ResultId", "Msg"{{sessionKey}}
                     FROM "ObjectiveTestResultRecord" {{pageScan}}
                     WHERE "UpdateTime" >= @From
                       AND "UpdateTime" < @ToExclusive
@@ -978,7 +1022,7 @@ namespace ProjectARVRPro
                 ),
                 {{flowCte}}RankedRecords AS
                 (
-                    SELECT H."Id", {{visibleBounds}},
+                    SELECT H."Id", {{visibleBounds}}
                            COUNT(CASE WHEN H."IsFinalized" = 1 OR H."IsFinalized" IS NULL THEN 1 END)
                                OVER SerialNumberHistory AS "ExecutionIndex"
                     FROM {{historySource}}
@@ -986,30 +1030,18 @@ namespace ProjectARVRPro
                 ),
                 VisiblePage AS
                 (
-                    SELECT P.*, R."ExecutionIndex", R."PreviousVisibleId", R."PreviousVisibleResultId"
+                    SELECT P.*, R."ExecutionIndex"{{(schema.HasObjectiveKey ? string.Empty : rankedBoundaryColumns)}}
                     FROM PageRecords AS P
                     JOIN RankedRecords AS R ON R."Id" = P."Id"
                 ),
                 PageBoundaries AS MATERIALIZED
                 (
-                    SELECT P.*, {{previousResultId}} AS "PreviousResultId" FROM VisiblePage AS P
+                    SELECT P.*, {{PreviousStatisticsResultIdSql("P", schema, useVisibleWindow: true)}} AS "PreviousResultId" FROM VisiblePage AS P
                 )
                 SELECT P."Id", P."ExecutionIndex", P."SN", P."StartTime", P."EndTime", P."Result",
-                       P."LastModel", P."BatchId", P."ResultId", P."Msg", P."PreviousResultId",
-                       CASE WHEN P."ResultId" > P."PreviousResultId" THEN
-                           (SELECT COUNT(*)
-                            FROM {{flowSource}} AS F
-                            WHERE F."SN" = P."SN"
-                              AND F."Id" > P."PreviousResultId"
-                              AND F."Id" <= P."ResultId")
-                           ELSE 0 END AS "FlowCount",
-                       CASE WHEN P."ResultId" > P."PreviousResultId" THEN
-                           COALESCE((SELECT SUM(F."RunTime")
-                                     FROM {{flowSource}} AS F
-                                     WHERE F."SN" = P."SN"
-                                       AND F."Id" > P."PreviousResultId"
-                                       AND F."Id" <= P."ResultId"), 0)
-                           ELSE 0 END AS "FlowRunTimeMilliseconds"
+                       P."LastModel", P."BatchId", P."ResultId", P."Msg", P."PreviousResultId"{{sessionKey}},
+                       COALESCE({{FlowAggregateSql(flowSource, "P", schema, "COUNT(*)")}}, 0) AS "FlowCount",
+                       COALESCE({{FlowAggregateSql(flowSource, "P", schema, "SUM(F.\"RunTime\")")}}, 0) AS "FlowRunTimeMilliseconds"
                 FROM PageBoundaries AS P
                 ORDER BY P."Id" DESC;
                 """;
@@ -1195,31 +1227,84 @@ namespace ProjectARVRPro
         public IReadOnlyList<ProjectARVRReuslt> QueryFlowDetails(ResultStatisticsRecordRow record)
         {
             ArgumentNullException.ThrowIfNull(record);
-            if (string.IsNullOrWhiteSpace(record.SN))
-                return [];
-
             InitializeSchema();
             using SqlSugarClient db = CreateClient();
-            return QueryFlowDetails(db, record);
+            SessionSchema schema = ReadSessionSchema(db);
+            var owners = ReadObjectiveSessionOwners(db, schema, [record.Id]);
+            if (!TryResolveObjectiveSession(record, owners, out string? sessionKey))
+                return [];
+
+            return QueryFlowDetails(db, record, schema, sessionKey);
         }
 
-        private List<ProjectARVRReuslt> QueryFlowDetails(SqlSugarClient db, ResultStatisticsRecordRow record)
+        private Dictionary<int, ObjectiveSessionOwner> ReadObjectiveSessionOwners(SqlSugarClient db, SessionSchema schema, IEnumerable<int> recordIds)
+        {
+            var owners = new Dictionary<int, ObjectiveSessionOwner>();
+            if (!schema.HasObjectiveKey)
+                return owners;
+
+            string sql = $"""
+                SELECT "Id", "SN", "{ResultFlowBoundaries.SessionKeyColumn}"
+                FROM "ObjectiveTestResultRecord"
+                WHERE "Id" IN (SELECT value FROM json_each(@RecordIds));
+                """;
+            foreach (int[] ids in recordIds.Where(id => id > 0).Distinct().Chunk(500))
+            {
+                var parameter = new SugarParameter("@RecordIds", JsonSerializer.Serialize(ids));
+                foreach (ObjectiveSessionOwner owner in db.Ado.SqlQuery<ObjectiveSessionOwner>(sql, parameter))
+                    owners.Add(owner.Id, owner);
+            }
+            return owners;
+        }
+
+        private static bool TryResolveObjectiveSession(ResultStatisticsRecordRow record,
+            IReadOnlyDictionary<int, ObjectiveSessionOwner> owners, out string? sessionKey)
+        {
+            sessionKey = null;
+            // Legacy requests can specify a range without a stored summary. A keyed request must still match its saved owner.
+            if (!owners.TryGetValue(record.Id, out var owner))
+                return string.IsNullOrEmpty(record.ObjectiveSessionKey);
+            if (!string.Equals(owner.SN, record.SN, StringComparison.Ordinal)
+                || (!string.IsNullOrEmpty(record.ObjectiveSessionKey)
+                    && !string.Equals(owner.ObjectiveSessionKey, record.ObjectiveSessionKey, StringComparison.Ordinal)))
+                return false;
+
+            sessionKey = string.IsNullOrEmpty(owner.ObjectiveSessionKey) ? null : owner.ObjectiveSessionKey;
+            return true;
+        }
+
+        private List<ProjectARVRReuslt> QueryFlowDetails(SqlSugarClient db, ResultStatisticsRecordRow record, SessionSchema schema, string? sessionKey)
         {
             string sn = record.SN;
+            if (sessionKey != null)
+            {
+                if (!schema.HasFlowKey)
+                    return [];
+
+                return Query<ProjectARVRReuslt>(db)
+                    .Where($"\"{ResultFlowBoundaries.SessionKeyColumn}\" = @SessionKey COLLATE BINARY AND \"SN\" = @SerialNumber COLLATE BINARY",
+                        new { SessionKey = sessionKey, SerialNumber = sn })
+                    .OrderBy(item => item.Id, OrderByType.Asc)
+                    .ToList();
+            }
+            if (string.IsNullOrWhiteSpace(sn))
+                return [];
+
+            ISugarQueryable<ProjectARVRReuslt> query = Query<ProjectARVRReuslt>(db).Where(item => item.SN == sn);
+            if (schema.HasFlowKey)
+                query = query.Where(item => item.ObjectiveSessionKey == null || item.ObjectiveSessionKey == string.Empty);
             if (record.ResultId > record.PreviousResultId)
             {
                 int previousResultId = Math.Max(0, record.PreviousResultId);
                 int resultId = record.ResultId;
-                return Query<ProjectARVRReuslt>(db)
-                    .Where(item => item.SN == sn && item.Id > previousResultId && item.Id <= resultId)
+                return query.Where(item => item.Id > previousResultId && item.Id <= resultId)
                     .OrderBy(item => item.Id, OrderByType.Asc)
                     .ToList();
             }
 
             DateTime startTime = record.StartTime;
             DateTime endTime = record.EndTime >= startTime ? record.EndTime : startTime;
-            ISugarQueryable<ProjectARVRReuslt> query = Query<ProjectARVRReuslt>(db)
-                .Where(item => item.SN == sn && item.CreateTime >= startTime && item.CreateTime <= endTime);
+            query = query.Where(item => item.CreateTime >= startTime && item.CreateTime <= endTime);
             if (record.ResultId > 0)
             {
                 int resultId = record.ResultId;
@@ -1262,27 +1347,20 @@ namespace ProjectARVRPro
         private List<ResultStatisticsRecordRow> ReadCombinedRecords(SqlSugarClient db, string candidateRecordsSql,
             bool restrictHistory, bool includeRecordDetails, bool fullHistory, params SugarParameter[] parameters)
         {
+            SessionSchema schema = ReadSessionSchema(db);
             // Keep a superset of possible sides. The matcher still validates the full suffix and global adjacency.
             const string candidateHistoryFilter = """
                 WHERE TRIM("SN") IN (SELECT TRIM("SN") FROM CandidateRecords
                                     WHERE instr(upper("SN"), '_L_') > 0 OR instr(upper("SN"), '_R_') > 0)
                 """;
-            var (flowSource, flowCte) = GetStatisticsFlowSource(db, """SELECT DISTINCT "SN" FROM CandidateRecords""");
-            string flowRange = $$"""
-                FROM {{flowSource}} AS F
-                WHERE F."SN" = R."SN" AND F."Id" > R."PreviousResultId" AND F."Id" <= R."ResultId"
-                """;
+            var (flowSource, flowCte) = GetStatisticsFlowSource(db, schema, """SELECT DISTINCT "SN" FROM CandidateRecords""");
             // The dashboard only tests whether each side has at least one flow record.
             string flowCount = includeRecordDetails
-                ? $"(SELECT COUNT(*) {flowRange})"
-                : $"EXISTS (SELECT 1 {flowRange})";
+                ? FlowAggregateSql(flowSource, "R", schema, "COUNT(*)")
+                : FlowAggregateSql(flowSource, "R", schema, "1", exists: true);
             string flowColumns = $$"""
-                    CASE WHEN R."ResultId" > R."PreviousResultId" THEN
-                        {{flowCount}}
-                        ELSE 0 END AS "FlowCount",
-                    CASE WHEN R."ResultId" > R."PreviousResultId" THEN
-                        COALESCE((SELECT SUM(F."RunTime") {{flowRange}}), 0)
-                        ELSE 0 END AS "FlowRunTimeMilliseconds"
+                    COALESCE({{flowCount}}, 0) AS "FlowCount",
+                    COALESCE({{FlowAggregateSql(flowSource, "R", schema, "SUM(F.\"RunTime\")")}}, 0) AS "FlowRunTimeMilliseconds"
                     """;
             // Unfinished batches delimit flow ownership, while only completed batches advance the execution index.
             string executionIndex = includeRecordDetails ? """
@@ -1303,18 +1381,18 @@ namespace ProjectARVRPro
                 // The global predecessor lookup still sees every row.
                 historyFilter = """WHERE instr(upper("SN"), '_L_') > 0 OR instr(upper("SN"), '_R_') > 0""";
             }
-            string visibleBounds = ResultFlowBoundaries.PreviousVisibleBoundsSql("SerialNumberHistory");
-            string previousResultId = ResultFlowBoundaries.IncludeRetiredBoundsSql("W", HasFlowBoundaryTable);
+            string sessionKey = schema.HasObjectiveKey ? $", \"{ResultFlowBoundaries.SessionKeyColumn}\"" : string.Empty;
+            string visibleBounds = schema.HasObjectiveKey ? string.Empty : $", {ResultFlowBoundaries.PreviousVisibleBoundsSql("SerialNumberHistory")}";
             string flowBoundaries = seekHistory ? $$"""
-                    SELECT O."Id", O."SN", O."ResultId", O."CreateTime", O."UpdateTime", O."TotalResult", O."IsFinalized",
-                           {{ResultFlowBoundaries.PreviousResultIdSql("O")}} AS "PreviousResultId"
+                    SELECT O."Id", O."SN", O."ResultId", O."CreateTime", O."UpdateTime", O."TotalResult", O."IsFinalized"{{sessionKey}},
+                           {{PreviousStatisticsResultIdSql("O", schema, useVisibleWindow: false)}} AS "PreviousResultId"
                     FROM "ObjectiveTestResultRecord" AS O
                     WHERE O."Id" IN (SELECT "Id" FROM CandidateRecords)
                 """ : $$"""
-                    SELECT W.*, {{previousResultId}} AS "PreviousResultId"
+                    SELECT W.*, {{PreviousStatisticsResultIdSql("W", schema, useVisibleWindow: true)}} AS "PreviousResultId"
                     FROM (
                         SELECT "Id", "SN", "ResultId", "CreateTime", "UpdateTime", "TotalResult",
-                               {{historyDetails}} "IsFinalized", {{visibleBounds}} {{executionIndex}}
+                               {{historyDetails}} "IsFinalized"{{sessionKey}}{{visibleBounds}}{{executionIndex}}
                         FROM "ObjectiveTestResultRecord"
                         {{historyFilter}}
                         WINDOW SerialNumberHistory AS (PARTITION BY TRIM("SN") ORDER BY "Id" ROWS UNBOUNDED PRECEDING)
@@ -1344,7 +1422,7 @@ namespace ProjectARVRPro
                            "TotalResult" AS "Result",
                            {{rankedDetails}}
                            "ResultId",
-                           "PreviousResultId",
+                           "PreviousResultId"{{sessionKey}},
                            COALESCE((SELECT P."Id"
                                      FROM "ObjectiveTestResultRecord" AS P
                                      WHERE P."Id" < B."Id"
@@ -1354,7 +1432,7 @@ namespace ProjectARVRPro
                     WHERE "IsFinalized" = 1 OR "IsFinalized" IS NULL
                 )
                 SELECT R."Id", R."SN", R."StartTime", R."EndTime", R."Result",
-                       {{rowDetails}} R."ResultId", R."PreviousResultId", R."PreviousObjectiveId",
+                       {{rowDetails}} R."ResultId", R."PreviousResultId", R."PreviousObjectiveId"{{sessionKey}},
                        {{flowColumns}}
                 FROM RankedRecords AS R
                 {{candidateFilter}}
@@ -1376,7 +1454,7 @@ namespace ProjectARVRPro
             return pairs;
         }
 
-        private (string Source, string Cte) GetStatisticsFlowSource(SqlSugarClient db, string serialNumbersSql)
+        private (string Source, string Cte) GetStatisticsFlowSource(SqlSugarClient db, SessionSchema schema, string serialNumbersSql)
         {
             const string table = "\"ARVRReuslt\"";
             if (_readOnlyDatabase == null || HasReadOnlyFlowSerialIndex(db))
@@ -1384,10 +1462,11 @@ namespace ProjectARVRPro
 
             // A legacy archive can lack the SN index. Scan the flow table once and keep
             // only the relevant bare serial numbers before applying each batch's ID bounds.
+            string sessionKey = schema.HasFlowKey ? $", \"{ResultFlowBoundaries.SessionKeyColumn}\"" : string.Empty;
             return ("SelectedFlowRows", $$"""
                 SelectedFlowRows AS MATERIALIZED
                 (
-                    SELECT "Id", "SN", "RunTime"
+                    SELECT "Id", "SN", "RunTime"{{sessionKey}}
                     FROM {{table}}
                     WHERE "SN" IN ({{serialNumbersSql}})
                 ),
@@ -1473,45 +1552,64 @@ namespace ProjectARVRPro
             if (idsByRecord.Count == 0)
                 return new Dictionary<int, IReadOnlyList<ProjectARVRReuslt>>();
 
+            SessionSchema schema = ReadSessionSchema(db);
+            var owners = ReadObjectiveSessionOwners(db, schema, idsByRecord.Keys);
             var resultsById = new Dictionary<int, ProjectARVRReuslt>();
-            var ranged = new List<ResultStatisticsRecordRow>();
+            var requested = new List<(ResultStatisticsRecordRow Record, string? SessionKey)>();
             foreach (ResultStatisticsRecordRow record in records)
             {
+                if (!TryResolveObjectiveSession(record, owners, out string? sessionKey))
+                    continue;
+                if (sessionKey != null)
+                {
+                    if (schema.HasFlowKey)
+                        requested.Add((record, sessionKey));
+                    continue;
+                }
                 if (string.IsNullOrWhiteSpace(record.SN))
                     continue;
                 if (record.ResultId > record.PreviousResultId)
                 {
-                    ranged.Add(record);
+                    requested.Add((record, null));
                     continue;
                 }
                 // Legacy rows without a usable ID range retain the same time-based ownership rules.
-                foreach (ProjectARVRReuslt result in QueryFlowDetails(db, record))
+                foreach (ProjectARVRReuslt result in QueryFlowDetails(db, record, schema, sessionKey: null))
                 {
                     resultsById.TryAdd(result.Id, result);
                     idsByRecord[record.Id].Add(result.Id);
                 }
             }
 
-            // Four parameters per request. Stay below SQLite's legacy 999-variable limit.
-            foreach (ResultStatisticsRecordRow[] chunk in ranged.Chunk(200))
+            // Five parameters per request. Stay below SQLite's legacy 999-variable limit.
+            const string sessionKeyColumn = ResultFlowBoundaries.SessionKeyColumn;
+            string legacyFilter = schema.HasFlowKey ? $" AND {ResultFlowBoundaries.LegacyRowSql("F")}" : string.Empty;
+            string keyedQuery = schema.HasFlowKey ? $"""
+                UNION ALL
+                SELECT R.RecordId, F.Id FROM Requested AS R CROSS JOIN "ARVRReuslt" AS F
+                WHERE R."{sessionKeyColumn}" IS NOT NULL AND {ExactFlowOwnerSql("F", "R")}
+                """ : string.Empty;
+            foreach (var chunk in requested.Chunk(190))
             {
-                var parameters = new List<SugarParameter>(chunk.Length * 4);
+                var parameters = new List<SugarParameter>(chunk.Length * 5);
                 string[] ranges = new string[chunk.Length];
                 for (int index = 0; index < chunk.Length; index++)
                 {
-                    ResultStatisticsRecordRow row = chunk[index];
-                    ranges[index] = $"(@record{index}, @sn{index}, @first{index}, @last{index})";
+                    var (row, sessionKey) = chunk[index];
+                    ranges[index] = $"(@record{index}, @sn{index}, @first{index}, @last{index}, @key{index})";
                     parameters.Add(new($"@record{index}", row.Id));
                     parameters.Add(new($"@sn{index}", row.SN));
                     parameters.Add(new($"@first{index}", Math.Max(0, row.PreviousResultId)));
                     parameters.Add(new($"@last{index}", row.ResultId));
+                    parameters.Add(new($"@key{index}", (object?)sessionKey ?? DBNull.Value));
                 }
                 using var reader = db.Ado.GetDataReader($$"""
-                    WITH Requested(RecordId, SN, FirstId, LastId) AS (VALUES {{string.Join(", ", ranges)}})
+                    WITH Requested(RecordId, SN, FirstId, LastId, "{{sessionKeyColumn}}") AS (VALUES {{string.Join(", ", ranges)}})
                     SELECT R.RecordId, F.Id
                     FROM Requested AS R CROSS JOIN "ARVRReuslt" AS F
-                    WHERE F.SN = R.SN AND F.Id > R.FirstId AND F.Id <= R.LastId
-                    ORDER BY R.RecordId, F.Id;
+                    WHERE R."{{sessionKeyColumn}}" IS NULL AND F.SN = R.SN AND F.Id > R.FirstId AND F.Id <= R.LastId{{legacyFilter}}
+                    {{keyedQuery}}
+                    ORDER BY 1, 2;
                     """, parameters.ToArray());
                 while (reader.Read())
                     idsByRecord[reader.GetInt32(0)].Add(reader.GetInt32(1));
@@ -1993,6 +2091,19 @@ namespace ProjectARVRPro
         private string? ReadFlowPayload(SqlSugarClient db, int id) => _readOnlyDatabase == null
             ? ResultJsonPayloadStorage.LoadViewResultJson(db, id)
             : _readOnlyDatabase.ReadPayload("ARVRReuslt", "Id", id, "ViewResultJson", "ViewResultJsonGzip");
+
+        private sealed class SessionSchema
+        {
+            public bool HasObjectiveKey { get; set; }
+            public bool HasFlowKey { get; set; }
+        }
+
+        private sealed class ObjectiveSessionOwner
+        {
+            public int Id { get; set; }
+            public string? SN { get; set; }
+            public string? ObjectiveSessionKey { get; set; }
+        }
 
         private sealed class FlowSearchSelection
         {

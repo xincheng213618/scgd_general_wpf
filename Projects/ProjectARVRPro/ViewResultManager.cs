@@ -576,6 +576,8 @@ namespace ProjectARVRPro
             Func<int, IReadOnlyList<MeasureResultImgModel>>? readMeasureResults = null)
         {
             if (item == null) return;
+            if (item.ObjectiveSessionKey is string sessionKey && (!Guid.TryParseExact(sessionKey, "N", out Guid key) || key == Guid.Empty))
+                throw new InvalidOperationException("ARVR 检测会话标识无效。");
 
             bool isNew = item.Id <= 0;
             if (isNew)
@@ -601,7 +603,11 @@ namespace ProjectARVRPro
                     }
                     else
                     {
-                        rowWritten = _db.Updateable(item).ExecuteCommand() > 0;
+                        rowWritten = _db.Updateable(item)
+                            .IgnoreColumns(step => step.ObjectiveSessionKey)
+                            .Where(step => step.Id == item.Id)
+                            .Where("\"ObjectiveSessionKey\" IS @ownerKey", new { ownerKey = item.ObjectiveSessionKey })
+                            .ExecuteCommand() > 0;
                     }
 
                     timing?.RowMs = timing.FinishStage();
@@ -754,16 +760,24 @@ namespace ProjectARVRPro
                     .Where(item => item.Id == objectiveRecordId)
                     .First();
                 IReadOnlyList<ProjectARVRReuslt> results = [];
-                if (record != null && record.ResultId > 0 && !string.IsNullOrWhiteSpace(record.SN))
+                if (record != null)
                 {
-                    int previousResultId = db.Ado.GetInt($$"""
-                        SELECT {{ResultFlowBoundaries.PreviousResultIdSql("O", normalizeSerial: false)}}
-                        FROM "ObjectiveTestResultRecord" AS O WHERE O."Id" = @id;
-                        """, new SugarParameter("@id", record.Id));
-                    results = db.Queryable<ProjectARVRReuslt>()
-                        .Where(item => item.SN == record.SN && item.Id > previousResultId && item.Id <= record.ResultId)
-                        .OrderBy(item => item.Id, OrderByType.Asc)
-                        .ToList();
+                    var steps = db.Queryable<ProjectARVRReuslt>().Where(item => item.SN == record.SN);
+                    if (!string.IsNullOrEmpty(record.ObjectiveSessionKey))
+                    {
+                        results = steps.Where(item => item.ObjectiveSessionKey == record.ObjectiveSessionKey)
+                            .OrderBy(item => item.Id, OrderByType.Asc).ToList();
+                    }
+                    else if (record.ResultId > 0 && !string.IsNullOrWhiteSpace(record.SN))
+                    {
+                        int previousResultId = db.Ado.GetInt($$"""
+                            SELECT {{ResultFlowBoundaries.PreviousResultIdSql("O", normalizeSerial: false, excludeKeyedPredecessors: true)}}
+                            FROM "ObjectiveTestResultRecord" AS O WHERE O."Id" = @id;
+                            """, new SugarParameter("@id", record.Id));
+                        results = steps.Where(item => item.Id > previousResultId && item.Id <= record.ResultId
+                                && (item.ObjectiveSessionKey == null || item.ObjectiveSessionKey == ""))
+                            .OrderBy(item => item.Id, OrderByType.Asc).ToList();
+                    }
                     ResultJsonPayloadStorage.LoadViewResultJsons(db, requiresPayload == null ? results : results.Where(requiresPayload));
                 }
                 db.Ado.CommitTran();
@@ -810,13 +824,24 @@ namespace ProjectARVRPro
                 try
                 {
                     timing?.BeginMs = timing.FinishStage();
-                    // Preserve the original session start and finalization state in SQLite.
+                    if (record.ObjectiveSessionKey != null && !HasSavedObjectiveStep(_db, record))
+                        throw new InvalidOperationException("未找到属于本次 ARVR 检测的流程结果。");
+
+                    // Preserve the original session start, key, and finalization state in SQLite.
                     record.Id = currentRecordId;
-                    if (currentRecordId <= 0 || _db.Updateable(record)
-                        .IgnoreColumns(x => new { x.CreateTime, x.IsFinalized })
+                    if (record.Id <= 0 && record.ObjectiveSessionKey != null)
+                        record.Id = _db.Queryable<ObjectiveTestResultRecord>()
+                            .Where(item => item.ObjectiveSessionKey == record.ObjectiveSessionKey).Select(item => item.Id).First();
+
+                    if (record.Id <= 0 || _db.Updateable(record)
+                        .IgnoreColumns(x => new { x.CreateTime, x.IsFinalized, x.ObjectiveSessionKey })
                         .Where(x => x.Id == record.Id)
+                        .Where("\"ObjectiveSessionKey\" IS @ownerKey", new { ownerKey = record.ObjectiveSessionKey })
                         .ExecuteCommand() == 0)
                     {
+                        if (record.Id > 0 && _db.Queryable<ObjectiveTestResultRecord>().Any(item => item.Id == record.Id))
+                            throw new InvalidOperationException("批次记录已属于另一轮 ARVR 检测。");
+
                         record.Id = 0;
                         record.Id = _db.Insertable(record).ExecuteReturnIdentity();
                     }
@@ -855,12 +880,13 @@ namespace ProjectARVRPro
                 try
                 {
                     int updated = 0;
-                    if (db.Queryable<ProjectARVRReuslt>().Any(step => step.Id == snapshot.ResultId && step.SN == snapshot.SN))
+                    if (HasSavedObjectiveStep(db, snapshot))
                     {
                         updated = db.Updateable(snapshot)
-                            .IgnoreColumns(item => item.CreateTime)
+                            .IgnoreColumns(item => new { item.CreateTime, item.ObjectiveSessionKey })
                             .Where(item => item.Id == snapshot.Id && item.SN == snapshot.SN
                                 && (item.IsFinalized == false || item.IsFinalized == null))
+                            .Where("\"ObjectiveSessionKey\" IS @ownerKey", new { ownerKey = snapshot.ObjectiveSessionKey })
                             .ExecuteCommand();
                         if (updated > 0)
                             ResultJsonPayloadStorage.SaveObjectiveTestResultPayload(db, snapshot.Id, payload);
@@ -875,6 +901,12 @@ namespace ProjectARVRPro
                 }
             });
         }
+
+        private static bool HasSavedObjectiveStep(SqlSugarClient db, ObjectiveTestResultRecord record) =>
+            db.Queryable<ProjectARVRReuslt>()
+                .Where(step => step.Id == record.ResultId && step.SN == record.SN)
+                .Where("\"ObjectiveSessionKey\" IS @ownerKey", new { ownerKey = record.ObjectiveSessionKey })
+                .Any();
 
         public IReadOnlyList<CycleTimeGroup> QueryCycleTimeGroups(
             DateTime? from = null,

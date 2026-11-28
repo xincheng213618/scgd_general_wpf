@@ -18,6 +18,11 @@ namespace ProjectARVRPro
         [SugarColumn(IsNullable = true, Length = 64)]
         public string? BatchDatabaseKey { get; set; }
 
+        [Newtonsoft.Json.JsonIgnore]
+        [System.Text.Json.Serialization.JsonIgnore]
+        [SugarColumn(IsNullable = true, ColumnDataType = "TEXT", Length = 32)]
+        public string? ObjectiveSessionKey { get; set; }
+
         public string Model { get; set; } = string.Empty;
 
         [SugarColumn(IsNullable = true)]

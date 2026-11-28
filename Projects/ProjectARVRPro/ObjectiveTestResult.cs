@@ -29,6 +29,15 @@ namespace ProjectARVRPro
         [JsonIgnore]
         public DateTime? SessionStartTime { get; set; }
 
+        [JsonIgnore]
+        internal string? ObjectiveSessionKey { get; private init; }
+
+        internal static ObjectiveTestResult StartSession(DateTime startedAt) => new()
+        {
+            SessionStartTime = startedAt,
+            ObjectiveSessionKey = Guid.NewGuid().ToString("N"),
+        };
+
         [DisplayName("W51")]
         public W51TestResult W51TestResult { get; set; }
 

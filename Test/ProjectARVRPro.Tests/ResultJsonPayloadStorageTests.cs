@@ -133,6 +133,124 @@ public sealed class ResultJsonPayloadStorageTests
     }
 
     [Fact]
+    public void InterleavedSameSerialSessionsPersistTheirKeysBeforeSummaryAndRejectRebinding()
+    {
+        using var database = new TemporaryPayloadDatabase();
+        using var firstManager = new ViewResultManager(database.Path, new ViewResultManagerConfig());
+        using var secondManager = new ViewResultManager(database.Path, new ViewResultManagerConfig());
+        using var db = database.CreateClient();
+        DateTime started = DateTime.Now;
+        ObjectiveTestResult first = ObjectiveTestResult.StartSession(started);
+        ObjectiveTestResult second = ObjectiveTestResult.StartSession(started);
+        Assert.True(Guid.TryParseExact(first.ObjectiveSessionKey, "N", out _));
+        Assert.True(Guid.TryParseExact(second.ObjectiveSessionKey, "N", out _));
+        Assert.NotEqual(first.ObjectiveSessionKey, second.ObjectiveSessionKey);
+
+        ProjectARVRReuslt a1 = OwnedStep(first, "A1");
+        firstManager.Save(a1);
+        Assert.Equal(first.ObjectiveSessionKey, db.Queryable<ProjectARVRReuslt>().InSingle(a1.Id).ObjectiveSessionKey);
+        Assert.False(db.Queryable<ObjectiveTestResultRecord>().Any());
+        int firstId = firstManager.SaveObjectiveTestResult(0, a1, first);
+
+        ProjectARVRReuslt b1 = OwnedStep(second, "B1");
+        secondManager.Save(b1);
+        int secondId = secondManager.SaveObjectiveTestResult(0, b1, second);
+        ProjectARVRReuslt a2 = OwnedStep(first, "A2");
+        a2.Result = false;
+        firstManager.Save(a2);
+        Assert.Equal(firstId, firstManager.SaveObjectiveTestResult(firstId, a2, first));
+        Assert.Equal(firstId, firstManager.SaveObjectiveTestResult(0, a2, first));
+
+        ProjectARVRReuslt conflictingStep = OwnedStep(first, "other owner update");
+        conflictingStep.Id = b1.Id;
+        firstManager.Save(conflictingStep);
+        Assert.Equal("B1", db.Queryable<ProjectARVRReuslt>().InSingle(b1.Id).Model);
+        Assert.Throws<InvalidOperationException>(() => firstManager.SaveObjectiveTestResult(firstId, conflictingStep, first));
+        Assert.Throws<InvalidOperationException>(() => firstManager.SaveObjectiveTestResult(firstId, b1, second));
+        Assert.Throws<InvalidOperationException>(() => firstManager.SaveObjectiveTestResult(firstId, b1, first));
+
+        var legacy = new ProjectARVRReuslt { SN = a1.SN, Model = "legacy" };
+        firstManager.Save(legacy);
+        int legacyId = firstManager.SaveObjectiveTestResult(0, legacy, new ObjectiveTestResult());
+        Assert.Null(db.Queryable<ProjectARVRReuslt>().InSingle(legacy.Id).ObjectiveSessionKey);
+        Assert.Null(db.Queryable<ObjectiveTestResultRecord>().InSingle(legacyId).ObjectiveSessionKey);
+        Assert.Equal([first.ObjectiveSessionKey, second.ObjectiveSessionKey, first.ObjectiveSessionKey, null],
+            db.Queryable<ProjectARVRReuslt>().OrderBy(step => step.Id).ToList().Select(step => step.ObjectiveSessionKey));
+        ObjectiveTestResultRecord storedFirst = db.Queryable<ObjectiveTestResultRecord>().InSingle(firstId);
+        Assert.Equal(first.ObjectiveSessionKey, storedFirst.ObjectiveSessionKey);
+        Assert.Equal(second.ObjectiveSessionKey, db.Queryable<ObjectiveTestResultRecord>().InSingle(secondId).ObjectiveSessionKey);
+        Assert.Equal(a2.Id, storedFirst.ResultId);
+        Assert.Equal(b1.Id, db.Queryable<ObjectiveTestResultRecord>().InSingle(secondId).ResultId);
+        Assert.Equal(3, db.Queryable<ObjectiveTestResultRecord>().Count());
+
+        Assert.DoesNotContain("ObjectiveSessionKey", Newtonsoft.Json.JsonConvert.SerializeObject(first));
+        Assert.DoesNotContain("ObjectiveSessionKey", Newtonsoft.Json.JsonConvert.SerializeObject(a1));
+        Assert.DoesNotContain("ObjectiveSessionKey", Newtonsoft.Json.JsonConvert.SerializeObject(storedFirst));
+        Assert.DoesNotContain("ObjectiveSessionKey", System.Text.Json.JsonSerializer.Serialize(a1));
+        Assert.DoesNotContain("ObjectiveSessionKey", System.Text.Json.JsonSerializer.Serialize(storedFirst));
+    }
+
+    [Fact]
+    public void RetryingTerminalWriteKeepsItsOwnerAfterAnotherSameSerialSessionCompletes()
+    {
+        using var database = new TemporaryPayloadDatabase();
+        using var firstManager = new ViewResultManager(database.Path, new ViewResultManagerConfig());
+        using var secondManager = new ViewResultManager(database.Path, new ViewResultManagerConfig());
+        using var db = database.CreateClient();
+        ObjectiveTestResult first = ObjectiveTestResult.StartSession(DateTime.Now);
+        ObjectiveTestResult second = ObjectiveTestResult.StartSession(DateTime.Now);
+        ProjectARVRReuslt earlyStep = OwnedStep(first, "A1");
+        firstManager.Save(earlyStep);
+        int firstId = firstManager.SaveObjectiveTestResult(0, earlyStep, first);
+        ProjectARVRReuslt secondStep = OwnedStep(second, "B1");
+        secondManager.Save(secondStep);
+        int secondId = secondManager.SaveObjectiveTestResult(0, secondStep, second);
+        ProjectARVRReuslt lateStep = OwnedStep(first, "A2");
+        lateStep.Result = false;
+        firstManager.Save(lateStep);
+
+        first.TotalResult = false;
+        first.Msg = "A retry";
+        var firstSnapshot = ObjectiveTestResultRecord.Create(lateStep, first);
+        firstSnapshot.Id = firstId;
+        var secondSnapshot = ObjectiveTestResultRecord.Create(secondStep, second);
+        db.Ado.ExecuteCommand("""
+            CREATE TRIGGER reject_first_terminal BEFORE UPDATE OF "ObjectiveTestResultJsonGzip" ON "ObjectiveTestResultRecord"
+            WHEN NEW."LastModel" = 'A2' AND NEW."IsFinalized" = 1
+            BEGIN SELECT RAISE(ABORT, 'retry session A'); END;
+            """);
+
+        DateTime completedAt = DateTime.Now;
+        Assert.Contains("retry session A", Assert.ThrowsAny<Exception>(
+            () => firstManager.FinalizeObjectiveTestResult(firstSnapshot, completedAt)).Message);
+        Assert.False(db.Queryable<ObjectiveTestResultRecord>().InSingle(firstId).IsFinalized);
+        secondSnapshot.Id = firstId;
+        Assert.Equal(0, secondManager.FinalizeObjectiveTestResult(secondSnapshot, completedAt));
+        secondSnapshot.Id = secondId;
+        Assert.Equal(1, secondManager.FinalizeObjectiveTestResult(secondSnapshot, completedAt));
+
+        db.Ado.ExecuteCommand("DROP TRIGGER reject_first_terminal;");
+        Assert.Equal(1, firstManager.FinalizeObjectiveTestResult(firstSnapshot, completedAt));
+        ObjectiveTestResultRecord storedFirst = db.Queryable<ObjectiveTestResultRecord>().InSingle(firstId);
+        ObjectiveTestResultRecord storedSecond = db.Queryable<ObjectiveTestResultRecord>().InSingle(secondId);
+        Assert.True(storedFirst.IsFinalized);
+        Assert.False(storedFirst.TotalResult);
+        Assert.Equal(lateStep.Id, storedFirst.ResultId);
+        Assert.Equal(first.ObjectiveSessionKey, storedFirst.ObjectiveSessionKey);
+        Assert.True(storedSecond.IsFinalized);
+        Assert.True(storedSecond.TotalResult);
+        Assert.Equal(secondStep.Id, storedSecond.ResultId);
+        Assert.Equal(second.ObjectiveSessionKey, storedSecond.ObjectiveSessionKey);
+    }
+
+    private static ProjectARVRReuslt OwnedStep(ObjectiveTestResult session, string model) => new()
+    {
+        SN = "same serial",
+        Model = model,
+        ObjectiveSessionKey = session.ObjectiveSessionKey,
+    };
+
+    [Fact]
     public async Task DeleteSelectedStepChecksItsSnapshotAndOnlyDeletesTheLocalResult()
     {
         using var database = new TemporaryPayloadDatabase();

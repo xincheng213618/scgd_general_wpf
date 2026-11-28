@@ -4,6 +4,50 @@ namespace ProjectARVRPro.Tests;
 public sealed class ArvrSqliteCleanupProviderTests
 {
     [Fact]
+    public void HistoryCleanupRetainsOldStepsOnlyForTheirKeyedOrLegacyOwner()
+    {
+        using var database = new ResultJsonPayloadStorageTests.TemporaryPayloadDatabase();
+        var store = new ResultStatisticsDataStore(database.Path);
+        store.InitializeSchema();
+        DateTime cutoff = DateTime.Now.AddMonths(-1);
+        const string serial = "same-serial";
+        int keyedEarly, legacyEarly, legacyEnd, recentOrphan, expiredLegacyObjective;
+        using (var db = database.CreateClient())
+        {
+            int expiredLegacy = Step(serial, null, -12);
+            expiredLegacyObjective = Objective(serial, null, expiredLegacy, -11);
+            int expiredKeyed = Step(serial, "expired", -10);
+            Objective(serial, "expired", expiredKeyed, -9);
+            keyedEarly = Step(serial, "retained", -8);
+            Step("different-serial", "retained", -7);
+            Step(serial, "orphan", -6);
+            legacyEarly = Step(serial, null, -5);
+            legacyEnd = Step(serial, null, 1);
+            recentOrphan = Step(serial, "orphan", 2);
+            Objective(serial, "retained", 0, 1); // a stored step can outlive a failed summary endpoint update
+            Objective(serial, null, legacyEnd, 2);
+
+            int Step(string sn, string? key, int day) => db.Insertable(new ProjectARVRReuslt
+            {
+                SN = sn, ObjectiveSessionKey = key, CreateTime = cutoff.AddDays(day), Model = "synthetic",
+            }).ExecuteReturnIdentity();
+
+            int Objective(string sn, string? key, int resultId, int day) => db.Insertable(new ObjectiveTestResultRecord
+            {
+                SN = sn, ObjectiveSessionKey = key, ResultId = resultId, CreateTime = cutoff.AddDays(day - 2),
+                UpdateTime = cutoff.AddDays(day), IsFinalized = true,
+            }).ExecuteReturnIdentity();
+        }
+
+        new ArvrSqliteCleanupProvider(database.Path).CleanupHistory(1);
+
+        using var verification = database.CreateClient();
+        Assert.Equal([keyedEarly, legacyEarly, legacyEnd, recentOrphan], verification.Queryable<ProjectARVRReuslt>()
+            .OrderBy(row => row.Id).Select(row => row.Id).ToArray());
+        Assert.Equal(expiredLegacyObjective, Assert.Single(verification.Ado.SqlQuery<int>($"SELECT Id FROM {ResultFlowBoundaries.TableName}")));
+    }
+
+    [Fact]
     public void HistoryCleanupKeepsEarlyStepsOfRetainedBatchesWithoutKeepingExpiredReruns()
     {
         using var database = new ResultJsonPayloadStorageTests.TemporaryPayloadDatabase();

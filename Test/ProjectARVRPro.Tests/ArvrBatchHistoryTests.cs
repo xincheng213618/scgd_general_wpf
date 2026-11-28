@@ -88,4 +88,92 @@ public sealed class ArvrBatchHistoryTests
             File.Delete(path + "-shm");
         }
     }
+
+    [Fact]
+    public void ObjectiveDetailsKeepInterleavedSessionsAndLegacyStepsSeparate()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"cv-arvr-ownership-{Guid.NewGuid():N}.db");
+        const string serial = "same-serial";
+        try
+        {
+            using var manager = new ViewResultManager(path, new ViewResultManagerConfig());
+            int earlierLegacy = SaveStep(serial);
+            int earlierLegacyGroup = SaveGroup(earlierLegacy);
+            int firstLegacy = SaveStep(serial);
+            int firstA = SaveStep(serial);
+            int groupA = SaveGroup(firstA);
+            int onlyB = SaveStep(serial);
+            int groupB = SaveGroup(onlyB);
+            int lastA = SaveStep(serial);
+            SaveGroup(lastA, groupA);
+            int lastLegacy = SaveStep(serial);
+            int legacyGroup = SaveGroup(lastLegacy);
+            int mismatchedSerial = SaveStep("another-serial");
+            int afterSummaryA = SaveStep(serial);
+
+            string sessionA = Guid.NewGuid().ToString("N");
+            string sessionB = Guid.NewGuid().ToString("N");
+            using (var db = new SqliteConnection($"Data Source={path};Pooling=False"))
+            {
+                db.Open();
+                EnsureKeyColumn("ARVRReuslt");
+                EnsureKeyColumn("ObjectiveTestResultRecord");
+                SetSession("ObjectiveTestResultRecord", groupA, sessionA);
+                SetSession("ObjectiveTestResultRecord", groupB, sessionB);
+                SetSession("ARVRReuslt", firstA, sessionA);
+                SetSession("ARVRReuslt", lastA, sessionA);
+                SetSession("ARVRReuslt", mismatchedSerial, sessionA);
+                SetSession("ARVRReuslt", afterSummaryA, sessionA);
+                SetSession("ARVRReuslt", onlyB, sessionB);
+                using var archive = db.CreateCommand();
+                archive.CommandText = "INSERT INTO ObjectiveResultFlowBoundary(Id,SN,ResultId) VALUES ($id,$sn,$step)";
+                archive.Parameters.AddWithValue("$id", groupB);
+                archive.Parameters.AddWithValue("$sn", serial);
+                archive.Parameters.AddWithValue("$step", onlyB);
+                archive.ExecuteNonQuery();
+
+                void EnsureKeyColumn(string table)
+                {
+                    using var command = db.CreateCommand();
+                    command.CommandText = "SELECT COUNT(*) FROM pragma_table_info($table) WHERE name='ObjectiveSessionKey'";
+                    command.Parameters.AddWithValue("$table", table);
+                    if ((long)command.ExecuteScalar()! != 0) return;
+                    command.CommandText = $"ALTER TABLE \"{table}\" ADD COLUMN \"ObjectiveSessionKey\" TEXT";
+                    command.ExecuteNonQuery();
+                }
+
+                void SetSession(string table, int id, string session)
+                {
+                    using var command = db.CreateCommand();
+                    command.CommandText = $"UPDATE \"{table}\" SET \"ObjectiveSessionKey\"=$session WHERE \"Id\"=$id";
+                    command.Parameters.AddWithValue("$session", session);
+                    command.Parameters.AddWithValue("$id", id);
+                    Assert.Equal(1, command.ExecuteNonQuery());
+                }
+            }
+
+            Assert.Equal(new[] { firstA, lastA, afterSummaryA }, manager.GetObjectiveTestFlowResults(groupA).Select(step => step.Id));
+            Assert.Equal(new[] { onlyB }, manager.GetObjectiveTestFlowResults(groupB).Select(step => step.Id));
+            Assert.Equal(new[] { firstLegacy, lastLegacy }, manager.GetObjectiveTestFlowResults(legacyGroup).Select(step => step.Id));
+            Assert.Equal(new[] { earlierLegacy }, manager.GetObjectiveTestFlowResults(earlierLegacyGroup).Select(step => step.Id));
+
+            int SaveStep(string sn)
+            {
+                var step = new ProjectARVRReuslt { SN = sn, Model = "measurement" };
+                manager.Save(step);
+                return step.Id;
+            }
+
+            int SaveGroup(int stepId, int groupId = 0) => manager.SaveObjectiveTestResult(groupId,
+                new ProjectARVRReuslt { Id = stepId, SN = serial, Model = "measurement" }, new ObjectiveTestResult());
+        }
+        finally
+        {
+            using var pool = new SqliteConnection($"Data Source={path};Default Timeout=5");
+            SqliteConnection.ClearPool(pool);
+            File.Delete(path);
+            File.Delete(path + "-wal");
+            File.Delete(path + "-shm");
+        }
+    }
 }

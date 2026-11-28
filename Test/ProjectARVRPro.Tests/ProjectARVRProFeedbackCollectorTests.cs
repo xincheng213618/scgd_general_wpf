@@ -226,6 +226,64 @@ public sealed class ProjectARVRProFeedbackCollectorTests
         }
     }
 
+    [Fact]
+    public void FeedbackIncludesSameSessionStepsWithoutExtendingTheRequestedEndOrGuessingFromLegacyIds()
+    {
+        using var database = new ResultJsonPayloadStorageTests.TemporaryPayloadDatabase();
+        string originalPath = ViewResultManager.SqliteDbPath;
+        var files = new List<(string EntryPath, string FilePath)>();
+        DateTime cutoff = DateTime.Now.AddDays(-7);
+        const string serial = "keyed-serial";
+        const string legacySerial = "legacy-serial";
+        int early, recent, independentPhase, keyedObjective, legacyObjective;
+        try
+        {
+            using (var db = database.CreateClient())
+            {
+                db.CodeFirst.InitTables<ProjectARVRReuslt, ObjectiveTestResultRecord>();
+                ResultJsonPayloadStorage.EnsureSchema(db);
+                ResultFlowBoundaries.EnsureCreated(db);
+                early = Step(serial, "owned", cutoff.AddHours(-8));
+                Step(serial, "other", cutoff.AddHours(-7));
+                Step("wrong-serial", "owned", cutoff.AddHours(-6));
+                Step(serial, "owned", DateTime.Now.AddDays(1));
+                recent = Step(serial, "owned", cutoff.AddHours(1));
+                int keyedButLegacyEndpoint = Step(legacySerial, "not-legacy", cutoff.AddHours(-2));
+                independentPhase = Step(legacySerial, "independent-phase", cutoff.AddHours(-1), cutoff.AddHours(2));
+                keyedObjective = Objective(serial, "owned", 0, cutoff.AddHours(-9), cutoff.AddHours(-3));
+                Objective(serial, null, recent, cutoff.AddHours(-5), cutoff.AddHours(-2));
+                legacyObjective = Objective(legacySerial, null, keyedButLegacyEndpoint, cutoff.AddHours(-3), cutoff.AddHours(2));
+                int knownKeyedArchiveId = Objective(legacySerial, "known-key-archived-in-older-build", 1, cutoff.AddHours(-4), cutoff.AddHours(-3));
+                db.Ado.ExecuteCommand($$"""
+                    INSERT INTO "{{ResultFlowBoundaries.TableName}}" (Id, SN, ResultId)
+                    VALUES (1000, 'keyed-serial', 1), (1001, 'legacy-serial', 1), (@keyedArchiveId, 'legacy-serial', 1);
+                    """, new SugarParameter("@keyedArchiveId", knownKeyedArchiveId));
+
+                int Step(string sn, string key, DateTime when, DateTime? phase = null) => db.Insertable(new ProjectARVRReuslt
+                {
+                    SN = sn, ObjectiveSessionKey = key, CreateTime = when, FlowCompletedAt = phase, Model = "synthetic",
+                }).ExecuteReturnIdentity();
+
+                int Objective(string sn, string? key, int resultId, DateTime from, DateTime to) => db.Insertable(new ObjectiveTestResultRecord
+                {
+                    SN = sn, ObjectiveSessionKey = key, ResultId = resultId, CreateTime = from, UpdateTime = to, IsFinalized = true,
+                }).ExecuteReturnIdentity();
+            }
+
+            ViewResultManager.SqliteDbPath = database.Path;
+            files = new ProjectARVRProFeedbackCollector().CollectFiles().ToList();
+            using var exported = CreateDb(Assert.Single(files, file => file.EntryPath == "Database/ProjectARVRPro.db").FilePath);
+            Assert.Equal([early, recent, independentPhase], exported.Queryable<ProjectARVRReuslt>().OrderBy(row => row.Id).Select(row => row.Id).ToArray());
+            Assert.Equal([keyedObjective, legacyObjective], exported.Queryable<ObjectiveTestResultRecord>().OrderBy(row => row.Id).Select(row => row.Id).ToArray());
+            Assert.Equal(1001, Assert.Single(exported.Ado.SqlQuery<int>($"SELECT Id FROM {ResultFlowBoundaries.TableName}")));
+        }
+        finally
+        {
+            ViewResultManager.SqliteDbPath = originalPath;
+            foreach (var file in files) File.Delete(file.FilePath);
+        }
+    }
+
     private static SqlSugarClient CreateDb(string path) => new(new ConnectionConfig
     {
         ConnectionString = new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString(),
