@@ -12,7 +12,7 @@ related: ["projects.arvr-pro", "operations.device-configuration"]
 
 ProjectARVRPro 的 `DemuraProcess` 默认开启 **仅返回CSV**（`ReturnCsvOnly=true`）。只要本批次匹配的 W128 源文件存在且可按 UTF-8 读取，本步骤即通过，并通过 `DemuraTestResults` 返回文件名和原文；不要求 W255，不校验输入点数，不准备或启动工具，不生成 Bin，也不执行烧录及失败下电。找不到 W128 或读取异常仍失败；本步骤通过不会清除整轮中其它步骤的失败。旧配置未保存该字段时同样默认开启。
 
-需要完整 Demura 处理时，在 **Process > 结果配置** 关闭 **仅返回CSV**，再配置工具和烧录。以下 PG 通信说明适用于完整处理模式：使用 PG 的 TCP 连接发送 GECS 指令，完成文件下发、确认上电、擦除和写入。流程组、结果保存和项目装载见 [ProjectARVRPro](./project-arvr-pro.md)。
+需要完整 Demura 处理时，在 **Process > 结果配置** 关闭 **仅返回CSV**，再配置工具和烧录。W128 或 W255 CSV 中解析出的 `NaN`、正负无穷或溢出数值会使该步骤失败，准备工具、生成 Bin 和烧录均会跳过，即使关闭了输入点数校验。以下 PG 通信说明适用于完整处理模式：使用 PG 的 TCP 连接发送 GECS 指令，完成文件下发、确认上电、擦除和写入。流程组、结果保存和项目装载见 [ProjectARVRPro](./project-arvr-pro.md)。
 
 `SENDFILE` 帧携带源 bin 的完整路径和 PG 目标文件名，帧内没有 bin 原始内容。PG 如何访问该路径、是否另建文件传输通道，以及最终 FLASH 地址由 PG 服务或固件决定。
 

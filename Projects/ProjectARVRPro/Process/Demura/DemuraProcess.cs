@@ -99,7 +99,7 @@ namespace ProjectARVRPro.Process.Demura
                 var masters = ctx.ReadMasterResults();
                 var candidates = CollectImageConvertCandidates(ctx, masters, Config.ImageConvertResultType);
 
-                ApplyCandidate(testResult.W128, FindCandidate(candidates, Config.W128Keyword, Prepared128FileName));
+                string? csvError = ApplyCandidate(testResult.W128, FindCandidate(candidates, Config.W128Keyword, Prepared128FileName));
                 DemuraTestResult? fileResult = await ReadW128FileAsync(testResult.W128).ConfigureAwait(false);
                 if (fileResult != null)
                 {
@@ -114,9 +114,14 @@ namespace ProjectARVRPro.Process.Demura
                 }
                 else
                 {
-                    ApplyCandidate(testResult.W255, FindCandidate(candidates, Config.W255Keyword, Prepared255FileName));
+                    string? w255Error = ApplyCandidate(testResult.W255, FindCandidate(candidates, Config.W255Keyword, Prepared255FileName));
+                    csvError ??= w255Error;
                     bool hasRequiredCsv = testResult.W128.SourceExists && testResult.W255.SourceExists;
-                    if (Config.PrepareDemuraTool)
+                    if (csvError != null)
+                    {
+                        testResult.Message = csvError;
+                    }
+                    else if (Config.PrepareDemuraTool)
                     {
                         if (hasRequiredCsv)
                         {
@@ -130,6 +135,8 @@ namespace ProjectARVRPro.Process.Demura
                 }
 
                 RebuildItems(testResult);
+                if (!Config.ReturnCsvOnly && csvError != null)
+                    AddBoolItem(testResult.Items, "DemuraCsvPixelsFinite", false, csvError);
                 UpdateObjectiveTestResult(ctx.ObjectiveTestResult, Config.Name, testResult.Items);
 
                 ctx.Result.FileName = GetPreviewFileName(testResult);
@@ -790,12 +797,12 @@ flash_address = 0x00003000
                 dynamicItems.Add(item);
         }
 
-        private static void ApplyCandidate(DemuraCsvFileResult result, DemuraFileCandidate? candidate)
+        private static string? ApplyCandidate(DemuraCsvFileResult result, DemuraFileCandidate? candidate)
         {
             if (candidate == null)
             {
                 result.ParseMessage = $"未找到W{result.Gray} CSV。";
-                return;
+                return null;
             }
 
             result.SourceFile = candidate.FilePath;
@@ -806,7 +813,7 @@ flash_address = 0x00003000
             if (!result.SourceExists)
             {
                 result.ParseMessage = "文件不存在。";
-                return;
+                return null;
             }
 
             CsvSummary summary = ReadCsvSummary(candidate.FilePath);
@@ -817,6 +824,12 @@ flash_address = 0x00003000
             result.Max = summary.Max;
             result.Average = summary.Average;
             result.ParseMessage = summary.Message;
+            if (summary.NonfinitePixel == null)
+                return null;
+
+            string error = $"W{result.Gray} CSV 包含非有限数值：{summary.NonfinitePixel}。";
+            result.ParseMessage = error;
+            return error;
         }
 
         private static List<DemuraFileCandidate> CollectImageConvertCandidates(IProcessExecutionContext ctx, List<AlgResultMasterModel> masters, int imageConvertResultType)
@@ -907,7 +920,6 @@ flash_address = 0x00003000
         private static CsvSummary ReadCsvSummary(string filePath)
         {
             CsvSummary summary = new CsvSummary { FileSize = new FileInfo(filePath).Length };
-            double sum = 0;
 
             foreach (string line in File.ReadLines(filePath))
             {
@@ -915,6 +927,11 @@ flash_address = 0x00003000
                 foreach (string token in line.Split(CsvSeparators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                 {
                     if (!TryParseDouble(token, out double value)) continue;
+                    if (!double.IsFinite(value))
+                    {
+                        summary.NonfinitePixel ??= token;
+                        continue;
+                    }
 
                     if (summary.ValueCount == 0)
                     {
@@ -928,13 +945,12 @@ flash_address = 0x00003000
                     }
 
                     summary.ValueCount++;
-                    sum += value;
+                    // Divide before subtracting so large finite pixels cannot overflow an intermediate sum.
+                    summary.Average += value / summary.ValueCount - summary.Average / summary.ValueCount;
                 }
             }
 
-            if (summary.ValueCount > 0)
-                summary.Average = sum / summary.ValueCount;
-            else
+            if (summary.ValueCount == 0)
                 summary.Message = "CSV中未解析到数值。";
 
             return summary;
@@ -1413,6 +1429,8 @@ flash_address = 0x00003000
             public double Average { get; set; }
 
             public string Message { get; set; } = string.Empty;
+
+            public string? NonfinitePixel { get; set; }
         }
     }
 }

@@ -1,9 +1,11 @@
+using ColorVision.Engine;
 using ColorVision.SocketProtocol;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using ProjectARVRPro.IntegrationDemo;
 using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.Demura;
+using SqlSugar;
 using System.IO;
 using System.Text;
 using System.Threading;
@@ -63,6 +65,84 @@ public class DemuraResultJsonTests
         Assert.False(Assert.Single(view.Items, item => item.Name == "W255FileExists").TestResult);
         Assert.False(Assert.Single(view.Items, item => item.Name == "DemuraToolPrepared").TestResult);
         Assert.False(Assert.Single(view.Items, item => item.Name == "DemuraBurnSendFile").TestResult);
+    }
+
+    [Theory]
+    [InlineData("NaN", true, false, true, false)]
+    [InlineData("Infinity", false, false, true, false)]
+    [InlineData("-Infinity", true, false, false, false)]
+    [InlineData("1e999", false, false, true, false)]
+    [InlineData("0", true, false, true, true)]
+    [InlineData("NaN", true, true, true, true)]
+    public async Task ExecuteRejectsNonfiniteDemuraPixelsOnlyInFullMode(
+        string pixel, bool useW128, bool csvOnly, bool validateInputSize, bool expectedPass)
+    {
+        DirectoryInfo files = Directory.CreateTempSubdirectory("cv-demura-pixels-");
+        string w128 = Path.Combine(files.FullName, "W128.csv");
+        string w255 = Path.Combine(files.FullName, "W255.csv");
+        string source = $"1,{pixel}\r\n";
+        const int batchId = 41;
+
+        SqlSugarClient Open() => new(new ConnectionConfig
+        {
+            ConnectionString = $"Data Source={Path.Combine(files.FullName, "results.db")};Pooling=False",
+            DbType = DbType.Sqlite, IsAutoCloseConnection = true, InitKeyType = InitKeyType.Attribute
+        });
+
+        try
+        {
+            await File.WriteAllTextAsync(w128, useW128 ? source : "2,3\r\n");
+            await File.WriteAllTextAsync(w255, useW128 ? "2,3\r\n" : source);
+            using (var database = Open())
+            {
+                database.CodeFirst.InitTables(typeof(MeasureResultImgModel), typeof(AlgResultMasterModel), typeof(AlgResultImageModel));
+                database.Insertable(new[] { w128, w255 }.Select(file => new AlgResultMasterModel
+                {
+                    BatchId = batchId,
+                    ImgFileType = ViewResultAlgType.ImageConvert,
+                    ResultImagFile = file,
+                    CreateDate = DateTime.Now
+                }).ToList()).ExecuteCommand();
+            }
+
+            var context = new IProcessExecutionContext(Open)
+            {
+                Batch = new MeasureBatchModel { Id = batchId },
+                Result = new ProjectARVRReuslt { Result = true },
+                ObjectiveTestResult = new ObjectiveTestResult { TotalResult = true }
+            };
+            var process = new DemuraProcess();
+            process.Config.ReturnCsvOnly = csvOnly;
+            process.Config.ValidateInputSize = validateInputSize;
+            process.Config.PrepareDemuraTool = false;
+            process.Config.BurnAfterGenerate = false;
+            process.Config.InputWidth = 2;
+            process.Config.InputHeight = 1;
+
+            Assert.True(await process.Execute(context));
+            Assert.Equal(expectedPass, context.Result.Result);
+            var snapshot = Assert.IsType<DemuraViewTestResult>(
+                JsonConvert.DeserializeObject<DemuraViewTestResult>(context.Result.ViewResultJson!));
+            if (!expectedPass)
+            {
+                string gray = useW128 ? "W128" : "W255";
+                Assert.Contains(gray, context.Result.Msg);
+                Assert.Contains("非有限", context.Result.Msg);
+                Assert.Contains(pixel, context.Result.Msg);
+                Assert.False(Assert.Single(snapshot.Items, item => item.Name == "DemuraCsvPixelsFinite").TestResult);
+                Assert.All(snapshot.Items, item => Assert.True(double.IsFinite(item.Value)));
+            }
+            else if (csvOnly)
+            {
+                Assert.Equal(source, context.ObjectiveTestResult.DemuraTestResults[process.Config.Name].Data);
+                Assert.Equal(source, snapshot.Data);
+            }
+        }
+        finally
+        {
+            foreach (FileInfo file in files.EnumerateFiles()) file.Delete();
+            files.Delete();
+        }
     }
 
     [Fact]
