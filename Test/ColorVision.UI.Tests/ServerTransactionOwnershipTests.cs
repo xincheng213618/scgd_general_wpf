@@ -1,8 +1,13 @@
 using FlowEngineLib;
 using FlowEngineLib.Base;
+using FlowEngineLib.End;
+using FlowEngineLib.Runtime;
 using FlowEngineLib.Start;
+using Newtonsoft.Json.Linq;
 using ST.Library.UI.NodeContainer;
 using ST.Library.UI.NodeEditor;
+using System.Collections.Concurrent;
+using System.Threading.Channels;
 
 namespace ColorVision.UI.Tests;
 
@@ -47,6 +52,99 @@ public sealed class ServerTransactionOwnershipTests
         Assert.NotNull(retry);
         Assert.Same(retry, graph.Server.PendingRun);
         Assert.True(graph.Server.ReplyTo(retry));
+    });
+
+    [Fact]
+    public void ClaimedResponseCanceledInItsCallbackCannotPublishSuccessIntoARetry() => StaTest.Run(() =>
+    {
+        using var graph = new ServerGraph();
+        RecordingEndNode observer = graph.ObserveResults();
+        var ends = Channel.CreateUnbounded<FlowEngineNodeEndEventArgs>();
+        graph.Server.nodeEndEvent += (_, args) => ends.Writer.TryWrite(args);
+        CVTransAction first = graph.StartRun();
+        string firstId = Assert.Single(first.GetActionCommandsSnapshot()).cmd.MsgID;
+        CVTransAction? retry = null;
+        graph.Server.BeforeResponseReturns = () =>
+        {
+            graph.StopRun();
+            retry = graph.StartRun();
+        };
+
+        Assert.True(graph.Server.ReplyTo(first, masterId: 101));
+
+        var firstEnd = ends.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+        Assert.Equal((firstId, (int?)-4, (FlowFailureKind?)FlowFailureKind.Canceled),
+            (firstEnd.RecvMsgId, firstEnd.RecvStatusCode, firstEnd.FailureKind));
+        Assert.Empty(observer.RunningOutputs);
+        Assert.NotNull(retry);
+        Assert.Same(retry, graph.Server.PendingRun);
+        string retryId = Assert.Single(retry.GetActionCommandsSnapshot()).cmd.MsgID;
+
+        Assert.True(graph.Server.ReplyTo(retry, masterId: 202));
+
+        var retryEnd = ends.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+        Assert.Equal((retryId, (int?)0, (FlowFailureKind?)null), (retryEnd.RecvMsgId, retryEnd.RecvStatusCode, retryEnd.FailureKind));
+        Assert.Equal((retry.trans_action.RuntimeResources, 202), Assert.Single(observer.RunningOutputs));
+        Assert.Equal(StatusTypeEnum.Completed, retry.trans_action.FinishedStatus);
+        Assert.False(ends.Reader.TryRead(out _));
+    });
+
+    [Fact]
+    public void QueuedResponseCanceledAfterMatchingCannotPublishItsResult() => StaTest.Run(() =>
+    {
+        using var graph = new ServerGraph();
+        RecordingEndNode observer = graph.ObserveResults();
+        var ends = Channel.CreateUnbounded<FlowEngineNodeEndEventArgs>();
+        graph.Server.nodeEndEvent += (_, args) => ends.Writer.TryWrite(args);
+        CVTransAction first = graph.StartRun();
+        var root = Assert.IsType<CVStartCFC>(graph.Start.GetCFC(ServerGraph.SerialNumber));
+        string firstId = Assert.Single(first.GetActionCommandsSnapshot()).cmd.MsgID;
+        var finishingEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finishStop = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        TimeSpan deadline = TimeSpan.FromSeconds(5);
+        Task<bool> stop = Task.Run(() => root.TryDoFinishing(() =>
+        {
+            finishingEntered.TrySetResult();
+            finishStop.Task.WaitAsync(deadline).GetAwaiter().GetResult();
+            root.SetActionType(ActionTypeEnum.Stop);
+        }));
+        try
+        {
+            finishingEntered.Task.WaitAsync(deadline).GetAwaiter().GetResult();
+            Assert.True(graph.Server.ReplyTo(first, masterId: 101));
+            Assert.Null(graph.Server.PendingRun);
+        }
+        finally { finishStop.TrySetResult(); }
+        Assert.True(stop.WaitAsync(deadline).GetAwaiter().GetResult());
+
+        var outcome = ends.Reader.ReadAsync().AsTask().WaitAsync(deadline).GetAwaiter().GetResult();
+        Assert.Equal((firstId, (int?)-4, (FlowFailureKind?)FlowFailureKind.Canceled),
+            (outcome.RecvMsgId, outcome.RecvStatusCode, outcome.FailureKind));
+        Assert.Empty(observer.RunningOutputs);
+        Assert.False(ends.Reader.TryRead(out _));
+    });
+
+    [Fact]
+    public void IntentionalIgnoreErrorsCommandCanFinishForAnAlreadyStoppedInput() => StaTest.Run(() =>
+    {
+        using var graph = new ServerGraph();
+        graph.StartRun();
+        var stopped = Assert.IsType<CVStartCFC>(graph.Start.GetCFC(ServerGraph.SerialNumber));
+        graph.StopRun();
+        Assert.Equal(StatusTypeEnum.Canceled, stopped.FinishedStatus);
+        Assert.True(stopped.RuntimeResources.IsDisposed);
+        graph.Server.EnableTerminalCleanup();
+        var ended = new TaskCompletionSource<FlowEngineNodeEndEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
+        graph.Server.nodeEndEvent += (_, args) => ended.TrySetResult(args);
+
+        graph.Server.Input.ReceiveData(stopped);
+        var cleanup = Assert.IsType<CVTransAction>(graph.Server.PendingRun);
+        string commandId = Assert.Single(cleanup.GetActionCommandsSnapshot()).cmd.MsgID;
+        Assert.True(graph.Server.ReplyTo(cleanup));
+
+        FlowEngineNodeEndEventArgs outcome = ended.Task.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+        Assert.Equal((commandId, (int?)0, (FlowFailureKind?)null), (outcome.RecvMsgId, outcome.RecvStatusCode, outcome.FailureKind));
+        Assert.Equal(StatusTypeEnum.Canceled, stopped.FinishedStatus);
     });
 
     [Fact]
@@ -133,11 +231,32 @@ public sealed class ServerTransactionOwnershipTests
 
         internal void StopRun() => Start.Stop(SerialNumber);
 
+        internal RecordingEndNode ObserveResults()
+        {
+            var end = new RecordingEndNode();
+            end.Create();
+            container.Nodes.Add(end);
+            Assert.Equal(ConnectionStatus.Connected, Server.GetAllOutputOptions().Single().ConnectOption(end.m_in_start, false));
+            return end;
+        }
+
         public void Dispose()
         {
             Start.StopAll();
             Start.Dispose();
             container.Dispose();
+        }
+    }
+
+    private sealed class RecordingEndNode : CVEndNode
+    {
+        internal ConcurrentQueue<(FlowRuntimeResources Runtime, int MasterId)> RunningOutputs { get; } = new();
+
+        protected override void DoNodeEnded(CVStartCFC action)
+        {
+            if (action.IsRunning && action.Data.TryGetValue("MasterId", out object? id))
+                RunningOutputs.Enqueue((action.RuntimeResources, Convert.ToInt32(id)));
+            base.DoNodeEnded(action);
         }
     }
 
@@ -167,6 +286,8 @@ public sealed class ServerTransactionOwnershipTests
         internal Task? DeferredRelease { get; private set; }
         internal int ReleaseCount { get; private set; }
 
+        internal void EnableTerminalCleanup() => _ignoreErrors = true;
+
         protected override FlowLocalExecution? CreateLocalExecution(CVMQTTRequest request) => null;
 
         protected override void release(string serialNumber)
@@ -193,7 +314,7 @@ public sealed class ServerTransactionOwnershipTests
             before?.Invoke();
         }
 
-        internal bool ReplyTo(CVTransAction transaction)
+        internal bool ReplyTo(CVTransAction transaction, int? masterId = null)
         {
             CVMQTTRequest request = Assert.Single(transaction.GetActionCommandsSnapshot()).cmd;
             return DoServerStatusRecv(new CVBaseDataFlowResp
@@ -204,7 +325,8 @@ public sealed class ServerTransactionOwnershipTests
                 SerialNumber = request.SerialNumber,
                 MsgID = request.MsgID,
                 EventName = request.EventName,
-                ZIndex = request.ZIndex
+                ZIndex = request.ZIndex,
+                Data = masterId is int id ? new JObject { ["MasterId"] = id, ["MasterResultType"] = 100 } : null,
             });
         }
     }

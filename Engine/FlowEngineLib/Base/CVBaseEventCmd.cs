@@ -8,6 +8,7 @@ public class CVBaseEventCmd
 
 	public CVServerResponse resp { get; set; }
 	public string ReplyTopic { get; internal set; }
+	internal bool AllowTerminalCleanup { get; init; }
 	internal PendingRemoteFlowResult RemoteResult
 	{
 		get => remoteResult;

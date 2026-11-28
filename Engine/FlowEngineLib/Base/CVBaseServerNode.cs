@@ -635,17 +635,23 @@ public class CVBaseServerNode : CVDeviceNode
 			{
 				cVBaseEventCmd.resp = cVServerResponse;
 				cVBaseEventCmd.waiter.SignalMessageReceived();
+				if (TryCancelClaimedResponse(cVTransByEvent, cVBaseEventCmd)) return true;
 				try
 				{
 					if (cVServerResponse.Data is FlowLocalExecution localExecution)
+					{
 						cVServerResponse.Data = localExecution.Complete(cVTransByEvent.trans_action);
+						if (TryCancelClaimedResponse(cVTransByEvent, cVBaseEventCmd)) return true;
+					}
 					OnServerResponse(
 						cVServerResponse,
 						cVTransByEvent.trans_action);
+					if (TryCancelClaimedResponse(cVTransByEvent, cVBaseEventCmd)) return true;
 					RemoteFlowResultTracking.Complete(cVTransByEvent.trans_action, cVBaseEventCmd, cVServerResponse);
 				}
 				catch (Exception ex)
 				{
+					if (TryCancelClaimedResponse(cVTransByEvent, cVBaseEventCmd)) return true;
 					logger.Error(
 						$"[{ToShortString()}] response handling failed",
 						ex);
@@ -664,18 +670,13 @@ public class CVBaseServerNode : CVDeviceNode
 					return true;
 				}
 
+				if (TryCancelClaimedResponse(cVTransByEvent, cVBaseEventCmd)) return true;
 				if (IsCacheActResponse(
 						cVTransByEvent,
 						cVServerResponse))
 				{
-					if (!cVTransByEvent.IsCanceled
-						&& cVTransByEvent.trans_action.IsPaused)
-					{
-						cVTransByEvent.TryAddActionCommand(
-							cVServerResponse.Id,
-							cVBaseEventCmd);
-					}
-					else
+					if (!cVTransByEvent.trans_action.IsPaused
+						|| !cVTransByEvent.TryAddActionCommand(cVServerResponse.Id, cVBaseEventCmd))
 					{
 						PublishCanceledAttempt(
 							cVTransByEvent,
@@ -957,9 +958,10 @@ public class CVBaseServerNode : CVDeviceNode
 		}
 	}
 
-	private void DoTransNodeEndOut(CVTransAction trans, CVBaseEventCmd cmd)
+	private bool DoTransNodeEndOut(CVTransAction trans, CVBaseEventCmd cmd)
 	{
 		using IDisposable finishedNotificationDeferral = trans.trans_action.DeferFlowCompletionNotification();
+		if (TryCancelClaimedResponse(trans, cmd)) return false;
 		CVServerResponse resp = cmd.resp;
 		bool isIgnoredFailed = ShouldContinueOnFailedResponse(resp);
 		string statusMessage = resp.Message ?? string.Empty;
@@ -1006,6 +1008,7 @@ public class CVBaseServerNode : CVDeviceNode
 				? FlowFailureKind.Business
 				: null
 		});
+		return true;
 	}
 
 	private void CompleteRuntimeFailure(
@@ -1096,6 +1099,14 @@ public class CVBaseServerNode : CVDeviceNode
 			RecvStatusMessage = message,
 			FailureKind = FlowFailureKind.Canceled
 		});
+	}
+
+	private bool TryCancelClaimedResponse(CVTransAction trans, CVBaseEventCmd command)
+	{
+		if (!trans.IsCanceled && (command.AllowTerminalCleanup || !IsRetiredRun(trans.trans_action))) return false;
+		command.RemoteResult = null;
+		PublishCanceledAttempt(trans, command, "Flow stopped before the node response was delivered.");
+		return true;
 	}
 
 	protected virtual void release(string serialNumber)
@@ -1234,9 +1245,10 @@ public class CVBaseServerNode : CVDeviceNode
 
 	private void DoNodeCompleted(CVTransAction trans, CVBaseEventCmd cmd)
 	{
+		bool clearServerOutput = true;
 		try
 		{
-			DoTransNodeEndOut(trans, cmd);
+			clearServerOutput = DoTransNodeEndOut(trans, cmd);
 		}
 		catch (Exception ex)
 		{
@@ -1244,7 +1256,7 @@ public class CVBaseServerNode : CVDeviceNode
 		}
 		finally
 		{
-			if (m_op_svr_out_act != null)
+			if (clearServerOutput && m_op_svr_out_act != null)
 			{
 				try
 				{
