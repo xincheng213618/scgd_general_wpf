@@ -14,6 +14,80 @@ namespace ColorVision.UI.Tests;
 public sealed class FlowIncidentWindowActionTests
 {
     [Fact]
+    public async Task ClosingTheWindowDoesNotWaitForAnIncidentWriteAndTheWriteStillCommits()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"cv-incident-close-{Guid.NewGuid():N}.db");
+        var writing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resumeWrite = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            using var db = OpenTestDatabase(path);
+            int runId = db.Insertable(new FlowRunRecord { RunKey = "close-while-writing" }).ExecuteReturnIdentity();
+            long incidentId = db.Insertable(new FlowIncident
+            {
+                RunRecordId = runId, IncidentKey = "pending-write", State = FlowIncidentStates.Open,
+                Kind = "NodeFailure", Severity = "Error", Summary = "Pending incident write",
+                DetectedTimeUtc = DateTime.UtcNow,
+            }).ExecuteReturnBigIdentity();
+            using var service = new FlowIncidentService(db);
+            FlowIncidentListItem row = Assert.Single(service.Query().Items);
+            db.Aop.OnLogExecuting = (sql, _) =>
+            {
+                if (!sql.TrimStart().StartsWith("UPDATE", StringComparison.OrdinalIgnoreCase)
+                    || !sql.Contains("FlowIncident", StringComparison.Ordinal)) return;
+                writing.TrySetResult();
+                resumeWrite.Task.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+            };
+
+            FlowIncidentManagementWindow window = WpfTestHost.Invoke(() =>
+            {
+                var created = new FlowIncidentManagementWindow(autoLoad: false);
+                typeof(FlowIncidentManagementWindow).GetField("service", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .SetValue(created, service);
+                var grid = Assert.IsType<DataGrid>(created.FindName("IncidentDataGrid"));
+                grid.ItemsSource = new[] { row };
+                grid.SelectedIndex = 0;
+                Assert.IsType<TextBox>(created.FindName("OperatorTextBox")).Text = "test-operator";
+                Assert.IsType<TextBox>(created.FindName("ActionNoteTextBox")).Text = "acknowledged while closing";
+                var acknowledge = Assert.IsType<Button>(created.FindName("AcknowledgeButton"));
+                PumpUntil(() => acknowledge.IsEnabled);
+                acknowledge.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                return created;
+            });
+
+            Task? close = null;
+            try
+            {
+                await writing.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                close = window.Dispatcher.InvokeAsync(window.Close).Task;
+                await close.WaitAsync(TimeSpan.FromSeconds(2));
+            }
+            finally
+            {
+                resumeWrite.TrySetResult();
+                if (close != null) await close.WaitAsync(TimeSpan.FromSeconds(5));
+                else await window.Dispatcher.InvokeAsync(window.Close).Task;
+            }
+
+            using var reader = OpenTestDatabase(path);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            FlowIncident committed;
+            do
+            {
+                committed = reader.Queryable<FlowIncident>().InSingle(incidentId);
+                if (committed.State == FlowIncidentStates.Acknowledged) break;
+                await Task.Delay(10, timeout.Token);
+            } while (true);
+            Assert.Equal("test-operator", committed.AcknowledgedOperator);
+            Assert.Equal("acknowledged while closing", committed.AcknowledgmentNote);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void ConfirmAndCloseButtonsPersistTheSelectedIncidentWithTheEnteredText()
     {
         using var db = OpenTestDatabase();
@@ -322,9 +396,9 @@ public sealed class FlowIncidentWindowActionTests
         }
     }
 
-    private static SqlSugarClient OpenTestDatabase()
+    private static SqlSugarClient OpenTestDatabase(string? databasePath = null)
     {
-        string path = Path.GetFullPath(ConfigService.Instance.GetRequiredService<FlowNodeRecordConfig>().SqliteDbPath);
+        string path = Path.GetFullPath(databasePath ?? ConfigService.Instance.GetRequiredService<FlowNodeRecordConfig>().SqliteDbPath);
         string tempRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath())) + Path.DirectorySeparatorChar;
         Assert.StartsWith(tempRoot, path, StringComparison.OrdinalIgnoreCase);
         var db = new SqlSugarClient(new ConnectionConfig

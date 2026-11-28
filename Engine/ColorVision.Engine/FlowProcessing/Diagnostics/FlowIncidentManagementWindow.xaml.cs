@@ -1,6 +1,7 @@
 using ColorVision.Themes;
 using ColorVision.UI;
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -11,6 +12,8 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 {
     internal partial class FlowIncidentManagementWindow : Window
     {
+        private static readonly log4net.ILog Log = log4net.LogManager.GetLogger(typeof(FlowIncidentManagementWindow));
+        private readonly HashSet<Task> serviceOperations = new();
         private readonly Func<FlowIncidentDetail, bool>? focusFlowNode;
         private readonly bool autoLoad;
         private readonly Func<long, Task<FlowIncidentDetail>>? detailLoader;
@@ -62,18 +65,19 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             SetBusy(true);
             try
             {
-                if (service == null)
+                FlowIncidentService? targetService = service;
+                if (targetService == null)
                 {
-                    var created = await Task.Run(() => new FlowIncidentService());
+                    targetService = await Task.Run(() => new FlowIncidentService());
                     if (isClosed)
                     {
-                        created.Dispose();
+                        _ = DisposeServiceAsync(targetService, Task.CompletedTask);
                         return;
                     }
-                    service = created;
+                    service = targetService;
                 }
                 FlowIncidentPage result =
-                    await Task.Run(() => service.Query(query));
+                    await RunServiceOperationAsync(() => targetService.Query(query));
                 if (isClosed)
                     return;
                 appliedQuery = query;
@@ -151,7 +155,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 var capturedService = service;
                 FlowIncidentDetail detail =
                     detailLoader != null ? await detailLoader(selected.IncidentId)
-                        : await Task.Run(() => capturedService!.GetDetail(selected.IncidentId));
+                        : await RunServiceOperationAsync(() => capturedService!.GetDetail(selected.IncidentId));
                 if (!IsCurrentSelection(version, selected.IncidentId)
                     || detail.Incident.Id != selected.IncidentId)
                     return;
@@ -221,7 +225,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             SetBusy(true);
             try
             {
-                await Task.Run(() => targetService.Acknowledge(incidentId, operatorName, note));
+                await RunServiceOperationAsync(() => targetService.Acknowledge(incidentId, operatorName, note));
                 if (!isClosed)
                     ActionNoteTextBox.Clear();
             }
@@ -263,7 +267,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             SetBusy(true);
             try
             {
-                await Task.Run(() => targetService.Resolve(incidentId, operatorName, note));
+                await RunServiceOperationAsync(() => targetService.Resolve(incidentId, operatorName, note));
                 if (!isClosed)
                     ActionNoteTextBox.Clear();
             }
@@ -446,7 +450,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             }
             catch (Exception ex)
             {
-                log4net.LogManager.GetLogger(typeof(FlowIncidentManagementWindow)).Warn("注册事故 Copilot 上下文失败", ex);
+                Log.Warn("注册事故 Copilot 上下文失败", ex);
             }
         }
 
@@ -507,14 +511,33 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 MessageBoxImage.Error);
         }
 
+        private async Task<T> RunServiceOperationAsync<T>(Func<T> operation)
+        {
+            Task<T> pending = Task.Run(operation);
+            serviceOperations.Add(pending);
+            try { return await pending; }
+            finally { serviceOperations.Remove(pending); }
+        }
+
+        private static async Task DisposeServiceAsync(FlowIncidentService retired, Task pending)
+        {
+            try { await pending.ConfigureAwait(false); }
+            catch (Exception ex) { Log.Warn("事故窗口关闭后，已发出的数据库操作失败。", ex); }
+
+            try { await Task.Run(retired.Dispose).ConfigureAwait(false); }
+            catch (Exception ex) { Log.Warn("释放事故窗口的数据库服务失败。", ex); }
+        }
+
         protected override void OnClosed(EventArgs e)
         {
             isClosed = true;
             ClearDetail();
             copilotContextSession?.Dispose();
             copilotContextSession = null;
-            service?.Dispose();
+            FlowIncidentService? retired = service;
             service = null;
+            if (retired != null)
+                _ = DisposeServiceAsync(retired, Task.WhenAll(serviceOperations));
             Mouse.OverrideCursor = null;
             base.OnClosed(e);
         }
