@@ -75,6 +75,7 @@ public sealed class LocalCleanupNode : LocalFlowNodeBase
         {
             protectedFiles.Add(frame.CvRawFilePath);
             protectedFiles.Add(frame.CvCieFilePath);
+            protectedFiles.Add(frame.Metadata.SourceFilePath);
         }
         if (action.Data.TryGetValue("MasterValue", out object? masterValue) && masterValue is string path && System.IO.File.Exists(path))
             protectedFiles.Add(path);
