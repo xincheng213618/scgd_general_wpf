@@ -114,10 +114,10 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
         public string Code { get; } = code;
     }
 
-    private static float[]? CreateIntegerSignalDecoder(AlgorithmImageFormat format, double exponent, int entryBudget)
+    private static float[]? CreateIntegerSignalDecoder(AlgorithmImageFormat format, double exponent, int entryBudget, bool validateAlphaSeparately = false)
     {
-        // Alpha and floating-point samples require validation even at excluded reference positions.
-        if (format.IsFloatingPoint() || format.Channels() == 4) return null;
+        // Alpha must be validated even at excluded reference positions.
+        if (format.IsFloatingPoint() || (format.Channels() == 4 && !validateAlphaSeparately)) return null;
         int codes = 1 << format.BitsPerChannel();
         // Callers limit the table by both the available scratch space and the number of samples to decode.
         if (entryBudget < codes) return null;
@@ -214,7 +214,10 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
             return ReadLinearGray16Signal(image, data, token, signal);
 
         // Amortize the existing double-precision decoder over large nonlinear scans.
-        float[]? decoder = identity ? null : CreateIntegerSignalDecoder(image.Format, exponent, image.Width * image.Height / 4);
+        float[]? decoder = identity ? null : CreateIntegerSignalDecoder(image.Format, exponent, image.Width * image.Height / 4, validateAlphaSeparately: true);
+        if (decoder != null && hasAlpha)
+            return ReadOpaqueUInt16Signal(image, channel, decoder, token, signal);
+
         for (int y = 0; y < image.Height; y++)
         {
             token.ThrowIfCancellationRequested();
@@ -232,6 +235,26 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
                     throw TransparentInput();
                 double value = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(offset, sizeof(ushort))) / 65535.0;
                 output[x] = (float)(identity ? value : Math.Pow(value, exponent));
+            }
+        }
+        return signal;
+    }
+
+    private static float[] ReadOpaqueUInt16Signal(AlgorithmImageBuffer image, int channel, float[] decoder, CancellationToken token, float[] signal)
+    {
+        const int pixelBytes = 4 * sizeof(ushort);
+        int channelOffset = channel * sizeof(ushort);
+        ReadOnlySpan<byte> data = image.Data.Span;
+        for (int y = 0; y < image.Height; y++)
+        {
+            token.ThrowIfCancellationRequested();
+            ReadOnlySpan<byte> row = data.Slice(y * image.Stride, image.Width * pixelBytes);
+            Span<float> output = signal.AsSpan(y * image.Width, image.Width);
+            for (int x = 0, offset = 0; x < output.Length; x++, offset += pixelBytes)
+            {
+                if (BinaryPrimitives.ReadUInt16LittleEndian(row.Slice(offset + 3 * sizeof(ushort), sizeof(ushort))) != ushort.MaxValue)
+                    throw TransparentInput();
+                output[x] = decoder[BinaryPrimitives.ReadUInt16LittleEndian(row.Slice(offset + channelOffset, sizeof(ushort)))];
             }
         }
         return signal;

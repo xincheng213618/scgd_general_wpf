@@ -45,10 +45,15 @@ public sealed class EyeboxScanTests
         }
     }
 
-    [Fact]
-    public async Task PaddedBgr48FramesMeasureTheSelectedChannelWithinTheReferenceFootprint()
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task PaddedColor16FramesMeasureTheSelectedChannelWithinTheReferenceFootprint(bool hasAlpha, bool transparent)
     {
-        const int width = 321, height = 257, stride = width * 6 + 3;
+        int width = hasAlpha ? 521 : 321, height = hasAlpha ? 521 : 257;
+        AlgorithmImageFormat format = hasAlpha ? AlgorithmImageFormat.Bgra64 : AlgorithmImageFormat.Bgr48;
+        int pixelBytes = format.BytesPerPixel(), stride = width * pixelBytes + 3;
         ushort[] firstHalf = [12000, 38000, 40000, 55000];
         ushort[] secondHalf = [12000, 22000, 40000, 55000];
         AlgorithmImageBuffer[] frames = Enumerable.Range(0, 4).Select(index =>
@@ -60,9 +65,11 @@ public sealed class EyeboxScanTests
                 {
                     ushort green = x < 64 ? firstHalf[index] : x < 128 ? secondHalf[index]
                         : index == 2 ? (ushort)800 : ushort.MaxValue;
-                    BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(y * stride + x * 6 + 2), green);
+                    BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(y * stride + x * pixelBytes + 2), green);
                 }
-            return new AlgorithmImageBuffer(width, height, stride, AlgorithmImageFormat.Bgr48, data);
+            if (transparent && index == 0)
+                BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan((height - 1) * stride + (width - 1) * pixelBytes + 6), 0);
+            return new AlgorithmImageBuffer(width, height, stride, format, data);
         }).ToArray();
 
         try
@@ -80,6 +87,13 @@ public sealed class EyeboxScanTests
                 }).ToArray(),
                 RequiredCapabilities = AlgorithmHostCapabilities.Headless | AlgorithmHostCapabilities.Local | AlgorithmHostCapabilities.MultiInput,
             });
+
+            if (transparent)
+            {
+                Assert.Equal(AlgorithmResultStatus.Failed, result.Status);
+                Assert.Equal("transparent_input", Assert.Single(result.Failures).Code);
+                return;
+            }
 
             Assert.True(result.Status == AlgorithmResultStatus.Succeeded, string.Join(Environment.NewLine, result.Failures.Select(failure => failure.Message)));
             var rows = result.GetArtifact<AlgorithmTableArtifact>("eyebox-scan")!.Rows;
