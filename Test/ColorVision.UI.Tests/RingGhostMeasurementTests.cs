@@ -172,6 +172,32 @@ public sealed class RingGhostMeasurementTests
         }
     }
 
+    [Fact]
+    public async Task SaturationInAnotherChannelOrStridePaddingPreservesRingMeasurements()
+    {
+        using var gray = Pattern(100, aspect: .8, rotation: .5);
+        int stride = gray.Width * 6 + 10;
+        byte[] pixels = new byte[stride * gray.Height];
+        for (int y = 0; y < gray.Height; y++)
+        {
+            Span<byte> row = pixels.AsSpan(y * stride, stride);
+            row[(gray.Width * 6)..].Fill(byte.MaxValue);
+            ReadOnlySpan<byte> source = gray.Data.Span.Slice(y * gray.Stride, gray.Width * 2);
+            for (int x = 0; x < gray.Width; x++)
+            {
+                if (y % 2 == 0) BinaryPrimitives.WriteUInt16LittleEndian(row.Slice(x * 6, 2), ushort.MaxValue);
+                source.Slice(x * 2, 2).CopyTo(row.Slice(x * 6 + 2, 2));
+            }
+        }
+
+        using var color = new AlgorithmImageBuffer(gray.Width, gray.Height, stride, AlgorithmImageFormat.Bgr48, pixels);
+        using var expected = await Run(gray);
+        using var actual = await Run(color);
+        Assert.Equal(AlgorithmResultStatus.Succeeded, expected.Status);
+        Assert.Equal(expected.Status, actual.Status);
+        Assert.Equal(JsonSerializer.SerializeToUtf8Bytes(expected.Artifacts), JsonSerializer.SerializeToUtf8Bytes(actual.Artifacts));
+    }
+
     // Fixed pixel/byte budgets must not reject valid field images or their persisted results.
     [Fact]
     public async Task FullResolutionRingAboveFormerPixelAndByteBudgetsIsAccepted()
