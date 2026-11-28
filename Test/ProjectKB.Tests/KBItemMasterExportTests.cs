@@ -1,6 +1,7 @@
 using ColorVision.Engine.Templates.Jsons.KB;
 using ColorVision.Engine.FlowProcessing;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.IO;
 using System.Text;
 using Xunit;
@@ -597,6 +598,96 @@ public class KBItemMasterExportTests
                 Directory.Delete(summaryRoot);
             directory.Delete();
         }
+    }
+
+    [Theory]
+    [InlineData("Junction")]
+    [InlineData("HardLink")]
+    [InlineData("SymbolicLink")]
+    public void AutomaticOutputsPreserveShortTextThroughPhysicalFileAliases(string linkType)
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("ProjectKB-TextAlias-");
+        var item = CreateResult("SN-ALIASED", "A");
+        item.FlowStatus = FlowStatus.Completed;
+        string physicalSummaryRoot = Path.Combine(directory.FullName, "summary");
+        string physicalSummaryModel = Path.Combine(physicalSummaryRoot, item.Model);
+        bool parentLink = linkType == "Junction";
+        string summaryRoot = parentLink ? Path.Combine(directory.FullName, "junction") : physicalSummaryRoot;
+        string textDirectory = parentLink ? physicalSummaryModel : Path.Combine(directory.FullName, "text");
+        string stem = $"{item.SN}-{item.CreateTime:yyyyMMddHHmmssffff}";
+        string shortPath = Path.Combine(textDirectory, stem + ".txt");
+        string summaryPath = Path.Combine(summaryRoot, item.Model, stem + ".txt");
+        try
+        {
+            Directory.CreateDirectory(physicalSummaryModel);
+            Directory.CreateDirectory(textDirectory);
+            if (parentLink)
+            {
+                CreateWindowsLink(linkType, summaryRoot, physicalSummaryRoot);
+            }
+            else
+            {
+                File.WriteAllText(shortPath, "Previous short result");
+                if (linkType == "SymbolicLink")
+                {
+                    try { File.CreateSymbolicLink(summaryPath, shortPath); }
+                    catch (UnauthorizedAccessException) { return; }
+                    catch (IOException error) when ((error.HResult & 0xFFFF) == 1314) { return; }
+                }
+                else
+                {
+                    CreateWindowsLink(linkType, summaryPath, shortPath);
+                }
+            }
+
+            Assert.False(string.Equals(Path.GetFullPath(shortPath), Path.GetFullPath(summaryPath), StringComparison.OrdinalIgnoreCase));
+            var config = new ViewResultManagerConfig
+            {
+                SaveText = true, TextSavePath = textDirectory, SaveSummary = true, SummarySavePath = summaryRoot,
+                AutoSaveLvCsv = false, AutoSaveLcCsv = false,
+            };
+
+            var failures = KBResultFileOutputs.Write(item, config, ProjectKBWindow.BuildSummaryText, _ => { });
+
+            Assert.Empty(failures);
+            Assert.Equal("SN-ALIASED,Pass, ,", File.ReadAllText(shortPath));
+            Assert.Equal("SN-ALIASED,Pass, ,", File.ReadAllText(summaryPath));
+            Assert.Equal(ProjectKBWindow.BuildSummaryText(item), File.ReadAllText(Path.Combine(summaryRoot, item.Model, stem + "_Summary.txt")));
+        }
+        finally
+        {
+            if (parentLink && Directory.Exists(summaryRoot))
+                Directory.Delete(summaryRoot);
+            DeleteOwnedFiles(physicalSummaryModel);
+            if (!parentLink)
+                DeleteOwnedFiles(textDirectory);
+            if (Directory.Exists(physicalSummaryRoot))
+                Directory.Delete(physicalSummaryRoot);
+            directory.Delete();
+        }
+
+        static void DeleteOwnedFiles(string path)
+        {
+            if (!Directory.Exists(path)) return;
+            foreach (string file in Directory.EnumerateFiles(path))
+                File.Delete(file);
+            Directory.Delete(path);
+        }
+    }
+
+    private static void CreateWindowsLink(string kind, string path, string target)
+    {
+        var start = new ProcessStartInfo("pwsh") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true };
+        start.Environment["KB_TEST_LINK_KIND"] = kind;
+        start.Environment["KB_TEST_LINK_PATH"] = path;
+        start.Environment["KB_TEST_LINK_TARGET"] = target;
+        start.ArgumentList.Add("-NoProfile");
+        start.ArgumentList.Add("-Command");
+        start.ArgumentList.Add("New-Item -ItemType $env:KB_TEST_LINK_KIND -Path $env:KB_TEST_LINK_PATH -Target $env:KB_TEST_LINK_TARGET -ErrorAction Stop | Out-Null");
+        using var process = Process.Start(start)!;
+        string error = process.StandardError.ReadToEnd();
+        process.WaitForExit();
+        Assert.True(process.ExitCode == 0, error);
     }
 
     private static KBItemMaster CreateResult(string serialNumber, string keyName, bool result = true)

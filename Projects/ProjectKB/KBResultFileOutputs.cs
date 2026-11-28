@@ -1,6 +1,9 @@
 using ColorVision.Common.Utilities;
+using Microsoft.Win32.SafeHandles;
+using System.ComponentModel;
 using System.Globalization;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 
 namespace ProjectKB;
@@ -37,7 +40,7 @@ internal static class KBResultFileOutputs
                 string path = Path.GetFullPath(Path.Combine(config.SummarySavePath, model, BuildTextFileName(item)));
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 string summary = buildSummary(item);
-                if (string.Equals(path, textPath, StringComparison.OrdinalIgnoreCase))
+                if (IsSameOutputFile(path, textPath))
                 {
                     WriteDistinctSummary(path, summary, logWrite);
                     return;
@@ -73,6 +76,49 @@ internal static class KBResultFileOutputs
             logWrite($"writecsv:{savedPath}");
         }
     }
+
+    private static bool IsSameOutputFile(string path, string? textPath)
+    {
+        if (textPath == null)
+            return false;
+        if (string.Equals(path, textPath, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        // The short TXT has already been written. A directory or file alias can now resolve to its file ID.
+        try
+        {
+            FileIdInformation summary = ReadFileIdentity(path);
+            FileIdInformation text = ReadFileIdentity(textPath);
+            return summary.VolumeSerialNumber == text.VolumeSerialNumber && summary.IdLow == text.IdLow && summary.IdHigh == text.IdHigh;
+        }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return false;
+        }
+    }
+
+    private static FileIdInformation ReadFileIdentity(string path)
+    {
+        using SafeFileHandle handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        const int fileIdInfo = 18;
+        if (GetFileInformationByHandleEx(handle, fileIdInfo, out FileIdInformation information, (uint)Marshal.SizeOf<FileIdInformation>()))
+            return information;
+
+        var error = new Win32Exception(Marshal.GetLastWin32Error());
+        throw new IOException($"无法读取结果文件身份 {path} {error.Message}", error);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FileIdInformation
+    {
+        public ulong VolumeSerialNumber;
+        public ulong IdLow;
+        public ulong IdHigh;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetFileInformationByHandleEx(SafeFileHandle handle, int informationClass, out FileIdInformation information, uint size);
 
     private static void WriteDistinctSummary(string path, string summary, Action<string> logWrite)
     {
