@@ -227,6 +227,78 @@ public sealed class ResultStatisticsTests
     }
 
     [Fact]
+    public void TimelineBuilderKeepsAnOutOfBatchPgRequestUnattributed()
+    {
+        DateTime start = new(2026, 9, 4, 21, 25, 9);
+        var record = new ResultStatisticsRecordRow { StartTime = start, EndTime = start.AddSeconds(10) };
+        var flow = new ProjectARVRReuslt
+        {
+            Id = 1,
+            SwitchRequestedAt = start.AddSeconds(-3),
+            SwitchAcknowledgedAt = start.AddSeconds(1),
+            FlowStartedAt = start.AddSeconds(5),
+            FlowCompletedAt = start.AddSeconds(9),
+        };
+
+        ResultTimelinePresentation timeline = ResultTimelineBuilder.Build(record, [flow]);
+
+        Assert.True(timeline.HasMeasuredPhases);
+        Assert.DoesNotContain("PG→执行结束", timeline.SummaryText, StringComparison.Ordinal);
+        ResultTimelineFlowRow row = Assert.Single(timeline.Rows);
+        Assert.DoesNotContain(row.Segments, item => item.Kind == ResultTimelinePhaseKind.ExternalPictureSwitch);
+        Assert.Equal(4_000, row.Segments.Single(item => item.Kind == ResultTimelinePhaseKind.FlowExecution).DurationMilliseconds);
+        Assert.Equal(6_000, row.Segments.Where(item => item.Kind == ResultTimelinePhaseKind.Unattributed).Sum(item => item.DurationMilliseconds));
+    }
+
+    [Fact]
+    public void TimelineBuilderDoesNotInferExecutionOverARecordedOutOfBatchCompletion()
+    {
+        DateTime start = new(2026, 9, 4, 21, 25, 9);
+        var record = new ResultStatisticsRecordRow { StartTime = start, EndTime = start.AddSeconds(10) };
+        var flow = new ProjectARVRReuslt
+        {
+            Id = 1,
+            Model = "White51_Fast_Test",
+            CreateTime = start.AddSeconds(9),
+            RunTime = 4_000,
+            FlowStartedAt = start.AddSeconds(5),
+            FlowCompletedAt = start.AddSeconds(11),
+        };
+
+        ResultTimelinePresentation timeline = ResultTimelineBuilder.Build(record, [flow]);
+
+        Assert.False(timeline.HasMeasuredPhases);
+        ResultTimelineFlowRow row = Assert.Single(timeline.Rows);
+        Assert.Equal(flow.Model, row.FlowName);
+        Assert.Equal("-", row.ExecutionTimeText);
+        ResultTimelineSegment gap = Assert.Single(row.Segments);
+        Assert.Equal(ResultTimelinePhaseKind.Unattributed, gap.Kind);
+        Assert.Equal(10_000, gap.DurationMilliseconds);
+    }
+
+    [Theory]
+    [InlineData(7, false)]
+    [InlineData(8, true)]
+    public void TimelineBuilderSummarizesConsecutiveButNotOverlappingPgCycles(int secondRequestOffset, bool hasCompleteCycles)
+    {
+        DateTime start = new(2026, 9, 4, 21, 25, 9);
+        var record = new ResultStatisticsRecordRow { StartTime = start, EndTime = start.AddSeconds(10) };
+        ProjectARVRReuslt[] details =
+        [
+            new() { Id = 1, SwitchRequestedAt = start, FlowStartedAt = start.AddSeconds(2), FlowCompletedAt = start.AddSeconds(8) },
+            new() { Id = 2, SwitchRequestedAt = start.AddSeconds(secondRequestOffset), FlowStartedAt = start.AddSeconds(8), FlowCompletedAt = record.EndTime },
+        ];
+
+        ResultTimelinePresentation timeline = ResultTimelineBuilder.Build(record, details);
+
+        Assert.Equal(hasCompleteCycles, timeline.SummaryText.Contains("PG→执行结束", StringComparison.Ordinal));
+        Assert.True(timeline.HasMeasuredPhases);
+        Assert.Equal(8_000, timeline.Rows.SelectMany(row => row.Segments).Where(item => item.Kind == ResultTimelinePhaseKind.FlowExecution).Sum(item => item.DurationMilliseconds));
+        if (hasCompleteCycles)
+            Assert.Contains("PG→执行结束 10.000 s（含执行 8.000 s）", timeline.SummaryText, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void TimelineBuilderKeepsLegacyNonFlowTimeUnattributed()
     {
         DateTime start = new(2026, 9, 4, 21, 25, 9);
