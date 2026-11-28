@@ -154,55 +154,92 @@ namespace ProjectKB
             values.Add(string.Empty);
 
             string directory = Path.GetDirectoryName(destination)!;
-            // Serialize read, append and replacement across automatic and manual exports.
+            // Serialize this process's automatic and manual exports before acquiring a destination lease.
             lock (CsvWriteGate)
             {
                 if (automatic)
                     Directory.CreateDirectory(directory);
 
-                List<ReadOnlyMemory<char>>? records = LoadAppendableRecords(destination, newHeaders);
-                if (records == null && automatic)
-                {
-                    destination = BuildPartitionPath(primaryDestination, type, newHeaders);
-                    records = LoadAppendableRecords(destination, newHeaders);
-                }
-
                 string model = item.Model ?? string.Empty;
-                if (automatic && namedType.Success && records != null && HasDifferentModel(records, model))
+                bool isModelPartition = false;
+                while (true)
                 {
-                    string identity = $"{model.Length.ToString(CultureInfo.InvariantCulture)}:{model}{newHeaders}";
-                    destination = BuildPartitionPath(primaryDestination, type, identity);
-                    records = LoadAppendableRecords(destination, newHeaders);
-                    if (records != null && HasDifferentModel(records, model))
-                        throw new IOException($"日报文件中已有其他机种的记录，请检查导出目录。{Environment.NewLine}{destination}");
+                    // Keep the read and replacement under the same lease, including for a new file.
+                    using FileStream lease = AcquireCsvWriteLease(destination);
+                    List<ReadOnlyMemory<char>>? records = LoadAppendableRecords(destination, newHeaders);
+                    if (records == null)
+                    {
+                        if (!automatic || destination != primaryDestination)
+                            throw new IOException($"现有 CSV 的表头与本次结果不同，请选择新的文件名或移动原文件。{Environment.NewLine}{destination}");
+
+                        destination = BuildPartitionPath(primaryDestination, type, newHeaders);
+                        continue;
+                    }
+
+                    if (automatic && namedType.Success && HasDifferentModel(records, model))
+                    {
+                        if (isModelPartition)
+                            throw new IOException($"日报文件中已有其他机种的记录，请检查导出目录。{Environment.NewLine}{destination}");
+
+                        string identity = $"{model.Length.ToString(CultureInfo.InvariantCulture)}:{model}{newHeaders}";
+                        destination = BuildPartitionPath(primaryDestination, type, identity);
+                        isModelPartition = true;
+                        continue;
+                    }
+
+                    records.Add(string.Join(",", values).AsMemory());
+                    if (appendFalloutSummary)
+                        records.Add(BuildFalloutSummary(records, properties.IndexOf("Result")).AsMemory());
+
+                    // Stage beside the destination to keep replacement on the same volume.
+                    string stagingPath = Path.Combine(directory, $".{Guid.NewGuid():N}.kbcsv.tmp");
+                    try
+                    {
+                        using (var writer = new StreamWriter(stagingPath, append: false, Encoding.UTF8))
+                        {
+                            writer.WriteLine(newHeaders);
+                            foreach (ReadOnlyMemory<char> record in records)
+                                writer.WriteLine(record.Span);
+                        }
+                        File.Move(stagingPath, destination, overwrite: true);
+                    }
+                    finally
+                    {
+                        if (File.Exists(stagingPath))
+                            File.Delete(stagingPath);
+                    }
+
+                    return destination;
                 }
+            }
+        }
 
-                if (records == null)
-                    throw new IOException($"现有 CSV 的表头与本次结果不同，请选择新的文件名或移动原文件。{Environment.NewLine}{destination}");
+        internal static string BuildCsvWriteLeasePath(string destination)
+        {
+            string fileName = Path.GetFileName(destination).ToUpperInvariant();
+            string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(fileName)));
+            return Path.Combine(Path.GetDirectoryName(destination)!, $".kbcsv-{key}.lock");
+        }
 
-                records.Add(string.Join(",", values).AsMemory());
-                if (appendFalloutSummary)
-                    records.Add(BuildFalloutSummary(records, properties.IndexOf("Result")).AsMemory());
-
-                // Stage beside the destination to keep replacement on the same volume.
-                string stagingPath = Path.Combine(directory, $".{Guid.NewGuid():N}.kbcsv.tmp");
+        private static FileStream AcquireCsvWriteLease(string destination)
+        {
+            const int retryCount = 20;
+            const int retryDelayMilliseconds = 50;
+            string leasePath = BuildCsvWriteLeasePath(destination);
+            for (int attempt = 0; ; attempt++)
+            {
                 try
                 {
-                    using (var writer = new StreamWriter(stagingPath, append: false, Encoding.UTF8))
-                    {
-                        writer.WriteLine(newHeaders);
-                        foreach (ReadOnlyMemory<char> record in records)
-                            writer.WriteLine(record.Span);
-                    }
-                    File.Move(stagingPath, destination, overwrite: true);
+                    // Windows closes and removes the exclusive file together to avoid handover races.
+                    return new FileStream(leasePath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
                 }
-                finally
+                catch (IOException ex) when ((ex.HResult & 0xFFFF) is 32 or 33)
                 {
-                    if (File.Exists(stagingPath))
-                        File.Delete(stagingPath);
-                }
+                    if (attempt == retryCount)
+                        throw new IOException($"同一 CSV 正在导出，请稍后重试。{Environment.NewLine}{destination}", ex);
 
-                return destination;
+                    Thread.Sleep(retryDelayMilliseconds);
+                }
             }
         }
 

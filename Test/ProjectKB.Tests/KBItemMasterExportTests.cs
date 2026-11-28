@@ -405,6 +405,47 @@ public class KBItemMasterExportTests
     }
 
     [Fact]
+    public void DailyCsvWaitsForExclusiveDestinationAndCanRetryAfterContention()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("ProjectKB-CsvLease-");
+        string path = Path.Combine(directory.FullName, "MODEL-A_20261120-LV.csv");
+        try
+        {
+            CreateResult("PRIMARY", "A").SaveDailyCsv(path, KBCsvDataType.Lv, appendFalloutSummary: false);
+            byte[] primaryBytes = File.ReadAllBytes(path);
+            string partition = CreateResult("FIRST", "B").SaveDailyCsv(path, KBCsvDataType.Lv, appendFalloutSummary: true);
+            byte[] partitionBytes = File.ReadAllBytes(partition);
+            var second = CreateResult("SECOND", "B", result: false);
+
+            string caseVariant = Path.Combine(directory.FullName, Path.GetFileName(partition).ToLowerInvariant());
+            string leasePath = KBItemMasterExtensions.BuildCsvWriteLeasePath(caseVariant);
+            // Simulate an independent exporter holding the selected partition through its read and write.
+            using (new FileStream(leasePath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose))
+            {
+                var error = Assert.Throws<IOException>(() => second.SaveDailyCsv(path, KBCsvDataType.Lv, appendFalloutSummary: true));
+                Assert.Contains("正在导出", error.Message);
+                Assert.Equal(primaryBytes, File.ReadAllBytes(path));
+                Assert.Equal(partitionBytes, File.ReadAllBytes(partition));
+            }
+
+            Assert.Equal(partition, second.SaveDailyCsv(path, KBCsvDataType.Lv, appendFalloutSummary: true));
+            string[] rows = File.ReadAllLines(partition);
+            Assert.Equal(4, rows.Length);
+            Assert.Contains(",FIRST,", rows[1]);
+            Assert.Contains(",SECOND,", rows[2]);
+            Assert.Equal("Fallout=,50.00% (1/2)", rows[3]);
+            Assert.Equal(primaryBytes, File.ReadAllBytes(path));
+            Assert.Equal(2, directory.EnumerateFiles().Count());
+        }
+        finally
+        {
+            foreach (FileInfo file in directory.EnumerateFiles())
+                file.Delete();
+            directory.Delete();
+        }
+    }
+
+    [Fact]
     public void FailedCsvReplacementLeavesExistingBytesAndRemovesTheStagingFile()
     {
         DirectoryInfo directory = Directory.CreateTempSubdirectory("ProjectKB-FileInUse-");
