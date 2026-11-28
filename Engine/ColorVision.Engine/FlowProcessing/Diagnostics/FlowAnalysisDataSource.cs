@@ -38,21 +38,26 @@ internal sealed class FlowAnalysisDataSource
 
     internal (List<FlowNodeRecord> Records, List<FlowNodeMessage> Messages, FlowRunRecord? Run, List<FlowExecutionEvent> Events)
         GetRunDetails(int batchId, string? serialNumber, int? runRecordId = null, int? nodeRecordId = null,
-            SqlSugarClient? readClient = null)
+            SqlSugarClient? readClient = null) =>
+        ReadSnapshot(db => ReadRunDetails(db, batchId, serialNumber, runRecordId, nodeRecordId), ([], [], null, []), readClient);
+
+    private SqlSugarClient? OpenAnalysisReadClient() => _database?.OpenClient() ?? FlowNodeRecordDataBaseHelper.OpenAnalysisReadClient();
+
+    private T ReadSnapshot<T>(Func<SqlSugarClient, T> read, T unavailable, SqlSugarClient? readClient)
     {
-        using var ownedClient = readClient == null ? _database?.OpenClient() ?? FlowNodeRecordDataBaseHelper.OpenAnalysisReadClient() : null;
+        using var ownedClient = readClient == null ? OpenAnalysisReadClient() : null;
         readClient ??= ownedClient;
         if (readClient == null)
-            return ([], [], null, []);
+            return unavailable;
 
         var ado = readClient.Ado;
         ado.Open();
-        // Keep the run, node ownership, messages and events on the same SQLite snapshot.
+        // Keep all queries for one analysis view on the same SQLite snapshot.
         using var transaction = ((SqliteConnection)ado.Connection).BeginTransaction(deferred: true);
         ado.Transaction = transaction;
         try
         {
-            return ReadRunDetails(readClient, batchId, serialNumber, runRecordId, nodeRecordId);
+            return read(readClient);
         }
         finally
         {
@@ -194,11 +199,11 @@ internal sealed class FlowAnalysisDataSource
     internal List<FlowNodeMessage> GetMessagesByRun(int batchId, string? serialNumber, SqlSugarClient? readClient = null) => Read<FlowNodeMessage>(
         q => q.Where(x => x.BatchId == batchId).WhereIF(!string.IsNullOrWhiteSpace(serialNumber), x => x.SerialNumber == serialNumber).OrderBy(x => x.SendTime),
         () => FlowNodeRecordDataBaseHelper.GetMessagesByRun(batchId, serialNumber), readClient);
-    internal List<FlowNodeMessage> GetHistoryMessagesByNodeId(string nodeId, IEnumerable<int> batchIds)
+    internal List<FlowNodeMessage> GetHistoryMessagesByNodeId(string nodeId, IEnumerable<int> batchIds, SqlSugarClient? readClient = null)
     {
         int[] ids = batchIds.Distinct().ToArray();
         return Read<FlowNodeMessage>(q => q.Where(x => x.NodeId == nodeId && ids.Contains(x.BatchId)).OrderByDescending(x => x.SendTime),
-            () => FlowNodeRecordDataBaseHelper.GetHistoryMessagesByNodeId(nodeId, ids));
+            () => FlowNodeRecordDataBaseHelper.GetHistoryMessagesByNodeId(nodeId, ids), readClient);
     }
     internal FlowNodeMessagePayloads GetMessagePayloads(int id)
     {
@@ -210,37 +215,47 @@ internal sealed class FlowAnalysisDataSource
             (FlowNodeMessagePayloadStorage.RecvLegacyColumnName, FlowNodeMessagePayloadStorage.RecvGzipColumnName));
         return new(send, recv);
     }
-    internal FlowNodeComparisonHistory GetNodeComparisonHistory(FlowExecutionAnalysisSession session, FlowNodeRecord record)
+    internal FlowNodeComparisonHistory GetNodeComparisonHistory(FlowExecutionAnalysisSession session, FlowNodeRecord record,
+        SqlSugarClient? readClient = null)
+    {
+        var currentOnly = new FlowNodeComparisonHistory([record], session.GetMessages(record), false);
+        return string.IsNullOrWhiteSpace(record.NodeId)
+            ? currentOnly
+            : ReadSnapshot(db => ReadNodeComparisonHistory(session, record, db, currentOnly), currentOnly, readClient);
+    }
+
+    private FlowNodeComparisonHistory ReadNodeComparisonHistory(FlowExecutionAnalysisSession session, FlowNodeRecord record,
+        SqlSugarClient readClient, FlowNodeComparisonHistory currentOnly)
     {
         FlowRunRecord? run = session.Run;
         if (run == null && !string.IsNullOrWhiteSpace(record.SerialNumber))
-            run = GetUniqueLegacyFlowRun(record.SerialNumber);
+            run = GetUniqueLegacyFlowRun(record.SerialNumber, readClient);
         int? nodeBatchId = run?.NodeBatchId;
         bool isCurrentRun = run != null && (!nodeBatchId.HasValue || nodeBatchId == record.BatchId)
             && RunPair(record.BatchId, run.SerialNumber) == RunPair(record.BatchId, record.SerialNumber);
         var identity = !isCurrentRun ? default : new FlowIdentity(run!.TemplateId, run.FlowKey, run.FlowName);
-        if (identity.IsEmpty || string.IsNullOrWhiteSpace(record.NodeId))
-            return new([record], session.GetMessages(record), false);
+        if (identity.IsEmpty)
+            return currentOnly;
 
         // Keep Batch + SN together: batch numbers and SNs can each be reused.
-        List<FlowRunRecord> runs = GetFlowRuns(identity);
+        List<FlowRunRecord> runs = GetFlowRuns(identity, readClient);
         runs.Add(run!); // Include the opened run even when it is outside the recent-history limit.
         int[] batchIds = runs.Select(run => run.NodeBatchId).Where(id => id.HasValue).Select(id => id!.Value).Distinct().ToArray();
         string[] legacySerials = runs.Where(item => !item.NodeBatchId.HasValue && !string.IsNullOrWhiteSpace(item.SerialNumber))
             .Select(item => item.SerialNumber!).Distinct(StringComparer.Ordinal).ToArray();
         List<FlowNodeRecord> records = Read<FlowNodeRecord>(
             q => FlowNodeRecordDataBaseHelper.SelectNodeRecordsForRuns(q, record.NodeId, batchIds, legacySerials),
-            () => FlowNodeRecordDataBaseHelper.GetNodeRecordsForRuns(record.NodeId, batchIds, legacySerials));
+            () => FlowNodeRecordDataBaseHelper.GetNodeRecordsForRuns(record.NodeId, batchIds, legacySerials), readClient);
         records.AddRange(session.Records.Where(item => item.NodeId == record.NodeId));
         FlowNodeRecord[] selectedRecords = FlowNodeComparisonHistory.SelectRunRecords(record.NodeId, runs, records);
-        var (scopedPairs, ownedRecordIds) = GetHistoryOwnershipScope(selectedRecords, runs);
+        var (scopedPairs, ownedRecordIds) = GetHistoryOwnershipScope(selectedRecords, runs, readClient);
         if (scopedPairs.Contains(RunPair(record.BatchId, record.SerialNumber)) && !ownedRecordIds.Contains(record.Id))
-            return new([record], session.GetMessages(record), false);
+            return currentOnly;
 
         selectedRecords = selectedRecords.Where(item => !scopedPairs.Contains(RunPair(item.BatchId, item.SerialNumber))
             || ownedRecordIds.Contains(item.Id)).ToArray();
 
-        List<FlowNodeMessage> messages = GetHistoryMessagesByNodeId(record.NodeId, selectedRecords.Select(item => item.BatchId));
+        List<FlowNodeMessage> messages = GetHistoryMessagesByNodeId(record.NodeId, selectedRecords.Select(item => item.BatchId), readClient);
         messages.AddRange(session.Messages.Where(item => item.NodeId == record.NodeId));
         messages.RemoveAll(item => scopedPairs.Contains(RunPair(item.BatchId, item.SerialNumber))
             && (item.NodeRecordId is not int id || !ownedRecordIds.Contains(id)));
@@ -248,7 +263,7 @@ internal sealed class FlowAnalysisDataSource
     }
 
     private (HashSet<(int BatchId, string SerialNumber)> ScopedPairs, HashSet<int> OwnedRecordIds) GetHistoryOwnershipScope(
-        IReadOnlyList<FlowNodeRecord> records, IReadOnlyList<FlowRunRecord> runs)
+        IReadOnlyList<FlowNodeRecord> records, IReadOnlyList<FlowRunRecord> runs, SqlSugarClient readClient)
     {
         if (records.Count == 0)
             return ([], []);
@@ -257,7 +272,6 @@ internal sealed class FlowAnalysisDataSource
         int[] candidateBatches = candidatePairs.Select(pair => pair.BatchId).Distinct().ToArray();
         bool includeUnbatched = candidateBatches.Contains(0);
         var flowRunIds = runs.Select(run => run.Id).ToHashSet();
-        using var readClient = _database?.OpenClient();
         var scopedGroups = ReadJournal<FlowRunRecord>(q => q.Where(row =>
                 (row.BatchId.HasValue && candidateBatches.Contains(row.BatchId.Value))
                 || (includeUnbatched && row.BatchId == null && (row.StartedTimeUtc != null || row.SnapshotId != null)))
@@ -296,20 +310,20 @@ internal sealed class FlowAnalysisDataSource
         return runs;
     }
 
-    private FlowRunRecord? GetUniqueLegacyFlowRun(string? serialNumber)
+    private FlowRunRecord? GetUniqueLegacyFlowRun(string? serialNumber, SqlSugarClient? readClient = null)
     {
         if (string.IsNullOrWhiteSpace(serialNumber))
             return null;
 
         List<FlowRunRecord> candidates = Read<FlowRunRecord>(
             q => FlowNodeRecordDataBaseHelper.SelectLegacyFlowRuns(q, serialNumber),
-            () => FlowNodeRecordDataBaseHelper.GetLegacyFlowRuns(serialNumber));
+            () => FlowNodeRecordDataBaseHelper.GetLegacyFlowRuns(serialNumber), readClient);
         return candidates.Count == 1 ? candidates[0] : null;
     }
-    internal List<FlowRunRecord> GetFlowRuns(FlowIdentity identity) => Read<FlowRunRecord>(
+    internal List<FlowRunRecord> GetFlowRuns(FlowIdentity identity, SqlSugarClient? readClient = null) => Read<FlowRunRecord>(
         q => FlowNodeRecordDataBaseHelper.ApplyFlowIdentityFilter(q, identity)
             .OrderByDescending(x => x.CompletedTime).Take(500),
-        () => FlowNodeRecordDataBaseHelper.GetFlowRuns(identity));
+        () => FlowNodeRecordDataBaseHelper.GetFlowRuns(identity), readClient);
 
     private static List<T> One<T>(T? value) where T : class => value == null ? [] : [value];
 }

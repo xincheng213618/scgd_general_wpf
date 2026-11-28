@@ -1,3 +1,4 @@
+using ColorVision.Database;
 using ColorVision.Engine.FlowProcessing.Diagnostics;
 using SqlSugar;
 using System.IO;
@@ -150,6 +151,62 @@ public sealed class FlowNodeComparisonTests : IDisposable
         Assert.Equal(new[] { currentMessage.Id, previousMessage.Id }, history.Messages.Select(row => row.Id).Order());
         Assert.All(history.BuildRows(), row => Assert.Equal(row.Record.Id, row.Message?.NodeRecordId));
         Assert.Equal(before, File.ReadAllBytes(path));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ComparisonKeepsRunOwnershipWhenCleanupCommitsMidRead(bool offline)
+    {
+        string path = Path.Combine(_directory, "comparison-snapshot.db");
+        const int batch = 10;
+        const string serial = "shared";
+        const string nodeId = "fov";
+        using SqlSugarClient writer = CreateDatabase(path);
+        writer.Ado.ExecuteCommand("PRAGMA journal_mode=WAL");
+        FlowRunRecord currentRun = AddRun(writer, batch, serial, "flow-a");
+        var (current, currentMessage) = AddNode(writer, batch, serial, nodeId, "current");
+        AddRun(writer, 11, "previous", "flow-a");
+        var (previous, previousMessage) = AddNode(writer, 11, "previous", nodeId, "previous");
+        FlowRunRecord foreignRun = AddRun(writer, batch, serial, "flow-b");
+        var (foreign, foreignMessage) = AddNode(writer, batch, serial, nodeId, "foreign");
+        writer.Insertable(new[]
+        {
+            new FlowNodeAttempt { RunRecordId = currentRun.Id, LegacyNodeRecordId = current.Id, NodeId = nodeId, InvocationId = "current", AttemptNo = 1, StartedTimeUtc = _time },
+            new FlowNodeAttempt { RunRecordId = foreignRun.Id, LegacyNodeRecordId = foreign.Id, NodeId = nodeId, InvocationId = "foreign", AttemptNo = 1, StartedTimeUtc = _time },
+        }).ExecuteCommand();
+
+        var source = new FlowAnalysisDataSource(offline ? path : null);
+        using SqlSugarClient reader = offline ? new ReadOnlySqliteDatabase(path).OpenClient() : new SqlSugarClient(new ConnectionConfig
+        {
+            ConnectionString = writer.CurrentConnectionConfig.ConnectionString, DbType = DbType.Sqlite, IsAutoCloseConnection = true,
+        });
+        bool loadingNodes = false;
+        bool cleanupCommitted = false;
+        reader.Aop.OnLogExecuting = (sql, _) =>
+        {
+            if (sql.Contains("FlowNodeRecord", StringComparison.OrdinalIgnoreCase))
+                loadingNodes = true;
+            if (!loadingNodes || cleanupCommitted || !sql.Contains("FlowRunRecord", StringComparison.OrdinalIgnoreCase))
+                return;
+
+            writer.Ado.BeginTran();
+            writer.Deleteable<FlowNodeMessage>().Where(row => row.Id == foreignMessage.Id).ExecuteCommand();
+            writer.Deleteable<FlowNodeAttempt>().Where(row => row.RunRecordId == foreignRun.Id).ExecuteCommand();
+            writer.Deleteable<FlowNodeRecord>().Where(row => row.Id == foreign.Id).ExecuteCommand();
+            writer.Deleteable<FlowRunRecord>().Where(row => row.Id == foreignRun.Id).ExecuteCommand();
+            writer.Ado.CommitTran();
+            cleanupCommitted = true;
+        };
+
+        FlowExecutionAnalysisSession session = Session(source, current, currentMessage, currentRun);
+        FlowNodeComparisonHistory history = source.GetNodeComparisonHistory(session, current, reader);
+
+        Assert.True(cleanupCommitted);
+        Assert.True(history.HasFlowIdentity);
+        Assert.Equal(new[] { current.Id, previous.Id }, history.Records.Select(row => row.Id).Order());
+        Assert.Equal(new[] { currentMessage.Id, previousMessage.Id }, history.Messages.Select(row => row.Id).Order());
+        Assert.Null(reader.Ado.Transaction);
     }
 
     [Fact]
