@@ -748,6 +748,57 @@ public class BatchImageProcessingTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BatchRawLoadsThePublishedSnapshotIntoIndependentEditablePixels(bool memoryOnly)
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"colorvision-batch-native-{Guid.NewGuid():N}.cvraw");
+        bool wasEnabled = CVFileReadCache.IsEnabled;
+        try
+        {
+            CVFileReadCache.Release();
+            CVFileReadCache.IsEnabled = memoryOnly;
+            var saveMode = memoryOnly ? CVFileSaveMode.MemoryOnly : CVFileSaveMode.Synchronous;
+            byte[] expected = Enumerable.Range(0, 12).Select(value => (byte)value).ToArray();
+            using CVCIEFile file = new()
+            {
+                Version = 2, Rows = 1, Cols = 2, Channels = 3, Bpp = 16, Exp = [1, 1, 1],
+                Data = expected,
+            };
+            Assert.True(CVFileUtil.WriteCVRaw(path, file, saveMode));
+            CVFileMetadata.SetProperty(path, "future", 7, [77, 88]);
+            Assert.Equal(!memoryOnly, File.Exists(path));
+            CVFileReadCache.IsEnabled = true;
+            if (!memoryOnly) Assert.Null(CVFileReadCache.GetCachedLength(path));
+
+            var loader = new CVRawBatchImageLoader();
+            using Mat image = loader.Load(path);
+            Assert.Equal(MatType.CV_16UC3, image.Type());
+            Assert.NotNull(CVFileReadCache.GetCachedLength(path));
+            var firstBytes = new byte[12];
+            Marshal.Copy(image.Data, firstBytes, 0, firstBytes.Length);
+            Assert.Equal(expected, firstBytes);
+
+            Marshal.WriteByte(image.Data, 0, 255);
+            using Mat second = loader.Load(path);
+            Assert.Equal(0, Marshal.ReadByte(second.Data));
+
+            file.Data = expected[..^1];
+            Assert.True(CVFileUtil.WriteCVRaw(path, file, saveMode));
+            Assert.Throws<InvalidOperationException>(() => loader.Load(path));
+            file.Data = [.. expected, 77, 88];
+            Assert.True(CVFileUtil.WriteCVRaw(path, file, saveMode));
+            Assert.Throws<InvalidOperationException>(() => loader.Load(path));
+        }
+        finally
+        {
+            CVFileReadCache.Release();
+            CVFileReadCache.IsEnabled = wasEnabled;
+            File.Delete(path);
+        }
+    }
+
+    [Theory]
     [InlineData("sample.cvcie", true, true)]
     [InlineData("sample.cvcie", false, false)]
     [InlineData("sample.CVCIE", true, true)]

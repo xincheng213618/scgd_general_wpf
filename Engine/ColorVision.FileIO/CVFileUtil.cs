@@ -417,7 +417,7 @@ namespace ColorVision.FileIO
             fileInfo = new CVCIEFile();
             try
             {
-                using Stream stream = CVFileReadCache.OpenImageRead(filePath, HasReadableHeader);
+                using Stream stream = OpenImageRead(filePath);
                 return ReadImageSnapshot(stream, filePath, out fileInfo);
             }
             catch (Exception ex)
@@ -426,6 +426,10 @@ namespace ColorVision.FileIO
                 return false;
             }
         }
+
+        /// <summary>Opens one image snapshot using the same RAW cache as <see cref="Read(string, out CVCIEFile)"/>.</summary>
+        /// <remarks>The caller owns the seekable stream and must check the image layout before reading its pixels.</remarks>
+        public static Stream OpenImageRead(string filePath) => CVFileReadCache.OpenImageRead(filePath, HasReadableHeader);
 
         private static bool ReadImageSnapshot(Stream stream, string filePath, out CVCIEFile fileInfo)
         {
@@ -466,7 +470,7 @@ namespace ColorVision.FileIO
             {
                 using Stream stream = cancellationToken.IsCancellationRequested
                     ? CVFileReadCache.OpenRead(filePath, populateCache: false)
-                    : CVFileReadCache.OpenImageRead(filePath, HasReadableHeader);
+                    : OpenImageRead(filePath);
                 int index = ReadCIEFileHeader(stream, filePath, out fileInfo);
                 if (index < 0) return -1;
                 if (requireMultipleChannels && fileInfo.Channels <= 1) return -2;
@@ -682,7 +686,7 @@ namespace ColorVision.FileIO
             fileInfo = new CVCIEFile();
             try
             {
-                using Stream stream = CVFileReadCache.OpenImageRead(fileName, HasReadableHeader);
+                using Stream stream = OpenImageRead(fileName);
                 int startIndex = ReadCIEFileHeader(stream, fileName, out fileInfo);
                 if (startIndex < 0) return false;
 
@@ -733,7 +737,7 @@ namespace ColorVision.FileIO
                 if (!File.Exists(sourcePath)) sourcePath = sourceName;
                 if (!File.Exists(sourcePath)) return false;
 
-                using Stream stream = CVFileReadCache.OpenImageRead(sourcePath, HasReadableHeader);
+                using Stream stream = OpenImageRead(sourcePath);
                 if (HasCieMagic(stream))
                     return ReadImageSnapshot(stream, sourcePath, out source);
 
