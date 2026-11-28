@@ -1,7 +1,12 @@
+using ColorVision.Database;
+using ColorVision.Engine;
+using ColorVision.Engine.FlowProcessing;
 using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.Files;
 using FlowEngineLib.Base;
+using Newtonsoft.Json.Linq;
+using SqlSugar;
 using System.IO;
 using System.Text;
 using System.Windows.Media;
@@ -118,6 +123,68 @@ public sealed class LocalCleanupNodeTests
         Assert.Throws<ArgumentException>(() => FolderCleanupService.Execute([folder.Path, driveRoot], ".cvraw", true, 50, 0));
         Assert.True(File.Exists(file));
         Assert.Throws<ArgumentException>(() => FolderCleanupService.Execute(["relative-cache"], ".cvraw", true, 50, 0));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CleanupProtectsTheSelectedDatabaseImageBeforeDeletingAnyFiles(bool hasImageResult)
+    {
+        using var folder = new TestFolder();
+        string latest = folder.AddFile("latest.cvraw", -3);
+        string previous = folder.AddFile("previous.cvraw", -2);
+        string cached = folder.AddFile("cached.cvraw", -1);
+        string databasePath = Path.Combine(folder.Path, "results.db");
+        var endpoint = new MySqlConnectedEndpoint(_ => true, () => new SqlSugarClient(new ConnectionConfig
+        {
+            ConnectionString = $"Data Source={databasePath};Pooling=False", DbType = DbType.Sqlite,
+            IsAutoCloseConnection = true, InitKeyType = InitKeyType.Attribute,
+        }));
+        using var db = endpoint.CreateDbClient();
+        db.CodeFirst.InitTables(typeof(MeasureBatchModel), typeof(MeasureResultImgModel));
+        var original = new CVStartCFC("cleanup-camera-result");
+        using var resources = original.RuntimeResources;
+        var batch = new MeasureBatchModel { Name = original.SerialNumber, Code = original.SerialNumber };
+        FlowMeasurementBatch.Insert(batch, endpoint).Bind(resources);
+        var frame = LocalFlowFrame.Allocate(new LocalFrameMetadata
+        {
+            Width = 1, Height = 1, SourceBpp = 8, Channels = 1, SourceFilePath = previous,
+        }, rawLength: 1, cieLength: 0);
+        original.SetCurrentFrame(frame);
+        frame.MasterId = 101;
+        original.MasterValue(previous, frame.MasterId, (int)CVCommCore.CVResultType.Camera_Img);
+
+        int imageId = hasImageResult
+            ? db.Insertable(new MeasureResultImgModel { BatchId = batch.Id, FileUrl = latest }).ExecuteReturnIdentity()
+            : 102;
+        var cameraResult = new CVStartCFC(original);
+        new CVTransAction(cameraResult).NodeFinished("Camera", JObject.FromObject(new
+        {
+            MasterId = imageId, MasterResultType = (int)CVCommCore.CVResultType.Camera_Img
+        }));
+        Assert.Null(cameraResult.Data.GetValueOrDefault("MasterValue"));
+
+        var node = new LocalCleanupNode { FolderPaths = [folder.Path], FileExtensions = "CVRAW", TriggerSizeBytes = 250, TargetSizeBytes = 200 };
+        using var execution = node.CreateCompatibilityExecution(new CVMQTTRequest { SerialNumber = original.SerialNumber }, null, cameraResult);
+        execution.Bind(cameraResult);
+
+        if (hasImageResult)
+        {
+            execution.Execute();
+            var cleanup = Assert.IsType<FolderCleanupResult>(execution.Complete(cameraResult));
+            Assert.Equal(1, cleanup.DeletedFiles);
+            Assert.False(File.Exists(cached));
+            Assert.Equal(imageId, cameraResult.Data["MasterId"]);
+        }
+        else
+        {
+            var error = Assert.Throws<InvalidOperationException>(execution.Execute);
+            Assert.Contains(imageId.ToString(), error.Message);
+            Assert.True(File.Exists(cached));
+        }
+
+        Assert.True(File.Exists(latest));
+        Assert.True(File.Exists(previous));
     }
 
     [Fact]
