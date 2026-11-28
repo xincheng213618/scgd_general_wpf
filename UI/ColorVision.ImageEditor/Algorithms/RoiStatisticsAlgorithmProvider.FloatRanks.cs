@@ -1,6 +1,7 @@
 using ColorVision.Algorithms;
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
 
@@ -74,18 +75,40 @@ namespace ColorVision.ImageEditor.Algorithms
         private static int FloatHistogramIndex(double value, double minimum, double range, int bins)
             => (int)Math.Min(bins - 1, (value - minimum) / range * bins);
 
+        private static bool IsUniformFloatRun(ReadOnlySpan<float> samples, int channelCount)
+            => channelCount == 1 && samples.Length >= 32
+                && MemoryMarshal.Cast<float, int>(samples).IndexOfAnyExcept(BitConverter.SingleToInt32Bits(samples[0])) < 0;
+
         private sealed partial class ChannelAccumulator
         {
             private readonly LargeFloatRanks? _largeFloat;
+            private long _positiveZeroCount;
 
             public bool HasVariableFloatingValues => ValidCount != 0 && Minimum != Maximum;
 
             public void AddLargeFloatRow(ReadOnlySpan<float> samples, int channelCount)
             {
                 FrequencyTable highCounts = _largeFloat!.HighCounts;
-                long valid = ValidCount, low = LowSaturatedCount, high = HighSaturatedCount;
+                // Welford's update is a no-op for a finite sample equal to the mean.
+                // For the first run, one nonzero sample sets the mean before the no-op updates.
+                if (channelCount == 1 && samples.Length >= 32 && float.IsFinite(samples[0])
+                    && (ValidCount == 0 || Mean == samples[0]) && IsUniformFloatRun(samples, channelCount))
+                {
+                    float sample = samples[0];
+                    uint key = LargeFloatRanks.Key(sample);
+                    highCounts[(int)(key >> 16)] += samples.Length;
+                    if (key == LargeFloatRanks.PositiveZeroKey) _positiveZeroCount += samples.Length;
+                    Minimum = LargeFloatRanks.Value(Math.Min(LargeFloatRanks.Key((float)Minimum), key));
+                    Maximum = LargeFloatRanks.Value(Math.Max(LargeFloatRanks.Key((float)Maximum), key));
+                    if (ValidCount == 0 && sample != 0) Mean = sample;
+                    ValidCount += samples.Length;
+                    return;
+                }
+
+                long valid = ValidCount, positiveZeros = _positiveZeroCount;
                 uint minimumKey = LargeFloatRanks.Key((float)Minimum), maximumKey = LargeFloatRanks.Key((float)Maximum);
-                long zeroKey = LargeFloatRanks.Key(0f), oneKey = LargeFloatRanks.Key(1f);
+                // Normalized images often use one contiguous counter segment for the whole row.
+                Span<int> primaryCounts = highCounts.SharedSegment((int)(minimumKey >> 16), (int)(maximumKey >> 16), out int primaryStart);
                 double mean = Mean, m2 = _m2;
                 for (int index = Index; index < samples.Length; index += channelCount)
                 {
@@ -100,7 +123,10 @@ namespace ColorVision.ImageEditor.Algorithms
                     }
 
                     uint key = LargeFloatRanks.Key(sample);
-                    highCounts[(int)(key >> 16)]++;
+                    int prefix = (int)(key >> 16);
+                    int primaryIndex = prefix - primaryStart;
+                    if ((uint)primaryIndex < (uint)primaryCounts.Length) primaryCounts[primaryIndex]++;
+                    else highCounts[prefix]++;
                     minimumKey = Math.Min(minimumKey, key);
                     maximumKey = Math.Max(maximumKey, key);
                     double value = sample;
@@ -108,18 +134,30 @@ namespace ColorVision.ImageEditor.Algorithms
                     double delta = value - mean;
                     mean += delta / valid;
                     m2 += delta * (value - mean);
-                    // The sign bit of the widened differences counts the ordered comparisons
-                    // key <= zeroKey and key >= oneKey, including both signed zeros in low.
-                    low += ((long)key - zeroKey - 1) >>> 63;
-                    high += (oneKey - 1 - key) >>> 63;
+                    if (key == LargeFloatRanks.PositiveZeroKey) positiveZeros++;
                 }
                 ValidCount = valid;
-                LowSaturatedCount = low;
-                HighSaturatedCount = high;
+                _positiveZeroCount = positiveZeros;
                 Minimum = LargeFloatRanks.Value(minimumKey);
                 Maximum = LargeFloatRanks.Value(maximumKey);
                 Mean = mean;
                 _m2 = m2;
+            }
+
+            public void CompleteLargeFloatSummary()
+            {
+                if (_largeFloat == null) return;
+                // The top word distinguishes all negative values (including -0) and all
+                // values >= 1. Only +0 shares a word with values across a saturation threshold.
+                FrequencyTable counts = _largeFloat.HighCounts;
+                long low = _positiveZeroCount, high = 0;
+                for (int prefix = (int)(LargeFloatRanks.Key((float)Minimum) >> 16); prefix < (int)(LargeFloatRanks.PositiveZeroKey >> 16); prefix++)
+                    low += counts[prefix];
+                int maximumPrefix = (int)(LargeFloatRanks.Key((float)Maximum) >> 16);
+                for (int prefix = (int)(LargeFloatRanks.OneKey >> 16); prefix <= maximumPrefix; prefix++)
+                    high += counts[prefix];
+                LowSaturatedCount = low;
+                HighSaturatedCount = high;
             }
 
             public void CountLargeFloatHistogram(ReadOnlySpan<float> samples, int channelCount)
@@ -136,11 +174,14 @@ namespace ColorVision.ImageEditor.Algorithms
 
         private sealed class LargeFloatRanks
         {
-            private const uint SignBit = 0x80000000;
+            public const uint PositiveZeroKey = 0x80000000;
+            public const uint OneKey = 0xbf800000;
+            private const uint SignBit = PositiveZeroKey;
             private const int Radix = 1 << 16;
             private (long Rank, int Slot)[] _targets = [];
             private RankBucket[] _buckets = [];
             private double[] _ranks = [];
+            private sbyte[]? _prefixActions;
 
             // Each channel contains fewer than int.MaxValue samples in an AlgorithmImageBuffer.
             public FrequencyTable HighCounts { get; } = new(Radix);
@@ -187,7 +228,7 @@ namespace ColorVision.ImageEditor.Algorithms
                         through += HighCounts[++prefix];
                     }
                     if (buckets.Count == 0 || buckets[^1].Prefix != prefix)
-                        buckets.Add(new RankBucket(prefix, index));
+                        buckets.Add(new RankBucket(prefix, index, HighCounts[prefix]));
                     _targets[index] = (rank - before, slot);
                 }
 
@@ -195,7 +236,10 @@ namespace ColorVision.ImageEditor.Algorithms
                 // count now. Only prefixes crossing a bin boundary need per-sample binning.
                 uint minKey = Key((float)minimum), maxKey = Key((float)maximum);
                 double range = maximum - minimum;
-                for (int high = 0; high < HighCounts.Length; high++)
+                // There are at most 64 rank buckets. A signed byte per prefix keeps the
+                // entire second-pass lookup contiguous and below the large-object threshold.
+                sbyte[] actions = new sbyte[Radix];
+                for (int high = (int)(minKey >> 16); high <= (int)(maxKey >> 16); high++)
                 {
                     int count = HighCounts[high];
                     if (count == 0) continue;
@@ -203,37 +247,47 @@ namespace ColorVision.ImageEditor.Algorithms
                     int lowerBin = FloatHistogramIndex(Value(Math.Max(first, minKey)), minimum, range, bins);
                     int upperBin = FloatHistogramIndex(Value(Math.Min(first | ushort.MaxValue, maxKey)), minimum, range, bins);
                     if (lowerBin == upperBin) HistogramCounts[lowerBin] += count;
-                    HighCounts[high] = lowerBin == upperBin ? 0 : -1;
+                    else actions[high] = -1;
                 }
 
-                // Reuse the prefix table: zero skips a prefix, a positive entry selects a
-                // low-word table, and negative entries require per-sample histogram binning.
+                // Zero skips a prefix, a positive entry selects a low-word table, and
+                // negative entries require per-sample histogram binning.
                 // Non-finite values have separate prefixes that were never counted.
                 _buckets = buckets.ToArray();
                 for (int index = 0; index < _buckets.Length; index++)
                 {
                     int high = _buckets[index].Prefix;
-                    HighCounts[high] = HighCounts[high] < 0 ? -(index + 2) : index + 1;
+                    actions[high] = checked((sbyte)(actions[high] < 0 ? -(index + 2) : index + 1));
                 }
+                _prefixActions = actions;
             }
 
             public void CountHistogram(ReadOnlySpan<float> samples, int index, int channelCount, double minimum, double range)
             {
                 long[] histogram = HistogramCounts!;
-                FrequencyTable lookup = HighCounts;
+                sbyte[] actions = _prefixActions!;
                 RankBucket[] buckets = _buckets;
-                for (; index < samples.Length; index += channelCount)
+                if (IsUniformFloatRun(samples, channelCount))
                 {
-                    float value = samples[index];
-                    uint key = Key(value);
-                    int bucket = lookup[(int)(key >> 16)];
-                    if (bucket < 0)
-                    {
-                        histogram[FloatHistogramIndex(value, minimum, range, histogram.Length)]++;
-                        bucket = -bucket - 1;
-                    }
-                    if (bucket != 0) buckets[bucket - 1].Counts[(ushort)key]++;
+                    CountSample(samples[0], samples.Length, actions, histogram, buckets, minimum, range);
+                    return;
                 }
+                for (; index < samples.Length; index += channelCount)
+                    CountSample(samples[index], 1, actions, histogram, buckets, minimum, range);
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            private static void CountSample(float value, int frequency, sbyte[] actions, long[] histogram,
+                RankBucket[] buckets, double minimum, double range)
+            {
+                uint key = Key(value);
+                int bucket = actions[key >> 16];
+                if (bucket < 0)
+                {
+                    histogram[FloatHistogramIndex(value, minimum, range, histogram.Length)] += frequency;
+                    bucket = -bucket - 1;
+                }
+                if (bucket != 0) buckets[bucket - 1].Add((ushort)key, frequency);
             }
 
             public void Complete()
@@ -243,15 +297,7 @@ namespace ColorVision.ImageEditor.Algorithms
                 {
                     RankBucket bucket = _buckets[index];
                     int end = index + 1 == _buckets.Length ? _targets.Length : _buckets[index + 1].FirstTarget;
-                    int low = 0;
-                    long cumulative = bucket.Counts[0];
-                    for (int target = bucket.FirstTarget; target < end; target++)
-                    {
-                        var (rank, slot) = _targets[target];
-                        while (cumulative <= rank) cumulative += bucket.Counts[++low];
-                        uint key = (uint)(bucket.Prefix << 16) | (uint)low;
-                        values[slot] = Value(key);
-                    }
+                    bucket.Resolve(_targets.AsSpan(bucket.FirstTarget, end - bucket.FirstTarget), values);
                 }
 
                 Percentiles = new double[_ranks.Length];
@@ -262,13 +308,53 @@ namespace ColorVision.ImageEditor.Algorithms
                     Percentiles[index] = lower + (upper - lower) * (rank - Math.Floor(rank));
                 }
                 _buckets = [];
+                _prefixActions = null;
             }
 
-            private sealed class RankBucket(int prefix, int firstTarget)
+            private sealed class RankBucket(int prefix, int firstTarget, int count)
             {
+                private const int MaximumBufferedWords = 4096;
+                private readonly ushort[]? _words = count <= MaximumBufferedWords ? new ushort[count] : null;
+                private readonly FrequencyTable? _counts = count > MaximumBufferedWords ? new FrequencyTable(Radix) : null;
+                private int _written;
                 public int Prefix { get; } = prefix;
                 public int FirstTarget { get; } = firstTarget;
-                public FrequencyTable Counts { get; } = new(Radix);
+
+                [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                public void Add(ushort word, int frequency)
+                {
+                    if (_words == null)
+                    {
+                        _counts![word] += frequency;
+                        return;
+                    }
+                    if (frequency == 1) _words[_written++] = word;
+                    else
+                    {
+                        _words.AsSpan(_written, frequency).Fill(word);
+                        _written += frequency;
+                    }
+                }
+
+                public void Resolve(ReadOnlySpan<(long Rank, int Slot)> targets, Span<double> values)
+                {
+                    uint high = (uint)Prefix << 16;
+                    if (_words != null)
+                    {
+                        _words.AsSpan().Sort();
+                        foreach (var (rank, slot) in targets) values[slot] = Value(high | _words[(int)rank]);
+                        return;
+                    }
+
+                    FrequencyTable counts = _counts!;
+                    int low = 0;
+                    long cumulative = counts[0];
+                    foreach (var (rank, slot) in targets)
+                    {
+                        while (cumulative <= rank) cumulative += counts[++low];
+                        values[slot] = Value(high | (uint)low);
+                    }
+                }
             }
         }
     }

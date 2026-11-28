@@ -46,12 +46,15 @@ public sealed class RoiStatisticsBadPixelTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task LargeUnorderedFloatRoiMatchesSortedPercentileRanks(bool mixedZeroSamples, bool negativeZeroPercentile)
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, true)]
+    public async Task LargeUnorderedFloatRoiMatchesSortedPercentileRanks(bool mixedZeroSamples, bool negativeZeroPercentile, bool largerRegion)
     {
-        const int width = 183, height = 103, stride = width * sizeof(float) + 3;
+        const int width = 183, stride = width * sizeof(float) + 3;
+        int height = largerRegion ? 193 : 103;
         byte[] pixels = new byte[stride * height];
         List<float> finite = new(width * height);
         for (int y = 0; y < height; y++)
@@ -100,6 +103,58 @@ public sealed class RoiStatisticsBadPixelTests
         Assert.Equal(finite.Count, row["ValidCount"].GetInt32());
         Assert.Equal(width * height - finite.Count, row["InvalidCount"].GetInt32());
         Assert.Equal((long)finite.Count, result.GetArtifact<AlgorithmTableArtifact>("roi-histogram")!.Rows.Sum(bin => bin["Count"].GetInt64()));
+    }
+
+    [Fact]
+    public async Task UniformFloatRowsMatchPerSampleMomentsAndSaturation()
+    {
+        const int width = 192, height = 160, stride = width * sizeof(float);
+        byte[] pixels = new byte[stride * height];
+        double mean = 0, m2 = 0;
+        int valid = 0, low = 0, high = 0;
+        for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+        {
+            float sample = y switch
+            {
+                < 100 => (y & 1) == 0 ? 0f : -0f,
+                100 => float.Epsilon,
+                101 => -float.Epsilon,
+                102 => float.NaN,
+                103 => float.PositiveInfinity,
+                104 => float.NegativeInfinity,
+                159 when x == width - 1 => 1f,
+                _ => 0.75f,
+            };
+            BinaryPrimitives.WriteSingleLittleEndian(pixels.AsSpan(y * stride + x * sizeof(float)), sample);
+            if (!float.IsFinite(sample)) continue;
+            double value = sample;
+            valid++;
+            double delta = value - mean;
+            mean += delta / valid;
+            m2 += delta * (value - mean);
+            if (sample <= 0) low++;
+            if (sample >= 1) high++;
+        }
+
+        using AlgorithmImageBuffer image = new(width, height, stride, AlgorithmImageFormat.Gray32Float, pixels);
+        using AlgorithmResult result = await ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
+        {
+            Invocation = AlgorithmInvocation.Create(StandardAlgorithmIds.RoiStatistics,
+                new RoiStatisticsParameters { DetectBadPixelCandidates = false },
+                new RectangleAlgorithmRoi(0, 0, width, height)),
+            Inputs = [new AlgorithmInput { Name = "source", Image = image }],
+            RequiredCapabilities = AlgorithmHostCapabilities.Headless | AlgorithmHostCapabilities.Local | AlgorithmHostCapabilities.Roi,
+        });
+
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        var summary = Assert.Single(result.GetArtifact<AlgorithmTableArtifact>("roi-statistics-summary")!.Rows);
+        Assert.Equal(valid, summary["ValidCount"].GetInt32());
+        Assert.Equal(height * width - valid, summary["InvalidCount"].GetInt32());
+        Assert.Equal(low, summary["LowSaturatedCount"].GetInt32());
+        Assert.Equal(high, summary["HighSaturatedCount"].GetInt32());
+        Assert.Equal(mean, summary["Mean"].GetDouble());
+        Assert.Equal(Math.Sqrt(m2 / valid), summary["StdDevPopulation"].GetDouble());
     }
 
     [Fact]
