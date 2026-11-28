@@ -381,8 +381,8 @@ public class FlowPackageCompatibilityTests
                 Assert.Empty(metadata.Details);
                 Assert.NotEmpty(metadata.ContentHash);
                 Assert.NotEmpty(metadata.PayloadHash);
-                Assert.NotNull(
-                    archive.GetEntry(metadata.ContentEntry!));
+                using Stream payload = archive.GetEntry(metadata.ContentEntry!)!.Open();
+                Assert.Equal(metadata.PayloadHash, Convert.ToHexStringLower(SHA256.HashData(payload)));
             }
 
             var imported =
@@ -445,6 +445,43 @@ public class FlowPackageCompatibilityTests
 
             Assert.Throws<InvalidDataException>(() =>
                 FlowPackageHelper.ImportFlowPackage(filePath));
+        }
+        finally
+        {
+            File.Delete(filePath);
+        }
+    }
+
+    [Fact]
+    public void VersionThreePackageRejectsTemplateByteChangesWithoutTextChanges()
+    {
+        string filePath = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".cvflow");
+        var manifest = new FlowPackageManifest
+        {
+            FlowName = "Flow-A",
+            Templates = { PackageTemplate("Camera-A", exposure: 80) },
+        };
+
+        try
+        {
+            FlowPackageHelper.ExportFlowPackage(filePath, manifest.FlowName, CreateValidFlowData(), manifest);
+            using (ZipArchive archive = ZipFile.Open(filePath, ZipArchiveMode.Update))
+            {
+                FlowPackageTemplate template = Assert.Single(ReadManifest(archive).Templates);
+                ZipArchiveEntry entry = archive.GetEntry(template.ContentEntry!)!;
+                using var originalPayload = new MemoryStream();
+                using (Stream payload = entry.Open())
+                    payload.CopyTo(originalPayload);
+                entry.Delete();
+
+                using Stream replacement = archive.CreateEntry(template.ContentEntry!).Open();
+                replacement.Write(new UTF8Encoding(encoderShouldEmitUTF8Identifier: true).GetPreamble());
+                originalPayload.Position = 0;
+                originalPayload.CopyTo(replacement);
+            }
+
+            var error = Assert.Throws<InvalidDataException>(() => FlowPackageHelper.ImportFlowPackage(filePath));
+            Assert.Contains("cvflow 模板内容校验失败：Camera-A", error.Message);
         }
         finally
         {

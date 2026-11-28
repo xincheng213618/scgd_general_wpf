@@ -521,18 +521,15 @@ namespace ColorVision.Engine.Templates.Flow
                         MaxTemplatePayloadBytes,
                         template.ContentEntry);
 
-                    string payloadJson;
-                    using (Stream stream = entry.Open())
-                    using (var reader = new StreamReader(
-                        stream,
-                        Encoding.UTF8))
-                    {
-                        payloadJson = reader.ReadToEnd();
-                    }
-
-                    string payloadHash =
-                        FlowPackageContentIdentity.ComputePayloadHash(
-                            payloadJson);
+                    using Stream stream = entry.Open();
+                    using SHA256? rawHash = requireExternalPayload ? SHA256.Create() : null;
+                    // V3 addresses the entry bytes. Decode only after the bytes pass through the hash.
+                    using var hashingStream = rawHash == null ? null : new CryptoStream(stream, rawHash, CryptoStreamMode.Read);
+                    using var reader = new StreamReader(hashingStream ?? stream, Encoding.UTF8);
+                    string payloadJson = reader.ReadToEnd();
+                    string payloadHash = rawHash == null
+                        ? FlowPackageContentIdentity.ComputePayloadHash(payloadJson)
+                        : Convert.ToHexStringLower(rawHash.Hash!);
                     if (string.IsNullOrWhiteSpace(template.PayloadHash)
                         || !string.Equals(
                             template.PayloadHash,
