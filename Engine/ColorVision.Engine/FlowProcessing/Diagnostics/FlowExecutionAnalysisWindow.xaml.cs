@@ -913,7 +913,8 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 
         private void ExportButton_Click(object sender, RoutedEventArgs e)
         {
-            if (_session == null || _session.Records.Count == 0)
+            FlowExecutionAnalysisSession? session = _session;
+            if (session == null || session.Records.Count == 0)
             {
                 MessageBox.Show(
                     Properties.Resources.Flow_NodeAnalysis_NoDataToExport,
@@ -926,7 +927,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             using var dialog = new System.Windows.Forms.SaveFileDialog
             {
                 Filter = "CSV files (*.csv)|*.csv",
-                FileName = EngineLocalization.Format($"流程执行分析_Batch{_session.BatchId}_{DateTime.Now:yyyy-MM-dd_HH-mm-ss}"),
+                FileName = EngineLocalization.Format($"流程执行分析_Batch{session.BatchId}_{DateTime.Now:yyyy-MM-dd_HH-mm-ss}"),
                 RestoreDirectory = true
             };
             if (dialog.ShowDialog() != System.Windows.Forms.DialogResult.OK)
@@ -934,27 +935,26 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 
             var csvBuilder = new StringBuilder();
             csvBuilder.AppendLine(Properties.Resources.Flow_NodeAnalysis_CsvHeader);
-            foreach (FlowNodeRecord record in _session.Records)
+            foreach (var (record, isTimedOut) in session.EnumerateExportRecords())
             {
-                FlowNodeDurationAnalysis? duration = _session.FindDuration(record);
                 csvBuilder.Append(record.BatchId).Append(',');
                 csvBuilder.Append(CsvEscape(record.NodeName)).Append(',');
                 csvBuilder.Append(CsvEscape(record.NodeType)).Append(',');
                 csvBuilder.Append(record.StartTime.ToString("yyyy/MM/dd HH:mm:ss.fff")).Append(',');
                 csvBuilder.Append(record.EndTime?.ToString("yyyy/MM/dd HH:mm:ss.fff") ?? string.Empty).Append(',');
-                csvBuilder.Append(duration?.IsTimedOut == true
+                csvBuilder.Append(isTimedOut
                     ? string.Empty
                     : record.ElapsedMs.ToString()).Append(',');
                 csvBuilder.Append(CsvEscape(record.SerialNumber));
                 csvBuilder.AppendLine();
             }
 
-            if (_session.Messages.Count > 0)
+            if (session.Messages.Count > 0)
             {
                 csvBuilder.AppendLine();
                 csvBuilder.AppendLine(Properties.Resources.Flow_NodeAnalysis_MqttMessageTrace);
                 csvBuilder.AppendLine(Properties.Resources.Flow_NodeAnalysis_MqttCsvHeader);
-                foreach (FlowNodeMessage message in _session.Messages)
+                foreach (FlowNodeMessage message in session.Messages)
                 {
                     csvBuilder.Append(message.BatchId).Append(',');
                     csvBuilder.Append(CsvEscape(message.NodeName)).Append(',');

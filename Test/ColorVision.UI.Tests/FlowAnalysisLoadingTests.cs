@@ -611,6 +611,7 @@ public sealed class FlowAnalysisLoadingTests : IDisposable
         Assert.Same(exact, Assert.Single(session.GetMessages(first)));
         Assert.Same(legacy, Assert.Single(session.GetMessages(timedOut)));
         Assert.Equal(new FlowExecutionAnalysisSummary(999, 350, 649, 110, 460, 7, 2, 2, first.NodeName, 180), session.Summary);
+        Assert.Equal(new[] { false, false, false, true, true, false, false }, session.EnumerateExportRecords().Select(row => row.IsTimedOut));
 
         FlowNodeRecord Node(int id, int startMs, double? endMs, long elapsed) => new()
         {
@@ -624,6 +625,20 @@ public sealed class FlowAnalysisLoadingTests : IDisposable
             Id = id, BatchId = node.BatchId, SerialNumber = serial, NodeRecordId = nodeId, NodeId = node.NodeId,
             SendTime = node.StartTime, State = state,
         };
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void ExportRecordsKeepFirstDurationMatchForDuplicateIdentities(int repeatedId)
+    {
+        DateTime start = new(2026, 10, 3, 8, 0, 0);
+        var completed = new FlowNodeRecord { Id = repeatedId, BatchId = 1, SerialNumber = "sn", NodeId = "a", StartTime = start, EndTime = start.AddSeconds(1), ElapsedMs = 1000 };
+        var open = new FlowNodeRecord { Id = repeatedId, BatchId = 1, SerialNumber = "sn", NodeId = "a", StartTime = start };
+        var other = new FlowNodeRecord { Id = 2, BatchId = 1, SerialNumber = "sn", NodeId = "b", StartTime = start.AddSeconds(1) };
+        var session = new FlowExecutionAnalysisSession(1, "sn", null, null, [open, completed, other], [], [], start.AddSeconds(2), 0);
+
+        Assert.Equal(new[] { (open, false), (completed, false), (other, true) }, session.EnumerateExportRecords());
     }
 
     [Theory]
