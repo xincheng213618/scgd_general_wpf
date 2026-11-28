@@ -82,9 +82,11 @@ namespace ColorVision.ImageEditor.Algorithms
 
             public void AddLargeFloatRow(ReadOnlySpan<float> samples, int channelCount)
             {
-                int[] highCounts = _largeFloat!.HighCounts;
+                FrequencyTable highCounts = _largeFloat!.HighCounts;
                 long valid = ValidCount, low = LowSaturatedCount, high = HighSaturatedCount;
-                double minimum = Minimum, maximum = Maximum, mean = Mean, m2 = _m2;
+                uint minimumKey = LargeFloatRanks.Key((float)Minimum), maximumKey = LargeFloatRanks.Key((float)Maximum);
+                long zeroKey = LargeFloatRanks.Key(0f), oneKey = LargeFloatRanks.Key(1f);
+                double mean = Mean, m2 = _m2;
                 for (int index = Index; index < samples.Length; index += channelCount)
                 {
                     float sample = samples[index];
@@ -97,22 +99,25 @@ namespace ColorVision.ImageEditor.Algorithms
                         continue;
                     }
 
-                    highCounts[LargeFloatRanks.Key(sample) >> 16]++;
+                    uint key = LargeFloatRanks.Key(sample);
+                    highCounts[(int)(key >> 16)]++;
+                    minimumKey = Math.Min(minimumKey, key);
+                    maximumKey = Math.Max(maximumKey, key);
                     double value = sample;
-                    if (value <= minimum) minimum = Math.Min(minimum, value);
-                    if (value >= maximum) maximum = Math.Max(maximum, value);
                     valid++;
                     double delta = value - mean;
                     mean += delta / valid;
                     m2 += delta * (value - mean);
-                    if (sample <= 0) low++;
-                    if (sample >= 1) high++;
+                    // The sign bit of the widened differences counts the ordered comparisons
+                    // key <= zeroKey and key >= oneKey, including both signed zeros in low.
+                    low += ((long)key - zeroKey - 1) >>> 63;
+                    high += (oneKey - 1 - key) >>> 63;
                 }
                 ValidCount = valid;
                 LowSaturatedCount = low;
                 HighSaturatedCount = high;
-                Minimum = minimum;
-                Maximum = maximum;
+                Minimum = LargeFloatRanks.Value(minimumKey);
+                Maximum = LargeFloatRanks.Value(maximumKey);
                 Mean = mean;
                 _m2 = m2;
             }
@@ -138,7 +143,7 @@ namespace ColorVision.ImageEditor.Algorithms
             private double[] _ranks = [];
 
             // Each channel contains fewer than int.MaxValue samples in an AlgorithmImageBuffer.
-            public int[] HighCounts { get; } = new int[Radix];
+            public FrequencyTable HighCounts { get; } = new(Radix);
             public long[]? HistogramCounts { get; private set; }
             public double[]? Percentiles { get; private set; }
 
@@ -150,7 +155,7 @@ namespace ColorVision.ImageEditor.Algorithms
                 return bits ^ ((uint)((int)bits >> 31) | SignBit);
             }
 
-            private static float Value(uint key)
+            public static float Value(uint key)
             {
                 uint bits = key ^ ((key & SignBit) == 0 ? uint.MaxValue : SignBit);
                 return BitConverter.UInt32BitsToSingle(bits);
@@ -215,13 +220,13 @@ namespace ColorVision.ImageEditor.Algorithms
             public void CountHistogram(ReadOnlySpan<float> samples, int index, int channelCount, double minimum, double range)
             {
                 long[] histogram = HistogramCounts!;
-                int[] lookup = HighCounts;
+                FrequencyTable lookup = HighCounts;
                 RankBucket[] buckets = _buckets;
                 for (; index < samples.Length; index += channelCount)
                 {
                     float value = samples[index];
                     uint key = Key(value);
-                    int bucket = lookup[key >> 16];
+                    int bucket = lookup[(int)(key >> 16)];
                     if (bucket < 0)
                     {
                         histogram[FloatHistogramIndex(value, minimum, range, histogram.Length)]++;
@@ -263,7 +268,7 @@ namespace ColorVision.ImageEditor.Algorithms
             {
                 public int Prefix { get; } = prefix;
                 public int FirstTarget { get; } = firstTarget;
-                public int[] Counts { get; } = new int[Radix];
+                public FrequencyTable Counts { get; } = new(Radix);
             }
         }
     }

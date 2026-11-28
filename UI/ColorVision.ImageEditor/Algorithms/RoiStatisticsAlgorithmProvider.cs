@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading;
@@ -131,6 +132,7 @@ namespace ColorVision.ImageEditor.Algorithms
             if (includedPixels == 0)
                 return ValueTask.FromResult(Failure(context, "roi_empty_after_clip", "The ROI does not contain any image pixel centers after clipping.", "roi"));
 
+            foreach (ChannelAccumulator channel in channels) channel.CompleteIntegerSummary();
             context.Progress?.Report(new AlgorithmProgress(0.47, "roi.percentiles", "Selecting exact percentile ranks"));
             cancellationToken.ThrowIfCancellationRequested();
             foreach (ChannelAccumulator channel in channels)
@@ -265,7 +267,6 @@ namespace ColorVision.ImageEditor.Algorithms
                         channel.AddIntegerRow(samples, channels.Length);
                 }
             }
-            foreach (ChannelAccumulator channel in channels) channel.UpdateIntegerSaturationCounts();
             return included;
         }
 
@@ -780,7 +781,7 @@ namespace ColorVision.ImageEditor.Algorithms
 
         private sealed partial class ChannelAccumulator
         {
-            private readonly long[]? _integerCounts;
+            private readonly FrequencyTable? _integerCounts;
             private readonly int _floatingCapacity;
             private List<float>? _floatValues;
             private double _m2;
@@ -791,7 +792,7 @@ namespace ColorVision.ImageEditor.Algorithms
                 Name = name;
                 NominalMaximum = format.BitsPerChannel() switch { 8 => byte.MaxValue, 16 => ushort.MaxValue, _ => 1 };
                 if (format.IsFloatingPoint()) _floatingCapacity = floatingCapacity;
-                else _integerCounts = new long[(int)NominalMaximum + 1];
+                else _integerCounts = new FrequencyTable((int)NominalMaximum + 1);
                 if (scanLargeFloat) _largeFloat = new LargeFloatRanks();
             }
 
@@ -814,40 +815,46 @@ namespace ColorVision.ImageEditor.Algorithms
             public void AddIntegerRow<T>(ReadOnlySpan<T> samples, int channelCount)
                 where T : unmanaged, IBinaryInteger<T>
             {
-                long[] counts = _integerCounts!;
-                long count = ValidCount;
-                int minimum = count == 0 ? counts.Length - 1 : (int)Minimum;
-                int maximum = count == 0 ? 0 : (int)Maximum;
-                double mean = Mean;
-                double m2 = _m2;
-                // Keep Welford's update order for each channel, even when channels share one row.
+                FrequencyTable counts = _integerCounts!;
                 for (int index = Index; index < samples.Length; index += channelCount)
-                {
-                    int value = int.CreateTruncating(samples[index]);
-                    counts[value]++;
-                    minimum = Math.Min(minimum, value);
-                    maximum = Math.Max(maximum, value);
-                    count++;
-                    double delta = value - mean;
-                    mean += delta / count;
-                    m2 += delta * (value - mean);
-                }
-                ValidCount = count;
-                Minimum = minimum;
-                Maximum = maximum;
-                Mean = mean;
-                _m2 = m2;
+                    counts[int.CreateTruncating(samples[index])]++;
             }
 
-            public void UpdateIntegerSaturationCounts()
+            public void CompleteIntegerSummary()
             {
-                long[] counts = _integerCounts!;
+                if (_integerCounts is not { } counts) return;
                 LowSaturatedCount = counts[0];
-                HighSaturatedCount = counts[^1];
+                HighSaturatedCount = counts[counts.Length - 1];
+                long count = 0, sum = 0, sumSquares = 0;
+                for (int value = 0; value < counts.Length; value++)
+                {
+                    int frequency = counts[value];
+                    if (frequency == 0) continue;
+                    if (count == 0) Minimum = value;
+                    Maximum = value;
+                    count += frequency;
+                    long weightedValue = (long)value * frequency;
+                    sum += weightedValue;
+                    sumSquares += weightedValue * value;
+                }
+                if (count == 0) return;
+
+                // The image's byte buffer bounds both integer sums to Int64. Use Int128
+                // for the extra products so near-constant images retain their variance.
+                Int128 centralMomentNumerator = (Int128)count * sumSquares - (Int128)sum * sum;
+                ValidCount = count;
+                Mean = (double)sum / count;
+                _m2 = (double)centralMomentNumerator / count;
             }
 
             public void Add(double value)
             {
+                if (_integerCounts is { } counts)
+                {
+                    counts[(int)value]++;
+                    return;
+                }
+
                 if (!double.IsFinite(value))
                 {
                     InvalidCount++;
@@ -865,8 +872,7 @@ namespace ColorVision.ImageEditor.Algorithms
                 _m2 += delta * (value - Mean);
                 if (value <= 0) LowSaturatedCount++;
                 if (value >= NominalMaximum) HighSaturatedCount++;
-                if (_integerCounts != null) _integerCounts[(int)value]++;
-                else if (_floatValues != null) _floatValues.Add((float)value);
+                if (_floatValues != null) _floatValues.Add((float)value);
                 else if (Minimum != Maximum)
                 {
                     // The earlier finite samples all have the other bound's value.
@@ -1065,6 +1071,31 @@ namespace ColorVision.ImageEditor.Algorithms
                     if (cumulative > rank) return value;
                 }
                 return Maximum;
+            }
+        }
+
+        private sealed class FrequencyTable
+        {
+            private const int SegmentBits = 14;
+            private const int SegmentSize = 1 << SegmentBits;
+            private readonly int[][] _segments;
+
+            public FrequencyTable(int length)
+            {
+                Length = length;
+                // A channel has at most Int32.MaxValue samples in one image buffer.
+                // Each segment takes at most 64 KiB of counters and stays on the small object heap.
+                _segments = new int[(length + SegmentSize - 1) / SegmentSize][];
+                for (int index = 0; index < _segments.Length; index++)
+                    _segments[index] = new int[Math.Min(SegmentSize, length - index * SegmentSize)];
+            }
+
+            public int Length { get; }
+
+            public ref int this[int index]
+            {
+                [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                get => ref _segments[index >> SegmentBits][index & (SegmentSize - 1)];
             }
         }
 

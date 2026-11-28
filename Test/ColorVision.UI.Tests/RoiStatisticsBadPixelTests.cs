@@ -200,6 +200,37 @@ public sealed class RoiStatisticsBadPixelTests
     }
 
     [Fact]
+    public async Task NearlyConstantGray16RetainsExactIntegerMoments()
+    {
+        const int width = 4096, height = 32, count = width * height;
+        byte[] pixels = new byte[count * sizeof(ushort)];
+        Array.Fill(pixels, byte.MaxValue);
+        for (int index = 0; index < count - 1; index++) pixels[index * sizeof(ushort)] = 254;
+        using AlgorithmImageBuffer image = new(width, height, width * sizeof(ushort), AlgorithmImageFormat.Gray16, pixels);
+        using AlgorithmResult result = await ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
+        {
+            Invocation = AlgorithmInvocation.Create(StandardAlgorithmIds.RoiStatistics,
+                new RoiStatisticsParameters { Percentiles = [0, 50, 100], DetectBadPixelCandidates = false },
+                new RectangleAlgorithmRoi(0, 0, width, height)),
+            Inputs = [new AlgorithmInput { Name = "source", Image = image }],
+            RequiredCapabilities = AlgorithmHostCapabilities.Headless | AlgorithmHostCapabilities.Local | AlgorithmHostCapabilities.Roi,
+        });
+
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        var summary = Assert.Single(result.GetArtifact<AlgorithmTableArtifact>("roi-statistics-summary")!.Rows);
+        Assert.Equal(count, summary["ValidCount"].GetInt64());
+        Assert.Equal(65534 + 1d / count, summary["Mean"].GetDouble());
+        Assert.Equal(Math.Sqrt(count - 1d) / count, summary["StdDevPopulation"].GetDouble(), precision: 15);
+        Assert.Equal(1, summary["HighSaturatedCount"].GetInt64());
+        Assert.Equal(65534, summary["P0"].GetDouble());
+        Assert.Equal(65534, summary["P50"].GetDouble());
+        Assert.Equal(65535, summary["P100"].GetDouble());
+        var histogram = result.GetArtifact<AlgorithmTableArtifact>("roi-histogram")!.Rows;
+        Assert.Equal(count, histogram[^1]["Count"].GetInt64());
+        Assert.All(histogram.Take(histogram.Count - 1), row => Assert.Equal(0, row["Count"].GetInt64()));
+    }
+
+    [Fact]
     public async Task IntegerRectangleMatchesTheSamePixelsInAPolygonWithPaddedRows()
     {
         const int width = 15, height = 13, stride = width * 6 + 3;
