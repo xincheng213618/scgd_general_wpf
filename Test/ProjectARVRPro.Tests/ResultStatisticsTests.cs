@@ -664,6 +664,8 @@ public sealed class ResultStatisticsTests
         Assert.Equal(1, statistics.TotalCount);
         Assert.Equal(0, statistics.AverageCtMilliseconds);
         Assert.Equal("0.000 s", statistics.AverageCtText);
+        Assert.Equal(from, Assert.Single(statistics.HourlyRows).Hour);
+        Assert.Equal(from, new ResultStatisticsSample { StartTime = from }.ProductionTime);
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             ResultStatisticsCalculator.Calculate(samples, toExclusive, from, from));
     }
@@ -1323,6 +1325,44 @@ public sealed class ResultStatisticsTests
         ResultStatisticsCombinedDashboard dashboard = store.QueryCombinedDashboard(query, mode, day.AddHours(12));
         Assert.Equal(1, dashboard.Summary.TotalCount);
         Assert.Equal(1, dashboard.Summary.FailCount);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CombinedStatisticsUseRecordedRightCompletionEvenWhenClockMovedBack(bool readOnly)
+    {
+        using var database = new TemporaryResultDatabase();
+        new ResultStatisticsDataStore(database.Path).InitializeSchema();
+        DateTime nextMonth = new(2026, 12, 1);
+        var left = CreateRecord("BODY_L_000005", true, nextMonth.AddSeconds(5), 1_000, "left", true);
+        var right = CreateRecord("BODY_R_235957", true, nextMonth.AddSeconds(-3), 1_000, "right", true);
+        left.ResultId = database.InsertFlow(new() { SN = left.SN, CreateTime = left.UpdateTime, RunTime = 600 }).Id;
+        right.ResultId = database.InsertFlow(new() { SN = right.SN, CreateTime = right.UpdateTime, RunTime = 700 }).Id;
+        database.Insert(left, right);
+
+        var store = new ResultStatisticsDataStore(database.Path, readOnly);
+        var day = new ResultStatisticsQuery { From = right.UpdateTime.Date, ToExclusive = nextMonth };
+        var daily = store.QueryCombinedDashboard(day, ResultStatisticsPeriodMode.Day, right.UpdateTime);
+        var pair = Assert.Single(store.QueryCombinedRecords(day).Rows);
+
+        Assert.Equal(right.UpdateTime, pair.EndTime);
+        Assert.Equal(0, pair.CycleTimeMilliseconds);
+        Assert.Equal(right.UpdateTime, Assert.Single(daily.Trend).Time);
+        Assert.Equal(1, daily.Summary.TotalCount);
+        Assert.Equal(1, daily.Summary.PassCount);
+        Assert.Equal(1, daily.Summary.TodayCount);
+        Assert.Equal(1, daily.Summary.CurrentHourCount);
+        Assert.Equal(0, daily.Summary.AverageCtMilliseconds);
+        Assert.Equal(1, daily.Summary.FlowRunTimeSampleCount);
+        Assert.Equal(1_300, daily.Summary.AverageFlowRunTimeMilliseconds);
+
+        var all = new ResultStatisticsQuery { From = DateTime.MinValue, ToExclusive = DateTime.MaxValue };
+        var monthly = store.QueryCombinedDashboard(all, ResultStatisticsPeriodMode.All, right.UpdateTime);
+        var point = Assert.Single(monthly.Trend);
+        Assert.Equal(new DateTime(2026, 11, 1), point.Time);
+        Assert.Equal(1, point.TotalCount);
+        Assert.Equal(0, point.AverageCtMilliseconds);
     }
 
     [Fact]

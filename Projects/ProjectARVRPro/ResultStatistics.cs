@@ -107,7 +107,7 @@ namespace ProjectARVRPro
         public double? FlowRunTimeMilliseconds { get; set; }
 
         public double CycleTimeMilliseconds => Math.Max(0, (EndTime - StartTime).TotalMilliseconds);
-        public DateTime ProductionTime => EndTime >= StartTime ? EndTime : StartTime;
+        public DateTime ProductionTime => EndTime == default ? StartTime : EndTime;
     }
 
     public sealed class ResultStatistics
