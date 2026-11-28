@@ -520,6 +520,86 @@ public sealed class FlowAnalysisLoadingTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void MessagePagesReloadSelectedPayloadsWithoutKeepingThemOnSessionRows(bool nodeScoped)
+    {
+        string path = CreateDatabase();
+        const int batchId = 101;
+        const string serial = "second";
+        using var db = new SqlSugarClient(new ConnectionConfig
+        {
+            ConnectionString = $"Data Source={path};Pooling=False",
+            DbType = DbType.Sqlite,
+            IsAutoCloseConnection = true,
+        });
+        FlowNodeRecord record = db.Queryable<FlowNodeRecord>().Where(node => node.BatchId == batchId).First();
+        int firstId = AddMessage("first-message", record.StartTime);
+        int secondId = AddMessage("second-message", record.StartTime.AddMilliseconds(1));
+        FlowNodeMessagePayloadStorage.SaveSendPayload(db, firstId, """{"sample":4}""");
+        FlowNodeMessagePayloadStorage.SaveRecvPayload(db, firstId, "before selection");
+        var source = new FlowAnalysisDataSource(path);
+
+        WithWindow(path, window =>
+        {
+            var frame = Assert.IsType<Frame>(window.FindName("AnalysisFrame"));
+            window.Show();
+            PumpUntil(() => !Field<bool>(window, "_isNavigationLoading") &&
+                (nodeScoped ? frame.Content is FlowNodeAnalysisPage : frame.Content is FlowExecutionOverviewPage));
+            if (!nodeScoped)
+            {
+                var overview = Assert.IsType<FlowExecutionOverviewPage>(frame.Content);
+                Assert.IsType<Button>(overview.FindName("OpenMessagesButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                PumpUntil(() => frame.Content is FlowMessageAnalysisPage);
+            }
+
+            var page = Assert.IsAssignableFrom<Page>(frame.Content);
+            var list = Assert.IsType<ListView>(page.FindName("MessageListView"));
+            var send = Assert.IsType<TextBox>(page.FindName("SendPayloadTextBox"));
+            var receive = Assert.IsType<TextBox>(page.FindName(nodeScoped ? "RecvPayloadTextBox" : "ReceivePayloadTextBox"));
+            var first = Assert.Single(list.Items.OfType<FlowNodeMessage>(), item => item.Id == firstId);
+            var second = Assert.Single(list.Items.OfType<FlowNodeMessage>(), item => item.Id == secondId);
+            string missingSend = nodeScoped ? string.Empty : EngineLocalization.Get("（无发送 Payload）");
+            string missingReceive = nodeScoped ? string.Empty : EngineLocalization.Get("（尚未收到 Payload）");
+
+            list.SelectedItem = first;
+            PumpUntil(() => receive.Text == "before selection");
+            Assert.Contains("\"sample\": 4", send.Text, StringComparison.Ordinal);
+            SelectMessageWithoutPayloads();
+
+            FlowNodeMessagePayloadStorage.SaveRecvPayload(db, firstId, "after selection");
+            list.SelectedItem = first;
+            PumpUntil(() => receive.Text == "after selection");
+            Assert.Contains("\"sample\": 4", send.Text, StringComparison.Ordinal);
+            SelectMessageWithoutPayloads();
+
+            db.Ado.ExecuteCommand("UPDATE FlowNodeMessage SET recv_payload_gzip = X'01020304' WHERE id = @id",
+                new SugarParameter("@id", firstId));
+            string error = Assert.Throws<InvalidDataException>(() => source.GetMessagePayloads(firstId)).Message;
+            list.SelectedItem = first;
+            PumpUntil(() => receive.Text.Contains(error, StringComparison.Ordinal));
+            Assert.Equal(send.Text, receive.Text);
+            Assert.All(Field<FlowExecutionAnalysisSession>(window, "_session").Messages, message =>
+            {
+                Assert.Null(message.SendPayload);
+                Assert.Null(message.RecvPayload);
+            });
+
+            void SelectMessageWithoutPayloads()
+            {
+                list.SelectedItem = second;
+                PumpUntil(() => send.Text == missingSend && receive.Text == missingReceive);
+            }
+        }, () => new FlowExecutionAnalysisWindow(batchId, serial, nodeScoped ? record.NodeId : null, source));
+
+        int AddMessage(string msgId, DateTime time) => db.Insertable(new FlowNodeMessage
+        {
+            BatchId = batchId, SerialNumber = serial, NodeId = record.NodeId, NodeRecordId = record.Id,
+            MsgId = msgId, SendTime = time,
+        }).ExecuteReturnIdentity();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void RunDetailsStayCoherentWhenCleanupCommitsDuringLoad(bool offline)
     {
         string path = CreateDatabase();
