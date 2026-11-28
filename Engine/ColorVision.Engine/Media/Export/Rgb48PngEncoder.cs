@@ -1,5 +1,6 @@
 using OpenCvSharp;
 using System;
+using System.Buffers;
 using System.Buffers.Binary;
 using System.IO;
 using System.IO.Compression;
@@ -23,8 +24,6 @@ internal static class Rgb48PngEncoder
         int rowBytes = checked(width * BytesPerPixel);
         int filteredStride = checked(rowBytes + 1);
         int batchRows = Math.Max(1, Math.Min(16, (1024 * 1024) / filteredStride));
-        byte[] rows = GC.AllocateUninitializedArray<byte>(batchRows * filteredStride);
-        byte* pixels = (byte*)source.Data;
 
         using FileStream output = new(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 64 * 1024);
         output.Write(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 });
@@ -36,28 +35,41 @@ internal static class Rgb48PngEncoder
         header[9] = 2; // RGB
         WriteChunk(output, "IHDR"u8, header);
 
-        using IdatStream idat = new(output);
-        // Match OpenCV's automatic PNG policy while combining channel order, byte order and Sub filtering.
-        ZLibCompressionOptions options = new() { CompressionLevel = 1, CompressionStrategy = ZLibCompressionStrategy.RunLengthEncoding };
-        using (ZLibStream zlib = new(idat, options, leaveOpen: true))
+        ArrayPool<byte> pool = ArrayPool<byte>.Shared;
+        byte[] rows = pool.Rent(batchRows * filteredStride);
+        byte[]? idatBuffer = null;
+        try
         {
-            for (int top = 0; top < height;)
+            idatBuffer = pool.Rent(IdatChunkSize);
+            using IdatStream idat = new(output, idatBuffer);
+            byte* pixels = (byte*)source.Data;
+            // Match OpenCV's automatic PNG policy while combining channel order, byte order and Sub filtering.
+            ZLibCompressionOptions options = new() { CompressionLevel = 1, CompressionStrategy = ZLibCompressionStrategy.RunLengthEncoding };
+            using (ZLibStream zlib = new(idat, options, leaveOpen: true))
             {
-                int count = Math.Min(batchRows, height - top);
-                fixed (byte* buffer = rows)
+                for (int top = 0; top < height;)
                 {
-                    for (int row = 0; row < count; row++)
+                    int count = Math.Min(batchRows, height - top);
+                    fixed (byte* buffer = rows)
                     {
-                        byte* filtered = buffer + row * filteredStride;
-                        filtered[0] = 1; // Sub
-                        FilterRow(pixels + (top + row) * stride, filtered + 1, rowBytes);
+                        for (int row = 0; row < count; row++)
+                        {
+                            byte* filtered = buffer + row * filteredStride;
+                            filtered[0] = 1; // Sub
+                            FilterRow(pixels + (top + row) * stride, filtered + 1, rowBytes);
+                        }
                     }
+                    zlib.Write(rows.AsSpan(0, count * filteredStride));
+                    top += count;
                 }
-                zlib.Write(rows.AsSpan(0, count * filteredStride));
-                top += count;
             }
+            idat.CompleteChunk();
         }
-        idat.CompleteChunk();
+        finally
+        {
+            pool.Return(rows, clearArray: true);
+            if (idatBuffer != null) pool.Return(idatBuffer, clearArray: true);
+        }
         WriteChunk(output, "IEND"u8, ReadOnlySpan<byte>.Empty);
         GC.KeepAlive(source);
     }
@@ -136,9 +148,8 @@ internal static class Rgb48PngEncoder
         return table;
     }
 
-    private sealed class IdatStream(Stream output) : Stream
+    private sealed class IdatStream(Stream output, byte[] buffer) : Stream
     {
-        private readonly byte[] buffer = new byte[IdatChunkSize];
         private int used;
 
         public override bool CanRead => false;
@@ -153,11 +164,11 @@ internal static class Rgb48PngEncoder
         {
             while (!source.IsEmpty)
             {
-                int count = Math.Min(source.Length, buffer.Length - used);
+                int count = Math.Min(source.Length, IdatChunkSize - used);
                 source[..count].CopyTo(buffer.AsSpan(used));
                 used += count;
                 source = source[count..];
-                if (used == buffer.Length)
+                if (used == IdatChunkSize)
                     CompleteChunk();
             }
         }
