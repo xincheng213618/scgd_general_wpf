@@ -1,4 +1,5 @@
 using ColorVision.Common.Utilities;
+using System.Globalization;
 using System.IO;
 using System.Text.RegularExpressions;
 
@@ -18,24 +19,30 @@ internal static class KBResultFileOutputs
         Func<KBItemMaster, string> buildSummary, Action<string> logWrite)
     {
         var failures = new List<KBResultFileOutputFailure>();
+        string? textPath = null;
         if (config.SaveText)
             TryWrite("TXT", blocksCompletion: true, () =>
             {
-                string path = Path.Combine(config.TextSavePath, BuildTextFileName(item));
-                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+                textPath = Path.GetFullPath(Path.Combine(config.TextSavePath, BuildTextFileName(item)));
+                Directory.CreateDirectory(Path.GetDirectoryName(textPath)!);
                 string result = $"{item.SN},{(item.Result ? "Pass" : "Fail")}, ,";
-                logWrite($"结果正在写入{path},result:{result}");
-                File.WriteAllText(path, result);
+                logWrite($"结果正在写入{textPath},result:{result}");
+                File.WriteAllText(textPath, result);
             });
 
         if (config.SaveSummary)
             TryWrite("Summary", blocksCompletion: false, () =>
             {
                 string model = InvalidModelPathCharacters.Replace(item.Model ?? string.Empty, string.Empty);
-                string directory = Path.Combine(config.SummarySavePath, model);
-                Directory.CreateDirectory(directory);
-                string path = Path.Combine(directory, BuildTextFileName(item));
+                string path = Path.GetFullPath(Path.Combine(config.SummarySavePath, model, BuildTextFileName(item)));
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 string summary = buildSummary(item);
+                if (string.Equals(path, textPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    WriteDistinctSummary(path, summary, logWrite);
+                    return;
+                }
+
                 logWrite($"Summary 正在写入 {path}");
                 File.WriteAllText(path, summary);
             });
@@ -64,6 +71,53 @@ internal static class KBResultFileOutputs
             string path = ViewResultManager.BuildCsvPath(item, savePath, dataType);
             string savedPath = item.SaveDailyCsv(path, dataType, config.AppendFalloutSummary);
             logWrite($"writecsv:{savedPath}");
+        }
+    }
+
+    private static void WriteDistinctSummary(string path, string summary, Action<string> logWrite)
+    {
+        string stem = Path.ChangeExtension(path, null) + "_Summary";
+        string extension = Path.GetExtension(path);
+        string stagingPath = Path.Combine(Path.GetDirectoryName(path)!, $".{Guid.NewGuid():N}.kbsum.tmp");
+        FileStream staging = File.Open(stagingPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        try
+        {
+            using (staging)
+            using (var writer = new StreamWriter(staging))
+            {
+                writer.Write(summary);
+            }
+
+            for (int suffix = 1; ; suffix++)
+            {
+                string candidate = suffix == 1 ? stem + extension : $"{stem}_{suffix.ToString(CultureInfo.InvariantCulture)}{extension}";
+                if (File.Exists(candidate))
+                    continue;
+
+                logWrite($"Summary 正在写入 {candidate}");
+                try
+                {
+                    File.Move(stagingPath, candidate);
+                    return;
+                }
+                catch (IOException) when (File.Exists(candidate))
+                {
+                    // Another exporter published this name first.
+                }
+            }
+        }
+        catch (Exception writeError)
+        {
+            try
+            {
+                File.Delete(stagingPath);
+            }
+            catch (Exception cleanupError) when (cleanupError is IOException or UnauthorizedAccessException)
+            {
+                throw new IOException($"{writeError.Message}{Environment.NewLine}无法清除汇总暂存文件 {stagingPath} {cleanupError.Message}",
+                    new AggregateException(writeError, cleanupError));
+            }
+            throw;
         }
     }
 

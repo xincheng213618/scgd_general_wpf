@@ -528,6 +528,77 @@ public class KBItemMasterExportTests
         }
     }
 
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    public void AutomaticOutputsPreserveBothTextFormatsWhenTheirPathsOverlap(bool saveText, bool fallbackAlreadyExists, bool failFirstSummaryLog)
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("ProjectKB-TextCollision-");
+        var item = CreateResult("SN-TEXT", "A");
+        item.FlowStatus = FlowStatus.Completed;
+        string summaryRoot = Path.Combine(directory.FullName, "Summary");
+        string outputDirectory = Path.Combine(summaryRoot, item.Model);
+        string stem = $"{item.SN}-{item.CreateTime:yyyyMMddHHmmssffff}";
+        string normalPath = Path.Combine(outputDirectory, stem + ".txt");
+        string fallbackPath = Path.Combine(outputDirectory, stem + "_Summary.txt");
+        try
+        {
+            Directory.CreateDirectory(outputDirectory);
+            if (fallbackAlreadyExists)
+                File.WriteAllText(fallbackPath, "Earlier summary must remain intact.");
+            var config = new ViewResultManagerConfig
+            {
+                SaveText = saveText,
+                TextSavePath = Path.GetRelativePath(Environment.CurrentDirectory, Path.Combine(summaryRoot, item.Model.ToLowerInvariant(), ".")),
+                SaveSummary = true,
+                SummarySavePath = summaryRoot,
+                AutoSaveLvCsv = false,
+                AutoSaveLcCsv = false,
+            };
+
+            if (failFirstSummaryLog)
+            {
+                var failed = KBResultFileOutputs.Write(item, config, ProjectKBWindow.BuildSummaryText, message =>
+                {
+                    if (message.StartsWith("Summary ", StringComparison.Ordinal))
+                        throw new IOException("Simulated Summary log failure.");
+                });
+                KBResultFileOutputFailure diagnostic = Assert.Single(failed);
+                Assert.Equal("Summary", diagnostic.Kind);
+                Assert.False(diagnostic.BlocksCompletion);
+                Assert.Contains("Simulated Summary log failure.", diagnostic.Details);
+                Assert.Equal(normalPath, Assert.Single(Directory.EnumerateFiles(outputDirectory)));
+            }
+
+            var errors = KBResultFileOutputs.Write(item, config, ProjectKBWindow.BuildSummaryText, _ => { });
+
+            Assert.Empty(errors);
+            string resolvedSummary = saveText ? fallbackPath : normalPath;
+            if (saveText)
+                Assert.Equal("SN-TEXT,Pass, ,", File.ReadAllText(normalPath));
+            if (fallbackAlreadyExists)
+            {
+                Assert.Equal("Earlier summary must remain intact.", File.ReadAllText(fallbackPath));
+                resolvedSummary = Path.Combine(outputDirectory, stem + "_Summary_2.txt");
+            }
+            Assert.Equal(ProjectKBWindow.BuildSummaryText(item), File.ReadAllText(resolvedSummary));
+        }
+        finally
+        {
+            if (Directory.Exists(outputDirectory))
+            {
+                foreach (string file in Directory.EnumerateFiles(outputDirectory))
+                    File.Delete(file);
+                Directory.Delete(outputDirectory);
+            }
+            if (Directory.Exists(summaryRoot))
+                Directory.Delete(summaryRoot);
+            directory.Delete();
+        }
+    }
+
     private static KBItemMaster CreateResult(string serialNumber, string keyName, bool result = true)
         => new()
         {
