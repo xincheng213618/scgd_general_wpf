@@ -96,6 +96,63 @@ public sealed class FlowIncidentWindowActionTests
         }).ExecuteReturnBigIdentity();
     }
 
+    [Fact]
+    public void PaginationKeepsTheAppliedFiltersUntilRefresh()
+    {
+        using var db = OpenTestDatabase();
+        string marker = $"paging-{Guid.NewGuid():N}";
+        int runId = db.Insertable(new FlowRunRecord { RunKey = marker }).ExecuteReturnIdentity();
+        try
+        {
+            DateTime now = DateTime.UtcNow.AddHours(1);
+            db.Insertable(Enumerable.Range(1, 51).Select(index => new FlowIncident
+            {
+                RunRecordId = runId, IncidentKey = $"page-{index}", Summary = $"{marker}-{index:00}",
+                State = FlowIncidentStates.Open, Kind = "NodeFailure", Severity = "Error", DetectedTimeUtc = now.AddSeconds(index),
+            }).ToArray()).ExecuteCommand();
+
+            WpfTestHost.Invoke(() =>
+            {
+                Exception? error = null;
+                var window = new FlowIncidentManagementWindow(autoLoad: false, reportError: (_, exception) => error = exception);
+                try
+                {
+                    var search = Assert.IsType<TextBox>(window.FindName("SearchTextBox"));
+                    var refresh = Assert.IsType<Button>(window.FindName("RefreshButton"));
+                    var next = Assert.IsType<Button>(window.FindName("NextPageButton"));
+                    var previous = Assert.IsType<Button>(window.FindName("PreviousPageButton"));
+                    var grid = Assert.IsType<DataGrid>(window.FindName("IncidentDataGrid"));
+
+                    search.Text = marker;
+                    refresh.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    PumpUntil(() => error != null || (grid.Items.Count == 50 && next.IsEnabled));
+                    Assert.Null(error);
+
+                    search.Text = $"unapplied-{marker}";
+                    next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    PumpUntil(() => error != null || (grid.Items.Count == 1 && previous.IsEnabled));
+                    Assert.Null(error);
+                    Assert.Equal($"{marker}-01", Assert.Single(grid.Items.OfType<FlowIncidentListItem>()).Summary);
+
+                    refresh.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    PumpUntil(() => error != null || grid.Items.Count == 0);
+                    Assert.Null(error);
+                    Assert.False(previous.IsEnabled);
+                    Assert.False(next.IsEnabled);
+                }
+                finally
+                {
+                    window.Close();
+                }
+            });
+        }
+        finally
+        {
+            db.Deleteable<FlowIncident>().Where(item => item.RunRecordId == runId).ExecuteCommand();
+            db.Deleteable<FlowRunRecord>().Where(item => item.Id == runId).ExecuteCommand();
+        }
+    }
+
     [Theory]
     [InlineData(true, false)]
     [InlineData(false, false)]

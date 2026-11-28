@@ -16,9 +16,9 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         private readonly Func<long, Task<FlowIncidentDetail>>? detailLoader;
         private readonly Action<string, Exception>? reportError;
         private FlowIncidentService? service;
+        private FlowIncidentQuery? appliedQuery;
         private FlowIncidentPage? currentPage;
         private FlowIncidentDetail? selectedDetail;
-        private int pageNumber = 1;
         private bool isBusy;
         private bool isClosed;
         private int selectionVersion;
@@ -45,17 +45,18 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         private async void Window_Initialized(object sender, EventArgs e)
         {
             if (autoLoad)
-                await RefreshAsync(resetPage: true);
+                await RefreshAsync();
         }
 
         private async Task RefreshAsync(
-            bool resetPage,
+            int? requestedPage = null,
             long? preferredIncidentId = null)
         {
             if (isClosed || isBusy)
                 return;
-            if (resetPage)
-                pageNumber = 1;
+            FlowIncidentQuery query = requestedPage is int page && appliedQuery != null
+                ? appliedQuery with { PageNumber = page }
+                : CreateQuery();
 
             SetBusy(true);
             try
@@ -70,28 +71,15 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                     }
                     service = created;
                 }
-                FlowIncidentQuery query = CreateQuery();
                 FlowIncidentPage result =
                     await Task.Run(() => service.Query(query));
                 if (isClosed)
                     return;
-                if (result.Items.Count == 0
-                    && result.TotalCount > 0
-                    && result.PageNumber > result.TotalPages)
-                {
-                    pageNumber = result.TotalPages;
-                    query = CreateQuery();
-                    result = await Task.Run(() => service.Query(query));
-                    if (isClosed)
-                        return;
-                }
+                appliedQuery = query;
                 currentPage = result;
-                pageNumber = Math.Min(result.PageNumber, result.TotalPages);
                 IncidentDataGrid.ItemsSource = result.Items;
                 PageStatusText.Text = EngineLocalization.Format(
-                    $"第 {pageNumber} / {result.TotalPages} 页，共 {result.TotalCount} 条");
-                PreviousPageButton.IsEnabled = pageNumber > 1;
-                NextPageButton.IsEnabled = pageNumber < result.TotalPages;
+                    $"第 {result.PageNumber} / {result.TotalPages} 页，共 {result.TotalCount} 条");
 
                 FlowIncidentListItem? preferred = null;
                 if (preferredIncidentId.HasValue)
@@ -135,7 +123,6 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 Severity = SeverityFilterTextBox.Text,
                 Kind = KindFilterTextBox.Text,
                 SearchText = SearchTextBox.Text,
-                PageNumber = pageNumber,
                 PageSize = 50,
             };
         }
@@ -186,7 +173,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             object sender,
             RoutedEventArgs e)
         {
-            await RefreshAsync(resetPage: true);
+            await RefreshAsync();
         }
 
         private async void SearchTextBox_KeyDown(
@@ -196,30 +183,23 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             if (e.Key != Key.Enter)
                 return;
             e.Handled = true;
-            await RefreshAsync(resetPage: true);
+            await RefreshAsync();
         }
 
         private async void PreviousPageButton_Click(
             object sender,
             RoutedEventArgs e)
         {
-            if (pageNumber <= 1)
-                return;
-            --pageNumber;
-            await RefreshAsync(resetPage: false);
+            if (currentPage is { PageNumber: > 1 } page)
+                await RefreshAsync(page.PageNumber - 1);
         }
 
         private async void NextPageButton_Click(
             object sender,
             RoutedEventArgs e)
         {
-            if (currentPage == null
-                || pageNumber >= currentPage.TotalPages)
-            {
-                return;
-            }
-            ++pageNumber;
-            await RefreshAsync(resetPage: false);
+            if (currentPage is { } page && page.PageNumber < page.TotalPages)
+                await RefreshAsync(page.PageNumber + 1);
         }
 
         private async void AcknowledgeButton_Click(
@@ -250,7 +230,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 if (!isClosed)
                     SetBusy(false);
             }
-            await RefreshAsync(resetPage: false, incidentId);
+            await RefreshAsync(currentPage?.PageNumber ?? 1, incidentId);
         }
 
         private async void ResolveButton_Click(
@@ -292,7 +272,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 if (!isClosed)
                     SetBusy(false);
             }
-            await RefreshAsync(resetPage: false, incidentId);
+            await RefreshAsync(currentPage?.PageNumber ?? 1, incidentId);
         }
 
         private void OpenRunAnalysisButton_Click(
@@ -424,6 +404,8 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                     StringComparison.Ordinal);
             AcknowledgeButton.IsEnabled = !isBusy && canAcknowledge;
             ResolveButton.IsEnabled = !isBusy && canResolve;
+            PreviousPageButton.IsEnabled = !isBusy && currentPage?.PageNumber > 1;
+            NextPageButton.IsEnabled = !isBusy && currentPage is { } page && page.PageNumber < page.TotalPages;
             OpenRunAnalysisButton.IsEnabled =
                 !isBusy && selectedDetail != null;
             LocateFlowNodeButton.IsEnabled =

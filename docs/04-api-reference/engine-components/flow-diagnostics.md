@@ -19,7 +19,7 @@ related: ["flow.session","flow.templates","flow.headless","operations.data","ui.
 从流程编辑器工具栏点击“流程 Incident 管理”。窗口读取整份本地诊断库，不自动筛选为当前画布的流程，也不是全部运行记录列表。首次加载会构造 `FlowIncidentService`，可能初始化或迁移 SQLite 表、payload 字段与索引，删除旧的 TemplateId + hash 唯一索引，并设置 WAL / busy timeout；打开窗口不属于严格零写入检查。
 
 1. 选择状态，按需填写严重级别、类型或搜索文本。
-2. 点击“刷新”，或在搜索框按 Enter。筛选在查询时生效，并回到第一页；窗口每页50条，用“上一页”“下一页”翻页。
+2. 点击“刷新”，或在搜索框按 Enter，应用当前筛选并回到第一页。窗口每页 50 条，翻页沿用上次已应用的筛选。当前页因记录减少而超出范围时，显示实际最后一页。
 3. 选中左侧记录，在右侧查看“详情”“运行事件”“节点尝试”和“原始信息”。事件与尝试属于同一 Run 的全部记录，不仅限于该 Incident 关联的节点。
 4. 需要关联其他日志或反馈问题时，点击“复制稳定标识”，并另行记录时间与 SN。
 
@@ -31,7 +31,7 @@ related: ["flow.session","flow.templates","flow.headless","operations.data","ui.
 | 类型 | 留空查全部，否则按字段等值匹配。运行链使用 `PreProcessFailed`、`NodeExecutionFailed`、`NodeTimeout`、`PostProcessFailed`、`UnhandledRunException`、`ProcessInterrupted` 等值 |
 | 搜索 | 在摘要、NodeId、DetailsJson 中包含匹配，不自动搜索流程名称、SN、RunKey 或 FlowKey |
 
-列表按发现时间和 ID 从新到旧排列，发现时间标为 UTC。服务 API 的 `PageNumber` 最小为1，`PageSize` 限制为1–200、默认50；这些参数不是窗口里的可编辑选项。查不到记录时先清除筛选或选择“全部”，再核对诊断库位置、运行标识与记录写入错误。
+列表按发现时间和 ID 从新到旧排列，发现时间标为 UTC。总数、本页事故和关联运行来自同一次 SQLite 读取。服务 API 将 `PageNumber` 限定在可用页，`PageSize` 限制为 1–200，默认 50。查不到记录时先清除筛选或选择“全部”，再核对诊断库位置、运行标识与记录写入错误。
 
 ### 关联运行与当前画布
 
