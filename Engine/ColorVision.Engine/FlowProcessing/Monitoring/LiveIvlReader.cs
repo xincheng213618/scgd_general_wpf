@@ -23,7 +23,9 @@ internal static class LiveIvlReader
             ?? throw new InvalidOperationException(EngineLocalization.Get("找不到所选批次，请检查批次 ID。"));
         int limit = LiveIvlData.MaximumRows;
         var smu = db.Queryable<SMUResultModel>().Where(p => p.BatchId == batchId && (p.ResultCode == null || p.ResultCode == 0))
-            .OrderBy(p => p.Id, OrderByType.Desc).Take(limit).ToList();
+            .OrderBy(p => p.Id, OrderByType.Desc).Take(limit + 1).ToList();
+        bool smuTruncated = smu.Count > limit;
+        if (smuTruncated) smu.RemoveAt(limit);
         token.ThrowIfCancellationRequested();
         var scans = db.Queryable<SmuScanModel>().Where(p => p.BatchId == batchId && (p.ResultCode == null || p.ResultCode == 0))
             .OrderBy(p => p.Id, OrderByType.Desc).Take(20).ToList();
@@ -51,6 +53,6 @@ internal static class LiveIvlReader
         }
         token.ThrowIfCancellationRequested();
         return LiveIvlData.Build(batch, smu, scans, camera, spectrum,
-            smu.Count == limit || scans.Count == 20 || camera.Count == limit || spectrum.Count == limit);
+            truncated: scans.Count == 20 || camera.Count == limit || spectrum.Count == limit, smuTruncated: smuTruncated);
     }, token);
 }

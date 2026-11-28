@@ -76,6 +76,54 @@ public sealed partial class PostProcessDatabaseAffinityTests
         Assert.Equal(0, databases.SecondReadCount);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LiveIvlLegacyFallbackRequiresCompleteSmuHistory(bool omitOlderChannel)
+    {
+        using var databases = new ResultDatabases();
+        const int batchId = BatchId + 10;
+        var start = new DateTime(2026, 11, 29);
+        var batch = new MeasureBatchModel { Id = batchId, CreateDate = start, DatabaseEndpoint = databases.First };
+        int limit = LiveIvlData.MaximumRows;
+        using (var db = databases.First.CreateDbClient())
+        {
+            db.CodeFirst.InitTables<MeasureBatchModel, SmuScanModel, SpectumResultEntity>();
+            db.Insertable(batch).OffIdentity().ExecuteCommand();
+            if (omitOlderChannel)
+            {
+                db.Insertable(new SMUResultModel { BatchId = batchId, DeviceCode = "SMU-1", ZIndex = 1, ChannelType = SMUChannelType.B,
+                    VResult = 3, IResult = 30, CreateDate = start }).ExecuteCommand();
+            }
+
+            db.Ado.ExecuteCommand("""
+                WITH RECURSIVE points(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM points WHERE n < @limit)
+                INSERT INTO t_scgd_measure_result_smu (batch_id, device_code, z_index, channel, result_code, create_date, v_result, i_result)
+                SELECT @batchId, 'SMU-1', 1, 0, 0, datetime(@start, '+' || n || ' seconds'), 2, 20 FROM points
+                """, new SugarParameter("@limit", limit), new SugarParameter("@batchId", batchId), new SugarParameter("@start", start.ToString("s")));
+            int retainedId = db.Queryable<SMUResultModel>().Where(row => row.BatchId == batchId)
+                .OrderBy(row => row.Id, OrderByType.Desc).First().Id;
+            DateTime opticalTime = start.AddSeconds(limit + 1);
+            db.Insertable(new[]
+            {
+                new SpectumResultEntity { BatchId = batchId, CreateDate = opticalTime, fPh = 101 },
+                new SpectumResultEntity { BatchId = batchId, CreateDate = opticalTime, fPh = 102, SmuDataId = retainedId },
+                new SpectumResultEntity { BatchId = batchId, CreateDate = opticalTime, fPh = 103, VResult = 4, IResult = 40 },
+            }).ExecuteCommand();
+        }
+
+        LiveIvlSnapshot snapshot = await LiveIvlReader.ReadAsync(batch, CancellationToken.None);
+
+        Assert.Equal(limit, snapshot.Points.Count(point => point.Luminance == null));
+        Assert.Equal(omitOlderChannel, snapshot.Truncated);
+        Assert.Equal(omitOlderChannel ? 1 : 0, snapshot.Unpaired);
+        LiveIvlPoint legacy = Assert.Single(snapshot.Points, point => point.Luminance == 101);
+        Assert.Equal(omitOlderChannel ? (double?)null : 2, legacy.Voltage);
+        Assert.Equal(omitOlderChannel ? (double?)null : 20, legacy.Current);
+        Assert.Contains(snapshot.Points, point => point is { Luminance: 102, Voltage: 2, Current: 20 });
+        Assert.Contains(snapshot.Points, point => point is { Luminance: 103, Voltage: 4, Current: 40 });
+    }
+
     [Fact]
     public void PoiExportReadsMasterAndDetailsFromTheBatchDatabaseAfterReconnect()
     {
