@@ -92,4 +92,44 @@ public sealed class ResultMessageBusTests
 
         Assert.Equal(1, count);
     }
+
+    [Fact]
+    public void NestedDeliverySeesSubscriptionChangesWhileCurrentDeliveryKeepsItsSnapshot()
+    {
+        ResultMessageBus bus = new();
+        var deliveries = new List<(string Receiver, int Id)>();
+        IDisposable? removed = null;
+        IDisposable? added = null;
+        using IDisposable first = bus.Subscribe(message =>
+        {
+            deliveries.Add(("first", message.Data.MasterId));
+            if (message.Data.MasterId != 1) return;
+            removed!.Dispose();
+            added = bus.Subscribe(value => deliveries.Add(("added", value.Data.MasterId)));
+            Publish(2);
+        });
+        removed = bus.Subscribe(message => deliveries.Add(("removed", message.Data.MasterId)));
+        try
+        {
+            Publish(1);
+            Publish(3);
+
+            Assert.Equal(new[] { ("first", 1), ("first", 2), ("added", 2), ("removed", 1), ("first", 3), ("added", 3) }, deliveries);
+        }
+        finally
+        {
+            removed.Dispose();
+            added?.Dispose();
+        }
+
+        void Publish(int id) => bus.PublishPersisted(ResultRoutes.Camera, ResultKinds.Image, "camera", "GetData", "batch", "node", 0, id, 100);
+    }
+
+    [Fact]
+    public void PersistedMessagesStillValidateTheirIdentityWithoutSubscribers()
+    {
+        ResultMessageBus bus = new();
+        Assert.Throws<ArgumentOutOfRangeException>(() => bus.PublishPersisted(
+            ResultRoutes.Camera, ResultKinds.Image, "camera", "GetData", "batch", "node", 0, 0, 100));
+    }
 }

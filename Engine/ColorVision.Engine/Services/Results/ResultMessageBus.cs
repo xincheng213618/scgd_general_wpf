@@ -124,6 +124,7 @@ namespace ColorVision.Engine.Services.Results
         private static readonly ILog log = LogManager.GetLogger(typeof(ResultMessageBus));
         private readonly object sync = new();
         private readonly Dictionary<long, Action<ResultMessage>> subscriptions = new();
+        private volatile Action<ResultMessage>[]? subscriberSnapshot = [];
         private long nextSubscriptionId;
 
         public static ResultMessageBus Default { get; } = new();
@@ -135,6 +136,7 @@ namespace ColorVision.Engine.Services.Results
             lock (sync)
             {
                 subscriptions.Add(id, handler);
+                subscriberSnapshot = null;
             }
             return new Subscription(this, id);
         }
@@ -156,7 +158,9 @@ namespace ColorVision.Engine.Services.Results
             ArgumentException.ThrowIfNullOrWhiteSpace(route);
             ArgumentException.ThrowIfNullOrWhiteSpace(resultKind);
             if (masterId <= 0) throw new ArgumentOutOfRangeException(nameof(masterId));
-            Publish(new ResultMessage(
+            Action<ResultMessage>[] handlers = GetSubscriberSnapshot();
+            if (handlers.Length == 0) return;
+            Deliver(new ResultMessage(
                 route,
                 resultKind,
                 deviceCode ?? string.Empty,
@@ -168,18 +172,29 @@ namespace ColorVision.Engine.Services.Results
                 attachment: null,
                 databaseEndpoint: databaseEndpoint,
                 sourceDevice: sourceDevice,
-                sourceService: sourceService));
+                sourceService: sourceService), handlers);
         }
 
         internal void Publish(ResultMessage message)
         {
             ArgumentNullException.ThrowIfNull(message);
-            Action<ResultMessage>[] handlers;
+            Deliver(message, GetSubscriberSnapshot());
+        }
+
+        private Action<ResultMessage>[] GetSubscriberSnapshot()
+        {
+            Action<ResultMessage>[]? current = subscriberSnapshot;
+            if (current != null) return current;
+
             lock (sync)
             {
-                handlers = subscriptions.Values.ToArray();
+                // An in-flight delivery retains its snapshot even if a handler changes the subscriptions.
+                return subscriberSnapshot ??= subscriptions.Values.ToArray();
             }
+        }
 
+        private static void Deliver(ResultMessage message, Action<ResultMessage>[] handlers)
+        {
             foreach (Action<ResultMessage> handler in handlers)
             {
                 try
@@ -197,7 +212,7 @@ namespace ColorVision.Engine.Services.Results
         {
             lock (sync)
             {
-                subscriptions.Remove(id);
+                if (subscriptions.Remove(id)) subscriberSnapshot = null;
             }
         }
     }
