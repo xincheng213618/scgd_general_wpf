@@ -104,9 +104,7 @@ namespace ProjectARVRPro.Process.AOI
                         {
                             if (File.Exists(imageModel.FileName))
                             {
-                                log.Info("正在复制 " + imageModel.FileName);
-                                string destFile = Path.Combine(exportDir, Path.GetFileName(imageModel.FileName));
-                                File.Copy(imageModel.FileName, destFile, true);
+                                CopyExportFile(imageModel.FileName, exportDir, log);
                             }
                         }
                     }
@@ -114,9 +112,8 @@ namespace ProjectARVRPro.Process.AOI
                     {
                         try
                         {
-                            log.Info("正在复制 " + master.ResultImagFile);
-                            string imgPath = Path.Combine(exportDir, Path.GetFileName(master.ResultImagFile));
-                            File.Copy(master.ResultImagFile, imgPath, true);
+                            if (!string.IsNullOrWhiteSpace(master.ResultImagFile))
+                                CopyExportFile(master.ResultImagFile, exportDir, log);
                         }
                         catch(Exception ex)
                         {
@@ -133,9 +130,7 @@ namespace ProjectARVRPro.Process.AOI
                         {
                             if (File.Exists(ciefile.FileUrl))
                             {
-                                log.Info("正在复制 " + ciefile.FileUrl);
-                                string destFile = Path.Combine(exportDir, Path.GetFileName(ciefile.FileUrl));
-                                File.Copy(ciefile.FileUrl, destFile, true);
+                                CopyExportFile(ciefile.FileUrl, exportDir, log);
                             }
 
                         }
@@ -284,14 +279,18 @@ namespace ProjectARVRPro.Process.AOI
                 return;
             }
 
-            string destFile = Path.Combine(exportDir, Path.GetFileName(fileUrl));
-            if (PathsEqual(fileUrl, destFile))
-            {
-                return;
-            }
+            CopyExportFile(fileUrl, exportDir, log);
+        }
 
-            log.Info("正在复制原图 " + fileUrl);
-            File.Copy(fileUrl, destFile, true);
+        internal static string CopyExportFile(string sourceFile, string exportDir, ILog log)
+        {
+            string destination = Path.Combine(exportDir, Path.GetFileName(sourceFile));
+            if (string.Equals(Path.GetFullPath(sourceFile), Path.GetFullPath(destination), StringComparison.OrdinalIgnoreCase))
+                return destination;
+
+            string exportedFile = AtomicResultFile.WriteUnique(destination, staged => File.Copy(sourceFile, staged));
+            log.Info($"AOI 已复制 {sourceFile} 到 {exportedFile}");
+            return exportedFile;
         }
 
         private static void ExportCvRawAsTif(string fileUrl, string exportDir, ILog log)
@@ -307,9 +306,13 @@ namespace ProjectARVRPro.Process.AOI
 
             using (src)
             {
-                string destFile = Path.Combine(exportDir, Path.GetFileNameWithoutExtension(fileUrl) + ".tif");
-                log.Info("正在输出TIF原图 " + destFile);
-                Cv2.ImWrite(destFile, src, [new ImageEncodingParam(ImwriteFlags.TiffCompression, 1)]);
+                string destination = Path.Combine(exportDir, Path.GetFileNameWithoutExtension(fileUrl) + ".tif");
+                string exportedFile = AtomicResultFile.WriteUnique(destination, staged =>
+                {
+                    if (!Cv2.ImWrite(staged, src, [new ImageEncodingParam(ImwriteFlags.TiffCompression, 1)]))
+                        throw new IOException($"原图转TIF失败：{fileUrl}");
+                });
+                log.Info("已输出TIF原图 " + exportedFile);
             }
         }
 
@@ -318,9 +321,5 @@ namespace ProjectARVRPro.Process.AOI
             return string.Equals(Path.GetExtension(fileUrl), ".cvraw", StringComparison.OrdinalIgnoreCase);
         }
 
-        private static bool PathsEqual(string left, string right)
-        {
-            return string.Equals(Path.GetFullPath(left), Path.GetFullPath(right), StringComparison.OrdinalIgnoreCase);
-        }
     }
 }
