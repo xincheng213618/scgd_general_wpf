@@ -30,6 +30,7 @@ using ST.Library.UI.NodeEditor;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Text;
@@ -1443,22 +1444,7 @@ namespace ProjectKB
             paragraph.Inlines.Add(run);
 
             outputText.Document.Blocks.Add(paragraph);
-            outtext = string.Empty;
-
-            paragraph = new Paragraph();
-
-            AppendOutputLine(paragraph, $"{"按键 (PT)",-20} {"亮度 (Lv)",-12} {"局部对比度 (LC)",12}", normalTextBrush);
-
-            foreach (var item in kmitemmaster.Items)
-            {
-                string formattedString = $"[{item.Name}]";
-                bool isFailureLine = IsKeyFailure(item, recipe) || !item.Result;
-                string resultText = isFailureLine ? "Fail" : string.Empty;
-
-                string line = $"{formattedString,-20} {item.Lv,-12:F2} {item.Lc * 100,12:F2}%  {resultText}";
-                AppendOutputLine(paragraph, line, normalTextBrush, isFailureLine);
-            }
-            outputText.Document.Blocks.Add(paragraph);
+            outputText.Document.Blocks.Add(CreateKeyDetailsParagraph(kmitemmaster, recipe, normalTextBrush));
 
             bool minLvFailure = recipe?.EnableKeyLvLimit == true && BacklightAutotuneService.GetOriginalMinLv(kmitemmaster) < recipe.MinKeyLv;
             bool maxLvFailure = recipe?.EnableKeyLvLimit == true && kmitemmaster.MaxLv > recipe.MaxKeyLv;
@@ -1525,36 +1511,50 @@ namespace ProjectKB
                 : $"Recipe快照 (Recipe Snapshot): {name}（运行时记录）";
         }
 
-        private static void AppendOutputLine(Paragraph paragraph, string line, Brush normalTextBrush, bool highlightFailure = false)
+        internal static Paragraph CreateKeyDetailsParagraph(KBItemMaster result, KBRecipeConfig? recipe, Brush normalTextBrush)
         {
-            const string failText = "Fail";
+            Paragraph paragraph = new();
+            var normalText = new StringBuilder();
+            CultureInfo culture = CultureInfo.CurrentCulture;
+            AppendOutputLine(paragraph, $"{"按键 (PT)",-20} {"亮度 (Lv)",-12} {"局部对比度 (LC)",12}", normalTextBrush);
 
-            if (highlightFailure && line.EndsWith(failText, StringComparison.Ordinal))
+            foreach (KBItem item in result.Items)
             {
-                string prefix = line[..^failText.Length];
-                Run normalRun = new Run(prefix)
+                string formattedName = $"[{item.Name}]";
+                normalText.Append(culture, $"{formattedName,-20} {item.Lv,-12:F2} {item.Lc * 100,12:F2}%  ");
+                if (!IsKeyFailure(item, recipe) && item.Result)
                 {
-                    Foreground = normalTextBrush
-                };
-                normalRun.FontSize += 1;
-                paragraph.Inlines.Add(normalRun);
+                    normalText.AppendLine();
+                    continue;
+                }
 
-                Run failRun = new Run(failText + Environment.NewLine)
-                {
-                    Foreground = Brushes.Yellow,
-                    FontWeight = FontWeights.Bold
-                };
-                failRun.FontSize += 1;
-                paragraph.Inlines.Add(failRun);
-                return;
+                FlushNormalText();
+                Run failure = CreateOutputRun("Fail" + Environment.NewLine, Brushes.Yellow);
+                failure.FontWeight = FontWeights.Bold;
+                paragraph.Inlines.Add(failure);
             }
 
-            Run run = new Run(line + Environment.NewLine)
+            FlushNormalText();
+            return paragraph;
+
+            void FlushNormalText()
             {
-                Foreground = normalTextBrush
-            };
+                if (normalText.Length == 0) return;
+                paragraph.Inlines.Add(CreateOutputRun(normalText.ToString(), normalTextBrush));
+                normalText.Clear();
+            }
+        }
+
+        private static void AppendOutputLine(Paragraph paragraph, string line, Brush normalTextBrush)
+        {
+            paragraph.Inlines.Add(CreateOutputRun(line + Environment.NewLine, normalTextBrush));
+        }
+
+        private static Run CreateOutputRun(string text, Brush foreground)
+        {
+            Run run = new(text) { Foreground = foreground };
             run.FontSize += 1;
-            paragraph.Inlines.Add(run);
+            return run;
         }
 
         private void OutputText_Copy(object sender, ExecutedRoutedEventArgs e)

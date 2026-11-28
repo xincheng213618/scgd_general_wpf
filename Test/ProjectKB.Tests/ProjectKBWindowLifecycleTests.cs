@@ -5,6 +5,7 @@ using ColorVision.ImageEditor.Draw;
 using SqlSugar;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Globalization;
 using System.IO;
 using System.Runtime.ExceptionServices;
 using System.Windows;
@@ -13,6 +14,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Documents;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 using Xunit;
 
@@ -164,6 +166,58 @@ public sealed class ProjectKBWindowLifecycleTests
                 file.Delete();
             directory.Delete();
         }
+    }
+
+    [Theory]
+    [InlineData("en-US", ".")]
+    [InlineData("fr-FR", ",")]
+    public void HistoryKeyDetailsPreserveClipboardColumnsAndFailureHighlight(string cultureName, string separator)
+    {
+        RunSta(() =>
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(cultureName);
+            var result = new KBItemMaster
+            {
+                Items =
+                [
+                    new() { Name = "]", Lv = 6, Lc = 0.05, Result = true },
+                    new() { Name = "PASS", Lv = 7, Lc = 0.10, Result = true },
+                    new() { Name = "LOW", Lv = 2, Lc = 0.12, Result = true },
+                    new() { Name = "SAVED", Lv = 8, Lc = 0.08, Result = false },
+                    new() { Name = "LAST", Lv = 7, Lc = 0.01, Result = true },
+                ],
+            };
+            var recipe = new KBRecipeConfig { EnableKeyLvLimit = true, MinKeyLv = 4, MaxKeyLv = 10, EnableKeyLcLimit = false };
+            Paragraph paragraph = ProjectKBWindow.CreateKeyDetailsParagraph(result, recipe, Brushes.Black);
+            var document = new FlowDocument(paragraph);
+            var plainText = new TextRange(document.ContentStart, document.ContentEnd).Text;
+            string clipboardText = ProjectKBWindow.FormatOutputTextForClipboard(plainText);
+            string[] expectedLines =
+            [
+                "按键 (PT)\t亮度 (Lv)\t局部对比度 (LC)\t结果 (Result)",
+                $"[]]\t6{separator}00\t5{separator}00%\t",
+                $"[PASS]\t7{separator}00\t10{separator}00%\t",
+                $"[LOW]\t2{separator}00\t12{separator}00%\tFail",
+                $"[SAVED]\t8{separator}00\t8{separator}00%\tFail",
+                $"[LAST]\t7{separator}00\t1{separator}00%\t",
+            ];
+            Assert.Equal(expectedLines, clipboardText.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
+
+            Run[] runs = paragraph.Inlines.Cast<Run>().ToArray();
+            Assert.Equal(6, runs.Length);
+            Assert.All(new[] { runs[2], runs[4] }, failure =>
+            {
+                Assert.Equal("Fail" + Environment.NewLine, failure.Text);
+                Assert.Same(Brushes.Yellow, failure.Foreground);
+                Assert.Equal(FontWeights.Bold, failure.FontWeight);
+                Assert.Equal(runs[0].FontSize, failure.FontSize);
+            });
+            Assert.All(new[] { runs[0], runs[1], runs[3], runs[5] }, normal =>
+            {
+                Assert.Same(Brushes.Black, normal.Foreground);
+                Assert.Equal(FontWeights.Normal, normal.FontWeight);
+            });
+        });
     }
 
     [Theory]
