@@ -14,6 +14,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         private readonly Func<FlowIncidentDetail, bool>? focusFlowNode;
         private readonly bool autoLoad;
         private readonly Func<long, Task<FlowIncidentDetail>>? detailLoader;
+        private readonly Action<string, Exception>? reportError;
         private FlowIncidentService? service;
         private FlowIncidentPage? currentPage;
         private FlowIncidentDetail? selectedDetail;
@@ -27,11 +28,13 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         internal FlowIncidentManagementWindow(
             Func<FlowIncidentDetail, bool>? focusFlowNode = null,
             bool autoLoad = true,
-            Func<long, Task<FlowIncidentDetail>>? detailLoader = null)
+            Func<long, Task<FlowIncidentDetail>>? detailLoader = null,
+            Action<string, Exception>? reportError = null)
         {
             this.focusFlowNode = focusFlowNode;
             this.autoLoad = autoLoad;
             this.detailLoader = detailLoader;
+            this.reportError = reportError;
             InitializeComponent();
             Loaded += Window_Loaded;
             this.ApplyCaption();
@@ -223,28 +226,29 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             object sender,
             RoutedEventArgs e)
         {
-            if (selectedDetail == null || service == null || isBusy)
+            if (selectedDetail == null || service is not { } targetService || isBusy)
                 return;
 
             long incidentId = selectedDetail.Incident.Id;
+            string operatorName = OperatorTextBox.Text;
+            string note = ActionNoteTextBox.Text;
             SetBusy(true);
             try
             {
-                await Task.Run(() =>
-                    service.Acknowledge(
-                        incidentId,
-                        OperatorTextBox.Text,
-                        ActionNoteTextBox.Text));
-                ActionNoteTextBox.Clear();
+                await Task.Run(() => targetService.Acknowledge(incidentId, operatorName, note));
+                if (!isClosed)
+                    ActionNoteTextBox.Clear();
             }
             catch (Exception ex)
             {
-                ShowError("确认 Incident 失败", ex);
+                if (!isClosed)
+                    ShowError("确认 Incident 失败", ex);
                 return;
             }
             finally
             {
-                SetBusy(false);
+                if (!isClosed)
+                    SetBusy(false);
             }
             await RefreshAsync(resetPage: false, incidentId);
         }
@@ -253,9 +257,10 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             object sender,
             RoutedEventArgs e)
         {
-            if (selectedDetail == null || service == null || isBusy)
+            if (selectedDetail == null || service is not { } targetService || isBusy)
                 return;
-            if (string.IsNullOrWhiteSpace(ActionNoteTextBox.Text))
+            string note = ActionNoteTextBox.Text;
+            if (string.IsNullOrWhiteSpace(note))
             {
                 MessageBox.Show(
                     this,
@@ -268,24 +273,24 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             }
 
             long incidentId = selectedDetail.Incident.Id;
+            string operatorName = OperatorTextBox.Text;
             SetBusy(true);
             try
             {
-                await Task.Run(() =>
-                    service.Resolve(
-                        incidentId,
-                        OperatorTextBox.Text,
-                        ActionNoteTextBox.Text));
-                ActionNoteTextBox.Clear();
+                await Task.Run(() => targetService.Resolve(incidentId, operatorName, note));
+                if (!isClosed)
+                    ActionNoteTextBox.Clear();
             }
             catch (Exception ex)
             {
-                ShowError("关闭 Incident 失败", ex);
+                if (!isClosed)
+                    ShowError("关闭 Incident 失败", ex);
                 return;
             }
             finally
             {
-                SetBusy(false);
+                if (!isClosed)
+                    SetBusy(false);
             }
             await RefreshAsync(resetPage: false, incidentId);
         }
@@ -495,6 +500,12 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 
         private void ShowError(string title, Exception ex)
         {
+            if (reportError != null)
+            {
+                reportError(title, ex);
+                return;
+            }
+
             MessageBox.Show(
                 this,
                 ex.Message,

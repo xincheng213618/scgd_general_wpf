@@ -35,16 +35,46 @@ internal sealed class FlowAnalysisDataSource
     }
 
     internal (List<FlowNodeRecord> Records, List<FlowNodeMessage> Messages, FlowRunRecord? Run, List<FlowExecutionEvent> Events)
-        GetRunDetails(int batchId, string? serialNumber)
+        GetRunDetails(int batchId, string? serialNumber, int? runRecordId = null)
     {
         // Share the offline connection for this page load while retaining each query's existing scope.
         using var readClient = _database?.OpenClient();
+        FlowRunRecord? run;
+        if (runRecordId is int exactId)
+        {
+            run = ReadJournal<FlowRunRecord>(
+                q => FlowNodeRecordDataBaseHelper.SelectFlowRunPair(q, batchId, serialNumber).Where(row => row.Id == exactId).Take(1),
+                readClient).FirstOrDefault();
+            if (run == null)
+                return ([], [], null, []);
+        }
+        else
+            run = GetFlowRun(batchId, serialNumber, readClient);
+
         List<FlowNodeRecord> records = GetByRun(batchId, serialNumber, readClient);
         List<FlowNodeMessage> messages = GetMessagesByRun(batchId, serialNumber, readClient);
-        FlowRunRecord? run = GetFlowRun(batchId, serialNumber, readClient);
+        if (runRecordId is int selectedRunId && (records.Count != 0 || messages.Count != 0))
+        {
+            bool hasOtherRun = ReadJournal<FlowRunRecord>(
+                q => FlowNodeRecordDataBaseHelper.SelectFlowRunPair(q, batchId, serialNumber).Where(row => row.Id != selectedRunId).Take(1),
+                readClient).Count != 0;
+            if (hasOtherRun)
+            {
+                // Only a journal attempt can identify which of the shared legacy rows belongs to this run.
+                var ownedRecords = ReadJournal<FlowNodeAttempt>(
+                    q => q.Where(row => row.RunRecordId == selectedRunId && row.LegacyNodeRecordId > 0),
+                    readClient).Select(row => row.LegacyNodeRecordId!.Value).ToHashSet();
+                records.RemoveAll(row => !ownedRecords.Contains(row.Id));
+                messages.RemoveAll(row => row.NodeRecordId is not int recordId || !ownedRecords.Contains(recordId));
+            }
+        }
         List<FlowExecutionEvent> events = run == null ? [] : GetExecutionEvents(run.Id, readClient);
         return (records, messages, run, events);
     }
+
+    private List<T> ReadJournal<T>(Func<ISugarQueryable<T>, ISugarQueryable<T>> filter, SqlSugarClient? readClient)
+        where T : class, new()
+        => Read(filter, () => FlowNodeRecordDataBaseHelper.ReadAnalysisJournal(filter), readClient);
 
     internal bool FlushPendingWrites(TimeSpan timeout) => IsReadOnly || FlowNodeRecordDataBaseHelper.FlushPendingWrites(timeout);
     internal List<FlowNodeRecord> GetByRun(int batchId, string? serialNumber, SqlSugarClient? readClient = null) => Read<FlowNodeRecord>(

@@ -20,7 +20,8 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
     internal readonly record struct FlowRunNavigationItem(
         int BatchId,
         string SerialNumber,
-        DateTime ExecutedTime);
+        DateTime ExecutedTime,
+        int? RunRecordId = null);
 
     public partial class FlowExecutionAnalysisWindow : Window
     {
@@ -73,8 +74,9 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 
         internal FlowExecutionAnalysisWindow(
             FlowIdentity flowIdentity,
-            Func<FlowNodeRecord, bool> focusFlowNode)
-            : this(null, null, null, null, null, flowIdentity, focusFlowNode)
+            Func<FlowNodeRecord, bool> focusFlowNode,
+            FlowAnalysisDataSource? dataSource = null)
+            : this(null, null, null, null, null, flowIdentity, focusFlowNode, dataSource)
         {
         }
 
@@ -89,7 +91,8 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         internal FlowExecutionAnalysisWindow(
             int batchId,
             string? serialNumber,
-            string? nodeId)
+            string? nodeId,
+            FlowAnalysisDataSource? dataSource = null)
             : this(
                 null,
                 batchId,
@@ -97,7 +100,8 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 nodeId,
                 null,
                 null,
-                null)
+                null,
+                dataSource)
         {
         }
 
@@ -155,7 +159,8 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                     selection.SerialNumber,
                     selection.InitialRecordId,
                     useInitialNodeFallback: true,
-                    initialFlush: initial.Flush);
+                    initialFlush: initial.Flush,
+                    runRecordId: selection.RunRecordId);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -174,6 +179,12 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 
         private InitialRunSelection ResolveInitialRun(CancellationToken cancellationToken)
         {
+            if (_initialBatchId is > 0)
+            {
+                // A supplied batch and serial identify one run, including the blank-serial group.
+                return new InitialRunSelection(_initialBatchId, _initialSerialNumber ?? string.Empty, null);
+            }
+
             FlowNodeRecord? requestedNodeRecord = null;
             if (!string.IsNullOrWhiteSpace(_initialNodeId))
                 requestedNodeRecord = _dataSource.GetLastByNodeId(_initialNodeId);
@@ -187,18 +198,6 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                     requestedNodeRecord?.Id);
             }
 
-            if (_initialBatchId is > 0)
-            {
-                return new InitialRunSelection(
-                    _initialBatchId,
-                    _initialSerialNumber
-                        ?? requestedNodeRecord?.SerialNumber
-                        ?? string.Empty,
-                    requestedNodeRecord?.BatchId == _initialBatchId
-                        ? requestedNodeRecord.Id
-                        : null);
-            }
-
             if (_initialFlowIdentity is FlowIdentity flowIdentity)
             {
                 IReadOnlyList<FlowRunNavigationItem> runs = LoadFlowRunOrder(
@@ -210,7 +209,8 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                     ? new InitialRunSelection(
                         latestRun.BatchId,
                         latestRun.SerialNumber,
-                        null)
+                        null,
+                        latestRun.RunRecordId)
                     : new InitialRunSelection(null, string.Empty, null);
             }
 
@@ -239,7 +239,8 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             string? serialNumber,
             int? preferredRecordId,
             bool useInitialNodeFallback = false,
-            WriteFlushResult? initialFlush = null)
+            WriteFlushResult? initialFlush = null,
+            int? runRecordId = null)
         {
             var (loadVersion, cancellationToken) = BeginLoad();
             var loadTimer = Stopwatch.StartNew();
@@ -257,7 +258,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                     WriteFlushResult flush = initialFlush ?? FlushWrites();
                     cancellationToken.ThrowIfCancellationRequested();
                     var queryTimer = Stopwatch.StartNew();
-                    var (records, messages, run, events) = _dataSource.GetRunDetails(batchId, serialNumber);
+                    var (records, messages, run, events) = _dataSource.GetRunDetails(batchId, serialNumber, runRecordId);
                     if (string.IsNullOrWhiteSpace(serialNumber))
                     {
                         records = records
@@ -293,7 +294,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                     : null;
 
                 var pageTimer = Stopwatch.StartNew();
-                _session = new FlowExecutionAnalysisSession(
+                var session = new FlowExecutionAnalysisSession(
                     batchId,
                     effectiveSerial,
                     batch,
@@ -305,31 +306,38 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                     SlowNodeThresholdMs,
                     _dataSource);
 
+                _session = session;
                 _currentState = null;
                 UpdateNavigationButtons();
 
-                if (_session.Records.Count == 0)
+                if (session.Records.Count == 0)
                 {
+                    string? recordedFailure = GetRecordedRunFailure(result.Run, result.Events);
                     ShowEmptyPage(
                         EngineLocalization.Format($"Batch {batchId} 没有节点记录"),
-                        result.Flush.Completed
+                        recordedFailure ?? (result.Flush.Completed
                             ? EngineLocalization.Get("该批次可能来自旧版本，或没有执行到可记录节点。")
-                            : EngineLocalization.Get("节点记录仍在写入，请稍后点击刷新。"));
-                    return;
+                            : EngineLocalization.Get("节点记录仍在写入，请稍后点击刷新。")),
+                        keepCurrentRun: recordedFailure != null);
+                    if (recordedFailure == null)
+                        return;
+                }
+                else
+                {
+                    FlowAnalysisNavigationState overviewState = new FlowAnalysisNavigationState(
+                        FlowAnalysisPageKind.Overview,
+                        session.BatchId,
+                        session.SerialNumber);
+                    FlowNodeRecord? preferredRecord = session.FindRecord(preferredRecordId)
+                        ?? (useInitialNodeFallback ? FindInitialNodeRecord() : null);
+                    NavigateTo(preferredRecord != null ? CreateNodeState(preferredRecord) : overviewState);
                 }
 
-                FlowAnalysisNavigationState overviewState = new FlowAnalysisNavigationState(
-                    FlowAnalysisPageKind.Overview,
-                    _session.BatchId,
-                    _session.SerialNumber);
-                FlowNodeRecord? preferredRecord = _session.FindRecord(preferredRecordId)
-                    ?? (useInitialNodeFallback ? FindInitialNodeRecord() : null);
-                NavigateTo(preferredRecord != null ? CreateNodeState(preferredRecord) : overviewState);
                 double pageMs = pageTimer.Elapsed.TotalMilliseconds;
                 double currentMs = loadTimer.Elapsed.TotalMilliseconds;
                 SetLoading(false);
                 // The current page is usable before any history query starts.
-                _ = LoadNavigationAsync(loadVersion, cancellationToken, _session,
+                _ = LoadNavigationAsync(loadVersion, cancellationToken, session,
                     result.Flush, result.QueryMs, pageMs, currentMs);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -374,8 +382,9 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 
                 _allRuns = result.AllRuns;
                 _sameFlowRuns = result.SameFlowRuns;
-                _currentAllRunIndex = FindCurrentRunIndex(_allRuns, session.BatchId, session.SerialNumber);
-                _currentSameFlowRunIndex = FindCurrentRunIndex(_sameFlowRuns, session.BatchId, session.SerialNumber);
+                _currentAllRunIndex = session.Records.Count == 0 ? -1
+                    : FindCurrentRunIndex(_allRuns, session.BatchId, session.SerialNumber);
+                _currentSameFlowRunIndex = FindCurrentRunIndex(_sameFlowRuns, session.BatchId, session.SerialNumber, session.Run?.Id);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -415,6 +424,27 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             log.Warn("加载流程执行分析失败。", exception);
             ShowEmptyPage(EngineLocalization.Get("流程分析"), exception.Message);
         }
+
+        private static string? GetRecordedRunFailure(FlowRunRecord? run, IReadOnlyList<FlowExecutionEvent> events)
+        {
+            string? statusKey = GetTerminalFailureStatusKey(run?.Status);
+            if (statusKey == null)
+                return null;
+
+            string status = EngineLocalization.Get(statusKey);
+            string? reason = events.LastOrDefault(item =>
+                (item.EventType is "RunEndedBeforeFinalization" or "RunRecovered")
+                && !string.IsNullOrWhiteSpace(item.Message))?.Message;
+            return reason == null ? status : $"{status} · {reason}";
+        }
+
+        private static string? GetTerminalFailureStatusKey(FlowStatus? status) => status switch
+        {
+            FlowStatus.Failed => "失败",
+            FlowStatus.Canceled => "已取消",
+            FlowStatus.OverTime => "已超时",
+            _ => null,
+        };
 
         private readonly record struct WriteFlushResult(bool Completed, double ElapsedMs);
 
@@ -646,14 +676,15 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 _sameFlowRuns,
                 _session.BatchId,
                 _session.SerialNumber,
-                direction);
+                direction,
+                _session.Run?.Id);
             if (targetIndex < 0)
                 return;
 
             FlowRunNavigationItem targetRun = _sameFlowRuns[targetIndex];
             try
             {
-                await LoadRunAsync(targetRun.BatchId, targetRun.SerialNumber, null);
+                await LoadRunAsync(targetRun.BatchId, targetRun.SerialNumber, null, runRecordId: targetRun.RunRecordId);
             }
             catch (Exception ex)
             {
@@ -720,7 +751,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 ? previousState.Value.RecordId
                 : null;
             int refreshVersion = _loadVersion + 1;
-            await LoadRunAsync(_session.BatchId, _session.SerialNumber, preferredRecordId);
+            await LoadRunAsync(_session.BatchId, _session.SerialNumber, preferredRecordId, runRecordId: _session.Run?.Id);
 
             if (refreshVersion != _loadVersion || _session == null || !previousState.HasValue)
                 return;
@@ -772,10 +803,11 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 
             int batchId = _session.BatchId;
             string serialNumber = _session.SerialNumber;
+            int? runRecordId = _session.Run?.Id;
             await ExecuteClearAsync(
                 () => FlowNodeRecordDataBaseHelper.DeleteAnalysisForNodeIds(nodeIds),
                 EngineLocalization.Get("当前流程"),
-                async () => await LoadRunAsync(batchId, serialNumber, null));
+                async () => await LoadRunAsync(batchId, serialNumber, null, runRecordId: runRecordId));
         }
 
         private async void ClearCurrentNodeRecords(FlowNodeRecord record)
@@ -809,11 +841,12 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 
             int batchId = _session?.BatchId ?? record.BatchId;
             string serialNumber = _session?.SerialNumber ?? record.SerialNumber ?? string.Empty;
+            int? runRecordId = _session?.Run?.Id;
             string nodeId = record.NodeId;
             await ExecuteClearAsync(
                 () => FlowNodeRecordDataBaseHelper.DeleteAnalysisForNodeId(nodeId),
                 EngineLocalization.Format($"节点“{nodeName}”"),
-                async () => await LoadRunAsync(batchId, serialNumber, null));
+                async () => await LoadRunAsync(batchId, serialNumber, null, runRecordId: runRecordId));
         }
 
         private async void ClearAllRecordsButton_Click(object sender, RoutedEventArgs e)
@@ -967,16 +1000,19 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             base.OnClosed(e);
         }
 
-        private void ShowEmptyPage(string title, string description)
+        private void ShowEmptyPage(string title, string description, bool keepCurrentRun = false)
         {
-            _isNavigationLoading = false;
-            _session = null;
-            _currentState = null;
-            _allRuns = Array.Empty<FlowRunNavigationItem>();
-            _sameFlowRuns = Array.Empty<FlowRunNavigationItem>();
-            _currentAllRunIndex = -1;
-            _currentSameFlowRunIndex = -1;
-            UpdateNavigationButtons();
+            if (!keepCurrentRun)
+            {
+                _isNavigationLoading = false;
+                _session = null;
+                _currentState = null;
+                _allRuns = Array.Empty<FlowRunNavigationItem>();
+                _sameFlowRuns = Array.Empty<FlowRunNavigationItem>();
+                _currentAllRunIndex = -1;
+                _currentSameFlowRunIndex = -1;
+                UpdateNavigationButtons();
+            }
             UpdateHeader("流程分析", "空状态", description);
 
             var titleText = new TextBlock
@@ -1067,17 +1103,20 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 .ToDictionary(group => group.Key, group => group.MaxBy(run => run.ExecutedTime), StringComparer.Ordinal);
             var matched = new Dictionary<(int, string), FlowRunNavigationItem>();
             // Prefer an explicit batch match if a legacy journal also maps to that node run.
-            foreach (FlowRunRecord run in flowRuns.OrderByDescending(run => run.BatchId.HasValue).ThenByDescending(run => run.CompletedTime))
+            foreach (FlowRunRecord run in flowRuns.OrderByDescending(run => run.BatchId.HasValue)
+                .ThenByDescending(run => run.CompletedTime).ThenByDescending(run => run.Id))
             {
-                if (string.IsNullOrWhiteSpace(run.SerialNumber))
-                    continue;
-
-                FlowRunNavigationItem nodeRun;
-                bool found = run.BatchId is int batchId
-                    ? nodeRunsByKey.TryGetValue((batchId, run.SerialNumber), out nodeRun)
-                    : nodeRunsBySerial.TryGetValue(run.SerialNumber, out nodeRun);
-                if (found)
+                string serialNumber = NormalizeRunSerialNumber(run.SerialNumber);
+                if (run.BatchId is int batchId)
+                {
+                    bool hasNodeRun = serialNumber.Length > 0 && nodeRunsByKey.ContainsKey((batchId, serialNumber));
+                    if (hasNodeRun || (batchId > 0 && GetTerminalFailureStatusKey(run.Status) != null))
+                        matched.TryAdd((batchId, serialNumber), new(batchId, serialNumber, run.CompletedTime, run.Id > 0 ? run.Id : null));
+                }
+                else if (serialNumber.Length > 0 && nodeRunsBySerial.TryGetValue(serialNumber, out FlowRunNavigationItem nodeRun))
+                {
                     matched.TryAdd((nodeRun.BatchId, nodeRun.SerialNumber), nodeRun with { ExecutedTime = run.CompletedTime });
+                }
             }
 
             return matched.Values
@@ -1121,7 +1160,8 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             IReadOnlyList<FlowRunNavigationItem> orderedRuns,
             int currentBatchId,
             string? currentSerialNumber,
-            int direction)
+            int direction,
+            int? currentRunRecordId = null)
         {
             if (orderedRuns == null || (direction != -1 && direction != 1))
                 return -1;
@@ -1129,7 +1169,8 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             int currentIndex = FindCurrentRunIndex(
                 orderedRuns,
                 currentBatchId,
-                NormalizeRunSerialNumber(currentSerialNumber));
+                NormalizeRunSerialNumber(currentSerialNumber),
+                currentRunRecordId);
             int targetIndex = currentIndex + direction;
             return currentIndex >= 0 && targetIndex >= 0 && targetIndex < orderedRuns.Count
                 ? targetIndex
@@ -1139,13 +1180,15 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         private static int FindCurrentRunIndex(
             IReadOnlyList<FlowRunNavigationItem> orderedRuns,
             int currentBatchId,
-            string currentSerialNumber)
+            string currentSerialNumber,
+            int? currentRunRecordId = null)
         {
             for (int index = 0; index < orderedRuns.Count; index++)
             {
                 FlowRunNavigationItem run = orderedRuns[index];
                 if (run.BatchId == currentBatchId
-                    && string.Equals(run.SerialNumber, currentSerialNumber, StringComparison.Ordinal))
+                    && string.Equals(run.SerialNumber, currentSerialNumber, StringComparison.Ordinal)
+                    && (run.RunRecordId == null || run.RunRecordId == currentRunRecordId))
                 {
                     return index;
                 }
@@ -1195,6 +1238,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         private readonly record struct InitialRunSelection(
             int? BatchId,
             string SerialNumber,
-            int? InitialRecordId);
+            int? InitialRecordId,
+            int? RunRecordId = null);
     }
 }

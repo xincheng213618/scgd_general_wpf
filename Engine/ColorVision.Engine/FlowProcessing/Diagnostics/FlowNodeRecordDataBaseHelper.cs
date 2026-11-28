@@ -849,6 +849,10 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         }
 
         internal static ISugarQueryable<FlowRunRecord> SelectFlowRun(ISugarQueryable<FlowRunRecord> runs, int batchId, string? serialNumber)
+            => SelectFlowRunPair(runs, batchId, serialNumber)
+                .OrderByDescending(item => item.StartedTimeUtc).OrderByDescending(item => item.Id).Take(1);
+
+        internal static ISugarQueryable<FlowRunRecord> SelectFlowRunPair(ISugarQueryable<FlowRunRecord> runs, int batchId, string? serialNumber)
         {
             var query = runs.Where(item => item.BatchId == batchId);
             // Analysis displays missing and whitespace-only serials as one group.
@@ -857,7 +861,16 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             else
                 query = query.Where("serial_number COLLATE BINARY = @runSerialNumber", new { runSerialNumber = serialNumber });
 
-            return query.OrderByDescending(item => item.StartedTimeUtc).OrderByDescending(item => item.Id).Take(1);
+            return query;
+        }
+
+        internal static List<T> ReadAnalysisJournal<T>(Func<ISugarQueryable<T>, ISugarQueryable<T>> filter)
+            where T : class, new()
+        {
+            if (!EnsureInitialized())
+                return [];
+            using var db = CreateReadDb();
+            return filter(db.Queryable<T>()).ToList();
         }
 
         internal static List<FlowRunRecord> GetLegacyFlowRuns(string serialNumber)

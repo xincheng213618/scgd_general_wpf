@@ -1,3 +1,5 @@
+using ColorVision.Engine;
+using ColorVision.Engine.FlowProcessing;
 using ColorVision.Engine.FlowProcessing.Diagnostics;
 using ColorVision.Themes;
 using ColorVision.UI;
@@ -77,6 +79,194 @@ public sealed class FlowAnalysisLoadingTests : IDisposable
             Assert.Equal(new[] { 100, 101 }, Field<IReadOnlyList<FlowRunNavigationItem>>(window, "_sameFlowRuns").Select(run => run.BatchId));
             Assert.True(((Button)window.FindName("PreviousSameFlowRunButton")).IsEnabled);
         });
+        Assert.Equal(before, File.ReadAllBytes(path));
+    }
+
+    [Fact]
+    public void IncidentAnalysisWithMissingSerialKeepsTheExplicitBatchAndBlankSerial()
+    {
+        string path = CreateDatabase();
+        const int requestedBatch = 201;
+        const string nodeId = "incident-node";
+        const string reusedSerial = "other-run";
+        var run = new FlowRunRecord { BatchId = requestedBatch, FlowKey = "incident-flow", RunKey = "incident", SerialNumber = null };
+        int expectedNodeRecordId;
+        using (var db = new SqlSugarClient(new ConnectionConfig { ConnectionString = $"Data Source={path};Pooling=False", DbType = DbType.Sqlite }))
+        {
+            var start = new DateTime(2026, 10, 4, 8, 0, 0);
+            db.Insertable(run).ExecuteCommand();
+            expectedNodeRecordId = AddNode(requestedBatch, null, start);
+            AddNode(requestedBatch, reusedSerial, start.AddMinutes(1));
+            AddNode(requestedBatch + 1, reusedSerial, start.AddMinutes(2));
+
+            int AddNode(int batchId, string? serial, DateTime time) => db.Insertable(new FlowNodeRecord
+            {
+                BatchId = batchId,
+                SerialNumber = serial!,
+                NodeId = nodeId,
+                NodeName = "Camera",
+                StartTime = time,
+                EndTime = time.AddSeconds(1),
+            }).ExecuteReturnIdentity();
+        }
+
+        WithWindow(path, window =>
+        {
+            window.Show();
+            PumpUntil(() => Field<FlowExecutionAnalysisSession>(window, "_session") != null
+                && !Field<bool>(window, "_isNavigationLoading"));
+
+            var session = Field<FlowExecutionAnalysisSession>(window, "_session");
+            Assert.Equal(requestedBatch, session.BatchId);
+            Assert.Equal(string.Empty, session.SerialNumber);
+            Assert.Equal("incident", session.Run?.RunKey);
+            Assert.Equal(expectedNodeRecordId, Assert.Single(session.Records).Id);
+            var selected = Field<FlowAnalysisNavigationState?>(window, "_currentState");
+            Assert.NotNull(selected);
+            Assert.Equal(FlowAnalysisPageKind.Node, selected.Value.PageKind);
+            Assert.Equal(expectedNodeRecordId, selected.Value.RecordId);
+        }, () => new FlowExecutionAnalysisWindow(requestedBatch, run.SerialNumber, nodeId, new FlowAnalysisDataSource(path, "Read-only test")));
+    }
+
+    [Theory]
+    [InlineData("failed", "失败", "Preprocessing did not initialize.")]
+    [InlineData("canceled", "已取消", null)]
+    [InlineData("timed-out", "已超时", null)]
+    [InlineData("missing", "该批次可能来自旧版本，或没有执行到可记录节点。", null)]
+    public void EmptyNodePageUsesOnlyTheSelectedRunsRecordedTerminalFailure(string serial, string descriptionKey, string? reason)
+    {
+        string path = CreateDatabase();
+        const int batchId = 212;
+        using (var db = new SqlSugarClient(new ConnectionConfig { ConnectionString = $"Data Source={path};Pooling=False", DbType = DbType.Sqlite }))
+        {
+            AddRun("failed", FlowStatus.Failed, "Preprocessing did not initialize.");
+            AddRun("canceled", FlowStatus.Canceled);
+            AddRun("timed-out", FlowStatus.OverTime);
+            AddRun("other-run", FlowStatus.Failed, "A different run failed.");
+
+            void AddRun(string runSerial, FlowStatus status, string? recordedReason = null)
+            {
+                int runId = db.Insertable(new FlowRunRecord
+                {
+                    BatchId = batchId,
+                    SerialNumber = runSerial,
+                    RunKey = runSerial,
+                    Status = status,
+                }).ExecuteReturnIdentity();
+                if (recordedReason != null)
+                {
+                    db.Insertable(new FlowExecutionEvent
+                    {
+                        RunRecordId = runId,
+                        SequenceNo = 1,
+                        EventType = "RunEndedBeforeFinalization",
+                        Message = recordedReason,
+                        OccurredTimeUtc = new DateTime(2026, 10, 4, 8, 0, 0, DateTimeKind.Utc),
+                    }).ExecuteCommand();
+                }
+            }
+        }
+
+        WithWindow(path, window =>
+        {
+            var frame = Assert.IsType<Frame>(window.FindName("AnalysisFrame"));
+            window.Show();
+            PumpUntil(() => frame.Content is Page { Content: Border });
+
+            var page = Assert.IsType<Page>(frame.Content);
+            var panel = Assert.IsType<StackPanel>(Assert.IsType<Border>(page.Content).Child);
+            string expected = EngineLocalization.Get(descriptionKey);
+            if (reason != null)
+                expected += $" · {reason}";
+            Assert.Equal(expected, Assert.IsType<TextBlock>(panel.Children[1]).Text);
+        }, () => new FlowExecutionAnalysisWindow(path, "Read-only test", batchId, serial));
+    }
+
+    [Fact]
+    public void TemplateAnalysisOpensTheLatestOwnedFailureAndNavigatesBackToIt()
+    {
+        string path = CreateDatabase();
+        const int failedBatch = 102;
+        const string sharedSerial = "reused";
+        const string failureReason = "Template preprocessing failed.";
+        int failedRunId;
+        using (var db = new SqlSugarClient(new ConnectionConfig { ConnectionString = $"Data Source={path};Pooling=False", DbType = DbType.Sqlite }))
+        {
+            DateTime start = new(2026, 10, 3, 8, 2, 0);
+            failedRunId = AddFailedRun(failedBatch, sharedSerial, "flow", start, failureReason);
+            int unrelatedRunId = AddFailedRun(failedBatch, sharedSerial, "other-flow", start.AddMinutes(1), "Unrelated failure.");
+            AddFailedRun(null, "legacy-without-nodes", "flow", start.AddMinutes(2), "Unlinked legacy failure.");
+
+            int unrelatedNodeId = db.Insertable(new FlowNodeRecord
+            {
+                BatchId = failedBatch, SerialNumber = sharedSerial, NodeId = "node", StartTime = start.AddMinutes(1),
+            }).ExecuteReturnIdentity();
+            db.Insertable(new FlowNodeAttempt
+            {
+                RunRecordId = unrelatedRunId, LegacyNodeRecordId = unrelatedNodeId, NodeId = "node", InvocationId = "unrelated",
+                AttemptNo = 1, StartedTimeUtc = start.AddMinutes(1),
+            }).ExecuteCommand();
+            db.Insertable(new FlowNodeMessage
+            {
+                BatchId = failedBatch, SerialNumber = sharedSerial, NodeRecordId = unrelatedNodeId, NodeId = "node", SendTime = start.AddMinutes(1),
+            }).ExecuteCommand();
+
+            int AddFailedRun(int? batchId, string serial, string flowKey, DateTime time, string reason)
+            {
+                int runId = db.Insertable(new FlowRunRecord
+                {
+                    BatchId = batchId, SerialNumber = serial, TemplateId = 1, FlowKey = flowKey, RunKey = flowKey + serial,
+                    Status = FlowStatus.Failed, StartedTimeUtc = time, CompletedTime = time.AddSeconds(1),
+                }).ExecuteReturnIdentity();
+                db.Insertable(new FlowExecutionEvent
+                {
+                    RunRecordId = runId, EventType = "RunEndedBeforeFinalization", SequenceNo = 1,
+                    Message = reason, OccurredTimeUtc = time.AddSeconds(1),
+                }).ExecuteCommand();
+                return runId;
+            }
+        }
+        byte[] before = File.ReadAllBytes(path);
+
+        WithWindow(path, window =>
+        {
+            var frame = Assert.IsType<Frame>(window.FindName("AnalysisFrame"));
+            var previous = Assert.IsType<Button>(window.FindName("PreviousSameFlowRunButton"));
+            var next = Assert.IsType<Button>(window.FindName("NextSameFlowRunButton"));
+            window.Show();
+            WaitForRun(failedBatch);
+            AssertFailure();
+            Assert.Equal(new[] { 100, 101, failedBatch }, Field<IReadOnlyList<FlowRunNavigationItem>>(window, "_sameFlowRuns").Select(run => run.BatchId));
+            Assert.True(previous.IsEnabled);
+            Assert.False(next.IsEnabled);
+            Assert.False(Assert.IsType<Button>(window.FindName("PreviousRunButton")).IsEnabled);
+
+            previous.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            WaitForRun(101);
+            Assert.IsType<FlowExecutionOverviewPage>(frame.Content);
+            Assert.True(next.IsEnabled);
+
+            next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            WaitForRun(failedBatch);
+            AssertFailure();
+
+            void WaitForRun(int batchId) => PumpUntil(() =>
+                Field<FlowExecutionAnalysisSession>(window, "_session")?.BatchId == batchId
+                && !Field<bool>(window, "_isNavigationLoading"));
+
+            void AssertFailure()
+            {
+                var session = Field<FlowExecutionAnalysisSession>(window, "_session");
+                Assert.Equal(failedRunId, session.Run?.Id);
+                Assert.Empty(session.Records);
+                Assert.Empty(session.Messages);
+                Assert.Equal(failureReason, Assert.Single(session.Events).Message);
+                var page = Assert.IsType<Page>(frame.Content);
+                var emptyState = Assert.IsType<StackPanel>(Assert.IsType<Border>(page.Content).Child);
+                Assert.Contains(failureReason, Assert.IsType<TextBlock>(emptyState.Children[1]).Text);
+            }
+        }, () => new FlowExecutionAnalysisWindow(new FlowIdentity(1, "flow", "Test flow"), _ => false,
+            new FlowAnalysisDataSource(path, "Read-only test")));
         Assert.Equal(before, File.ReadAllBytes(path));
     }
 
@@ -257,7 +447,7 @@ public sealed class FlowAnalysisLoadingTests : IDisposable
                         oldPage = page;
                         if (close) window.Close();
                         else replacement = (Task)typeof(FlowExecutionAnalysisWindow).GetMethod("LoadRunAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
-                            .Invoke(window, [100, "first", null, false, null])!;
+                            .Invoke(window, [100, "first", null, false, null, null])!;
                     };
             };
             window.Show();
@@ -406,12 +596,16 @@ public sealed class FlowAnalysisLoadingTests : IDisposable
         return path;
     }
 
-    private static void WithWindow(string path, Action<FlowExecutionAnalysisWindow> action) => WpfTestHost.Invoke(() =>
+    private static void WithWindow(string path, Action<FlowExecutionAnalysisWindow> action,
+        Func<FlowExecutionAnalysisWindow>? createWindow = null) => WpfTestHost.Invoke(() =>
     {
         var resources = ThemeManager.ResourceDictionaryWhite.Concat(ThemeManager.ResourceDictionaryBase)
             .Select(uri => new ResourceDictionary { Source = new Uri(uri, UriKind.RelativeOrAbsolute) }).ToList();
         foreach (var resource in resources) Application.Current.Resources.MergedDictionaries.Add(resource);
-        var window = new FlowExecutionAnalysisWindow(path, "Read-only test", 101, "second") { ShowInTaskbar = false, ShowActivated = false, Left = -20000 };
+        var window = createWindow?.Invoke() ?? new FlowExecutionAnalysisWindow(path, "Read-only test", 101, "second");
+        window.ShowInTaskbar = false;
+        window.ShowActivated = false;
+        window.Left = -20000;
         try { action(window); }
         finally
         {
