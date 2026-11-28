@@ -87,6 +87,54 @@ public sealed class PatternMigrationTests
     }
 
     [Theory]
+    [InlineData(PatternSizeMode.ByFieldOfView)]
+    [InlineData(PatternSizeMode.ByPixelSize)]
+    public void PartialCellGratingKeepsEveryPixelAtOddViewportEdges(PatternSizeMode sizeMode)
+    {
+        const int width = 20;
+        const int height = 14;
+        const int fieldWidth = 13;
+        const int fieldHeight = 9;
+        const int cellWidth = 5;
+        const int cellHeight = 4;
+        const int lineWidth = 2;
+        var pattern = new PatternQuadrantGrating
+        {
+            Config = new PatternQuadrantGratingConfig
+            {
+                SizeMode = sizeMode,
+                FieldOfViewX = .69,
+                FieldOfViewY = .69,
+                PixelWidth = fieldWidth,
+                PixelHeight = fieldHeight,
+                LayoutMode = GratingLayoutMode.ByCellSize,
+                CellWidth = cellWidth,
+                CellHeight = cellHeight,
+                LineWidth = lineWidth,
+                MainBrush = Brushes.Red,
+                AltBrush = Brushes.Lime,
+                BackGroundBrush = Brushes.Blue
+            }
+        };
+
+        using Mat image = pattern.Gen(height, width);
+        for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+        {
+            int localX = x - (width - fieldWidth) / 2;
+            int localY = y - (height - fieldHeight) / 2;
+            Vec3b expected = new(255, 0, 0);
+            if (localX >= 0 && localX < fieldWidth && localY >= 0 && localY < fieldHeight)
+            {
+                bool horizontal = (localX / cellWidth + localY / cellHeight) % 2 == 0;
+                int position = horizontal ? localY % cellHeight : localX % cellWidth;
+                expected = position / lineWidth % 2 == 0 ? new Vec3b(0, 255, 0) : new Vec3b(0, 0, 255);
+            }
+            Assert.Equal(expected, image.At<Vec3b>(y, x));
+        }
+    }
+
+    [Theory]
     [InlineData(0, 1)]
     [InlineData(1, 0)]
     [InlineData(-1, 10)]

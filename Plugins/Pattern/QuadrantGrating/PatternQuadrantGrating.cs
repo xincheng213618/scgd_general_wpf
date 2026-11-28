@@ -129,9 +129,15 @@ namespace Pattern.QuadrantGrating
                 fovHeight = Math.Clamp((int)(height * fovY), 1, height);
             }
 
-            var grating = new Mat(fovHeight, fovWidth, MatType.CV_8UC3, Config.AltBrush.ToScalar());
+            Scalar alternateColor = Config.AltBrush.ToScalar();
             int lineWidth = Math.Clamp(Config.LineWidth, 1, Math.Max(fovWidth, fovHeight));
             Scalar lineColor = Config.MainBrush.ToScalar();
+            bool fullField = fovWidth == width && fovHeight == height;
+            int startX = (width - fovWidth) / 2;
+            int startY = (height - fovHeight) / 2;
+            var grating = new Mat(height, width, MatType.CV_8UC3, fullField ? alternateColor : Config.BackGroundBrush.ToScalar());
+            if (!fullField)
+                Cv2.Rectangle(grating, new Rect(startX, startY, fovWidth, fovHeight), alternateColor, -1);
 
             int columns;
             int rows;
@@ -158,7 +164,7 @@ namespace Pattern.QuadrantGrating
                 {
                     int left = Config.LayoutMode == GratingLayoutMode.ByGridCount ? (int)((long)column * fovWidth / columns) : column * cellWidth;
                     int right = Config.LayoutMode == GratingLayoutMode.ByGridCount ? (int)((long)(column + 1) * fovWidth / columns) : Math.Min(left + cellWidth, fovWidth);
-                    var cell = new Rect(left, top, right - left, bottom - top);
+                    var cell = new Rect(startX + left, startY + top, right - left, bottom - top);
                     if ((row + column) % 2 == 0)
                     {
                         DrawHorizontalBands(grating, cell, lineWidth, lineColor);
@@ -170,17 +176,7 @@ namespace Pattern.QuadrantGrating
                 }
             }
 
-            if (fovWidth == width && fovHeight == height)
-            {
-                return grating;
-            }
-
-            var result = new Mat(height, width, MatType.CV_8UC3, Config.BackGroundBrush.ToScalar());
-            int startX = (width - fovWidth) / 2;
-            int startY = (height - fovHeight) / 2;
-            grating.CopyTo(result[new Rect(startX, startY, fovWidth, fovHeight)]);
-            grating.Dispose();
-            return result;
+            return grating;
         }
 
         private static void DrawHorizontalBands(Mat image, Rect area, int lineWidth, Scalar color)
