@@ -59,6 +59,7 @@ related: ["projects.arvr-pro","projects.arvr-pro-processes","projects.arvr-pro-d
 | --- | --- | --- |
 | 外部逐步切图 | `ProjectARVRInit` → `SwitchPG` → 外部切图 → `SwitchPGCompleted`；重复到 `ProjectARVRResult` | 外部控制程序掌握每一步普通 PG 画面切换 |
 | 一键运行 | `RunAll` → 开始确认 → 等待 `ProjectARVRResult` | 活动组及每步内部切图、设备和预处理已配置好 |
+| 旧版指定模板 | 两个空格的 `EventName`，`Params` 填写流程模板键 | ARVRPro 窗口已打开 |
 | 单次 VID | `MeasureVID` → 等待同名结果 | 相机已配置 VID 映射及测量方式 |
 
 RunAll 自行初始化本轮会话，不需要先发 `ProjectARVRInit`，执行过程中也不等待普通 `SwitchPGCompleted`。AOI Flow 内部的外部切图节点可以出现在任一种方式中，见[AOI 切图](#aoi-切图)。
@@ -116,6 +117,12 @@ RunAll 自行初始化本轮会话，不需要先发 `ProjectARVRInit`，执行�
 **开始确认不等于测试完成或 PASS。** 客户端应从建连起持续处理报文并等待最终事件，不依赖开始确认与异步推送的固定先后顺序。组中没有启用步骤也可能先被接受，然后产生失败的最终结果。
 
 RunAll 启动时取当前启用步骤列表，依次运行。`AllowTestFailures` 决定切图、预处理、执行或解析失败后是否继续；最终保留首次流程失败。测试中不要切换组或修改启用状态，管理接口并未统一拒绝这些操作。
+
+### 旧版指定模板启动
+
+旧版入口保留由两个 ASCII 空格组成的 `EventName`。`Params` 必须与已加载的流程模板键精确匹配。流程沿用窗口当前 SN，请求中的 `SerialNumber` 不会更新它。宿主返回原 `MsgID` 和 `Code=0` 时已预留一次待派发的启动。派发选择请求中的模板，首次图加载和超时重试均使用该模板。
+
+已有待派发启动或测试忙碌时返回 `Code=-4`，窗口未打开时返回 `Code=-3`，找不到模板时返回 `Code=-2`。请求排队期间保留原控制连接，实际派发时才接管。派发前窗口已更换或原连接已关闭时，待启动请求会被丢弃。
 
 ## 单次 VID 测量
 

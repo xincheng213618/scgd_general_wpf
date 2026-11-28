@@ -24,6 +24,7 @@ using Newtonsoft.Json;
 using ProjectARVRPro.Exports;
 using ProjectARVRPro.ImageExport;
 using ProjectARVRPro.LegacyARVR;
+using ProjectARVRPro.PluginConfig;
 using ProjectARVRPro.Process;
 using ProjectARVRPro.Services;
 using SqlSugar;
@@ -42,6 +43,7 @@ using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 
 namespace ProjectARVRPro
 {
@@ -149,6 +151,8 @@ namespace ProjectARVRPro
         private bool _isFlowLifecycleActive;
         private bool _isFlowCompletionPending;
         private bool _runAllSessionPrepared;
+        private LegacySocketFlowStart? _pendingLegacySocketFlowStart;
+        private TemplateModel<FlowParam>? _legacySocketRetryTemplate;
         internal bool IsResultExportPending { get; private set; }
         internal bool IsCompletingFlowBatch => BatchFinalization.IsCompleting || BatchFinalization.CloseRequested;
         internal int? CurrentFlowResultBatchId => CurrentFlowResult is { BatchId: > 0 } result ? result.BatchId : null;
@@ -164,7 +168,8 @@ namespace ProjectARVRPro
             || _isFlowLifecycleActive
             || _isRunAllRunning
             || IsResultExportPending
-            || _runAllSessionPrepared;
+            || _runAllSessionPrepared
+            || _pendingLegacySocketFlowStart != null;
 
         public string InitTest(string? serialNumber)
         {
@@ -203,6 +208,7 @@ namespace ProjectARVRPro
             _lastFlowFailureMessage = string.Empty;
             _currentFlowProcess = null;
             _currentFlowTemplateId = 0;
+            _legacySocketRetryTemplate = null;
             _currentFlowBatch = null;
             ClearSocketSwitchSession();
             _pendingSwitchRequestedAt = null;
@@ -242,6 +248,38 @@ namespace ProjectARVRPro
             SocketControl.Current.Stream = stream;
             int externalIndex = firstStepIndex + GetProcessEnableSocket.GetIndexOffset();
             return (resolvedSerialNumber, externalIndex, PrepareSocketSwitch(stream, firstStepIndex, process));
+        }
+
+        private sealed record LegacySocketFlowStart(NetworkStream Stream, TemplateModel<FlowParam> Template);
+
+        internal bool TryQueueLegacySocketFlow(NetworkStream stream, TemplateModel<FlowParam> template)
+        {
+            VerifyAccess();
+            if (IsTestExecutionBusy)
+                return false;
+
+            var start = new LegacySocketFlowStart(stream, template);
+            _pendingLegacySocketFlowStart = start;
+            var dispatch = Application.Current.Dispatcher.BeginInvoke(() => DispatchLegacySocketFlow(start));
+            if (dispatch.Status != DispatcherOperationStatus.Aborted)
+                return true;
+
+            _pendingLegacySocketFlowStart = null;
+            return false;
+        }
+
+        private void DispatchLegacySocketFlow(LegacySocketFlowStart start)
+        {
+            if (!ReferenceEquals(_pendingLegacySocketFlowStart, start))
+                return;
+
+            _pendingLegacySocketFlowStart = null;
+            if (!ReferenceEquals(this, ProjectWindowInstance.WindowInstance) || IsTestExecutionBusy || !start.Stream.CanWrite)
+                return;
+
+            SocketControl.Current.Stream = start.Stream;
+            FlowTemplate.SelectedItem = start.Template;
+            _ = RunSingleTemplateAsync(start.Template, legacySocketFlow: true);
         }
 
         private Action PrepareSocketSwitch(NetworkStream stream, int stepIndex, ProcessMeta process)
@@ -412,7 +450,7 @@ namespace ProjectARVRPro
 
         public async Task<bool> TryStartNextTemplateAsync(CancellationToken cancellationToken = default)
         {
-            if (_luxSession != null || IsJsonVidRunning || IsCompletingFlowBatch) return false;
+            if (_pendingLegacySocketFlowStart != null || _luxSession != null || IsJsonVidRunning || IsCompletingFlowBatch) return false;
             if (IsSwitchRun)
             {
                 log.Warn("重复触发PG，忽略本次请求");
@@ -740,8 +778,13 @@ namespace ProjectARVRPro
 
         public Task Refresh()
         {
-            if (FlowTemplate.SelectedItem is not TemplateModel<FlowParam> template) return Task.CompletedTask;
+            if (FlowTemplate.SelectedItem is TemplateModel<FlowParam> template)
+                LoadFlowGraph(template);
+            return Task.CompletedTask;
+        }
 
+        private void LoadFlowGraph(TemplateModel<FlowParam> template)
+        {
             Stopwatch refreshTiming = Stopwatch.StartNew();
             MqttRCService.GetInstance().QueryServices();
             _currentRefreshServicesMs = refreshTiming.Elapsed.TotalMilliseconds;
@@ -771,7 +814,6 @@ namespace ProjectARVRPro
             _flowNodeExecutionRecorder.AttachNodes(flowNodes);
             _currentRefreshTotalMs = refreshTiming.Elapsed.TotalMilliseconds;
             _currentRefreshAttachNodesMs = _currentRefreshTotalMs - loadedAt;
-            return Task.CompletedTask;
         }
 
         private void CaptureRuntimeEstimate(TemplateModel<FlowParam> template, ProcessMeta? processMeta)
@@ -887,25 +929,32 @@ namespace ProjectARVRPro
 
         public async Task RunTemplate()
         {
-            if (_luxSession != null || IsJsonVidRunning || IsCompletingFlowBatch) return;
+            if (_pendingLegacySocketFlowStart != null || _luxSession != null || IsJsonVidRunning || IsCompletingFlowBatch) return;
             if (FlowTemplate.SelectedItem is not TemplateModel<FlowParam> template)
                 return;
 
+            await RunSingleTemplateAsync(template, legacySocketFlow: false);
+        }
+
+        private async Task RunSingleTemplateAsync(TemplateModel<FlowParam> template, bool legacySocketFlow)
+        {
             ProcessMeta? processMeta = ProcessManager.FindProcessMetaForTemplate(template.Key);
             ProcessMeta? cameraOverrideMeta = ProcessManager.FindUniqueProcessMetaForTemplate(template.Key);
             await TryRunTemplate(
                 template,
                 processMeta,
-                applyCameraParameterOverride: ReferenceEquals(processMeta, cameraOverrideMeta));
+                applyCameraParameterOverride: ReferenceEquals(processMeta, cameraOverrideMeta),
+                legacySocketFlow: legacySocketFlow);
         }
 
         private async Task<bool> TryRunTemplate(
             TemplateModel<FlowParam> flowTemplate,
             ProcessMeta? runProcessMeta,
             bool applyCameraParameterOverride = true,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            bool legacySocketFlow = false)
         {
-            if (_isFlowStartPending || flowControl.IsFlowRun || _isFlowLifecycleActive || _isRunAllRunning || IsResultExportPending)
+            if (_pendingLegacySocketFlowStart != null || _isFlowStartPending || flowControl.IsFlowRun || _isFlowLifecycleActive || _isRunAllRunning || IsResultExportPending)
             {
                 log.Info("当前flowControl存在流程执行或正在处理流程结果");
                 return false;
@@ -927,6 +976,7 @@ namespace ProjectARVRPro
                 {
                     InitializeTestSession(currentSerialNumber);
                 }
+                _legacySocketRetryTemplate = legacySocketFlow ? flowTemplate : null;
                 TryCount++;
                 _currentFlowTemplateId = flowTemplate.Id;
                 CurrentFlowResult = new ProjectARVRReuslt();
@@ -958,7 +1008,10 @@ namespace ProjectARVRPro
                 ProcessMeta? cameraOverrideMeta = applyCameraParameterOverride ? runProcessMeta : null;
                 CaptureRuntimeEstimate(flowTemplate, cameraOverrideMeta);
 
-                await Refresh();
+                if (legacySocketFlow)
+                    LoadFlowGraph(flowTemplate);
+                else
+                    await Refresh();
                 cancellationToken.ThrowIfCancellationRequested();
 
                 ApplyFlowCameraParameterOverride(cameraOverrideMeta);
@@ -1567,8 +1620,12 @@ namespace ProjectARVRPro
                 SaveFlowResult(CurrentFlowResult, receipt);
                 SaveObjectiveTestResultRecord(CurrentFlowResult);
 
+                TemplateModel<FlowParam>? legacyTemplate = _legacySocketRetryTemplate;
                 flowEngine.LoadFromBase64(string.Empty);
-                await Refresh();
+                if (legacyTemplate == null)
+                    await Refresh();
+                else
+                    LoadFlowGraph(legacyTemplate);
 
                 if (TryCount < ProjectARVRProConfig.Instance.TryCountMax)
                 {
@@ -1576,6 +1633,7 @@ namespace ProjectARVRPro
                     await Task.Delay(200);
                     log.Info("重新尝试运行流程");
                     if (_luxSession != null) _ = RunLuxTemplateAsync();
+                    else if (legacyTemplate != null) _ = RunSingleTemplateAsync(legacyTemplate, legacySocketFlow: true);
                     else _ = RunTemplate();
                     return default;
                 }
@@ -3047,7 +3105,7 @@ namespace ProjectARVRPro
         /// </summary>
         public async Task RunAllAsync()
         {
-            if (_luxSession != null || IsJsonVidRunning || IsCompletingFlowBatch) return;
+            if (_pendingLegacySocketFlowStart != null || _luxSession != null || IsJsonVidRunning || IsCompletingFlowBatch) return;
             if (_isRunAllRunning)
             {
                 log.Info("一键执行已在运行中，忽略重复调用");
