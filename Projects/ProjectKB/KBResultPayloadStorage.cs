@@ -59,11 +59,14 @@ namespace ProjectKB
                 : JsonConvert.SerializeObject(item.RecipeSnapshot);
             byte[]? recipeSnapshotPayload = Compress(recipeSnapshotJson);
 
-            db.Ado.ExecuteCommand(
+            int updatedRows = db.Ado.ExecuteCommand(
                 $"UPDATE \"{TableName}\" SET \"{ResultPayloadColumnName}\" = @result, \"{RecipeSnapshotColumnName}\" = @recipe WHERE \"Id\" = @id;",
                 new SugarParameter("@result", resultPayload ?? (object)DBNull.Value, System.Data.DbType.Binary),
                 new SugarParameter("@recipe", recipeSnapshotPayload ?? (object)DBNull.Value, System.Data.DbType.Binary),
                 new SugarParameter("@id", item.Id));
+            if (updatedRows != 1)
+                throw new InvalidOperationException(DisplayText.Format($"未能保存检测记录 {item.Id} 的按键明细及 Recipe 快照，数据库报告更新 {updatedRows} 行。"));
+
             item.IsResultPayloadLoaded = true;
         }
 

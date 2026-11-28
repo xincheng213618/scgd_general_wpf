@@ -414,6 +414,79 @@ public sealed class KBFlowBatchReceiptTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void IgnoredMeasurementPayloadUpdateRollsBackLocalHistoryAndCanBeRetried(bool updateExisting)
+    {
+        using var databases = new TestDatabases();
+        using var history = new ViewResultManager(new ViewResultManagerConfig { AutoRefresh = false }, databases.Capture("history")());
+        using var historyDb = databases.Capture("history")();
+        KBItemMaster previous = CreateResult(3, passed: true);
+        byte[][]? previousPayloads = null;
+        if (updateExisting)
+        {
+            Assert.Null(history.SaveCompletedResult(previous, _ => []));
+            previousPayloads = ReadPayloads();
+        }
+        KBItemMaster attempt = CreateResult(5, passed: false);
+        attempt.Id = previous.Id;
+        historyDb.Ado.ExecuteCommand("""
+            CREATE TRIGGER ignore_completed_payload BEFORE UPDATE OF ResultPayloadGzip ON KBItemMaster
+            BEGIN
+                SELECT RAISE(IGNORE);
+            END;
+            """);
+
+        KBResultHistorySaveFailure? failure = history.SaveCompletedResult(attempt, _ => []);
+
+        Assert.NotNull(failure);
+        Assert.False(failure.RecordCommitted);
+        Assert.Contains("0 行", failure.Error.Message, StringComparison.Ordinal);
+        Assert.Equal(previous.Id, attempt.Id);
+        Assert.Equal(FlowStatus.Completed, attempt.FlowStatus);
+        Assert.False(attempt.Result);
+        Assert.True(attempt.IsResultPayloadLoaded);
+        if (updateExisting)
+        {
+            Assert.Same(previous, Assert.Single(history.ViewResluts));
+            Assert.True(Assert.Single(historyDb.Queryable<KBItemMaster>().ToList()).Result);
+            byte[][] actualPayloads = ReadPayloads();
+            Assert.Equal(previousPayloads![0], actualPayloads[0]);
+            Assert.Equal(previousPayloads[1], actualPayloads[1]);
+        }
+        else
+        {
+            Assert.Empty(history.ViewResluts);
+            Assert.Empty(historyDb.Queryable<KBItemMaster>().ToList());
+        }
+
+        historyDb.Ado.ExecuteCommand("DROP TRIGGER ignore_completed_payload;");
+        Assert.Null(history.SaveCompletedResult(attempt, _ => []));
+        KBItemMaster saved = Assert.Single(historyDb.Queryable<KBItemMaster>().ToList());
+        Assert.True(attempt.Id > 0);
+        Assert.Equal(attempt.Id, saved.Id);
+        Assert.False(saved.Result);
+        history.LoadResultPayload(saved);
+        Assert.Equal(5, Assert.Single(saved.Items).Lv);
+        Assert.Equal(5, saved.RecipeSnapshot!.Recipe.MinKeyLv);
+        Assert.Single(history.ViewResluts);
+
+        byte[][] ReadPayloads()
+        {
+            var row = historyDb.Ado.GetDataTable("SELECT ResultPayloadGzip, RecipeSnapshotGzip FROM KBItemMaster;").Rows[0];
+            return [(byte[])row[0], (byte[])row[1]];
+        }
+
+        static KBItemMaster CreateResult(double luminance, bool passed) => new()
+        {
+            SN = "SN-MEASURED", Model = "MODEL-A", FlowStatus = FlowStatus.Completed, Result = passed,
+            IsResultPayloadLoaded = true,
+            Items = [new KBItem { Name = "A", Lv = luminance, Lc = 0.1 }],
+            RecipeSnapshot = KBRecipeSnapshot.Capture("MODEL-A", new KBRecipeConfig { MinKeyLv = luminance }),
+        };
+    }
+
     private sealed class TestDatabases : IDisposable
     {
         private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("CV-kb-batch-receipt-");
