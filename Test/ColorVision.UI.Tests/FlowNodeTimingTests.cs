@@ -108,24 +108,28 @@ public class FlowNodeTimingTests
         var timing = new FlowNodeTiming();
         using (timing.Activate())
         {
-            FlowNodeTiming.Run("OpenImage", () => FlowNodeTiming.Run("DecodeImage", () => 42));
-            FlowNodeTiming.Skip("Calibration");
+            FlowNodeTiming.Run("OpenImage", () =>
+            {
+                FlowNodeTiming.Skip("Calibration");
+                FlowNodeTiming.Run("DecodeImage", () => 42);
+            });
         }
         var snapshot = timing.Finish();
-        Assert.Equal(new[] { "OpenImage", "DecodeImage", "Calibration" }, snapshot.Stages.Select(stage => stage.Name));
+        Assert.Equal(new[] { "OpenImage", "Calibration", "DecodeImage" }, snapshot.Stages.Select(stage => stage.Name));
         Assert.Null(snapshot.Stages[0].ParentId);
         Assert.Equal(snapshot.Stages[0].Id, snapshot.Stages[1].ParentId);
-        Assert.InRange(snapshot.Stages[1].ElapsedMs, 0, snapshot.Stages[0].ElapsedMs);
+        Assert.Equal(snapshot.Stages[0].Id, snapshot.Stages[2].ParentId);
+        Assert.InRange(snapshot.Stages[2].ElapsedMs, 0, snapshot.Stages[0].ElapsedMs);
         Assert.InRange(snapshot.Stages[0].ElapsedMs, 0, snapshot.TotalMs);
-        Assert.Equal("Skipped", snapshot.Stages[2].Status);
-        Assert.Equal(0, snapshot.Stages[2].ElapsedMs);
+        Assert.Equal("Skipped", snapshot.Stages[1].Status);
+        Assert.Equal(0, snapshot.Stages[1].ElapsedMs);
         Assert.All(snapshot.Stages, stage =>
         {
             Assert.True(stage.ThreadCpuMs >= 0);
             Assert.True(stage.ProcessGcPauseMs >= 0);
         });
-        Assert.Equal(0, snapshot.Stages[2].ThreadCpuMs);
-        Assert.Equal(0, snapshot.Stages[2].ProcessGcPauseMs);
+        Assert.Equal(0, snapshot.Stages[1].ThreadCpuMs);
+        Assert.Equal(0, snapshot.Stages[1].ProcessGcPauseMs);
         using (timing.Activate()) FlowNodeTiming.Run("Late", () => 1);
         Assert.Same(snapshot, timing.Finish());
         Assert.Equal(3, snapshot.Stages.Count);
@@ -167,12 +171,13 @@ public class FlowNodeTimingTests
             Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => FlowNodeTiming.Run("OpenImage", () => throw failure)));
             Assert.Throws<OperationCanceledException>(() => FlowNodeTiming.Run("Algorithm", () => throw new OperationCanceledException()));
             for (int i = 0; i < FlowNodeTiming.MaxStages; i++) FlowNodeTiming.Run("Repeated", () => 1);
+            FlowNodeTiming.Skip("OmittedSkip");
         }
         var snapshot = timing.Finish();
         Assert.Equal("Failed", snapshot.Stages[0].Status);
         Assert.Equal("Canceled", snapshot.Stages[1].Status);
         Assert.Equal(FlowNodeTiming.MaxStages, snapshot.Stages.Count);
-        Assert.Equal(2, snapshot.OmittedStages);
+        Assert.Equal(3, snapshot.OmittedStages);
     }
 
     [Fact]

@@ -14,7 +14,11 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics;
 /// <summary>Per-execution, in-memory stage log. Only the completion payload is persisted.</summary>
 internal sealed class FlowNodeTiming
 {
-    internal sealed record Context(FlowNodeTiming Owner, int? ParentId);
+    internal class Context(FlowNodeTiming owner, int id)
+    {
+        internal FlowNodeTiming Owner { get; } = owner;
+        internal int Id { get; } = id;
+    }
     private static readonly AsyncLocal<Context?> Current = new();
     private readonly object sync = new();
     private readonly long started = Stopwatch.GetTimestamp();
@@ -26,7 +30,7 @@ internal sealed class FlowNodeTiming
     internal IDisposable Activate()
     {
         var activation = new Activation(Current.Value);
-        Current.Value = new(this, null);
+        Current.Value = new(this, -1);
         return activation;
     }
 
@@ -35,7 +39,9 @@ internal sealed class FlowNodeTiming
         public void Dispose() => Current.Value = previous;
     }
 
-    internal static Stage? Measure(string name)
+    internal static Stage? Measure(string name) => AddStage(name, skipped: false);
+
+    private static Stage? AddStage(string name, bool skipped)
     {
         Context? context = Current.Value;
         if (context == null) return null;
@@ -48,9 +54,9 @@ internal sealed class FlowNodeTiming
                 owner.omitted++;
                 return null;
             }
-            var stage = new Stage(owner, context, owner.stages.Count, name);
+            var stage = new Stage(context, owner.stages.Count, name, skipped);
             owner.stages.Add(stage);
-            Current.Value = new(owner, stage.Id);
+            if (!skipped) Current.Value = stage;
             return stage;
         }
     }
@@ -74,11 +80,7 @@ internal sealed class FlowNodeTiming
         catch (OperationCanceledException) { stage?.Cancel(); throw; }
     }
 
-    internal static void Skip(string name)
-    {
-        using Stage? stage = Measure(name);
-        stage?.Skip();
-    }
+    internal static void Skip(string name) => AddStage(name, skipped: true);
 
     internal FlowNodeTimingSnapshot Finish()
     {
@@ -156,50 +158,56 @@ internal sealed class FlowNodeTiming
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetThreadTimes(IntPtr thread, out ulong creation, out ulong exit, out ulong kernel, out ulong user);
 
-    internal sealed class Stage : IDisposable
+    internal sealed class Stage : Context, IDisposable
     {
-        private readonly FlowNodeTiming owner;
         private readonly Context previous;
         private readonly string name;
         private readonly long start = Stopwatch.GetTimestamp();
-        private readonly int threadId = Environment.CurrentManagedThreadId;
-        private readonly ulong? threadCpuStart = ReadThreadCpuTicks();
-        private readonly long gcPauseStart = GC.GetTotalPauseDuration().Ticks;
+        private readonly int threadId;
+        private readonly ulong? threadCpuStart;
+        private readonly long gcPauseStart;
         private long? end;
         private double? threadCpuMs;
         private double? processGcPauseMs;
         private string status = "Running";
-        internal int Id { get; }
-
-        internal Stage(FlowNodeTiming owner, Context previous, int id, string name)
+        internal Stage(Context previous, int id, string name, bool skipped) : base(previous.Owner, id)
         {
-            this.owner = owner;
             this.previous = previous;
             this.name = name;
-            Id = id;
+            if (skipped)
+            {
+                end = start;
+                status = "Skipped";
+                threadCpuMs = 0;
+                processGcPauseMs = 0;
+            }
+            else
+            {
+                threadId = Environment.CurrentManagedThreadId;
+                threadCpuStart = ReadThreadCpuTicks();
+                gcPauseStart = GC.GetTotalPauseDuration().Ticks;
+            }
         }
 
         internal void Complete() => Stop("Completed");
         internal void Cancel() => Stop("Canceled");
-        internal void Skip() => Stop("Skipped");
 
         private void Stop(string state)
         {
-            lock (owner.sync)
+            lock (Owner.sync)
             {
-                if (end.HasValue || owner.snapshot != null) return;
+                if (end.HasValue || Owner.snapshot != null) return;
                 ulong? cpuEnd = threadId == Environment.CurrentManagedThreadId ? ReadThreadCpuTicks() : null;
-                threadCpuMs = state == "Skipped" ? 0 : cpuEnd.HasValue && threadCpuStart.HasValue && cpuEnd >= threadCpuStart
+                threadCpuMs = cpuEnd.HasValue && threadCpuStart.HasValue && cpuEnd >= threadCpuStart
                     ? Math.Round((cpuEnd.Value - threadCpuStart.Value) / (double)TimeSpan.TicksPerMillisecond, 3) : null;
-                processGcPauseMs = state == "Skipped" ? 0
-                    : Math.Round(Math.Max(0, GC.GetTotalPauseDuration().Ticks - gcPauseStart) / (double)TimeSpan.TicksPerMillisecond, 3);
+                processGcPauseMs = Math.Round(Math.Max(0, GC.GetTotalPauseDuration().Ticks - gcPauseStart) / (double)TimeSpan.TicksPerMillisecond, 3);
                 end = Stopwatch.GetTimestamp();
                 status = state;
             }
         }
 
-        internal FlowNodeTimingStage ToSnapshot(long origin, long now) => new(Id, previous.ParentId, name,
-            Milliseconds(origin, start), status == "Skipped" ? 0 : Milliseconds(start, end ?? now), status)
+        internal FlowNodeTimingStage ToSnapshot(long origin, long now) => new(Id, previous.Id < 0 ? null : previous.Id, name,
+            Milliseconds(origin, start), Milliseconds(start, end ?? now), status)
         {
             ThreadCpuMs = threadCpuMs, ProcessGcPauseMs = processGcPauseMs
         };
