@@ -131,22 +131,37 @@ namespace Pattern.NineDot
         public static List<Point> GetBilinearGridPoints(List<Point> quad, int rows, int cols)
         {
             var result = new List<Point>();
-            double rowStep = (rows > 1) ? 1.0 / (rows - 1) : 0;
-            double colStep = (cols > 1) ? 1.0 / (cols - 1) : 0;
+            VisitGridPoints(quad, rows, cols, result.Add);
+            return result;
+        }
+
+        private static void VisitGridPoints(List<Point> quad, int rows, int cols, Action<Point> visit)
+        {
+            if (rows <= 0 || cols <= 0)
+                return;
+
+            Point topLeft = quad[0];
+            Point topRight = quad[1];
+            Point bottomRight = quad[2];
+            Point bottomLeft = quad[3];
+            double rowStep = rows > 1 ? 1.0 / (rows - 1) : 0;
+            double colStep = cols > 1 ? 1.0 / (cols - 1) : 0;
             for (int i = 0; i < rows; i++)
             {
+                double u = i * rowStep;
                 for (int j = 0; j < cols; j++)
                 {
-                    double u = i * rowStep;
                     double v = j * colStep;
+                    double topLeftWeight = (1 - u) * (1 - v);
+                    double topRightWeight = (1 - u) * v;
+                    double bottomRightWeight = u * v;
+                    double bottomLeftWeight = u * (1 - v);
+                    double x = topLeftWeight * topLeft.X + topRightWeight * topRight.X + bottomRightWeight * bottomRight.X + bottomLeftWeight * bottomLeft.X;
+                    double y = topLeftWeight * topLeft.Y + topRightWeight * topRight.Y + bottomRightWeight * bottomRight.Y + bottomLeftWeight * bottomLeft.Y;
 
-                    double x = (1 - u) * (1 - v) * quad[0].X + (1 - u) * v * quad[1].X + u * v * quad[2].X + u * (1 - v) * quad[3].X;
-                    double y = (1 - u) * (1 - v) * quad[0].Y + (1 - u) * v * quad[1].Y + u * v * quad[2].Y + u * (1 - v) * quad[3].Y;
-
-                    result.Add(new Point(Math.Round(x), Math.Round(y)));
+                    visit(new Point(Math.Round(x), Math.Round(y)));
                 }
             }
-            return result;
         }
         public override Mat Gen(int height, int width)
         {
@@ -169,8 +184,49 @@ namespace Pattern.NineDot
                 fovHeight = (int)(height * fovy);
             }
 
-            // Generate nine dot pattern
-            Mat ninedot = new Mat(fovHeight, fovWidth, MatType.CV_8UC3, Config.MainBrush.ToScalar());
+            Scalar background = Config.MainBrush.ToScalar();
+            if (fovWidth == width && fovHeight == height)
+                return DrawInto(new Mat(height, width, MatType.CV_8UC3, background), null);
+
+            var area = new Rect((width - fovWidth) / 2, (height - fovHeight) / 2, fovWidth, fovHeight);
+            if (fovWidth > 0 && fovHeight > 0)
+                return DrawInto(new Mat(height, width, MatType.CV_8UC3, background), area);
+
+            // Preserve the original drawing and ROI validation for nonpositive field extents.
+            using Mat emptyField = DrawInto(new Mat(fovHeight, fovWidth, MatType.CV_8UC3, background), null);
+            var image = new Mat(height, width, MatType.CV_8UC3, background);
+            try
+            {
+                using Mat target = image[area];
+                emptyField.CopyTo(target);
+                return image;
+            }
+            catch
+            {
+                image.Dispose();
+                throw;
+            }
+        }
+
+        private Mat DrawInto(Mat image, Rect? area)
+        {
+            try
+            {
+                using Mat? field = area is Rect region ? image[region] : null;
+                DrawGrid(field ?? image);
+                return image;
+            }
+            catch
+            {
+                image.Dispose();
+                throw;
+            }
+        }
+
+        private void DrawGrid(Mat ninedot)
+        {
+            int fovWidth = ninedot.Width;
+            int fovHeight = ninedot.Height;
             Scalar color = Config.AltBrush.ToScalar();
             int rectW = Config.RectWidth;
             int rectH = Config.RectHeight;
@@ -216,35 +272,16 @@ namespace Pattern.NineDot
                 }
             }
 
-            var gridPoints = GetBilinearGridPoints(quad, Config.Rows, Config.Cols);
-
-            foreach (var pt in gridPoints)
+            if (Config.UseRectangle)
             {
-                if (!Config.UseRectangle)
-                    Cv2.Circle(ninedot, pt, Config.Radius, color, -1);
-                else
-                    Cv2.Rectangle(ninedot, new Rect(pt.X - rectW / 2, pt.Y - rectH / 2, rectW, rectH), color, -1);
-            }
-
-            // If dimensions match the entire image, return directly
-            if (fovWidth == width && fovHeight == height)
-            {
-                return ninedot;
+                VisitGridPoints(quad, Config.Rows, Config.Cols, point =>
+                    Cv2.Rectangle(ninedot, new Rect(point.X - rectW / 2, point.Y - rectH / 2, rectW, rectH), color, -1));
             }
             else
             {
-                // Create background mat and paste ninedot in center
-                Mat mat = new Mat(height, width, MatType.CV_8UC3, Config.MainBrush.ToScalar());
-                int startX = (width - fovWidth) / 2;
-                int startY = (height - fovHeight) / 2;
-
-                ninedot.CopyTo(mat[new Rect(startX, startY, fovWidth, fovHeight)]);
-                ninedot.Dispose();
-
-                return mat;
+                int radius = Config.Radius;
+                VisitGridPoints(quad, Config.Rows, Config.Cols, point => Cv2.Circle(ninedot, point, radius, color, -1));
             }
-
         }
-
     }
 }
