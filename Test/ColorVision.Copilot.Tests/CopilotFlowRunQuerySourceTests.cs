@@ -5,6 +5,7 @@ using ColorVision.Engine.Services.FlowDiagnostics;
 using Microsoft.Data.Sqlite;
 using SqlSugar;
 using System.IO;
+using System.Text.Json;
 
 namespace ColorVision.Copilot.Tests;
 
@@ -196,6 +197,47 @@ public sealed class CopilotFlowRunQuerySourceTests
         Assert.Equal(complete.Id, Assert.Single(page.Runs).Id);
         Assert.True(page.HasMore);
         Assert.False(page.TextWasTruncated);
+    }
+
+    [Theory]
+    [InlineData("status", "real")]
+    [InlineData("final_outcome", "real")]
+    [InlineData("elapsed_ms", "real")]
+    [InlineData("status", "integer")]
+    public async Task RunListDoesNotPublishCoercedOutcomeOrTiming(string column, string storageClass)
+    {
+        using var fixture = new DatabaseFixture();
+        FlowRunRecord newest;
+        using (var db = fixture.CreateDatabase())
+        {
+            var malformed = InsertRun(db);
+            newest = InsertRun(db);
+            int value = column switch
+            {
+                "status" => (int)FlowStatus.Completed,
+                "final_outcome" => (int)FlowFinalOutcome.Succeeded,
+                _ => 250,
+            };
+            object invalidValue = storageClass == "real" ? (object)(value + 0.25) : value + (1L << 32);
+            db.Ado.ExecuteCommand($"UPDATE FlowRunRecord SET {column}=@value WHERE id=@id",
+                new SugarParameter("@value", invalidValue), new SugarParameter("@id", malformed.Id));
+            Assert.Equal(storageClass, db.Ado.GetString($"SELECT typeof({column}) FROM FlowRunRecord WHERE id=@id",
+                new SugarParameter("@id", malformed.Id)));
+        }
+        var before = File.ReadAllBytes(fixture.DatabasePath);
+        var service = new CopilotFlowRunQueryService(fixture.Reader.ReadPageAsync);
+
+        var first = await service.ListAsync("flow-a", 1, null, CancellationToken.None);
+        Assert.True(first.Success, first.ErrorMessage);
+        using var document = JsonDocument.Parse(first.Content);
+        Assert.Equal(newest.Id, Assert.Single(document.RootElement.GetProperty("runs").EnumerateArray()).GetProperty("run_record_id").GetInt32());
+        var cursor = document.RootElement.GetProperty("next_cursor").GetString();
+        Assert.NotNull(cursor);
+
+        var next = await service.ListAsync("flow-a", 1, cursor, CancellationToken.None);
+        Assert.False(next.Success);
+        Assert.Equal(CopilotToolFailureKind.Validation, next.FailureKind);
+        Assert.Equal(before, File.ReadAllBytes(fixture.DatabasePath));
     }
 
     [Fact]

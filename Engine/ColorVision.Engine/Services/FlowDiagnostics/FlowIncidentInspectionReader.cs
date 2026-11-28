@@ -194,7 +194,7 @@ public sealed class FlowIncidentInspectionReader
             SELECT id,template_id,{Identifier("flow_key")},{Identifier("flow_name")},{Identifier("run_key")},status,
                 final_outcome,elapsed_ms,started_time_utc,completed_time,completed_time_utc,last_heartbeat_utc,
                 recovered_time_utc,{Diagnostic("recovery_reason")},template_revision,
-                {FlowJournalHashSql.Value("content_hash")},snapshot_id,{FlowJournalHashSql.Invalid("content_hash")}
+                {FlowJournalHashSql.Value("content_hash")},snapshot_id,{FlowJournalHashSql.Invalid("content_hash")},{FlowRunOutcomeSql.Valid()}
             FROM FlowRunRecord WHERE id=$id LIMIT 1
             """, incident.Value.RunRecordId, reader =>
             {
@@ -322,6 +322,9 @@ public sealed class FlowIncidentInspectionReader
 
     private static Projected<FlowRunRecord> ReadRun(SqliteDataReader reader)
     {
+        if (reader.GetInt32(18) == 0)
+            throw new InvalidDataException("The retained run contains invalid status, final outcome, or elapsed time metadata.");
+
         var truncated = false;
         var value = new FlowRunRecord
         {

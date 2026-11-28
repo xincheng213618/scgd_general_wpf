@@ -137,10 +137,7 @@ public sealed class FlowRunHistoryReader
         {alias}.completed_time_utc,{alias}.recovered_time_utc,{alias}.template_revision,
         {FlowJournalHashSql.Value(alias + ".content_hash")},{alias}.snapshot_id,
         CASE WHEN {alias}.flow_key IS NOT NULL AND {FlowRunIdentitySql.TrimmedKey(alias + ".flow_key")}<>'' THEN 1 ELSE 0 END,
-        {FlowJournalHashSql.Invalid(alias + ".content_hash")},
-        CASE WHEN typeof({alias}.status)='integer' AND {alias}.status BETWEEN {int.MinValue} AND {int.MaxValue}
-              AND ({alias}.final_outcome IS NULL OR (typeof({alias}.final_outcome)='integer' AND {alias}.final_outcome BETWEEN {int.MinValue} AND {int.MaxValue}))
-              AND typeof({alias}.elapsed_ms)='integer' THEN 1 ELSE 0 END
+        {FlowJournalHashSql.Invalid(alias + ".content_hash")},{FlowRunOutcomeSql.Valid(alias)}
         """;
 
     private sealed record ProjectedRun(FlowRunRecord Run, bool HasFlowKey, bool TextWasTruncated);

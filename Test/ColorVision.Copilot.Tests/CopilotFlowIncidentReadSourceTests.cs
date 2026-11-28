@@ -205,6 +205,27 @@ public sealed class CopilotFlowIncidentReadSourceTests
         Assert.Equal(CopilotToolFailureKind.Validation, continued.FailureKind);
     }
 
+    [Fact]
+    public async Task IncidentDetailsDoNotPublishCoercedRunStatus()
+    {
+        using var fixture = new DatabaseFixture();
+        long incidentId;
+        using (var db = fixture.CreateDatabase())
+        {
+            var run = InsertRun(db, "incident-run");
+            incidentId = InsertIncident(db, run.Id, null).Id;
+            db.Ado.ExecuteCommand("UPDATE FlowRunRecord SET status=@status WHERE id=@id",
+                new SugarParameter("@status", (int)FlowStatus.Completed + 0.25), new SugarParameter("@id", run.Id));
+            Assert.Equal("real", db.Ado.GetString("SELECT typeof(status) FROM FlowRunRecord WHERE id=@id", new SugarParameter("@id", run.Id)));
+        }
+        var service = new CopilotFlowIncidentInspectionService(fixture.Reader.ReadAsync);
+
+        var result = await service.InspectAsync(incidentId, 1, CancellationToken.None);
+
+        Assert.False(result.Success);
+        Assert.Equal(CopilotToolFailureKind.Validation, result.FailureKind);
+    }
+
     [Theory]
     [InlineData(" ACTIVE ", "FutureState,Acknowledged,Open")]
     [InlineData("open", "Open")]

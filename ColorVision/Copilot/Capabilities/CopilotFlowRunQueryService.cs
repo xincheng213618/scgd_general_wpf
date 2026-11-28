@@ -52,7 +52,7 @@ public sealed class CopilotFlowRunQueryService
         }
         catch (InvalidDataException)
         {
-            return Failure(CopilotToolFailureKind.Validation, "The local journal does not contain a usable run metadata schema. No migration was performed.");
+            return Failure(CopilotToolFailureKind.Validation, "The local journal lacks a usable run schema or contains invalid run metadata. No migration was performed.");
         }
         catch (ArgumentException) { return InvalidCursor(); }
         catch (UnauthorizedAccessException)
