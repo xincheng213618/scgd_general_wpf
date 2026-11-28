@@ -368,9 +368,15 @@ namespace ColorVision.ImageEditor.Algorithms
             bool reuseDestination = (long)source.Rows * source.Cols * 3 > bandBytes
                 && source.Data != destination.Data && !OpenCvImageAlgorithms.OverlapsAtDifferentOffsets(source, destination);
             using Mat? workspace = reuseDestination ? null : new Mat();
+            using Mat? scratch = reuseDestination ? new Mat() : null;
             Mat yCrCb = workspace ?? destination;
-            using (Mat? converted8 = depth == MatType.CV_8U ? null : ConvertTo8BitRange(source))
+            if (scratch != null && depth == MatType.CV_16U && source.Channels() == 3)
             {
+                NormalizeHistogramColorBands(source, yCrCb, scratch, bandBytes, cancellationToken);
+            }
+            else
+            {
+                using Mat? converted8 = depth == MatType.CV_8U ? null : ConvertTo8BitRange(source);
                 Cv2.CvtColor(converted8 ?? source, yCrCb, ColorConversionCodes.BGR2YCrCb);
             }
             using (Mat luminance = new())
@@ -379,22 +385,45 @@ namespace ColorVision.ImageEditor.Algorithms
                 Cv2.EqualizeHist(luminance, luminance);
                 Cv2.InsertChannel(luminance, yCrCb, 0);
             }
-            if (!reuseDestination)
+            if (scratch == null)
             {
                 Cv2.CvtColor(yCrCb, destination, ColorConversionCodes.YCrCb2BGR);
                 return;
             }
 
             // OpenCV copies aliased color input. Use one row band of scratch instead of a full-frame copy.
+            int height = destination.Rows;
             int bandRows = Math.Max(1, bandBytes / (destination.Cols * 3));
-            using Mat scratch = new();
-            for (int top = 0; top < destination.Rows;)
+            for (int top = 0; top < height;)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                int end = top + Math.Min(bandRows, destination.Rows - top);
+                int end = top + Math.Min(bandRows, height - top);
                 using Mat band = destination.RowRange(top, end);
                 band.CopyTo(scratch);
                 Cv2.CvtColor(scratch, band, ColorConversionCodes.YCrCb2BGR);
+                top = end;
+            }
+        }
+
+        private static void NormalizeHistogramColorBands(Mat source, Mat destination, Mat scratch, int bandBytes, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            using Mat allChannels = source.Reshape(1);
+            Cv2.MinMaxLoc(allChannels, out double minimum, out double maximum);
+            // Match OpenCV's unsigned min-max normalization before applying the color conversion.
+            double scale = byte.MaxValue * (maximum > minimum ? 1d / (maximum - minimum) : 0);
+            double shift = 0d - minimum * scale;
+            int width = source.Cols, height = source.Rows;
+            int bandRows = Math.Max(1, bandBytes / (width * 3));
+            destination.Create(height, width, MatType.CV_8UC3);
+            for (int top = 0; top < height;)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                int end = top + Math.Min(bandRows, height - top);
+                using Mat input = source.RowRange(top, end);
+                using Mat output = destination.RowRange(top, end);
+                input.ConvertTo(scratch, MatType.CV_8U, scale, shift);
+                Cv2.CvtColor(scratch, output, ColorConversionCodes.BGR2YCrCb);
                 top = end;
             }
         }
