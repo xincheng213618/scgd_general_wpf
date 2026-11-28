@@ -760,28 +760,16 @@ namespace ProjectARVRPro
 
             try
             {
-                int totalCount;
-                IReadOnlyList<FlowExecutionRecordRow> rows;
-                if (string.IsNullOrWhiteSpace(query.Model))
-                {
-                    Task<int> countTask = Task.Run(() => _statisticsStore.QueryFlowExecutionCount(query));
-                    Task<IReadOnlyList<FlowExecutionRecordRow>> recordsTask = Task.Run(() => _statisticsStore.QueryFlowExecutions(query));
-                    await Task.WhenAll(countTask, recordsTask);
-                    (totalCount, rows) = (await countTask, await recordsTask);
-                }
-                else
-                {
-                    (totalCount, rows) = await Task.Run(() => _statisticsStore.QueryFlowSearchPage(query));
-                }
+                var page = await Task.Run(() => _statisticsStore.QueryFlowPage(query));
 
                 if (loadVersion != _flowLoadVersion)
                     return;
 
-                ReplaceItems(_flowRows, rows);
+                ReplaceItems(_flowRows, page.Rows);
                 if (_flowRows.Count > 0)
                     FlowDataGrid.SelectedIndex = 0;
-                _totalFlowCount = totalCount;
-                _flowCurrentPage = Math.Clamp(pageNumber, 1, Math.Max(1, GetFlowPageCount()));
+                _totalFlowCount = page.TotalCount;
+                _flowCurrentPage = page.PageNumber;
                 UpdateFlowPagination();
                 _flowStatus = _totalFlowCount > FlowPageSize
                     ? $"已查询 {_totalFlowCount:N0} 条流程执行记录；第 {_flowCurrentPage:N0}/{GetFlowPageCount():N0} 页，本页 {_flowRows.Count:N0} 条"

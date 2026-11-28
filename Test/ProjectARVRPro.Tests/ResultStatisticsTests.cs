@@ -846,6 +846,80 @@ public sealed class ResultStatisticsTests
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void FlowPageUsesCommittedRowsAndReadsTheLastAvailablePageAfterDeletion(bool readOnly, bool search)
+    {
+        using var database = new TemporaryResultDatabase();
+        new ResultStatisticsDataStore(database.Path).InitializeSchema();
+        var store = new ResultStatisticsDataStore(database.Path, readOnly);
+        store.InitializeSchema();
+        DateTime day = new(2026, 11, 25);
+        ProjectARVRReuslt first = Step("Test_%", day.AddHours(1), true);
+        ProjectARVRReuslt second = Step("Test_%", day.AddHours(2), true);
+        ProjectARVRReuslt third = Step("Test_%", day.AddHours(3), true);
+        if (search)
+        {
+            Step("Test_AA", day.AddHours(4), true);
+            Step("Test_%", day.AddHours(5), false);
+            Step("Test_%", day.AddDays(1), true);
+        }
+
+        FlowExecutionQuery Query(int pageNumber = 3, int pageSize = 1) => new()
+        {
+            From = search ? day : DateTime.MinValue,
+            ToExclusive = search ? day.AddDays(1) : DateTime.MaxValue,
+            Model = search ? "_%" : null,
+            Result = search ? true : null,
+            PageNumber = pageNumber,
+            PageSize = pageSize,
+        };
+
+        using var writer = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = database.Path, Pooling = false }.ToString());
+        writer.Open();
+        using var transaction = writer.BeginTransaction();
+        using var delete = writer.CreateCommand();
+        delete.Transaction = transaction;
+        delete.CommandText = "DELETE FROM ARVRReuslt WHERE Id = @Id";
+        delete.Parameters.AddWithValue("@Id", third.Id);
+        Assert.Equal(1, delete.ExecuteNonQuery());
+
+        var before = store.QueryFlowPage(Query());
+        Assert.Equal(3, before.TotalCount);
+        Assert.Equal(3, before.PageNumber);
+        Assert.Equal(first.Id, Assert.Single(before.Rows).Id);
+
+        transaction.Commit();
+        var after = store.QueryFlowPage(Query());
+        Assert.Equal(2, after.TotalCount);
+        Assert.Equal(2, after.PageNumber);
+        Assert.Equal(first.Id, Assert.Single(after.Rows).Id);
+
+        var oversized = store.QueryFlowPage(Query(int.MaxValue, pageSize: 2));
+        Assert.Equal(1, oversized.PageNumber);
+        Assert.Equal([second.Id, first.Id], oversized.Rows.Select(row => row.Id));
+
+        delete.Transaction = null;
+        delete.CommandText = "DELETE FROM ARVRReuslt WHERE Id = @FirstId OR Id = @SecondId";
+        delete.Parameters.Clear();
+        delete.Parameters.AddWithValue("@FirstId", first.Id);
+        delete.Parameters.AddWithValue("@SecondId", second.Id);
+        Assert.Equal(2, delete.ExecuteNonQuery());
+
+        var empty = store.QueryFlowPage(Query(int.MaxValue, pageSize: 2));
+        Assert.Equal(1, empty.PageNumber);
+        Assert.Equal(0, empty.TotalCount);
+        Assert.Empty(empty.Rows);
+
+        ProjectARVRReuslt Step(string model, DateTime time, bool result) => database.InsertFlow(new()
+        {
+            SN = "SN-A", Model = model, CreateTime = time, Result = result,
+        });
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void RecordPageAndDashboardUseTheSameBoundaryFromHistoryOutsideFilters(bool readOnly)
@@ -915,7 +989,7 @@ public sealed class ResultStatisticsTests
         Assert.Equal(1, Assert.Single(monthlyDashboard.Trend).TotalCount);
         Assert.Equal(1, store.QueryFlowExecutionCount(flows));
         Assert.Equal(matchingModel, Assert.Single(store.QueryFlowExecutions(flows)).Model);
-        var search = store.QueryFlowSearchPage(flows);
+        var search = store.QueryFlowPage(flows);
         Assert.Equal(1, search.TotalCount);
         Assert.Equal(matchingModel, Assert.Single(search.Rows).Model);
     }
@@ -1791,17 +1865,18 @@ public sealed class ResultStatisticsTests
         Assert.Equal("FAIL", firstPage.ResultText);
         Assert.Equal(first.Id, secondPage.Id);
         Assert.Equal(second.Id, Assert.Single(failed).Id);
-        Assert.Equal(second.Id, Assert.Single(store.QueryFlowSearchPage(firstPageQuery).Rows).Id);
-        Assert.Equal(first.Id, Assert.Single(store.QueryFlowSearchPage(secondPageQuery).Rows).Id);
-        var failedSearch = store.QueryFlowSearchPage(failedQuery);
+        Assert.Equal(second.Id, Assert.Single(store.QueryFlowPage(firstPageQuery).Rows).Id);
+        Assert.Equal(first.Id, Assert.Single(store.QueryFlowPage(secondPageQuery).Rows).Id);
+        var failedSearch = store.QueryFlowPage(failedQuery);
         Assert.Equal(1, failedSearch.TotalCount);
         Assert.Equal(second.Id, Assert.Single(failedSearch.Rows).Id);
-        var pastEnd = store.QueryFlowSearchPage(new FlowExecutionQuery
+        var pastEnd = store.QueryFlowPage(new FlowExecutionQuery
         {
             From = firstPageQuery.From, ToExclusive = firstPageQuery.ToExclusive, Model = firstPageQuery.Model, PageNumber = 3, PageSize = 1,
         });
         Assert.Equal(2, pastEnd.TotalCount);
-        Assert.Empty(pastEnd.Rows);
+        Assert.Equal(2, pastEnd.PageNumber);
+        Assert.Equal(first.Id, Assert.Single(pastEnd.Rows).Id);
         Assert.Equal(["Chessboard_Fast_Test", "White255_Fast_Test"], store.QueryFlowNames());
     }
 
