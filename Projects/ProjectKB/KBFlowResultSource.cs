@@ -39,15 +39,25 @@ internal sealed class KBFlowResultSource(Func<SqlSugarClient> openDatabase, int 
             : templates.First(row => row.Name == keyboard.TName);
 
         var otherKeyboardIds = keyboards.Where(result => result.Id > 0 && result.Id != keyboard.Id).Select(result => result.Id).ToHashSet();
+        var pointSources = results.Where(result => (result.ImgFileType is ViewResultAlgType.POI_Y or ViewResultAlgType.POI_Y_V2)
+            && result.ResultCode.GetValueOrDefault() == 0
+            && !ReferencesOtherKeyboardLayout(result.Params, otherKeyboardIds)).ToList();
+
         var points = new List<(ViewResultAlgType Type, PoiPointResultModel Point)>();
-        foreach (var result in results)
+        if (pointSources.Count == 1)
         {
-            if ((result.ImgFileType is ViewResultAlgType.POI_Y or ViewResultAlgType.POI_Y_V2)
-                && result.ResultCode.GetValueOrDefault() == 0
-                && !ReferencesOtherKeyboardLayout(result.Params, otherKeyboardIds))
+            AlgResultMasterModel source = pointSources[0];
+            foreach (PoiPointResultModel point in db.Queryable<PoiPointResultModel>().Where(row => row.Pid == source.Id).ToList())
+                points.Add((source.ImgFileType, point));
+        }
+        else if (pointSources.Count > 1)
+        {
+            int?[] sourceIds = pointSources.Select(source => (int?)source.Id).ToArray();
+            var details = db.Queryable<PoiPointResultModel>().Where(row => sourceIds.Contains(row.Pid)).ToList().ToLookup(point => point.Pid);
+            foreach (AlgResultMasterModel source in pointSources)
             {
-                points.AddRange(db.Queryable<PoiPointResultModel>().Where(row => row.Pid == result.Id).ToList()
-                    .Select(point => (result.ImgFileType, point)));
+                foreach (PoiPointResultModel point in details[source.Id])
+                    points.Add((source.ImgFileType, point));
             }
         }
 

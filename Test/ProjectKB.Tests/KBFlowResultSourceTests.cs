@@ -144,18 +144,43 @@ public sealed class KBFlowResultSourceTests
         int knownGood = batch.AddPointResult(ViewResultAlgType.POI_Y_V2, 0, """[{"Y":3},null]""");
         batch.AddPointResult(ViewResultAlgType.POI_Y, 7, """{"Y":99}""");
         batch.AddPointResult(ViewResultAlgType.POI_Y_V2, -1, """[{"Y":98},null]""");
-        var source = new KBFlowResultSource(batch.OpenDatabase, batch.BatchId, batch.Code);
+        int detailQueries = 0;
+        var source = new KBFlowResultSource(OpenTracedDatabase, batch.BatchId, batch.Code);
 
         var measurements = Assert.IsType<KBFlowMeasurements>(source.ReadMeasurements());
-        Assert.Equal(2, measurements.Points.Count);
-        Assert.Contains(measurements.Points, item => item.Point.Pid == knownGood);
-        Assert.Contains(measurements.Points, item => item.Point.Pid == batch.PointMasterId);
+        Assert.Equal(1, detailQueries);
+        Assert.Collection(measurements.Points,
+            candidate =>
+            {
+                Assert.Equal(ViewResultAlgType.POI_Y, candidate.Type);
+                Assert.Equal(batch.PointMasterId, candidate.Point.Pid);
+                Assert.Equal(1, candidate.Point.PoiId);
+                Assert.Equal(batch.Code, candidate.Point.PoiName);
+            },
+            candidate =>
+            {
+                Assert.Equal(ViewResultAlgType.POI_Y_V2, candidate.Type);
+                Assert.Equal(knownGood, candidate.Point.Pid);
+                Assert.Equal(1, candidate.Point.PoiId);
+                Assert.Equal(batch.Code, candidate.Point.PoiName);
+            });
 
         var key = new KBItem { Name = batch.Code, KBKeyRect = new KBKeyRect { Width = 4, KBKey = new KBKey() } };
         var luminance = KBMeasurementResults.ApplyLuminance([key], measurements.Points, luminanceScale: 1);
         Assert.Empty(luminance.UnmeasuredKeys);
         Assert.Empty(luminance.ConflictingKeys);
         Assert.Equal(3, key.Lv);
+
+        SqlSugarClient OpenTracedDatabase()
+        {
+            SqlSugarClient db = batch.OpenDatabase();
+            db.Aop.OnLogExecuting = (sql, _) =>
+            {
+                if (sql.Contains("t_scgd_algorithm_result_detail_poi_mtf", StringComparison.Ordinal))
+                    detailQueries++;
+            };
+            return db;
+        }
     }
 
     [Fact]
