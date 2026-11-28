@@ -756,11 +756,10 @@ namespace ProjectARVRPro
                 IReadOnlyList<ProjectARVRReuslt> results = [];
                 if (record != null && record.ResultId > 0 && !string.IsNullOrWhiteSpace(record.SN))
                 {
-                    int previousResultId = db.Queryable<ObjectiveTestResultRecord>()
-                        .Where(item => item.SN == record.SN && item.Id < record.Id)
-                        .OrderBy(item => item.Id, OrderByType.Desc)
-                        .Select(item => item.ResultId)
-                        .First();
+                    int previousResultId = db.Ado.GetInt($$"""
+                        SELECT {{ResultFlowBoundaries.PreviousResultIdSql("O", normalizeSerial: false)}}
+                        FROM "ObjectiveTestResultRecord" AS O WHERE O."Id" = @id;
+                        """, new SugarParameter("@id", record.Id));
                     results = db.Queryable<ProjectARVRReuslt>()
                         .Where(item => item.SN == record.SN && item.Id > previousResultId && item.Id <= record.ResultId)
                         .OrderBy(item => item.Id, OrderByType.Asc)

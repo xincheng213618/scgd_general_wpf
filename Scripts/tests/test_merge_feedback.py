@@ -192,6 +192,29 @@ class MergeFeedbackTests(unittest.TestCase):
             self.assertEqual(3, db.execute("SELECT COUNT(*) FROM ObjectiveTestResultRecord o JOIN ARVRReuslt r ON o.ResultId=r.id AND o.BatchId=r.BatchId AND o.SN=r.SN").fetchone()[0])
             self.assertEqual(200, db.execute("SELECT AVG(RunTime) FROM ARVRReuslt").fetchone()[0])
 
+    def test_arvr_cleanup_boundaries_are_merged_without_creating_visible_batches(self):
+        destination = Path(self.temporary.name) / "ProjectARVRPro.db"
+        for day, objective in ((12, (1, "sameSN", 9)), (13, (3, "sameSN", 30)), (14, (4, "sameSN", 40))):
+            source = Path(self.temporary.name) / f"boundary-{day}.db"
+            with contextlib.closing(sqlite3.connect(source)) as db, db:
+                db.execute("CREATE TABLE ObjectiveTestResultRecord(Id INTEGER PRIMARY KEY,SN TEXT,ResultId INTEGER,CreateTime TEXT)")
+                db.execute("INSERT INTO ObjectiveTestResultRecord VALUES(?,?,?,?)", (*objective, f"2026-09-{day:02} 10:00:00"))
+                if day >= 13:
+                    db.execute("CREATE TABLE ObjectiveResultFlowBoundary(Id INTEGER PRIMARY KEY,SN TEXT,ResultId INTEGER)")
+                    boundaries = [(1, "sameSN", 10), (2, "sameSN", 20)] if day == 13 else [(2, "sameSN", 20), (3, "differentSN", 30)]
+                    db.executemany("INSERT INTO ObjectiveResultFlowBoundary VALUES(?,?,?)", boundaries)
+            feedback = {"feedbackId": f"boundary-{day}", "receivedAt": f"2026-09-{day:02}T00:00:00+00:00"}
+            if day == 14:
+                with self.assertRaisesRegex(merger.MergeError, "ObjectiveResultFlowBoundary/id=3"):
+                    merger.merge_database(source, destination, feedback)
+            else:
+                merger.merge_database(source, destination, feedback)
+        with contextlib.closing(sqlite3.connect(destination)) as db:
+            self.assertEqual([(1, 9), (3, 30)], db.execute("SELECT Id, ResultId FROM ObjectiveTestResultRecord ORDER BY Id").fetchall())
+            self.assertEqual([(1, 10), (2, 20)], db.execute("SELECT Id, ResultId FROM ObjectiveResultFlowBoundary ORDER BY Id").fetchall())
+            self.assertIn("idx_aggregate_arvr_flow_boundary_sn", [row[1] for row in db.execute("PRAGMA index_list(ObjectiveResultFlowBoundary)")])
+            self.assertIn("idx_aggregate_arvr_objective_trimmed_sn", [row[1] for row in db.execute("PRAGMA index_list(ObjectiveTestResultRecord)")])
+
     def test_precise_legacy_run_identity_allows_completion_update(self):
         destination = Path(self.temporary.name) / "merged.db"
         for day, elapsed, completed in ((12, 0, "2026-09-10 10:00:00"), (13, 100, "2026-09-10 10:00:01")):

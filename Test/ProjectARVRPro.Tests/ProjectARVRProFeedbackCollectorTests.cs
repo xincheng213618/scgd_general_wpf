@@ -47,8 +47,10 @@ public sealed class ProjectARVRProFeedbackCollectorTests
         }
     }
 
-    [Fact]
-    public void FeedbackExportsRecentPhasesLinkedGroupAndFullPayloadsFromActualSchema()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FeedbackExportsRecentPhasesLinkedGroupAndFullPayloadsFromActualSchema(bool withArchivedBoundaries)
     {
         string directory = Directory.CreateTempSubdirectory("ColorVision-ARVRFeedback-").FullName;
         string sourcePath = Path.Combine(directory, "ProjectARVRPro.db");
@@ -60,12 +62,24 @@ public sealed class ProjectARVRProFeedbackCollectorTests
             DateTime recent = DateTime.Now.AddHours(-1);
             int recentId;
             int linkedId;
+            int groupId;
+            int archivedGroupId = 0;
+            int archivedStepId = 0;
             const string resultJson = "{\"Lv\":123.4,\"Bv\":12.3,\"note\":\"取图耗时分析\"}";
             const string groupJson = "{\"TotalResult\":true}";
             using (var db = CreateDb(sourcePath))
             {
                 db.CodeFirst.InitTables<ProjectARVRReuslt, ObjectiveTestResultRecord>();
                 ResultJsonPayloadStorage.EnsureSchema(db);
+                if (withArchivedBoundaries)
+                {
+                    archivedStepId = db.Insertable(new ProjectARVRReuslt { SN = "feedback", CreateTime = recent.AddHours(-1) }).ExecuteReturnIdentity();
+                    archivedGroupId = db.Insertable(new ObjectiveTestResultRecord
+                    {
+                        ResultId = archivedStepId, SN = " feedback ", CreateTime = old, UpdateTime = old,
+                    }).ExecuteReturnIdentity();
+                    db.Deleteable<ObjectiveTestResultRecord>().Where(row => row.Id == archivedGroupId).ExecuteCommand();
+                }
                 var result = new ProjectARVRReuslt
                 {
                     BatchId = 81, SN = "feedback", CreateTime = old, FlowStartedAt = recent,
@@ -76,13 +90,20 @@ public sealed class ProjectARVRProFeedbackCollectorTests
                 ResultJsonPayloadStorage.SaveViewResultJson(db, recentId, resultJson);
                 linkedId = db.Insertable(new ProjectARVRReuslt { SN = "linked", CreateTime = old }).ExecuteReturnIdentity();
                 db.Insertable(new ProjectARVRReuslt { SN = "unrelated old", CreateTime = old }).ExecuteCommand();
-                int groupId = db.Insertable(new ObjectiveTestResultRecord
+                groupId = db.Insertable(new ObjectiveTestResultRecord
                 {
                     ResultId = recentId, SN = "feedback", CreateTime = old, UpdateTime = old
                 }).ExecuteReturnIdentity();
                 ResultJsonPayloadStorage.SaveObjectiveTestResultJson(db, groupId, groupJson);
                 db.Insertable(new ObjectiveTestResultRecord { ResultId = linkedId, CreateTime = old, UpdateTime = recent }).ExecuteCommand();
                 db.Insertable(new ObjectiveTestResultRecord { CreateTime = old, UpdateTime = old }).ExecuteCommand();
+                if (withArchivedBoundaries)
+                {
+                    db.Ado.ExecuteCommand("""
+                        CREATE TABLE ObjectiveResultFlowBoundary(Id INTEGER PRIMARY KEY, SN TEXT, ResultId INTEGER);
+                        INSERT INTO ObjectiveResultFlowBoundary VALUES (@groupId, ' feedback ', @stepId), (11, 'linked', 11), (12, 'unrelated old', 12);
+                        """, new SugarParameter("@groupId", archivedGroupId), new SugarParameter("@stepId", archivedStepId));
+                }
             }
 
             ViewResultManager.SqliteDbPath = sourcePath;
@@ -95,18 +116,29 @@ public sealed class ProjectARVRProFeedbackCollectorTests
             string target = Assert.Single(files, file => file.EntryPath == "Database/ProjectARVRPro.db").FilePath;
             using (var result = CreateDb(target))
             {
-                Assert.Equal(new[] { recentId, linkedId }, result.Queryable<ProjectARVRReuslt>().OrderBy(row => row.Id).Select(row => row.Id).ToArray());
+                int[] expectedStepIds = withArchivedBoundaries ? [archivedStepId, recentId, linkedId] : [recentId, linkedId];
+                Assert.Equal(expectedStepIds, result.Queryable<ProjectARVRReuslt>().OrderBy(row => row.Id).Select(row => row.Id).ToArray());
                 Assert.Equal(2, result.Queryable<ObjectiveTestResultRecord>().Count());
                 ProjectARVRReuslt row = result.Queryable<ProjectARVRReuslt>().InSingle(recentId);
                 Assert.Equal(18000, row.RunTime);
                 Assert.Equal(18, (row.FlowCompletedAt!.Value - row.FlowStartedAt!.Value).TotalSeconds);
                 Assert.Equal(resultJson, ResultJsonPayloadStorage.LoadViewResultJson(result, recentId));
-                Assert.Equal(groupJson, ResultJsonPayloadStorage.LoadObjectiveTestResultJson(result, 1));
+                Assert.Equal(groupJson, ResultJsonPayloadStorage.LoadObjectiveTestResultJson(result, groupId));
+                Assert.Equal(withArchivedBoundaries, result.DbMaintenance.IsAnyTable("ObjectiveResultFlowBoundary", isCache: false));
+                if (withArchivedBoundaries)
+                {
+                    Assert.Equal(new[] { archivedGroupId, 11 }, result.Ado.SqlQuery<int>("SELECT Id FROM ObjectiveResultFlowBoundary ORDER BY Id"));
+                    var exported = new ResultStatisticsDataStore(target, readOnly: true);
+                    var rows = exported.QueryRecords(new ResultStatisticsQuery { From = old.Date, ToExclusive = recent.Date.AddDays(1), PageSize = 10 });
+                    var group = Assert.Single(rows, row => row.Id == groupId);
+                    Assert.Equal(archivedStepId, group.PreviousResultId);
+                    Assert.Equal(recentId, Assert.Single(exported.QueryFlowDetailsForExport(group)).Id);
+                }
             }
             JObject status = JObject.Parse(File.ReadAllText(files.Single(file => file.EntryPath.EndsWith(".json")).FilePath));
             Assert.Equal("ok", status.Value<string>("Status"));
             using var source = CreateDb(sourcePath);
-            Assert.Equal(3, source.Queryable<ProjectARVRReuslt>().Count());
+            Assert.Equal(withArchivedBoundaries ? 4 : 3, source.Queryable<ProjectARVRReuslt>().Count());
             Assert.Equal(3, source.Queryable<ObjectiveTestResultRecord>().Count());
         }
         finally

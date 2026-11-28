@@ -191,6 +191,27 @@ def columns(db: sqlite3.Connection, table: str, schema: str = "main") -> dict:
     return {row[1].lower(): row for row in db.execute(f"PRAGMA {schema}.table_info({quote(table)})")}
 
 
+def prepare_arvr_flow_boundaries(db: sqlite3.Connection, feedback_id: str) -> None:
+    boundary = columns(db, "ObjectiveResultFlowBoundary")
+    if not boundary:
+        return
+    if not {"id", "sn", "resultid"} <= boundary.keys():
+        raise MergeError(f"ARVR 批次归属边界缺少必要字段：{feedback_id}")
+    db.execute('CREATE INDEX IF NOT EXISTS idx_aggregate_arvr_flow_boundary_sn ON ObjectiveResultFlowBoundary(TRIM(SN),Id)')
+    if not {"id", "sn"} <= columns(db, "ObjectiveTestResultRecord").keys():
+        return
+    conflict = db.execute("""
+        SELECT b.Id FROM ObjectiveResultFlowBoundary b JOIN ObjectiveTestResultRecord o ON o.Id=b.Id
+        WHERE NULLIF(TRIM(b.SN),'') IS NOT NULL AND NULLIF(TRIM(o.SN),'') IS NOT NULL
+          AND TRIM(b.SN) COLLATE BINARY <> TRIM(o.SN) COLLATE BINARY
+        LIMIT 1
+        """).fetchone()
+    if conflict:
+        raise MergeError(f"记录身份冲突：{feedback_id}/ProjectARVRPro.db/ObjectiveResultFlowBoundary/id={conflict[0]}。停止合并；不重新编号。")
+    # Rebuild these known indexes from local SQL, without executing expressions from the incoming schema.
+    db.execute('CREATE INDEX IF NOT EXISTS idx_aggregate_arvr_objective_trimmed_sn ON ObjectiveTestResultRecord(TRIM(SN),Id)')
+
+
 def merge_database(source: Path, destination: Path, feedback: dict) -> dict:
     """Set-based merging keeps large payloads in SQLite, not in Python memory."""
     report = {}
@@ -269,6 +290,8 @@ def merge_database(source: Path, destination: Path, feedback: dict) -> dict:
                     fields = ",".join(quote(part[2]) + (" DESC" if part[3] else " ASC") for part in keyed)
                     db.execute(f"CREATE {'UNIQUE ' if index[2] else ''}INDEX IF NOT EXISTS {quote(index[1])} ON {quote(table)}({fields})")
                 report[table] = {"read": count, "inserted": count - duplicates, "overlap": duplicates, "updated": updated}
+            if destination.name == "ProjectARVRPro.db":
+                prepare_arvr_flow_boundaries(db, feedback["feedbackId"])
     return report
 
 

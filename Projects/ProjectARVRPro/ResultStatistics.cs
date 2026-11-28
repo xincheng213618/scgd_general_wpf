@@ -691,13 +691,6 @@ namespace ProjectARVRPro
             AND NOT EXISTS (SELECT 1 FROM "ObjectiveTestResultRecord" WHERE "UpdateTime" >= @ToExclusive)
             AND NOT EXISTS (SELECT 1 FROM "ObjectiveTestResultRecord" WHERE "UpdateTime" IS NULL)
             """;
-        internal const string PreviousResultIdBySerialSql = """
-            COALESCE((SELECT P."ResultId"
-                      FROM "ObjectiveTestResultRecord" AS P
-                      WHERE TRIM(P."SN") IS TRIM(O."SN") AND P."Id" < O."Id"
-                      ORDER BY P."Id" DESC LIMIT 1), 0)
-            """;
-
         private static readonly Lazy<ResultStatisticsDataStore> LazyInstance = new(() => new ResultStatisticsDataStore());
         private readonly string? _databasePath;
         private readonly ReadOnlySqliteDatabase? _readOnlyDatabase;
@@ -725,6 +718,7 @@ namespace ProjectARVRPro
         }
 
         private string DatabasePath => _databasePath ?? ViewResultManager.SqliteDbPath;
+        private bool HasFlowBoundaryTable => _readOnlyDatabase?.HasTable(ResultFlowBoundaries.TableName) != false;
 
         public void InitializeSchema()
         {
@@ -817,16 +811,21 @@ namespace ProjectARVRPro
                 var (flowSource, flowCte) = GetStatisticsFlowSource(db, $$"""
                     SELECT DISTINCT "SN" FROM "ObjectiveTestResultRecord" WHERE {{resultFilter}}
                     """);
+                string visibleBounds = ResultFlowBoundaries.PreviousVisibleBoundsSql("SerialNumberHistory", HasFlowBoundaryTable);
+                string previousResultId = ResultFlowBoundaries.IncludeRetiredBoundsSql("W", HasFlowBoundaryTable);
                 string flowBoundaries = seekHistory ? $$"""
                     SELECT O."SN", O."ResultId", O."CreateTime", O."UpdateTime", O."TotalResult", O."IsFinalized",
-                           {{PreviousResultIdBySerialSql}} AS "PreviousResultId"
+                           {{ResultFlowBoundaries.PreviousResultIdSql("O")}} AS "PreviousResultId"
                     FROM "ObjectiveTestResultRecord" AS O
                     WHERE {{resultFilter}}
                     """ : $$"""
-                    SELECT "SN", "ResultId", "CreateTime", "UpdateTime", "TotalResult", "IsFinalized",
-                           COALESCE(LAG("ResultId") OVER (PARTITION BY TRIM("SN") ORDER BY "Id"), 0) AS "PreviousResultId"
-                    FROM "ObjectiveTestResultRecord"
-                    {{(restrictHistory ? selectedHistoryFilter : string.Empty)}}
+                    SELECT W.*, {{previousResultId}} AS "PreviousResultId"
+                    FROM (
+                        SELECT "Id", "SN", "ResultId", "CreateTime", "UpdateTime", "TotalResult", "IsFinalized", {{visibleBounds}}
+                        FROM "ObjectiveTestResultRecord"
+                        {{(restrictHistory ? selectedHistoryFilter : string.Empty)}}
+                        WINDOW SerialNumberHistory AS (PARTITION BY TRIM("SN") ORDER BY "Id")
+                    ) AS W
                     """;
                 string summarySql = $$"""
                     WITH {{selectedSerialNumbers}}{{flowCte}}
@@ -961,6 +960,8 @@ namespace ProjectARVRPro
                        OR (TRIM(H."SN") IS NULL AND EXISTS (SELECT 1 FROM PageRecords WHERE "SN" IS NULL)))
                 """;
             var (flowSource, flowCte) = GetStatisticsFlowSource(db, """SELECT DISTINCT "SN" FROM PageRecords""");
+            string visibleBounds = ResultFlowBoundaries.PreviousVisibleBoundsSql("SerialNumberHistory", HasFlowBoundaryTable);
+            string previousResultId = ResultFlowBoundaries.IncludeRetiredBoundsSql("P", HasFlowBoundaryTable);
             string sql = $$"""
                 WITH PageRecords AS
                 (
@@ -977,30 +978,39 @@ namespace ProjectARVRPro
                 ),
                 {{flowCte}}RankedRecords AS
                 (
-                    SELECT H."Id", COALESCE(LAG(H."ResultId") OVER SerialNumberHistory, 0) AS "PreviousResultId",
+                    SELECT H."Id", {{visibleBounds}},
                            COUNT(CASE WHEN H."IsFinalized" = 1 OR H."IsFinalized" IS NULL THEN 1 END)
                                OVER SerialNumberHistory AS "ExecutionIndex"
                     FROM {{historySource}}
                     WINDOW SerialNumberHistory AS (PARTITION BY TRIM(H."SN") ORDER BY H."Id" ROWS UNBOUNDED PRECEDING)
+                ),
+                VisiblePage AS
+                (
+                    SELECT P.*, R."ExecutionIndex", R."PreviousVisibleId", R."PreviousVisibleResultId"
+                    FROM PageRecords AS P
+                    JOIN RankedRecords AS R ON R."Id" = P."Id"
+                ),
+                PageBoundaries AS MATERIALIZED
+                (
+                    SELECT P.*, {{previousResultId}} AS "PreviousResultId" FROM VisiblePage AS P
                 )
-                SELECT P."Id", R."ExecutionIndex", P."SN", P."StartTime", P."EndTime", P."Result",
-                       P."LastModel", P."BatchId", P."ResultId", P."Msg", R."PreviousResultId",
-                       CASE WHEN P."ResultId" > R."PreviousResultId" THEN
+                SELECT P."Id", P."ExecutionIndex", P."SN", P."StartTime", P."EndTime", P."Result",
+                       P."LastModel", P."BatchId", P."ResultId", P."Msg", P."PreviousResultId",
+                       CASE WHEN P."ResultId" > P."PreviousResultId" THEN
                            (SELECT COUNT(*)
                             FROM {{flowSource}} AS F
                             WHERE F."SN" = P."SN"
-                              AND F."Id" > R."PreviousResultId"
+                              AND F."Id" > P."PreviousResultId"
                               AND F."Id" <= P."ResultId")
                            ELSE 0 END AS "FlowCount",
-                       CASE WHEN P."ResultId" > R."PreviousResultId" THEN
+                       CASE WHEN P."ResultId" > P."PreviousResultId" THEN
                            COALESCE((SELECT SUM(F."RunTime")
                                      FROM {{flowSource}} AS F
                                      WHERE F."SN" = P."SN"
-                                       AND F."Id" > R."PreviousResultId"
+                                       AND F."Id" > P."PreviousResultId"
                                        AND F."Id" <= P."ResultId"), 0)
                            ELSE 0 END AS "FlowRunTimeMilliseconds"
-                FROM PageRecords AS P
-                JOIN RankedRecords AS R ON R."Id" = P."Id"
+                FROM PageBoundaries AS P
                 ORDER BY P."Id" DESC;
                 """;
             return db.Ado.SqlQuery<ResultStatisticsRecordRow>(
@@ -1293,18 +1303,22 @@ namespace ProjectARVRPro
                 // The global predecessor lookup still sees every row.
                 historyFilter = """WHERE instr(upper("SN"), '_L_') > 0 OR instr(upper("SN"), '_R_') > 0""";
             }
+            string visibleBounds = ResultFlowBoundaries.PreviousVisibleBoundsSql("SerialNumberHistory", HasFlowBoundaryTable);
+            string previousResultId = ResultFlowBoundaries.IncludeRetiredBoundsSql("W", HasFlowBoundaryTable);
             string flowBoundaries = seekHistory ? $$"""
                     SELECT O."Id", O."SN", O."ResultId", O."CreateTime", O."UpdateTime", O."TotalResult", O."IsFinalized",
-                           {{PreviousResultIdBySerialSql}} AS "PreviousResultId"
+                           {{ResultFlowBoundaries.PreviousResultIdSql("O")}} AS "PreviousResultId"
                     FROM "ObjectiveTestResultRecord" AS O
                     WHERE O."Id" IN (SELECT "Id" FROM CandidateRecords)
                 """ : $$"""
-                    SELECT "Id", "SN", "ResultId", "CreateTime", "UpdateTime", "TotalResult",
-                           {{historyDetails}} "IsFinalized",
-                           COALESCE(LAG("ResultId") OVER SerialNumberHistory, 0) AS "PreviousResultId" {{executionIndex}}
-                    FROM "ObjectiveTestResultRecord"
-                    {{historyFilter}}
-                    WINDOW SerialNumberHistory AS (PARTITION BY TRIM("SN") ORDER BY "Id" ROWS UNBOUNDED PRECEDING)
+                    SELECT W.*, {{previousResultId}} AS "PreviousResultId"
+                    FROM (
+                        SELECT "Id", "SN", "ResultId", "CreateTime", "UpdateTime", "TotalResult",
+                               {{historyDetails}} "IsFinalized", {{visibleBounds}} {{executionIndex}}
+                        FROM "ObjectiveTestResultRecord"
+                        {{historyFilter}}
+                        WINDOW SerialNumberHistory AS (PARTITION BY TRIM("SN") ORDER BY "Id" ROWS UNBOUNDED PRECEDING)
+                    ) AS W
                 """;
             string candidateFilter = seekHistory ? string.Empty : """WHERE R."Id" IN (SELECT "Id" FROM CandidateRecords)""";
             if (scanLocalDashboardHistory)

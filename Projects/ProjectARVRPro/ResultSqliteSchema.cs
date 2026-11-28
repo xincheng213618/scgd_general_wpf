@@ -13,6 +13,7 @@ internal static class ResultSqliteSchema
 
         db.CodeFirst.InitTables<ObjectiveTestResultRecord, ProjectARVRReuslt>();
         ResultJsonPayloadStorage.EnsureSchema(db);
+        ResultFlowBoundaries.EnsureCreated(db);
 
         db.Ado.ExecuteCommand($"CREATE INDEX IF NOT EXISTS \"IX_{ObjectiveTable}_SN\" ON \"{ObjectiveTable}\" (\"SN\");");
         db.Ado.ExecuteCommand($"CREATE INDEX IF NOT EXISTS \"IX_{ObjectiveTable}_TrimSN_Id\" ON \"{ObjectiveTable}\" (TRIM(\"SN\"), \"Id\");");

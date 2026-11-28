@@ -1,0 +1,76 @@
+using SqlSugar;
+
+namespace ProjectARVRPro;
+
+internal static class ResultFlowBoundaries
+{
+    internal const string TableName = "ObjectiveResultFlowBoundary";
+
+    internal static void EnsureCreated(SqlSugarClient db)
+    {
+        db.Ado.ExecuteCommand($$"""
+            CREATE TABLE IF NOT EXISTS "{{TableName}}" ("Id" INTEGER PRIMARY KEY, "SN" TEXT, "ResultId" INTEGER);
+            CREATE INDEX IF NOT EXISTS "IX_{{TableName}}_TrimSN_Id" ON "{{TableName}}" (TRIM("SN"), "Id");
+            CREATE INDEX IF NOT EXISTS "IX_{{TableName}}_SN_Id" ON "{{TableName}}" ("SN", "Id");
+            """);
+    }
+
+    internal static void PreserveExpired(SqlSugarClient db, DateTime cutoff)
+    {
+        db.Ado.ExecuteCommand($$"""
+            INSERT INTO "{{TableName}}" ("Id", "SN", "ResultId")
+            SELECT "Id", "SN", "ResultId" FROM "ObjectiveTestResultRecord" WHERE "UpdateTime" < @cutoff
+            ON CONFLICT ("Id") DO UPDATE SET "SN" = excluded."SN", "ResultId" = excluded."ResultId";
+            """, new SugarParameter("@cutoff", cutoff));
+    }
+
+    internal static void ClearIfPresent(SqlSugarClient db)
+    {
+        int exists = db.Ado.GetInt("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = @name COLLATE NOCASE);",
+            new SugarParameter("@name", TableName));
+        if (exists != 0)
+            db.Ado.ExecuteCommand($"DELETE FROM \"{TableName}\";");
+    }
+
+    internal static string PreviousResultIdSql(string row, bool normalizeSerial = true)
+    {
+        string serial = normalizeSerial ? $"TRIM(Previous.\"SN\") IS TRIM({row}.\"SN\")" : $"Previous.\"SN\" = {row}.\"SN\"";
+        string condition = $"{serial} AND Previous.\"Id\" < {row}.\"Id\" ORDER BY Previous.\"Id\" DESC LIMIT 1";
+        // Each branch seeks one row. A merged database can contain an earlier live snapshot of an archived batch.
+        return $$"""
+            CASE WHEN EXISTS (SELECT 1 FROM "{{TableName}}") THEN COALESCE((SELECT "ResultId" FROM (
+                SELECT L."Id", L."ResultId", 1 AS "Priority" FROM (
+                    SELECT Previous."Id", Previous."ResultId" FROM "ObjectiveTestResultRecord" AS Previous WHERE {{condition}}
+                ) AS L
+                UNION ALL
+                SELECT A."Id", A."ResultId", 0 AS "Priority" FROM (
+                    SELECT Previous."Id", Previous."ResultId" FROM "{{TableName}}" AS Previous WHERE {{condition}}
+                ) AS A
+            ) ORDER BY "Id" DESC, "Priority" LIMIT 1), 0) ELSE
+                COALESCE((SELECT Previous."ResultId" FROM "ObjectiveTestResultRecord" AS Previous WHERE {{condition}}), 0)
+            END
+            """;
+    }
+
+    internal static string PreviousVisibleBoundsSql(string window, bool includeRetired)
+    {
+        string previousId = includeRetired ? $"LAG(\"Id\") OVER {window}" : "NULL";
+        return $"COALESCE(LAG(\"ResultId\") OVER {window}, 0) AS \"PreviousVisibleResultId\", {previousId} AS \"PreviousVisibleId\"";
+    }
+
+    internal static string IncludeRetiredBoundsSql(string row, bool includeRetired)
+    {
+        string visible = $"{row}.\"PreviousVisibleResultId\"";
+        if (!includeRetired) return visible;
+
+        // The visible window already resolved its predecessor. Seek only a newer archive or an archive of the same batch.
+        return $$"""
+            CASE WHEN EXISTS (SELECT 1 FROM "{{TableName}}") THEN COALESCE((
+                SELECT COALESCE(A."ResultId", 0) FROM "{{TableName}}" AS A
+                WHERE TRIM(A."SN") IS TRIM({{row}}."SN") AND A."Id" < {{row}}."Id"
+                  AND A."Id" >= COALESCE({{row}}."PreviousVisibleId", 0)
+                ORDER BY A."Id" DESC LIMIT 1
+            ), {{visible}}) ELSE {{visible}} END
+            """;
+    }
+}
