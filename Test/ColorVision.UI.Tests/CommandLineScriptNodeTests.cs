@@ -160,6 +160,43 @@ public sealed class CommandLineScriptNodeTests
     }
 
     [Fact]
+    public async Task ScriptTimeoutPublishesTimeoutDiagnosisAlongsideTheFlowOutcome()
+    {
+        var script = new ObservedScriptNode
+        {
+            ScriptType = CommandLineScriptType.PowerShell,
+            CommandText = "Start-Sleep -Seconds 30",
+            MaxTime = 500,
+        };
+        using var graph = new ScriptFlow(script);
+        TimeSpan deadline = TimeSpan.FromSeconds(10);
+
+        Assert.True(graph.Start.TryStart(SerialNumber));
+        FlowEngineNodeEndEventArgs result = await graph.ScriptFinished.Task.WaitAsync(deadline);
+        Assert.Equal(StatusTypeEnum.OverTime, await graph.FlowFinished.Task.WaitAsync(deadline));
+        Assert.True(SpinWait.SpinUntil(() => !script.HasPendingRun(SerialNumber), deadline));
+
+        Assert.Equal(-2, result.RecvStatusCode);
+        Assert.Equal(FlowFailureKind.Timeout, result.FailureKind);
+    }
+
+    [Fact]
+    public async Task ScriptNonzeroExitRemainsAnOrdinaryFailure()
+    {
+        var script = new ObservedScriptNode { ScriptType = CommandLineScriptType.Cmd, CommandText = "exit /b 7" };
+        using var graph = new ScriptFlow(script);
+        TimeSpan deadline = TimeSpan.FromSeconds(10);
+
+        Assert.True(graph.Start.TryStart(SerialNumber));
+        FlowEngineNodeEndEventArgs result = await graph.ScriptFinished.Task.WaitAsync(deadline);
+        Assert.Equal(StatusTypeEnum.Failed, await graph.FlowFinished.Task.WaitAsync(deadline));
+        Assert.True(SpinWait.SpinUntil(() => !script.HasPendingRun(SerialNumber), deadline));
+
+        Assert.Equal(-1, result.RecvStatusCode);
+        Assert.Null(result.FailureKind);
+    }
+
+    [Fact]
     public async Task StopFromScriptCompletionObserverPreventsDownstreamTransfer()
     {
         var script = new ObservedScriptNode { ScriptType = CommandLineScriptType.Cmd, CommandText = "exit /b 0" };

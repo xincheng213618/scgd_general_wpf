@@ -583,7 +583,8 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                 RecvEventName = response.EventName,
                 RecvStatusCode = statusCode,
                 RecvStatusMessage = response.Message,
-                RecvPayload = response.Data != null ? JsonConvert.SerializeObject(response.Data) : null
+                RecvPayload = response.Data != null ? JsonConvert.SerializeObject(response.Data) : null,
+                FailureKind = statusCode == -2 ? FlowFailureKind.Timeout : null,
             });
             // Node-end observers can stop the flow synchronously before the result is forwarded.
             if (statusCode != 0 || !IsStopped(trans))
