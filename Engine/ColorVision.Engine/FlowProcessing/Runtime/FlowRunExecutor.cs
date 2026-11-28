@@ -120,7 +120,7 @@ namespace ColorVision.Engine.FlowProcessing
             FlowRunExecutionResult FinishInterruptedWait(FlowRunTermination termination)
             {
                 // Only stop this execution. A completed run has already set the result under the same lock.
-                _flowControl.Stop(completion);
+                Guid executionId = _flowControl.Stop(completion);
                 if (completion.Task.IsCompletedSuccessfully)
                     return new FlowRunExecutionResult(true, FlowRunTermination.EngineCompleted, completion.Task.Result);
 
@@ -131,7 +131,8 @@ namespace ColorVision.Engine.FlowProcessing
                     startNodeName,
                     serialNumber,
                     canceled ? StatusTypeEnum.Canceled : StatusTypeEnum.OverTime,
-                    canceled ? "Flow execution was canceled." : "Flow execution timed out.");
+                    canceled ? "Flow execution was canceled." : "Flow execution timed out.",
+                    executionId);
             }
         }
 
@@ -141,7 +142,8 @@ namespace ColorVision.Engine.FlowProcessing
             string startNodeName,
             string serialNumber,
             StatusTypeEnum status,
-            string message)
+            string message,
+            Guid executionId = default)
         {
             return new FlowRunExecutionResult(
                 started,
@@ -150,6 +152,7 @@ namespace ColorVision.Engine.FlowProcessing
                 {
                     StartNodeName = startNodeName,
                     SerialNumber = serialNumber,
+                    ExecutionId = executionId,
                     EventName = status.ToString(),
                     Status = status,
                     Message = message,

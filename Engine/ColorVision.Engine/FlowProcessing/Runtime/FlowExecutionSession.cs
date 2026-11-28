@@ -302,7 +302,7 @@ namespace ColorVision.Engine.FlowProcessing
                         _stopwatch.ElapsedMilliseconds) { FlowKey = flowKey },
                     journalScope);
             FlowRuntimeActivityRegistry.UpdateFinalOutcome(
-                flowControlData.SerialNumber,
+                flowControlData.ExecutionId,
                 FlowRunFinalizer.ResolveRecordedStatus(finalizedData.FinalOutcome),
                 _stopwatch.ElapsedMilliseconds);
             PublishRunFinalized(finalizedData);

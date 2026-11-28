@@ -45,6 +45,7 @@ namespace ColorVision.Engine.FlowProcessing
         public string ErrorNodeName { get; set; }
         public string ErrorNodeId { get; set; }
         public string Message { get; set; }
+        internal Guid ExecutionId { get; init; }
 
         public StatusTypeEnum Status { get; set; }
 
@@ -132,26 +133,28 @@ namespace ColorVision.Engine.FlowProcessing
         }
         public void Stop() => Stop(expectedCompletion: null);
 
-        internal void Stop(TaskCompletionSource<FlowControlData>? expectedCompletion)
+        internal Guid Stop(TaskCompletionSource<FlowControlData>? expectedCompletion)
         {
             string? serialNumber;
             string? startNodeName;
+            Guid executionId;
             lock (lifecycleLock)
             {
                 if (isStopping || (expectedCompletion != null && !ReferenceEquals(activeCompletion, expectedCompletion)))
                 {
-                    return;
+                    return Guid.Empty;
                 }
 
                 serialNumber = SerialNumber;
                 startNodeName = activeStartNodeName;
+                executionId = activeExecutionId;
                 ClearActiveExecution();
                 isStopping = true;
             }
             try
             {
                 if (string.IsNullOrWhiteSpace(serialNumber))
-                    return;
+                    return Guid.Empty;
 
                 if (string.IsNullOrWhiteSpace(startNodeName))
                     flowEngine.StopNode(serialNumber);
@@ -163,11 +166,12 @@ namespace ColorVision.Engine.FlowProcessing
                 lock (lifecycleLock)
                 {
                     if (!string.IsNullOrWhiteSpace(serialNumber))
-                        FlowRuntimeActivityRegistry.MarkCompleted(this, FlowStatus.Canceled, 0);
+                        FlowRuntimeActivityRegistry.MarkCompleted(this, executionId, FlowStatus.Canceled, 0);
                     isStopping = false;
                     IsFlowRun = false;
                 }
             }
+            return executionId;
         }
 
         public async Task<bool> TryStartAsync(string sn, CancellationToken cancellationToken = default) =>
@@ -264,7 +268,7 @@ namespace ColorVision.Engine.FlowProcessing
 
                 flowEngine.Finished -= FinishedAsync;
                 flowEngine.Finished += FinishedAsync;
-                FlowRuntimeActivityRegistry.MarkStarted(this, sn);
+                FlowRuntimeActivityRegistry.MarkStarted(this);
                 try
                 {
                     bool persistResults = PersistResults;
@@ -277,7 +281,7 @@ namespace ColorVision.Engine.FlowProcessing
                             initializeRuntimeResources?.Invoke(resources);
                     }))
                     {
-                        FlowRuntimeActivityRegistry.MarkCompleted(this, FlowStatus.Failed, 0);
+                        FlowRuntimeActivityRegistry.MarkCompleted(this, activeExecutionId, FlowStatus.Failed, 0);
                         ClearActiveExecution();
                         IsFlowRun = false;
                         return false;
@@ -286,7 +290,7 @@ namespace ColorVision.Engine.FlowProcessing
                 }
                 catch
                 {
-                    FlowRuntimeActivityRegistry.MarkCompleted(this, FlowStatus.Failed, 0);
+                    FlowRuntimeActivityRegistry.MarkCompleted(this, activeExecutionId, FlowStatus.Failed, 0);
                     ClearActiveExecution();
                     IsFlowRun = false;
                     throw;
@@ -316,6 +320,7 @@ namespace ColorVision.Engine.FlowProcessing
                     return;
 
                 var completion = activeCompletion;
+                Guid executionId = activeExecutionId;
                 ClearActiveExecution();
                 data = new FlowControlData()
                 {
@@ -323,6 +328,7 @@ namespace ColorVision.Engine.FlowProcessing
                     ErrorNodeName = e.ErrorNodeName,
                     ErrorNodeId = e.ErrorNodeId,
                     SerialNumber = e.SerialNumber,
+                    ExecutionId = executionId,
                     EventName = e.Status.ToString(),
                     Status = e.Status,
                     TotalTime = e.TotalTime,
@@ -330,7 +336,7 @@ namespace ColorVision.Engine.FlowProcessing
                     Params = e.Message
                 };
                 completedHandlers = FlowCompleted;
-                FlowRuntimeActivityRegistry.MarkCompleted(this, data.FlowStatus, data.TotalTime);
+                FlowRuntimeActivityRegistry.MarkCompleted(this, executionId, data.FlowStatus, data.TotalTime);
                 IsFlowRun = false;
                 completion?.TrySetResult(data);
             }

@@ -19,47 +19,44 @@ namespace ColorVision.Engine.FlowProcessing
 
     internal static class FlowRuntimeActivityRegistry
     {
-        private sealed record ActiveRun(string SerialNumber, DateTimeOffset StartedAt);
-
         private static readonly object SyncRoot = new();
-        private static readonly Dictionary<FlowControl, ActiveRun> Active =
+        private static readonly Dictionary<FlowControl, DateTimeOffset> Active =
             new(ReferenceEqualityComparer.Instance);
         private static bool _hasObservedRun;
-        private static string _lastSerialNumber = string.Empty;
+        private static Guid _lastExecutionId;
         private static string _lastRunStatus = string.Empty;
         private static long? _lastRunDurationMilliseconds;
 
-        internal static void MarkStarted(FlowControl owner, string serialNumber)
+        internal static void MarkStarted(FlowControl owner)
         {
             ArgumentNullException.ThrowIfNull(owner);
             lock (SyncRoot)
             {
-                Active[owner] = new ActiveRun(serialNumber, DateTimeOffset.UtcNow);
+                Active[owner] = DateTimeOffset.UtcNow;
                 _hasObservedRun = true;
             }
         }
 
-        internal static void MarkCompleted(FlowControl owner, FlowStatus status, long durationMilliseconds)
+        internal static void MarkCompleted(FlowControl owner, Guid executionId, FlowStatus status, long durationMilliseconds)
         {
             ArgumentNullException.ThrowIfNull(owner);
             lock (SyncRoot)
             {
-                Active.TryGetValue(owner, out ActiveRun? run);
                 Active.Remove(owner);
                 _hasObservedRun = true;
-                _lastSerialNumber = run?.SerialNumber ?? string.Empty;
+                _lastExecutionId = executionId;
                 _lastRunStatus = status.ToString();
                 _lastRunDurationMilliseconds = durationMilliseconds > 0 ? durationMilliseconds : null;
             }
         }
 
-        internal static void UpdateFinalOutcome(string? serialNumber, FlowStatus status, long durationMilliseconds)
+        internal static void UpdateFinalOutcome(Guid executionId, FlowStatus status, long durationMilliseconds)
         {
-            if (string.IsNullOrWhiteSpace(serialNumber))
+            if (executionId == Guid.Empty)
                 return;
             lock (SyncRoot)
             {
-                if (!string.Equals(serialNumber, _lastSerialNumber, StringComparison.Ordinal))
+                if (executionId != _lastExecutionId)
                     return;
                 _lastRunStatus = status.ToString();
                 _lastRunDurationMilliseconds = durationMilliseconds > 0 ? durationMilliseconds : null;
@@ -72,7 +69,7 @@ namespace ColorVision.Engine.FlowProcessing
             {
                 DateTimeOffset? startedAt = Active.Count == 0
                     ? null
-                    : Active.Values.Min(item => item.StartedAt);
+                    : Active.Values.Min();
                 return new FlowRuntimeActivitySnapshot
                 {
                     HasObservedRun = _hasObservedRun,

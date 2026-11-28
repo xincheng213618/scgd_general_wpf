@@ -1156,6 +1156,7 @@ public sealed class FlowExecutionEditingTests
                 {
                     FlowRunFinalizedData result = await finalized.Task.WaitAsync(TimeSpan.FromSeconds(8));
                     Assert.Equal(outcome, result.FinalOutcome);
+                    Assert.Equal(FlowRunFinalizer.ResolveRecordedStatus(outcome).ToString(), FlowRuntimeActivityRegistry.Capture().LastRunStatus);
                     Assert.Contains(outcome == FlowFinalOutcome.TimedOut ? "Flow execution timed out." : "Flow execution was canceled.", record.Message);
                 }
                 Assert.False(fixture.Manager.View.IsExecutionActive);
@@ -1172,6 +1173,44 @@ public sealed class FlowExecutionEditingTests
                 File.Delete(tasksFile + ".bak");
             }
         }
+    }
+
+    [Fact]
+    public void OlderPostProcessCannotOverwriteTheLatestRunWithTheSameSerialNumber()
+    {
+        WithFixture(fixture =>
+        {
+            TimeSpan deadline = TimeSpan.FromSeconds(10);
+            Task<FlowRunFinalizedData?> olderRun = fixture.Session.RunFlowAndWaitForFinalizationAsync();
+            fixture.Run = olderRun;
+            fixture.PreProcess.Release.SetResult(true);
+            PumpUntil(fixture.Sink.Started.Task.WaitAsync(deadline));
+            CVStartCFC olderAction = fixture.Sink.Started.Task.Result;
+            fixture.Start.Complete(olderAction);
+            PumpUntil(fixture.PostProcess.Entered.Task.WaitAsync(deadline));
+
+            var template = new TemplateModel<FlowParam>("Second flow", new FlowParam { Id = 791, FlowKey = "second-flow" });
+            var (start, sink) = fixture.CreateMainGraph(template);
+            fixture.Manager.FlowControl.PersistResults = false;
+            Task<bool> started = fixture.Manager.FlowControl.TryStartAsync(start.NodeName, olderAction.SerialNumber);
+            PumpUntil(started.WaitAsync(deadline));
+            Assert.True(started.Result);
+            PumpUntil(sink.Started.Task.WaitAsync(deadline));
+            Assert.Equal(olderAction.SerialNumber, sink.Started.Task.Result.SerialNumber);
+            start.Complete(sink.Started.Task.Result);
+            FlowRuntimeActivitySnapshot latest = FlowRuntimeActivityRegistry.Capture();
+            Assert.Equal(nameof(FlowStatus.Completed), latest.LastRunStatus);
+
+            DateTime now = DateTime.UtcNow;
+            fixture.PostProcess.Release.SetResult([new PostProcessExecutionResult("Archive", "Fixture", PostProcessFailurePolicy.Required,
+                PostProcessExecutionStatus.ReturnedFalse, "Archive failed", now, now)]);
+            PumpUntil(olderRun.WaitAsync(deadline));
+            Assert.Equal(FlowFinalOutcome.Failed, Assert.IsType<FlowRunFinalizedData>(olderRun.Result).FinalOutcome);
+
+            FlowRuntimeActivitySnapshot afterFinalization = FlowRuntimeActivityRegistry.Capture();
+            Assert.Equal(nameof(FlowStatus.Completed), afterFinalization.LastRunStatus);
+            Assert.Equal(latest.LastRunDurationMilliseconds, afterFinalization.LastRunDurationMilliseconds);
+        });
     }
 
     [Theory]
