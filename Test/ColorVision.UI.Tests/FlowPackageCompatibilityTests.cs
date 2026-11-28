@@ -2,6 +2,7 @@ using ColorVision.Database;
 using ColorVision.Engine;
 using ColorVision.Engine.Templates;
 using ColorVision.Engine.Templates.Flow;
+using ColorVision.Engine.Templates.POI;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using SqlSugar;
@@ -922,6 +923,41 @@ public class FlowPackageCompatibilityTests
     }
 
     [Fact]
+    public void DeclinedPoiContentCannotCreateADefaultTemplate() => StaTest.Run(() =>
+    {
+        string packagePath = Path.GetTempFileName();
+        string databasePath = Path.Combine(Path.GetTempPath(), $"flow-package-poi-{Guid.NewGuid():N}.db");
+        var storage = new PoiTemplateStorage(new LocalTemplateStore(databasePath), () => false);
+        var poi = new TemplatePoi(storage) { TemplateParams = [] };
+        var catalog = new Dictionary<string, ITemplate> { ["POI"] = poi };
+        const string templateName = "POI-Declined";
+        var manifest = new FlowPackageManifest
+        {
+            FlowName = "Flow-A",
+            Templates = { new FlowPackageTemplate { TemplateCode = "POI", TemplateName = templateName, SerializedContent = "null" } },
+        };
+
+        try
+        {
+            FlowPackageHelper.ExportFlowPackage(packagePath, manifest.FlowName, CreateValidFlowData(templateName), manifest);
+            FlowPackageManifest imported = Assert.IsType<FlowPackageManifest>(FlowPackageHelper.ImportFlowPackage(packagePath).Manifest);
+
+            var error = Assert.Throws<InvalidOperationException>(() => FlowPackageHelper.ImportTemplates(imported, imported.FlowName, catalog));
+
+            Assert.Contains(templateName, error.Message);
+            Assert.True(error.InnerException is InvalidDataException, error.ToString());
+            Assert.Empty(poi.TemplateParams);
+            Assert.Empty(storage.Load());
+        }
+        finally
+        {
+            RemoveTemplateRegistration(poi);
+            File.Delete(databasePath);
+            File.Delete(packagePath);
+        }
+    });
+
+    [Fact]
     public void RepeatedImportReusesEquivalentConflictCopy()
     {
         var template = new FakeAssociatedTemplate(
@@ -1307,7 +1343,7 @@ public class FlowPackageCompatibilityTests
             string templateName,
             string jsonContent)
         {
-            return false;
+            return true;
         }
 
         public override void Create(string templateName)
