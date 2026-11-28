@@ -55,6 +55,11 @@ public sealed partial class DisplayMetrologyProvider
                         height * worker / workers, height * (worker + 1) / workers, token));
             return (channels, width, height, step);
         }
+        if (input.Format is AlgorithmImageFormat.Bgr24 or AlgorithmImageFormat.Bgra32)
+        {
+            PoolByteLocatorRows(input, search, exponent, channels, width, height, step, token);
+            return (channels, width, height, step);
+        }
         ReadOnlySpan<byte> data = input.Data.Span;
         if (step > 1 && (bytes is 1 or 2))
         {
@@ -110,6 +115,60 @@ public sealed partial class DisplayMetrologyProvider
             }
         }
         return (channels, width, height, step);
+    }
+
+    private static void PoolByteLocatorRows(AlgorithmImageBuffer input, Rect search, double exponent, float[][] channels,
+        int width, int height, int step, CancellationToken token)
+    {
+        Span<float> decoded = stackalloc float[byte.MaxValue + 1];
+        for (int code = 0; code < decoded.Length; code++)
+        {
+            double normalized = code / 255d;
+            decoded[code] = (float)(exponent == 1 ? normalized : Math.Pow(normalized, exponent));
+        }
+
+        int pixelBytes = input.Format.Channels();
+        bool hasAlpha = pixelBytes == 4;
+        int cellBytes = step * pixelBytes;
+        int rowBytes = search.Width * pixelBytes;
+        ReadOnlySpan<byte> data = input.Data.Span;
+        float[] red = channels[0], green = channels[1], blue = channels[2];
+        for (int py = 0; py < height; py++)
+        {
+            int firstRow = py * step;
+            int endRow = Math.Min(firstRow + step, search.Height);
+            int firstCell = py * width;
+            int endCell = firstCell + width;
+            for (int y = firstRow; y < endRow; y++)
+            {
+                token.ThrowIfCancellationRequested();
+                ReadOnlySpan<byte> row = data.Slice((search.Y + y) * input.Stride + search.X * pixelBytes, rowBytes);
+                for (int cell = firstCell, offset = 0; cell < endCell; cell++)
+                {
+                    int end = Math.Min(offset + cellBytes, rowBytes);
+                    byte b = 0, g = 0, r = 0;
+                    for (; offset < end; offset += pixelBytes)
+                    {
+                        if (hasAlpha && row[offset + 3] != byte.MaxValue)
+                            throw new MeasurementException("transparent_input", "显示计量要求不透明图像。");
+                        b = Math.Max(b, row[offset]);
+                        g = Math.Max(g, row[offset + 1]);
+                        r = Math.Max(r, row[offset + 2]);
+                    }
+                    blue[cell] = Math.Max(blue[cell], b);
+                    green[cell] = Math.Max(green[cell], g);
+                    red[cell] = Math.Max(red[cell], r);
+                }
+            }
+
+            // Positive decoding is monotonic, so maxima can be decoded once the cells are complete.
+            for (int cell = firstCell; cell < endCell; cell++)
+            {
+                red[cell] = decoded[(int)red[cell]];
+                green[cell] = decoded[(int)green[cell]];
+                blue[cell] = decoded[(int)blue[cell]];
+            }
+        }
     }
 
     private static void PoolBgr48LocatorRows(AlgorithmImageBuffer input, Rect search, double exponent, float[][] channels,
