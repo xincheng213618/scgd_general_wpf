@@ -1,5 +1,6 @@
 using ColorVision.Database;
 using ColorVision.Engine.FlowProcessing;
+using Microsoft.Data.Sqlite;
 using SqlSugar;
 
 namespace ProjectKB
@@ -141,6 +142,9 @@ namespace ProjectKB
             : Result ? "PASS" : "FAIL";
         public string CycleTimeText => KBProductionStatisticsCalculator.FormatMilliseconds(RunTimeMilliseconds);
     }
+
+    internal sealed record KBProductionStatisticsPage(KBProductionStatistics Statistics, IReadOnlyList<KBProductionRecordRow> Records,
+        int TotalRecordCount, int PageNumber);
 
     public sealed class KBHourlyProductionRow
     {
@@ -580,6 +584,44 @@ namespace ProjectKB
             ValidateQuery(query);
             InitializeSchema();
             using SqlSugarClient db = CreateClient();
+            var (results, sessions) = ReadStatisticsRows(db, query);
+            return KBProductionStatisticsCalculator.Calculate(results, sessions, query.From, query.ToExclusive, now, query.PeriodMode);
+        }
+
+        internal KBProductionStatisticsPage QueryStatisticsPage(KBProductionQuery query, DateTime now)
+        {
+            ValidateQuery(query);
+            InitializeSchema();
+            using SqlSugarClient db = CreateClient();
+            db.Ado.Open();
+            // The count, clamped page and statistics must see the same rows while measurements are being saved.
+            db.Ado.Transaction = ((SqliteConnection)db.Ado.Connection).BeginTransaction(deferred: true);
+            List<KBItemMaster> results;
+            List<KBProductionSession> sessions;
+            IReadOnlyList<KBProductionRecordRow> records;
+            int totalCount;
+            int pageNumber;
+            try
+            {
+                totalCount = ApplyResultFilters(db.Queryable<KBItemMaster>(), query).Count();
+                int pageCount = Math.Max(1, (int)Math.Ceiling(totalCount / (double)query.PageSize));
+                pageNumber = Math.Min(query.PageNumber, pageCount);
+                records = ReadRecords(db, query, pageNumber);
+                (results, sessions) = ReadStatisticsRows(db, query);
+                db.Ado.CommitTran();
+            }
+            catch
+            {
+                db.Ado.RollbackTran();
+                throw;
+            }
+
+            var statistics = KBProductionStatisticsCalculator.Calculate(results, sessions, query.From, query.ToExclusive, now, query.PeriodMode);
+            return new(statistics, records, totalCount, pageNumber);
+        }
+
+        private static (List<KBItemMaster> Results, List<KBProductionSession> Sessions) ReadStatisticsRows(SqlSugarClient db, KBProductionQuery query)
+        {
             List<KBItemMaster> results = ApplyResultFilters(db.Queryable<KBItemMaster>(), query)
                 .Select(item => new KBItemMaster
                 {
@@ -600,13 +642,7 @@ namespace ProjectKB
                 sessionQuery = sessionQuery.Where(item => item.Model.Contains(model));
             }
 
-            return KBProductionStatisticsCalculator.Calculate(
-                results,
-                sessionQuery.ToList(),
-                query.From,
-                query.ToExclusive,
-                now,
-                query.PeriodMode);
+            return (results, sessionQuery.ToList());
         }
 
         public IReadOnlyList<KBProductionRecordRow> QueryRecords(KBProductionQuery query)
@@ -614,7 +650,11 @@ namespace ProjectKB
             ValidateQuery(query);
             InitializeSchema();
             using SqlSugarClient db = CreateClient();
-            return ApplyResultFilters(db.Queryable<KBItemMaster>(), query)
+            return ReadRecords(db, query, query.PageNumber);
+        }
+
+        private static IReadOnlyList<KBProductionRecordRow> ReadRecords(SqlSugarClient db, KBProductionQuery query, int pageNumber) =>
+            ApplyResultFilters(db.Queryable<KBItemMaster>(), query)
                 .OrderBy(item => item.Id, OrderByType.Desc)
                 .Select(item => new KBProductionRecordRow
                 {
@@ -628,8 +668,7 @@ namespace ProjectKB
                     NbrFailPoints = item.NbrFailPoints,
                     Msg = item.Msg
                 })
-                .ToPageList(query.PageNumber, query.PageSize);
-        }
+                .ToPageList(pageNumber, query.PageSize);
 
         public int QueryRecordCount(KBProductionQuery query)
         {

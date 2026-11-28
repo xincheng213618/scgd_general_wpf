@@ -313,30 +313,22 @@ public class KBProductionStatisticsTests
                 }).ExecuteCommand();
             }
 
-            var query = new KBProductionQuery
+            KBProductionQuery Query(int pageNumber, string sn = "A") => new()
             {
                 From = day,
                 ToExclusive = day.AddDays(1),
                 PeriodMode = KBProductionPeriodMode.Day,
                 Model = "AOI",
-                SN = "A",
-                PageNumber = 1,
+                SN = sn,
+                PageNumber = pageNumber,
                 PageSize = 1
             };
 
+            KBProductionQuery query = Query(1);
             Assert.Equal(2, store.QueryRecordCount(query));
             KBProductionRecordRow firstPage = Assert.Single(store.QueryRecords(query));
             Assert.Equal("SN-A2", firstPage.SN);
-            KBProductionRecordRow secondPage = Assert.Single(store.QueryRecords(new KBProductionQuery
-            {
-                From = query.From,
-                ToExclusive = query.ToExclusive,
-                PeriodMode = query.PeriodMode,
-                Model = query.Model,
-                SN = query.SN,
-                PageNumber = 2,
-                PageSize = 1
-            }));
+            KBProductionRecordRow secondPage = Assert.Single(store.QueryRecords(Query(2)));
             Assert.Equal("SN-A1", secondPage.SN);
 
             KBProductionStatistics statistics = store.QueryStatistics(query, day.AddHours(11));
@@ -344,6 +336,18 @@ public class KBProductionStatisticsTests
             Assert.Equal(2, statistics.ProductionCount);
             Assert.Equal(2, statistics.TrendRows.Count);
             Assert.All(statistics.TrendRows, point => Assert.Equal(1, point.ProductionCount));
+
+            KBProductionStatisticsPage clamped = store.QueryStatisticsPage(Query(20), day.AddHours(11));
+            Assert.Equal(2, clamped.PageNumber);
+            Assert.Equal(2, clamped.TotalRecordCount);
+            Assert.Equal(2, clamped.Statistics.ProductionCount);
+            Assert.Equal("SN-A1", Assert.Single(clamped.Records).SN);
+
+            KBProductionStatisticsPage empty = store.QueryStatisticsPage(Query(20, sn: "B"), day.AddHours(11));
+            Assert.Equal(1, empty.PageNumber);
+            Assert.Equal(0, empty.TotalRecordCount);
+            Assert.Equal(0, empty.Statistics.ProductionCount);
+            Assert.Empty(empty.Records);
         }
         finally
         {

@@ -130,29 +130,15 @@ namespace ProjectKB
             try
             {
                 DateTime now = DateTime.Now;
-                Task<KBProductionStatistics> statisticsTask = Task.Run(() => _statisticsStore.QueryStatistics(query, now));
-                Task<int> countTask = Task.Run(() => _statisticsStore.QueryRecordCount(query));
-                Task<IReadOnlyList<KBProductionRecordRow>> recordsTask = Task.Run(() => _statisticsStore.QueryRecords(query));
-                await Task.WhenAll(statisticsTask, countTask, recordsTask);
+                KBProductionStatisticsPage page = await Task.Run(() => _statisticsStore.QueryStatisticsPage(query, now));
                 if (loadVersion != _loadVersion)
                     return;
 
-                _totalRecordCount = await countTask;
-                int requestedPage = Math.Max(1, pageNumber);
-                int actualPage = Math.Clamp(requestedPage, 1, GetPageCount());
-                IReadOnlyList<KBProductionRecordRow> records = await recordsTask;
-                if (actualPage != requestedPage)
-                {
-                    KBProductionQuery correctedQuery = CreateQuery(actualPage);
-                    records = await Task.Run(() => _statisticsStore.QueryRecords(correctedQuery));
-                    if (loadVersion != _loadVersion)
-                        return;
-                }
-
-                KBProductionStatistics statistics = await statisticsTask;
+                _totalRecordCount = page.TotalRecordCount;
+                KBProductionStatistics statistics = page.Statistics;
                 ApplyStatistics(statistics);
-                ReplaceRows(_recordRows, records);
-                _currentPage = actualPage;
+                ReplaceRows(_recordRows, page.Records);
+                _currentPage = page.PageNumber;
                 UpdatePagination();
                 RenderHomeTrend(statistics.TrendRows, query.PeriodMode, query.From, query.ToExclusive);
                 CaptureState();
