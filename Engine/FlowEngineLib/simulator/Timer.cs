@@ -38,9 +38,9 @@ internal class Timer : CVCommonNode, ISTNodeHub
     {
         int index = InputOptions.IndexOf((STNodeOption)sender);
         STNodeOption output = OutputOptions[index];
-        if (e.Status != ConnectionStatus.Connected || e.TargetOption.Data is not CVStartCFC received)
+        if (e.Status != ConnectionStatus.Connected || e.Data is not CVStartCFC received)
         {
-            lock (output) output.TransferData(e.Status == ConnectionStatus.Connected ? e.TargetOption.Data : null);
+            lock (output) output.TransferData(e.Status == ConnectionStatus.Connected ? e.Data : null);
             return;
         }
 

@@ -198,12 +198,12 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             }
             if (e.Status != ConnectionStatus.Connected || !HasData(e))
             {
-                flowOutputOption.TransferData(e.TargetOption.Data);
+                flowOutputOption.TransferData(e.Data);
                 return;
             }
-            if (e.TargetOption.Data is not CVStartCFC start)
+            if (e.Data is not CVStartCFC start)
             {
-                flowOutputOption.TransferData(e.TargetOption.Data);
+                flowOutputOption.TransferData(e.Data);
                 return;
             }
 
@@ -313,7 +313,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                 flowOutputOption.TransferData(null);
                 return;
             }
-            if (e.TargetOption.Data is not CVStartCFC start) return;
+            if (e.Data is not CVStartCFC start) return;
 
             start.NormalizeStopStatus();
             if (!start.IsRunning)

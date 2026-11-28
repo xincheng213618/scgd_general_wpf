@@ -195,7 +195,7 @@ public sealed class FlowRepeatRegion
 
     internal static bool BeforeInput(CVCommonNode node, STNodeOption input, STNodeOptionEventArgs e)
     {
-        if (string.IsNullOrEmpty(node.RepeatRegionId) || e.Status != ConnectionStatus.Connected || e.TargetOption.Data is not CVStartCFC action) return true;
+        if (string.IsNullOrEmpty(node.RepeatRegionId) || e.Status != ConnectionStatus.Connected || e.Data is not CVStartCFC action) return true;
         if (action.RepeatRun?.Region.Id == node.RepeatRegionId && !action.RepeatRun.OwnsPort(input))
         {
             return false;

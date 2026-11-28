@@ -62,7 +62,7 @@ public class CVEndNode : CVDeviceNode
 		{
 			if (HasData(e))
 			{
-				CVLoopCFC obj = e.TargetOption.Data as CVLoopCFC;
+				CVLoopCFC obj = e.Data as CVLoopCFC;
 				SetOptionText(op, DateTime.Now.ToString("HH:mm:ss:fffff"));
 				obj.DoLoopNextAction();
 			}
@@ -113,9 +113,9 @@ public class CVEndNode : CVDeviceNode
 	{
 		if (e.Status == ConnectionStatus.Connected)
 		{
-			if (e.TargetOption.Data != null)
+			if (e.Data != null)
 			{
-				DoNodeEnded((CVStartCFC)e.TargetOption.Data);
+				DoNodeEnded((CVStartCFC)e.Data);
 			}
 			else
 			{

@@ -12,6 +12,9 @@ public class STNodeOptionEventArgs : EventArgs
 
 	public STNodeOption TargetOption => _TargetOption;
 
+	/// <summary>The data reference captured for this event.</summary>
+	public object Data { get; }
+
 	public ConnectionStatus Status
 	{
 		get
@@ -27,9 +30,15 @@ public class STNodeOptionEventArgs : EventArgs
 	public bool IsSponsor => _IsSponsor;
 
 	public STNodeOptionEventArgs(bool isSponsor, STNodeOption opTarget, ConnectionStatus cr)
+		: this(isSponsor, opTarget, cr, opTarget?.Data)
+	{
+	}
+
+	internal STNodeOptionEventArgs(bool isSponsor, STNodeOption opTarget, ConnectionStatus cr, object data)
 	{
 		_IsSponsor = isSponsor;
 		_TargetOption = opTarget;
 		_Status = cr;
+		Data = data;
 	}
 }

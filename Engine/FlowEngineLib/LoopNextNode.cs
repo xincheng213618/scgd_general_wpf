@@ -54,7 +54,7 @@ public class LoopNextNode : CVDeviceNode
 	{
 		if (HasData(e))
 		{
-			CVStartCFC cVStartCFC = (CVStartCFC)e.TargetOption.Data;
+			CVStartCFC cVStartCFC = (CVStartCFC)e.Data;
 			if (cVStartCFC.IsRunning)
 			{
 				if (cVStartCFC.Data.ContainsKey(base.NodeName) && cVStartCFC.Data[base.NodeName].GetType() == typeof(LoopDataInfo))
@@ -66,13 +66,13 @@ public class LoopNextNode : CVDeviceNode
 						m_op_loop.TransferData(new CVLoopCFC(cVStartCFC, base.NodeName));
 						return;
 					}
-					m_op_end.TransferData(e.TargetOption.Data);
+					m_op_end.TransferData(e.Data);
 					m_op_loop.TransferData(null);
 				}
 			}
 			else
 			{
-				m_op_end.TransferData(e.TargetOption.Data);
+				m_op_end.TransferData(e.Data);
 				m_op_loop.TransferData(null);
 			}
 		}

@@ -30,6 +30,6 @@ public sealed class FlowRerouteNode : CVDeviceNode
 
 	private void Input_DataTransfer(object sender, STNodeOptionEventArgs e)
 	{
-		output.TransferData(e.Status == ConnectionStatus.Connected ? e.TargetOption.Data : null);
+		output.TransferData(e.Status == ConnectionStatus.Connected ? e.Data : null);
 	}
 }

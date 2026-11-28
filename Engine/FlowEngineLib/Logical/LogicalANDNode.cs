@@ -101,11 +101,11 @@ public class LogicalANDNode : STNodeInHub
 
 	protected override void DoInputDataTransfer(STNodeOption sender, STNodeOptionEventArgs e)
 	{
-		if (e.Status == ConnectionStatus.Connected && e.TargetOption.Data != null)
+		if (e.Status == ConnectionStatus.Connected && e.Data != null)
 		{
 			if (e.TargetOption.DataType == typeof(CVStartCFC))
 			{
-				CVStartCFC cVStartCFC = e.TargetOption.Data as CVStartCFC;
+				CVStartCFC cVStartCFC = e.Data as CVStartCFC;
 				cVStartCFC.NormalizeStopStatus();
 				if (cVStartCFC.IsPaused)
 				{

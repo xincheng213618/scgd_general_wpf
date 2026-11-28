@@ -180,13 +180,13 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
         {
             if (e.Status != ConnectionStatus.Connected || !HasData(e))
             {
-                m_op_end.TransferData(e.TargetOption.Data);
+                m_op_end.TransferData(e.Data);
                 return;
             }
 
-            if (e.TargetOption.Data is not CVStartCFC start)
+            if (e.Data is not CVStartCFC start)
             {
-                m_op_end.TransferData(e.TargetOption.Data);
+                m_op_end.TransferData(e.Data);
                 return;
             }
 

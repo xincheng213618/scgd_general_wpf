@@ -30,7 +30,7 @@ public sealed class AnyPathMergeNode : CVDeviceNode
 
 	private void Input_DataTransfer(object sender, STNodeOptionEventArgs e)
 	{
-		if (e.Status == ConnectionStatus.Connected && e.TargetOption.Data is CVStartCFC start)
+		if (e.Status == ConnectionStatus.Connected && e.Data is CVStartCFC start)
 		{
 			output.TransferData(start);
 		}

@@ -77,9 +77,9 @@ internal class CommonSimulator : STNodeInHub
 		{
 			return;
 		}
-		if (e.TargetOption.Data != null && e.TargetOption.Data.GetType() == typeof(MQActionEvent))
+		if (e.Data != null && e.Data.GetType() == typeof(MQActionEvent))
 		{
-			MQActionEvent mQActionEvent = (MQActionEvent)e.TargetOption.Data;
+			MQActionEvent mQActionEvent = (MQActionEvent)e.Data;
 			if (mQActionEvent != null)
 			{
 				SetOptionText(sender, mQActionEvent.Message);

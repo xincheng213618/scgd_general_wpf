@@ -263,7 +263,7 @@ public partial class CVCommonNode : STNode
 	{
 		if (e.Status == ConnectionStatus.Connected)
 		{
-			return e.TargetOption.Data != null;
+			return e.Data != null;
 		}
 		return false;
 	}

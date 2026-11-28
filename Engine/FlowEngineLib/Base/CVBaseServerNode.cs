@@ -698,9 +698,9 @@ public class CVBaseServerNode : CVDeviceNode
 		{
 			if (logger.IsDebugEnabled)
 			{
-				logger.DebugFormat("[{0}] recv status => {1}", ToShortString(), JsonConvert.SerializeObject(e.TargetOption.Data));
+				logger.DebugFormat("[{0}] recv status => {1}", ToShortString(), JsonConvert.SerializeObject(e.Data));
 			}
-			DoServerStatusRecv(e.TargetOption.Data as CVBaseDataFlowResp);
+			DoServerStatusRecv(e.Data as CVBaseDataFlowResp);
 		}
 	}
 
@@ -742,7 +742,7 @@ public class CVBaseServerNode : CVDeviceNode
 		}
 		if (HasData(e))
 		{
-			if (e.TargetOption.Data is CVStartCFC { SerialNumber: var serialNumber } cVStartCFC)
+			if (e.Data is CVStartCFC { SerialNumber: var serialNumber } cVStartCFC)
 			{
 				CVTransAction cVTransByEvent = GetCVTransByEvent(serialNumber, string.Empty);
 				if (logger.IsDebugEnabled)
@@ -783,7 +783,7 @@ public class CVBaseServerNode : CVDeviceNode
 						Reset(cVStartCFC);
 					}
 					FinishFlow(cVStartCFC);
-					m_op_end.TransferData(e.TargetOption.Data);
+					m_op_end.TransferData(e.Data);
 					return;
 				}
 				if (isIgnoredErrorExecution || cVStartCFC.FlowStatus == StatusTypeEnum.Runing)
@@ -828,7 +828,7 @@ public class CVBaseServerNode : CVDeviceNode
 				{
 					Reset(cVStartCFC);
 				}
-				m_op_end.TransferData(e.TargetOption.Data);
+				m_op_end.TransferData(e.Data);
 			}
 			else
 			{
@@ -837,7 +837,7 @@ public class CVBaseServerNode : CVDeviceNode
 		}
 		else
 		{
-			m_op_end.TransferData(e.TargetOption.Data);
+			m_op_end.TransferData(e.Data);
 			if (m_op_svr_out_act != null)
 			{
 				m_op_svr_out_act.TransferData(null);
@@ -1081,7 +1081,7 @@ public class CVBaseServerNode : CVDeviceNode
 	protected virtual CVMQTTRequest getActionEvent(STNodeOptionEventArgs e)
 	{
 		CVMQTTRequest result = null;
-		CVStartCFC cVStartCFC = (CVStartCFC)e.TargetOption.Data;
+		CVStartCFC cVStartCFC = (CVStartCFC)e.Data;
 		CVBaseEventObj baseEvent = getBaseEvent(cVStartCFC);
 		if (baseEvent != null)
 		{

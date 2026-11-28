@@ -15,12 +15,12 @@ public class DisplayHub : STNodeInHub
 
 	protected override void DoInputDataTransfer(STNodeOption sender, STNodeOptionEventArgs e)
 	{
-		if (e.Status != ConnectionStatus.Connected || e.TargetOption.Data == null)
+		if (e.Status != ConnectionStatus.Connected || e.Data == null)
 		{
 			SetOptionText(sender, "--");
 			return;
 		}
-		string text = ((!(e.TargetOption.Data.GetType() == typeof(MQActionEvent))) ? JsonConvert.SerializeObject(e.TargetOption.Data, Formatting.None) : ((MQActionEvent)e.TargetOption.Data).Message);
+		string text = ((!(e.Data.GetType() == typeof(MQActionEvent))) ? JsonConvert.SerializeObject(e.Data, Formatting.None) : ((MQActionEvent)e.Data).Message);
 		SetOptionText(sender, text ?? "");
 	}
 }

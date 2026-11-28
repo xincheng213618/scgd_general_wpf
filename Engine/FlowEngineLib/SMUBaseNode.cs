@@ -276,11 +276,11 @@ public class SMUBaseNode : CVBaseServerNode, ICVLoopNextNode
 
 	private void m_in_next_DataTransfer(object sender, STNodeOptionEventArgs e)
 	{
-		if (e.TargetOption.Data == null)
+		if (e.Data == null)
 		{
 			return;
 		}
-		CVLoopCFC cVLoopCFC = (CVLoopCFC)e.TargetOption.Data;
+		CVLoopCFC cVLoopCFC = (CVLoopCFC)e.Data;
 		CVTransAction trans = null;
 		if (HasTransAction(cVLoopCFC.SerialNumber, ref trans) && trans.trans_action.IsRunning)
 		{
@@ -371,7 +371,7 @@ public class SMUBaseNode : CVBaseServerNode, ICVLoopNextNode
 	protected override CVMQTTRequest getActionEvent(STNodeOptionEventArgs e)
 	{
 		CVMQTTRequest result = null;
-		CVStartCFC cVStartCFC = (CVStartCFC)e.TargetOption.Data;
+		CVStartCFC cVStartCFC = (CVStartCFC)e.Data;
 		if (cVStartCFC.IsRunning)
 		{
 			if (BuildValueData())

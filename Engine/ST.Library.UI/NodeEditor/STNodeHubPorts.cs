@@ -109,6 +109,6 @@ public sealed class STNodeHubPorts
     public void TransferData(object sender, STNodeOptionEventArgs e)
     {
         int index = node.InputOptions.IndexOf((STNodeOption)sender);
-        node.OutputOptions[index].TransferData(e.Status == ConnectionStatus.Connected ? e.TargetOption.Data : null);
+        node.OutputOptions[index].TransferData(e.Status == ConnectionStatus.Connected ? e.Data : null);
     }
 }

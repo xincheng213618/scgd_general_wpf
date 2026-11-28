@@ -66,7 +66,7 @@ public sealed class FlowTerminationNode : CVDeviceNode
 
 	private void Input_DataTransfer(object sender, STNodeOptionEventArgs e)
 	{
-		if (e.Status != ConnectionStatus.Connected || e.TargetOption.Data is not CVStartCFC start)
+		if (e.Status != ConnectionStatus.Connected || e.Data is not CVStartCFC start)
 		{
 			return;
 		}

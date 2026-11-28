@@ -75,7 +75,7 @@ public class CVBaseServerNodeIn2Hub : CVBaseServerNode
             m_op_end.TransferData(null);
             return;
         }
-        if (e.TargetOption.Data is not CVStartCFC action)
+        if (e.Data is not CVStartCFC action)
         {
             logger.WarnFormat("TargetData Type is not flow common type => {0}", e.TargetOption.DataType.AssemblyQualifiedName);
             return;

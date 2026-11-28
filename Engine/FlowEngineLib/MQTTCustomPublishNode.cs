@@ -57,7 +57,7 @@ internal class MQTTCustomPublishNode : MQTTBaseNode
 
 	private void m_in_start_DataTransfer(object sender, STNodeOptionEventArgs e)
 	{
-		if (e.Status == ConnectionStatus.Connected && e.TargetOption.Data != null && (bool)e.TargetOption.Data)
+		if (e.Status == ConnectionStatus.Connected && e.Data != null && (bool)e.Data)
 		{
 			if (string.IsNullOrEmpty(_Data))
 			{

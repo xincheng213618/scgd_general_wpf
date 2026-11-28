@@ -140,7 +140,7 @@ public class LoopNode : CVDeviceNode
 	{
 		if (HasData(e))
 		{
-			CVStartCFC cVStartCFC = (CVStartCFC)e.TargetOption.Data;
+			CVStartCFC cVStartCFC = (CVStartCFC)e.Data;
 			if (!m_actionBegin.ContainsKey(cVStartCFC.SerialNumber))
 			{
 				if (cVStartCFC.FlowStatus == StatusTypeEnum.Runing)
@@ -151,12 +151,12 @@ public class LoopNode : CVDeviceNode
 				}
 				else
 				{
-					m_op_end.TransferData(e.TargetOption.Data);
+					m_op_end.TransferData(e.Data);
 				}
 			}
 			else
 			{
-				m_op_end.TransferData(e.TargetOption.Data);
+				m_op_end.TransferData(e.Data);
 				if (!cVStartCFC.IsRunning)
 				{
 					stop(cVStartCFC, clearLabel: true);
@@ -173,7 +173,7 @@ public class LoopNode : CVDeviceNode
 	{
 		if (HasData(e))
 		{
-			CVLoopCFC cVLoopCFC = (CVLoopCFC)e.TargetOption.Data;
+			CVLoopCFC cVLoopCFC = (CVLoopCFC)e.Data;
 			LoopDataModel curLoop = getCurLoop(cVLoopCFC.SerialNumber);
 			if (curLoop != null)
 			{

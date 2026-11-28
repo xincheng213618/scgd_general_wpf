@@ -109,7 +109,7 @@ public class SMUModelNode : SMUBaseNode
 	protected override CVMQTTRequest getActionEvent(STNodeOptionEventArgs e)
 	{
 		CVMQTTRequest result = null;
-		CVStartCFC cVStartCFC = (CVStartCFC)e.TargetOption.Data;
+		CVStartCFC cVStartCFC = (CVStartCFC)e.Data;
 		if (cVStartCFC.IsRunning)
 		{
 			m_step_idx = 0;

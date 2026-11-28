@@ -59,10 +59,10 @@ public class ManualConfirmNode : CVCommonNodeHub
 		}
 		else
 		{
-			base.OutputOptions[index].Data = e.TargetOption.Data;
+			base.OutputOptions[index].Data = e.Data;
 			if (base.OutputOptions[index].Data != null)
 			{
-				if (e.TargetOption.Data is CVStartCFC start)
+				if (e.Data is CVStartCFC start)
 				{
 					if (start.FlowStatus == StatusTypeEnum.Runing)
 					{

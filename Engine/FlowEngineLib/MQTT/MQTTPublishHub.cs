@@ -56,9 +56,9 @@ public class MQTTPublishHub : STNodeInHub
 
 	protected override void DoInputDataTransfer(STNodeOption sender, STNodeOptionEventArgs e)
 	{
-		if (e.Status == ConnectionStatus.Connected && e.TargetOption.Data != null)
+		if (e.Status == ConnectionStatus.Connected && e.Data != null)
 		{
-			MQActionEvent mQActionEvent = (MQActionEvent)e.TargetOption.Data;
+			MQActionEvent mQActionEvent = (MQActionEvent)e.Data;
 			if (mQActionEvent != null && mQActionEvent.Topic != null && mQActionEvent.Topic.Length > 0 && mQActionEvent.Message.Length > 0)
 			{
 				_MQTTHelper.PublishAsync_Client(mQActionEvent.Topic, mQActionEvent.Message, retained: false);
