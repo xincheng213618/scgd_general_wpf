@@ -20,6 +20,7 @@ namespace ProjectARVRPro.Process
         public TemplateModel<FlowParam>? SelectedTemplate => _viewModel.SelectedTemplate;
         public IProcess? SelectedProcess => _viewModel.SelectedProcess;
         public bool IsMetaEnabled => _viewModel.IsEnabled;
+        internal bool IsEditingProcessType => _viewModel.IsProcessPage;
 
         public ProcessMetaEditWindow(
             IEnumerable<TemplateModel<FlowParam>> templates,

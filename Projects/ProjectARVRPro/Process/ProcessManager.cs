@@ -846,6 +846,7 @@ namespace ProjectARVRPro.Process
                 FlowTemplate = source.FlowTemplate,
                 SocketCode = source.SocketCode,
                 Process = process,
+                UnresolvedProcessTypeFullName = process == null ? source.ProcessTypeFullName : null,
                 IsEnabled = source.IsEnabled,
                 ConfigJson = configJson,
                 PictureSwitchConfig = source.PictureSwitchConfig.Clone(),
@@ -955,15 +956,20 @@ namespace ProjectARVRPro.Process
             }
 
             string flowTemplate = editTarget == ProcessMetaEditTarget.Process ? meta.FlowTemplate : dialog.SelectedTemplate!.Key;
-            IProcess newProcessInstance = CreateConfiguredProcess(dialog.SelectedProcess, out string configJson);
+            string configJson = string.Empty;
+            IProcess? newProcessInstance = dialog.IsEditingProcessType
+                ? CreateConfiguredProcess(dialog.SelectedProcess, out configJson) : null;
             if (!string.Equals(meta.FlowTemplate, flowTemplate, StringComparison.OrdinalIgnoreCase))
                 meta.FlowCameraParameterOverrideConfig = new FlowCameraParameterOverrideConfig();
 
             meta.Name = dialog.MetaName;
             meta.FlowTemplate = flowTemplate;
             meta.IsEnabled = dialog.IsMetaEnabled;
-            meta.ConfigJson = configJson;
-            meta.Process = newProcessInstance;
+            if (newProcessInstance != null)
+            {
+                meta.ConfigJson = configJson;
+                meta.Process = newProcessInstance;
+            }
         }
 
         private void OpenFlowTemplateEditor(ProcessMeta? meta)
@@ -1058,25 +1064,23 @@ namespace ProjectARVRPro.Process
             if (dialog.ShowDialog() != true || dialog.SelectedTemplate == null)
                 return;
 
-            if (dialog.SelectedProcess == null)
-            {
-                ResultParserMetas.Remove(selectedMeta);
-                SelectedResultParserMeta = null;
-                return;
-            }
-
             if (HasDuplicateResultParser(dialog.SelectedTemplate.Key, selectedMeta))
             {
                 MessageBox.Show(Application.Current.GetActiveWindow(), LocalizedText.Get("该流程模板已经配置了解析映射"), "ColorVision");
                 return;
             }
 
-            IProcess newProcessInstance = CreateConfiguredProcess(dialog.SelectedProcess, out string configJson);
+            string configJson = string.Empty;
+            IProcess? newProcessInstance = dialog.IsEditingProcessType
+                ? CreateConfiguredProcess(dialog.SelectedProcess, out configJson) : null;
 
             selectedMeta.Name = dialog.SelectedTemplate.Key;
             selectedMeta.FlowTemplate = dialog.SelectedTemplate.Key;
-            selectedMeta.ConfigJson = configJson;
-            selectedMeta.Process = newProcessInstance;
+            if (newProcessInstance != null)
+            {
+                selectedMeta.ConfigJson = configJson;
+                selectedMeta.Process = newProcessInstance;
+            }
         }
 
         private bool HasDuplicateResultParser(string flowTemplate, ProcessMeta? ignoredMeta = null)
@@ -1488,6 +1492,7 @@ namespace ProjectARVRPro.Process
                 FlowTemplate = item.FlowTemplate,
                 SocketCode = item.SocketCode,
                 Process = proc,
+                UnresolvedProcessTypeFullName = proc == null ? item.ProcessTypeFullName : null,
                 IsEnabled = item.IsEnabled,
                 ConfigJson = item.ConfigJson,
                 PictureSwitchConfig = item.PictureSwitchConfig ?? new PictureSwitchConfig(),
@@ -1623,7 +1628,7 @@ namespace ProjectARVRPro.Process
                 Name = meta.Name,
                 FlowTemplate = meta.FlowTemplate,
                 SocketCode = meta.SocketCode,
-                ProcessTypeFullName = meta.Process?.GetType().FullName ?? string.Empty,
+                ProcessTypeFullName = meta.ProcessTypeFullName,
                 IsEnabled = meta.IsEnabled,
                 ConfigJson = GetProcessConfigJson(meta),
                 PictureSwitchConfig = meta.PictureSwitchConfig.Clone(),
