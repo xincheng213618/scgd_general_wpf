@@ -56,7 +56,6 @@ namespace ColorVision.Engine.Impl.SolutionImpl
         public FileExportResult Export(string filePath)
         {
             var parser = ArgumentParser.GetInstance();
-            parser.AddArgument("quiet", true, "q");
             parser.AddArgument("mx", false, "mx");
             parser.AddArgument("type", false, "t");
             parser.AddArgument("output", false, "o");
@@ -91,13 +90,8 @@ namespace ColorVision.Engine.Impl.SolutionImpl
                 vie.SavePath = Path.GetDirectoryName(filePath) ?? string.Empty;
             }
 
-            if (parser.GetFlag("quiet"))
-            {
-                int result = VExportCIE.SaveToTif(vie);
-                Environment.Exit(result == 0 ? 0 : 1);
-                return new FileExportResult(true, result == 0);
-            }
-            new ExportCVCIE(vie).Show();
+            if (parser.GetFlag("quiet")) VExportCIE.SaveToTifOrThrow(vie);
+            else new ExportCVCIE(vie).Show();
             return new FileExportResult(true, true);
         }
     }

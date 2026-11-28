@@ -57,16 +57,23 @@ namespace ColorVision.Update
 
         public static bool TryDeferLaunchForActiveUpdate(string programDirectory)
         {
-            return TryDeferLaunchForActiveUpdate(
-                programDirectory,
-                Environment.GetEnvironmentVariable(LaunchTokenEnvironmentVariable),
-                stateRootOverride: null);
+            return TryDeferLaunchForActiveUpdate(programDirectory, requestReopen: true);
         }
+
+        public static bool TryDeferLaunchForActiveUpdate(string programDirectory, bool requestReopen) =>
+            TryDeferLaunchForActiveUpdate(programDirectory, Environment.GetEnvironmentVariable(LaunchTokenEnvironmentVariable),
+                stateRootOverride: null, requestReopen);
 
         public static bool TryDeferLaunchForActiveUpdate(
             string programDirectory,
             string? launchToken,
-            string? stateRootOverride)
+            string? stateRootOverride) => TryDeferLaunchForActiveUpdate(programDirectory, launchToken, stateRootOverride, requestReopen: true);
+
+        internal static bool TryDeferLaunchForActiveUpdate(
+            string programDirectory,
+            string? launchToken,
+            string? stateRootOverride,
+            bool requestReopen)
         {
             (string markerPath, string reopenRequestPath) = GetStatePaths(programDirectory, stateRootOverride);
             if (!TryReadActiveMarker(markerPath, reopenRequestPath, out string[] markerLines))
@@ -79,6 +86,8 @@ namespace ColorVision.Update
                 Clear(markerPath, reopenRequestPath);
                 return false;
             }
+
+            if (!requestReopen) return true;
 
             try
             {
