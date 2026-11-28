@@ -123,6 +123,12 @@ namespace ProjectKB
                 {
                     results = results.Where(item => item.CreateTime < cutoff);
                     sessions = sessions.Where(item => item.StartTime < cutoff);
+                    if (db.DbMaintenance.IsAnyColumn(CleanupTableName, nameof(KBItemMaster.ProductionSessionId), isCache: false))
+                    {
+                        sessions = sessions.Where("""
+                            "Id" NOT IN (SELECT "ProductionSessionId" FROM "KBItemMaster" WHERE "ProductionSessionId" > 0)
+                            """);
+                    }
                 }
                 else
                 {
@@ -132,6 +138,7 @@ namespace ProjectKB
 
                 // Open result views can still hold deleted IDs. Keep SQLite's sequence monotonic.
                 int deletedResults = results.ExecuteCommand();
+                // Check session references only after removing expired results.
                 int deletedSessions = sessions.ExecuteCommand();
                 db.Ado.CommitTran();
                 return (deletedResults, deletedSessions);

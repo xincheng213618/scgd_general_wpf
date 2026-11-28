@@ -321,6 +321,88 @@ public class KBResultPayloadStorageTests
         }
     }
 
+    [Fact]
+    public void HistoryCleanupPreservesOriginalSessionUntilItsLastRetainedResultExpires()
+    {
+        string databasePath = CreateDatabasePath();
+        try
+        {
+            using SqlSugarClient db = CreateDbClient(databasePath);
+            db.CodeFirst.InitTables<KBItemMaster, KBProductionSession>();
+            DateTime cutoff = DateTime.Now.AddMonths(-3);
+            DateTime old = cutoff.AddDays(-1);
+            DateTime retained = cutoff.AddDays(1);
+            int retainedSessionId = db.Insertable(new KBProductionSession
+            {
+                StartTime = old, EndTime = retained.AddHours(1), Model = "MODEL-A", Stage = "FOCUS", TargetProduction = 120,
+            }).ExecuteReturnIdentity();
+            int expiredSessionId = db.Insertable(new KBProductionSession
+            {
+                StartTime = old, EndTime = old.AddHours(2), Model = "MODEL-B",
+            }).ExecuteReturnIdentity();
+            db.Insertable(new[]
+            {
+                new KBItemMaster { SN = "EXPIRED-RESULT", CreateTime = old, ProductionSessionId = retainedSessionId },
+                new KBItemMaster { SN = "EXPIRED-SESSION", CreateTime = old, ProductionSessionId = expiredSessionId },
+                new KBItemMaster
+                {
+                    SN = "RETAINED", CreateTime = retained, ProductionSessionId = retainedSessionId, Model = "MODEL-A",
+                    FlowStatus = FlowStatus.Completed, Result = true,
+                },
+                new KBItemMaster { SN = "UNLINKED", CreateTime = retained },
+            }).ExecuteCommand();
+
+            var provider = new KbSqliteCleanupProvider(databasePath);
+            provider.CleanupHistory(3);
+
+            Assert.Equal(retainedSessionId, Assert.Single(db.Queryable<KBProductionSession>().ToList()).Id);
+            Assert.Equal(2, db.Queryable<KBItemMaster>().Count());
+            var store = new KBProductionDataStore(databasePath);
+            KBProductionStatistics report = store.QueryStatistics(new KBProductionQuery
+            {
+                From = retained.Date, ToExclusive = retained.Date.AddDays(1), Model = "MODEL-A",
+            }, retained);
+            KBProductionSessionRow row = Assert.Single(report.SessionRows);
+            Assert.Equal(retainedSessionId, row.SessionId);
+            Assert.Equal("FOCUS", row.Stage);
+            Assert.Equal(1, row.GoodCount);
+            Assert.Equal(0, report.TargetProduction);
+
+            provider.CleanupHistory(1);
+
+            Assert.Empty(db.Queryable<KBItemMaster>().ToList());
+            Assert.Empty(db.Queryable<KBProductionSession>().ToList());
+        }
+        finally
+        {
+            DeleteDatabase(databasePath);
+        }
+    }
+
+    [Fact]
+    public void HistoryCleanupStillWorksWithoutTheSessionLinkColumn()
+    {
+        string databasePath = CreateDatabasePath();
+        try
+        {
+            using SqlSugarClient db = CreateDbClient(databasePath);
+            db.CodeFirst.InitTables<KBItemMaster, KBProductionSession>();
+            DateTime old = DateTime.Today.AddYears(-1);
+            db.Insertable(new KBItemMaster { CreateTime = old }).ExecuteCommand();
+            db.Insertable(new KBProductionSession { StartTime = old, EndTime = old.AddHours(1) }).ExecuteCommand();
+            db.Ado.ExecuteCommand("ALTER TABLE \"KBItemMaster\" DROP COLUMN \"ProductionSessionId\";");
+
+            new KbSqliteCleanupProvider(databasePath).CleanupHistory(3);
+
+            Assert.Equal(0, db.Ado.GetInt("SELECT COUNT(*) FROM \"KBItemMaster\";"));
+            Assert.Empty(db.Queryable<KBProductionSession>().ToList());
+        }
+        finally
+        {
+            DeleteDatabase(databasePath);
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
