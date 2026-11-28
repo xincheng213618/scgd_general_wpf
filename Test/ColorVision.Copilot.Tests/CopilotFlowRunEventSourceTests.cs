@@ -246,6 +246,27 @@ public sealed class CopilotFlowRunEventSourceTests
     }
 
     [Theory]
+    [InlineData(123.25, "real")]
+    [InlineData("123-tail", "text")]
+    public async Task NonIntegerAttemptReferencesCannotIdentifyARecordedAttempt(object invalidValue, string storageClass)
+    {
+        using var fixture = new DatabaseFixture();
+        fixture.CreateDatabase();
+        fixture.AddRun(1);
+        var malformed = fixture.AddEvent(1, 1);
+        var anchor = fixture.AddEvent(1, 2, attemptId: long.MaxValue);
+        fixture.Execute("UPDATE FlowExecutionEvent SET attempt_id=$value WHERE id=$id", ("$value", invalidValue), ("$id", malformed.Id));
+        Assert.Equal(storageClass, fixture.Scalar("SELECT typeof(attempt_id) FROM FlowExecutionEvent WHERE id=$id", ("$id", malformed.Id)));
+        var before = File.ReadAllBytes(fixture.DatabasePath);
+
+        var first = Assert.IsType<FlowRunEventPage>(await fixture.Reader.ReadPageAsync(1, 1, null, CancellationToken.None));
+        Assert.True(first.HasMore);
+        Assert.Equal(long.MaxValue, Assert.Single(first.Events).AttemptId);
+        await Assert.ThrowsAsync<InvalidDataException>(() => fixture.Reader.ReadPageAsync(1, 1, anchor.Id, CancellationToken.None));
+        Assert.Equal(before, File.ReadAllBytes(fixture.DatabasePath));
+    }
+
+    [Theory]
     [InlineData("missing-file")]
     [InlineData("run-table")]
     [InlineData("run-id")]

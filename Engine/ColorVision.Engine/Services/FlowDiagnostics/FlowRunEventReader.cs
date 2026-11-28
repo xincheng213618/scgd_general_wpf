@@ -75,7 +75,7 @@ public sealed class FlowRunEventReader
             using var reader = command.ExecuteReader();
             if (!reader.Read())
                 throw new ArgumentException("The continuation event no longer belongs to this run. Restart without a cursor.", nameof(beforeEventId));
-            anchorSequenceNo = Sequence(reader, 0, 1);
+            anchorSequenceNo = ReadSequence(reader, 0, 1);
         }
         var boundary = beforeEventId.HasValue
             ? " AND (sequence_no<$sequence OR (sequence_no=$sequence AND id<$event) OR typeof(sequence_no)<>'integer')" : string.Empty;
@@ -83,7 +83,8 @@ public sealed class FlowRunEventReader
             SELECT id,run_record_id,sequence_no,{Identifier("event_type")},occurred_time_utc,{Identifier("node_id")},
                 attempt_id,{Identifier("code")},substr(message,1,{MaximumDiagnosticCharacters + 1}),typeof(sequence_no),
                 CASE WHEN {WasTruncated("event_type", MaximumIdentifierCharacters)} OR {WasTruncated("node_id", MaximumIdentifierCharacters)}
-                    OR {WasTruncated("code", MaximumIdentifierCharacters)} OR {WasTruncated("message", MaximumDiagnosticCharacters)} THEN 1 ELSE 0 END
+                    OR {WasTruncated("code", MaximumIdentifierCharacters)} OR {WasTruncated("message", MaximumDiagnosticCharacters)} THEN 1 ELSE 0 END,
+                typeof(attempt_id)
             FROM FlowExecutionEvent WHERE run_record_id=$run{boundary}
             ORDER BY sequence_no DESC,id DESC LIMIT {maxEvents + 1}
             """, runRecordId);
@@ -94,16 +95,22 @@ public sealed class FlowRunEventReader
         }
         cancellationToken.ThrowIfCancellationRequested();
         var rows = new List<(FlowExecutionEvent Event, bool Truncated)>();
+        var hasMore = false;
         using (var reader = events.ExecuteReader())
         {
             while (reader.Read())
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (rows.Count == maxEvents)
+                {
+                    // The next event still needs a usable ordering key, but its evidence belongs to the next page.
+                    _ = ReadSequence(reader, 2, 9);
+                    hasMore = true;
+                    break;
+                }
                 rows.Add(ReadEvent(reader));
             }
         }
-        var hasMore = rows.Count > maxEvents;
-        if (hasMore) rows.RemoveAt(maxEvents);
         rows.Reverse();
         cancellationToken.ThrowIfCancellationRequested();
         return new(runRecordId, Array.AsReadOnly(rows.Select(row => row.Event).ToArray()), hasMore,
@@ -117,10 +124,10 @@ public sealed class FlowRunEventReader
         {
             var value = new FlowExecutionEvent
             {
-                Id = reader.GetInt64(0), RunRecordId = reader.GetInt32(1), SequenceNo = Sequence(reader, 2, 9),
+                Id = reader.GetInt64(0), RunRecordId = reader.GetInt32(1), SequenceNo = ReadSequence(reader, 2, 9),
                 EventType = Text(reader, 3, MaximumIdentifierCharacters, ref truncated) ?? string.Empty,
                 OccurredTimeUtc = reader.GetDateTime(4), NodeId = Text(reader, 5, MaximumIdentifierCharacters, ref truncated),
-                AttemptId = reader.IsDBNull(6) ? null : reader.GetInt64(6),
+                AttemptId = ReadAttemptReference(reader, 6, 11),
                 Code = Text(reader, 7, MaximumIdentifierCharacters, ref truncated),
                 Message = Text(reader, 8, MaximumDiagnosticCharacters, ref truncated),
             };
@@ -132,10 +139,19 @@ public sealed class FlowRunEventReader
         }
     }
 
-    private static long Sequence(SqliteDataReader reader, int valueOrdinal, int typeOrdinal)
+    internal static long ReadSequence(SqliteDataReader reader, int valueOrdinal, int typeOrdinal)
     {
         if (reader.GetString(typeOrdinal) != "integer")
             throw new InvalidDataException("The recorded event sequence must be stored as an SQLite integer.");
+        return reader.GetInt64(valueOrdinal);
+    }
+
+    internal static long? ReadAttemptReference(SqliteDataReader reader, int valueOrdinal, int typeOrdinal)
+    {
+        if (reader.IsDBNull(valueOrdinal))
+            return null;
+        if (reader.GetString(typeOrdinal) != "integer")
+            throw new InvalidDataException("The recorded event attempt reference must be stored as an SQLite integer.");
         return reader.GetInt64(valueOrdinal);
     }
 

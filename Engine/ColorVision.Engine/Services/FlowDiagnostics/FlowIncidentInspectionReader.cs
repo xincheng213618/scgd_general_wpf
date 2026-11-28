@@ -226,7 +226,7 @@ public sealed class FlowIncidentInspectionReader
 
         var events = Query(connection, transaction, $"""
             SELECT id,run_record_id,sequence_no,{Identifier("event_type")},occurred_time_utc,{Identifier("node_id")},
-                attempt_id,{Identifier("code")},{Diagnostic("message")}
+                attempt_id,{Identifier("code")},{Diagnostic("message")},typeof(sequence_no),typeof(attempt_id)
             FROM FlowExecutionEvent WHERE run_record_id=$id ORDER BY sequence_no DESC,id DESC LIMIT {maxEvents + 1}
             """, incident.Value.RunRecordId, ReadEvent, cancellationToken);
         var eventsTruncated = events.Count > maxEvents;
@@ -364,10 +364,10 @@ public sealed class FlowIncidentInspectionReader
         var truncated = false;
         var value = new FlowExecutionEvent
         {
-            Id = reader.GetInt64(0), RunRecordId = reader.GetInt32(1), SequenceNo = reader.GetInt64(2),
+            Id = reader.GetInt64(0), RunRecordId = reader.GetInt32(1), SequenceNo = FlowRunEventReader.ReadSequence(reader, 2, 9),
             EventType = Text(reader, 3, MaximumIdentifierCharacters, ref truncated) ?? string.Empty,
             OccurredTimeUtc = reader.GetDateTime(4), NodeId = Text(reader, 5, MaximumIdentifierCharacters, ref truncated),
-            AttemptId = NullableInt64(reader, 6), Code = Text(reader, 7, MaximumIdentifierCharacters, ref truncated),
+            AttemptId = FlowRunEventReader.ReadAttemptReference(reader, 6, 10), Code = Text(reader, 7, MaximumIdentifierCharacters, ref truncated),
             Message = Text(reader, 8, MaximumDiagnosticCharacters, ref truncated),
         };
         return new(value, truncated);

@@ -227,6 +227,32 @@ public sealed class CopilotFlowIncidentReadSourceTests
     }
 
     [Theory]
+    [InlineData("attempt_id")]
+    [InlineData("sequence_no")]
+    public async Task IncidentDetailsDoNotPublishCoercedEventReferences(string column)
+    {
+        using var fixture = new DatabaseFixture();
+        long incidentId;
+        using (var db = fixture.CreateDatabase())
+        {
+            var run = InsertRun(db, "event-run");
+            var attempt = InsertAttempt(db, run.Id, 1);
+            incidentId = InsertIncident(db, run.Id, attempt.Id).Id;
+            InsertEvent(db, run.Id, 1);
+            db.Ado.ExecuteCommand($"UPDATE FlowExecutionEvent SET {column}=@value WHERE run_record_id=@run",
+                new SugarParameter("@value", attempt.Id + 0.25), new SugarParameter("@run", run.Id));
+            Assert.Equal("real", db.Ado.GetString($"SELECT typeof({column}) FROM FlowExecutionEvent WHERE run_record_id=@run",
+                new SugarParameter("@run", run.Id)));
+        }
+        var service = new CopilotFlowIncidentInspectionService(fixture.Reader.ReadAsync);
+
+        var result = await service.InspectAsync(incidentId, 1, CancellationToken.None);
+
+        Assert.False(result.Success);
+        Assert.Equal(CopilotToolFailureKind.Validation, result.FailureKind);
+    }
+
+    [Theory]
     [InlineData(" ACTIVE ", "FutureState,Acknowledged,Open")]
     [InlineData("open", "Open")]
     [InlineData("acknowledged", "Acknowledged")]

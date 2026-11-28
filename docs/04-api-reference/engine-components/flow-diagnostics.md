@@ -50,7 +50,7 @@ related: ["flow.session","flow.templates","flow.headless","operations.data","ui.
 | 查运行 | `ListFlowRuns` / `list_flow_runs` | 不依赖 Incident。`flow_key` 如提供须完整、去前后空白并按大小写精确匹配。按运行 ID 降序读，ID 顺序不等于实际执行顺序。未知状态、缺 FlowKey 及 legacy 记录仍可参与未筛选的列表。 |
 | 查事故 | `ListFlowIncidents` / `list_flow_incidents` | 默认 `active` 排除精确 `Resolved`，保留未知状态。按发现时间与 ID 降序。 |
 | 读事故详情 | `InspectFlowIncident` / `inspect_flow_incident` | 传入精确 Int64 `incident_id`，严格沿 `Incident.RunRecordId` 关联。同一快照中取最新事件与最多 50 个节点尝试，保留存在的关联尝试。记录字段可缺失或被截断。 |
-| 续读事件 | `InspectFlowRunEvents` / `inspect_flow_run_events` | 传入精确 `run_record_id`。首窗取最新事件，页内按序号及 ID 升序；续页向更早记录读取。 |
+| 续读事件 | `InspectFlowRunEvents` / `inspect_flow_run_events` | 传入精确 `run_record_id`。首窗取最新事件，页内按序号及 ID 升序；续页向更早记录读取。事件续读和事故详情要求事件序号以 SQLite 整数存储，尝试引用允许整数或空值。 |
 | 续读节点尝试 | `InspectFlowRunAttempts` / `inspect_flow_run_attempts` | 传入精确 `run_record_id`，可用精确、区分大小写的 `node_id` 筛选。页内按 Int64 `attempt_id` 升序，向更早 ID 续读。保留重复尝试和循环。 |
 | 读留存模板 | `InspectRecordedFlowTemplate` / `inspect_recorded_flow_template` | 精确运行引用确定 `SnapshotId`。可用标准非零 `node_id` GUID 限制焦点和可核验相邻节点。不实例化节点。 |
 | 查历史与耗时参照 | `InspectFlowRunHistory` / `inspect_flow_run_history` | 以较小的记录 ID 取此前窗口。完整 FlowKey 归一化后严格匹配，双方都没有键时用同一正 TemplateId 给出弱参考。身份全缺时只交付目标。 |
