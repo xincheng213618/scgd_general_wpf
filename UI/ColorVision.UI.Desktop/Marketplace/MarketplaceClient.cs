@@ -22,7 +22,7 @@ namespace ColorVision.UI.Desktop.Marketplace
     public class MarketplaceClient : IMarketplaceService
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(MarketplaceClient));
-        private static readonly ConcurrentDictionary<string, Lazy<Task<ImageSource?>>> _iconCache = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly ConcurrentDictionary<string, Lazy<Task<ImageSource>>> _iconCache = new(StringComparer.OrdinalIgnoreCase);
         private static readonly ConcurrentDictionary<string, CachedPluginDetail> _pluginDetailCache = new(StringComparer.OrdinalIgnoreCase);
         private static readonly ConcurrentDictionary<string, CachedPluginDetail> _pluginUpdateMetadataCache = new(StringComparer.OrdinalIgnoreCase);
         private static readonly TimeSpan UpdateRequestTimeout = TimeSpan.FromSeconds(6);
@@ -339,44 +339,36 @@ namespace ColorVision.UI.Desktop.Marketplace
             if (string.IsNullOrWhiteSpace(iconUrl))
                 return GetDefaultPluginIcon();
 
-            var lazyTask = _iconCache.GetOrAdd(iconUrl, url => new Lazy<Task<ImageSource?>>(() => LoadPluginIconCoreAsync(url)));
+            var lazyTask = _iconCache.GetOrAdd(iconUrl, url => new Lazy<Task<ImageSource>>(() => LoadPluginIconCoreAsync(url)));
 
             try
             {
-                return await lazyTask.Value.ConfigureAwait(false) ?? GetDefaultPluginIcon();
+                return await lazyTask.Value.ConfigureAwait(false);
             }
             catch (Exception ex)
             {
+                _iconCache.TryRemove(new KeyValuePair<string, Lazy<Task<ImageSource>>>(iconUrl, lazyTask));
                 log.Debug($"GetPluginIconAsync failed for {iconUrl}: {ex.Message}");
-                _iconCache.TryRemove(iconUrl, out _);
                 return GetDefaultPluginIcon();
             }
         }
 
-        private static async Task<ImageSource?> LoadPluginIconCoreAsync(string iconUrl)
+        private static async Task<ImageSource> LoadPluginIconCoreAsync(string iconUrl)
         {
-            try
-            {
-                using var response = await UpdateHttpClientProvider.GetClient().GetAsync(iconUrl).ConfigureAwait(false);
-                response.EnsureSuccessStatusCode();
-                byte[] imageBytes = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
-                if (imageBytes.Length == 0)
-                    return GetDefaultPluginIcon();
+            using var response = await UpdateHttpClientProvider.GetClient().GetAsync(iconUrl).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+            byte[] imageBytes = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+            if (imageBytes.Length == 0)
+                throw new InvalidDataException("The plugin icon response was empty.");
 
-                using var stream = new MemoryStream(imageBytes);
-                var bitmap = new BitmapImage();
-                bitmap.BeginInit();
-                bitmap.CacheOption = BitmapCacheOption.OnLoad;
-                bitmap.StreamSource = stream;
-                bitmap.EndInit();
-                bitmap.Freeze();
-                return bitmap;
-            }
-            catch (Exception ex)
-            {
-                log.Debug($"LoadPluginIconCoreAsync failed for {iconUrl}: {ex.Message}");
-                return GetDefaultPluginIcon();
-            }
+            using var stream = new MemoryStream(imageBytes);
+            var bitmap = new BitmapImage();
+            bitmap.BeginInit();
+            bitmap.CacheOption = BitmapCacheOption.OnLoad;
+            bitmap.StreamSource = stream;
+            bitmap.EndInit();
+            bitmap.Freeze();
+            return bitmap;
         }
 
         // --- Hash verification helpers ---
