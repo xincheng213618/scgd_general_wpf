@@ -419,15 +419,68 @@ public class KBItemMasterExportTests
         }
     }
 
+    [Theory]
+    [InlineData(KBCsvDataType.Lv, false)]
+    [InlineData(KBCsvDataType.Lv, true)]
+    [InlineData(KBCsvDataType.Lc, false)]
+    [InlineData(KBCsvDataType.Lc, true)]
+    public void ManualExportKeepsDifferentModelsOutOfAnExistingDailyCsv(KBCsvDataType dataType, bool usesLayoutPartition)
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("ProjectKB-ManualDailyModel-");
+        try
+        {
+            KBItemMaster original = CreateResult("ORIGINAL", "A");
+            original.Model = "MODEL:A";
+            KBItemMaster otherModel = CreateResult("OTHER-MODEL", "A", result: false);
+            otherModel.Model = "MODELA";
+            string primary = ViewResultManager.BuildCsvPath(original, directory.FullName, dataType);
+            Assert.Equal(primary, ViewResultManager.BuildCsvPath(otherModel, directory.FullName, dataType));
+
+            if (usesLayoutPartition)
+            {
+                KBItemMaster oldLayout = CreateResult("OTHER-LAYOUT", "B");
+                oldLayout.Model = original.Model;
+                oldLayout.SaveDailyCsv(primary, dataType, appendFalloutSummary: true);
+            }
+            string target = original.SaveDailyCsv(primary, dataType, appendFalloutSummary: true);
+            Assert.Equal(usesLayoutPartition, target != primary);
+            byte[] before = File.ReadAllBytes(target);
+
+            var error = Assert.Throws<IOException>(() => otherModel.SaveCsv(target, dataType, appendFalloutSummary: true));
+            Assert.Contains("其他机种", error.Message);
+            Assert.Contains(target, error.Message);
+            Assert.Equal(before, File.ReadAllBytes(target));
+
+            original.SN = "SAME-MODEL";
+            original.SaveCsv(target, dataType, appendFalloutSummary: true);
+            string[] rows = File.ReadAllLines(target);
+            Assert.Equal(4, rows.Length);
+            Assert.Contains(",MODEL:A,ORIGINAL,", rows[1]);
+            Assert.Contains(",MODEL:A,SAME-MODEL,", rows[2]);
+            Assert.Equal("Fallout=,0.00% (0/2)", rows[3]);
+        }
+        finally
+        {
+            foreach (FileInfo file in directory.EnumerateFiles())
+                file.Delete();
+            directory.Delete();
+        }
+    }
+
     [Fact]
-    public void CustomCsvNameWithoutProductionDateStillAcceptsTheSelectedMeasurement()
+    public void CustomCsvNameWithoutProductionDateStillAcceptsTheSelectedMeasurementAndMixedModels()
     {
         string path = Path.Combine(Path.GetTempPath(), $"ProjectKB-Custom-{Guid.NewGuid():N}-LC.csv");
         try
         {
             CreateResult("ORIGINAL", "A").SaveCsv(path, KBCsvDataType.Lv);
-            CreateResult("NEXT", "A").SaveCsv(path, KBCsvDataType.Lv);
-            Assert.Equal(3, File.ReadAllLines(path).Length);
+            KBItemMaster otherModel = CreateResult("NEXT", "A");
+            otherModel.Model = "MODEL-B";
+            otherModel.SaveCsv(path, KBCsvDataType.Lv);
+            string[] rows = File.ReadAllLines(path);
+            Assert.Equal(3, rows.Length);
+            Assert.Contains(",MODEL-A,ORIGINAL,", rows[1]);
+            Assert.Contains(",MODEL-B,NEXT,", rows[2]);
         }
         finally
         {

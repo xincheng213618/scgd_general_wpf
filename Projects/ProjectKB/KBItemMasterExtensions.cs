@@ -177,8 +177,10 @@ namespace ProjectKB
                         continue;
                     }
 
-                    if (automatic && namedType.Success && HasDifferentModel(records, model))
+                    if (namedType.Success && HasDifferentModel(records, model))
                     {
+                        if (!automatic)
+                            throw new IOException($"日报文件中已有其他机种的记录，请选择新的文件名。{Environment.NewLine}{destination}");
                         if (isModelPartition)
                             throw new IOException($"日报文件中已有其他机种的记录，请检查导出目录。{Environment.NewLine}{destination}");
 
