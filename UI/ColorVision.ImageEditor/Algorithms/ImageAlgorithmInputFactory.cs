@@ -15,6 +15,8 @@ namespace ColorVision.ImageEditor.Algorithms
 {
     internal static class ImageAlgorithmInputFactory
     {
+        private static readonly Vector512<byte> Rgb24WideSwap = CreateRgb24WideSwap();
+
         public static AlgorithmInput Acquire(ImageProcessingContext image, string name = "source")
             => CreateInput(AcquireCurrentFrame(image), name);
 
@@ -392,6 +394,19 @@ namespace ColorVision.ImageEditor.Algorithms
         internal static void SwapRedBlue24(Span<byte> data)
         {
             int offset = 0;
+            if (Avx512Vbmi.IsSupported && data.Length >= Vector512<byte>.Count)
+            {
+                Vector512<byte> swap = Rgb24WideSwap;
+                // Write 16 full pixels. Leave the bytes needed by the next load untouched.
+                for (; offset <= data.Length - Vector512<byte>.Count; offset += 48)
+                {
+                    ref byte start = ref data[offset];
+                    Vector512<byte> pixels = Unsafe.ReadUnaligned<Vector512<byte>>(ref start);
+                    Vector512<byte> converted = Avx512Vbmi.PermuteVar64x8(pixels, swap);
+                    Unsafe.WriteUnaligned(ref start, converted.GetLower());
+                    Unsafe.WriteUnaligned(ref Unsafe.Add(ref start, 32), converted.GetUpper().GetLower());
+                }
+            }
             if (Ssse3.IsSupported)
             {
                 Vector128<byte> swap = Vector128.Create((byte)2, 1, 0, 5, 4, 3, 8, 7, 6, 11, 10, 9, 128, 128, 128, 128);
@@ -405,6 +420,19 @@ namespace ColorVision.ImageEditor.Algorithms
             }
             for (; offset < data.Length; offset += 3)
                 (data[offset], data[offset + 2]) = (data[offset + 2], data[offset]);
+        }
+
+        private static Vector512<byte> CreateRgb24WideSwap()
+        {
+            Span<byte> order = stackalloc byte[Vector512<byte>.Count];
+            for (int pixel = 0; pixel < 63; pixel += 3)
+            {
+                order[pixel] = (byte)(pixel + 2);
+                order[pixel + 1] = (byte)(pixel + 1);
+                order[pixel + 2] = (byte)pixel;
+            }
+            order[63] = 63;
+            return Vector512.LoadUnsafe(ref MemoryMarshal.GetReference(order));
         }
     }
 }

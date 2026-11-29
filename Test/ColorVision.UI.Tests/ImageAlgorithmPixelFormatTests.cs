@@ -425,6 +425,34 @@ public sealed class ImageAlgorithmPixelFormatTests
     }
 
     [Theory]
+    [InlineData(21, 1)]
+    [InlineData(22, 1)]
+    [InlineData(43, 3)]
+    public void Rgb24ConversionPreservesCompletePixelsAcrossWideBlocksAndRowPadding(int width, int height)
+    {
+        const int pixelBytes = 3;
+        int rowBytes = width * pixelBytes;
+        int paddedStride = rowBytes + 5;
+        byte[] source = new byte[paddedStride * height];
+        new Random(4332).NextBytes(source);
+        byte[] expected = new byte[rowBytes * height];
+        for (int row = 0; row < height; row++)
+        for (int column = 0; column < rowBytes; column += pixelBytes)
+        {
+            int input = row * paddedStride + column;
+            int output = row * rowBytes + column;
+            expected[output] = source[input + 2];
+            expected[output + 1] = source[input + 1];
+            expected[output + 2] = source[input];
+        }
+
+        BitmapSource bitmap = BitmapSource.Create(width, height, 96, 96, PixelFormats.Rgb24, null, source, paddedStride);
+        using AlgorithmImageBuffer normalized = ImageAlgorithmInputFactory.Copy(bitmap);
+
+        Assert.Equal(expected, normalized.Data.ToArray());
+    }
+
+    [Theory]
     [InlineData(2)]
     [InlineData(4)]
     public void Bgr48PackedRowsPreservePixelsAtVectorReadAndTailBoundaries(int width)
