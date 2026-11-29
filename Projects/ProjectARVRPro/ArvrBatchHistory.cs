@@ -1,6 +1,7 @@
 using ColorVision.Database;
 using ColorVision.Engine;
 using log4net;
+using Microsoft.Data.Sqlite;
 using MySqlConnector;
 using SqlSugar;
 using System.Globalization;
@@ -53,8 +54,45 @@ internal static class ArvrBatchHistory
     internal static IReadOnlyList<MeasureResultImgModel> ReadCapturedImages(MeasureBatchModel batch, Func<SqlSugarClient> openBatchDatabase)
     {
         using var db = openBatchDatabase();
-        if (!ContainsBatch(db, batch)) return [];
-        return db.Queryable<MeasureResultImgModel>().Where(item => item.BatchId == batch.Id).OrderBy(item => item.Id).ToList();
+        if (batch.Id <= 0) return [];
+        bool hasCode = !string.IsNullOrWhiteSpace(batch.Code);
+        if (!hasCode && string.IsNullOrWhiteSpace(batch.Name)) return [];
+
+        // Check the captured batch's ownership in the same statement that reads its images.
+        var images = db.Queryable<MeasureResultImgModel>();
+        if (hasCode)
+        {
+            images.Where("""
+                batch_id = @batchId AND EXISTS (
+                    SELECT 1 FROM t_scgd_measure_batch AS batch_owner
+                    WHERE batch_owner.id = @batchId AND batch_owner.code = @code
+                )
+                """, new { batchId = batch.Id, code = batch.Code });
+        }
+        else
+        {
+            images.Where("""
+                batch_id = @batchId AND EXISTS (
+                    SELECT 1 FROM t_scgd_measure_batch AS batch_owner
+                    WHERE batch_owner.id = @batchId AND batch_owner.name = @name
+                      AND (batch_owner.create_date = @createdAt OR (batch_owner.create_date IS NULL AND @createdAt IS NULL))
+                )
+                """, new { batchId = batch.Id, name = batch.Name, createdAt = batch.CreateDate });
+        }
+
+        try
+        {
+            return images.OrderBy(item => item.Id).ToList();
+        }
+        catch (Exception error) when (error is MySqlException { ErrorCode: MySqlErrorCode.NoSuchTable or MySqlErrorCode.BadFieldError }
+            || error is SqliteException { SqliteErrorCode: 1 } sqliteError
+                && (sqliteError.Message.Contains("no such table:", StringComparison.Ordinal)
+                    || sqliteError.Message.Contains("no such column:", StringComparison.Ordinal)))
+        {
+            // In a partial database, a stale receipt used to return before reaching the image table.
+            if (!ContainsBatch(db, batch)) return [];
+            throw;
+        }
     }
 
     private static bool ContainsBatch(SqlSugarClient db, MeasureBatchModel batch) => batch.Id > 0

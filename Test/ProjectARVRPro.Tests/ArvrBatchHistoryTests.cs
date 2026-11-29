@@ -110,6 +110,91 @@ public sealed class ArvrBatchHistoryTests
     }
 
     [Fact]
+    public void CapturedImagesKeepBatchOwnershipAndOrderingInOneStatement()
+    {
+        var directory = Directory.CreateTempSubdirectory("cv-arvr-captured-images-");
+        string path = Path.Combine(directory.FullName, "batch.db");
+        DateTime capturedAt = new(2026, 11, 9, 16, 52, 45);
+        try
+        {
+            using (var db = OpenDatabase())
+            {
+                db.CodeFirst.InitTables<MeasureResultImgModel>();
+                db.Ado.ExecuteCommand("""
+                    CREATE TABLE t_scgd_measure_batch(id INTEGER PRIMARY KEY, name TEXT COLLATE NOCASE, code TEXT, create_date TEXT);
+                    INSERT INTO t_scgd_measure_batch VALUES
+                        (7, 'Sample', 'it''s-code', '2026-11-09 16:52:45'),
+                        (8, 'Other', 'it''s-code', '2026-11-09 16:52:45'),
+                        (9, 'Empty', 'no-images', '2026-11-09 16:52:45'),
+                        (10, 'Legacy', NULL, NULL);
+                    INSERT INTO t_scgd_measure_result_img(id, batch_id, z_index, file_url, file_data, create_date) VALUES
+                        (4, 7, 0, 'focus.png', '{"width":120,"height":80}', '2026-11-09 16:52:45'),
+                        (2, 7, 4, 'primary.png', '{"width":5544,"height":3692}', '2026-11-09 16:52:45'),
+                        (1, 8, 0, 'other.png', '{}', '2026-11-09 16:52:45'),
+                        (3, 99, 0, 'orphan.png', '{}', '2026-11-09 16:52:45'),
+                        (5, 10, 0, 'legacy.png', '{}', '2026-11-09 16:52:45');
+                    """);
+            }
+
+            var exact = Read(new() { Id = 7, Code = "it's-code", Name = "ignored" });
+            Assert.Equal([2, 4], exact.Select(image => image.Id));
+            Assert.Equal("primary.png", exact[0].FileUrl);
+            Assert.Equal("""{"width":5544,"height":3692}""", exact[0].ImgFrameInfo);
+            Assert.Equal(4, exact[0].ZIndex);
+            Assert.Empty(Read(new() { Id = 7, Code = "other-code", Name = "Sample", CreateDate = capturedAt }));
+            Assert.Empty(Read(new() { Id = 99, Code = "it's-code" }));
+            Assert.Empty(Read(new() { Id = 9, Code = "no-images" }));
+
+            Assert.Equal([2, 4], Read(new() { Id = 7, Code = " ", Name = "sample", CreateDate = capturedAt }).Select(image => image.Id));
+            Assert.Empty(Read(new() { Id = 8, Name = "Sample", CreateDate = capturedAt }));
+            Assert.Empty(Read(new() { Id = 7, Name = "Sample", CreateDate = capturedAt.AddSeconds(1) }));
+            Assert.Empty(Read(new() { Id = 7, Name = "Sample", CreateDate = null }));
+            Assert.Equal(5, Assert.Single(Read(new() { Id = 10, Name = "Legacy", CreateDate = null })).Id);
+            Assert.Empty(Read(new() { Id = 10, Name = "Legacy", CreateDate = capturedAt }));
+            Assert.Empty(Read(new() { Id = 0, Code = "it's-code" }, commands: 0));
+            Assert.Empty(Read(new() { Id = 7, Name = " " }, commands: 0));
+
+            var owner = new MeasureBatchModel { Id = 7, Code = "it's-code" };
+            var stale = new MeasureBatchModel { Id = 7, Code = "other-code" };
+            using (var db = OpenDatabase())
+                db.Ado.ExecuteCommand("ALTER TABLE t_scgd_measure_result_img DROP COLUMN file_data;");
+            Assert.Empty(Read(stale, commands: 2));
+            Assert.Contains("no such column", Assert.Throws<SqliteException>(() => Read(owner)).Message);
+
+            using (var db = OpenDatabase())
+                db.Ado.ExecuteCommand("DROP TABLE t_scgd_measure_result_img;");
+            Assert.Empty(Read(stale, commands: 2));
+            Assert.Contains("no such table: t_scgd_measure_result_img", Assert.Throws<SqliteException>(() => Read(owner)).Message);
+        }
+        finally
+        {
+            TemporarySqliteFileCleanup.DeleteFiles([path]);
+            directory.Delete();
+        }
+
+        IReadOnlyList<MeasureResultImgModel> Read(MeasureBatchModel batch, int commands = 1)
+        {
+            int executed = 0;
+            var images = ArvrBatchHistory.ReadCapturedImages(batch, () =>
+            {
+                SqlSugarClient db = OpenDatabase();
+                db.Aop.OnLogExecuting = (_, _) => executed++;
+                return db;
+            });
+            Assert.Equal(commands, executed);
+            return images;
+        }
+
+        SqlSugarClient OpenDatabase() => new(new ConnectionConfig
+        {
+            ConnectionString = $"Data Source={path};Pooling=False",
+            DbType = DbType.Sqlite,
+            IsAutoCloseConnection = true,
+            InitKeyType = InitKeyType.Attribute,
+        });
+    }
+
+    [Fact]
     public void DatabaseKeyDistinguishesTargetsAndDoesNotDependOnCredentials()
     {
         static SqlSugarClient Open(string host, int port, string schema, string user) => new(new ConnectionConfig
