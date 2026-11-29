@@ -968,7 +968,8 @@ class RepositoryNativeContractTests(unittest.TestCase):
         report = validate_native_contracts(REPO_ROOT, require_evaluated_native_build=False)
 
         self.assertEqual(AMD64_MACHINE, read_pe_exports(report.tracked_dll.read_bytes())[0])
-        self.assertEqual(10, len(report.exports))
+        declared_exports = read_header_exports((REPO_ROOT / "Native/include/cuda_export.h").read_text(encoding="utf-8-sig"))
+        self.assertEqual(declared_exports, set(report.exports) - {"NvOptimusEnablementCuda"})
 
     def test_rejects_cross_file_colorvision_core_module_attribute(self) -> None:
         fixture_root = self.root / "repository"
