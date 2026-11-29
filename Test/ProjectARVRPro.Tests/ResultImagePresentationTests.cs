@@ -466,6 +466,44 @@ public sealed class ResultImagePresentationTests
     }
 
     [Fact]
+    public void RepeatedFrameInfoAndInvalidRowsDoNotPreventUniqueSizeRecovery()
+    {
+        const string frame = """{"bpp":8,"width":5544,"height":3692,"channels":1}""";
+        MeasureResultImgModel[] images =
+        [
+            new() { ImgFrameInfo = frame },
+            new() { ImgFrameInfo = new string(frame.AsSpan()) },
+            new() { ImgFrameInfo = """{"width":5544}""" },
+            new() { ImgFrameInfo = """{"Width":5544,"Height":3692}""" },
+        ];
+
+        Assert.True(ResultImageDimensions.TryReadFromMeasureResults(images, null, out int width, out int height));
+        Assert.Equal(5544, width);
+        Assert.Equal(3692, height);
+    }
+
+    [Fact]
+    public void KeepsFirstExactPathAndRejectsAmbiguousFallback()
+    {
+        const string path = @"C:\images\selected.cvraw";
+        MeasureResultImgModel[] images =
+        [
+            new() { ImgFrameInfo = """{"width":18,"height":12}""" },
+            new() { FileUrl = path, ImgFrameInfo = """{"width":12,"height":10}""" },
+            new() { FileUrl = path, ImgFrameInfo = """{"width":20,"height":14}""" },
+        ];
+
+        Assert.True(ResultImageDimensions.TryReadFromMeasureResults(images, path, out int width, out int height));
+        Assert.Equal(12, width);
+        Assert.Equal(10, height);
+
+        images[1].ImgFrameInfo = """{"width":12}""";
+        Assert.False(ResultImageDimensions.TryReadFromMeasureResults(images, path, out width, out height));
+        Assert.Equal(12, width);
+        Assert.Equal(0, height);
+    }
+
+    [Fact]
     public void ValidDimensionsSkipFallbackLookup()
     {
         ProjectARVRReuslt result = new()

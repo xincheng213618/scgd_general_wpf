@@ -269,23 +269,34 @@ internal static class ResultImageDimensions
         if (images == null || images.Count == 0)
             return false;
 
-        MeasureResultImgModel? exact = images.FirstOrDefault(item => PathsEqual(item.FileUrl, expectedFilePath));
+        MeasureResultImgModel? exact = string.IsNullOrWhiteSpace(expectedFilePath)
+            ? null
+            : images.FirstOrDefault(item => PathsEqual(item.FileUrl, expectedFilePath));
         if (exact != null && TryReadFrameInfo(exact.ImgFrameInfo, out width, out height))
             return true;
 
-        (int Width, int Height)[] sizes = images
-            .Select(item => TryReadFrameInfo(item.ImgFrameInfo, out int itemWidth, out int itemHeight)
-                ? (Width: itemWidth, Height: itemHeight)
-                : (Width: 0, Height: 0))
-            .Where(size => size.Width > 0 && size.Height > 0)
-            .Distinct()
-            .ToArray();
+        int commonWidth = 0;
+        int commonHeight = 0;
+        string? previousFrameInfo = null;
+        foreach (MeasureResultImgModel image in images)
+        {
+            string? frameInfo = image.ImgFrameInfo;
+            if (string.Equals(frameInfo, previousFrameInfo, StringComparison.Ordinal))
+                continue;
+            previousFrameInfo = frameInfo;
+            if (!TryReadFrameInfo(frameInfo, out int candidateWidth, out int candidateHeight))
+                continue;
 
-        if (sizes.Length != 1)
+            if (commonWidth != 0 && (commonWidth != candidateWidth || commonHeight != candidateHeight))
+                return false;
+            commonWidth = candidateWidth;
+            commonHeight = candidateHeight;
+        }
+        if (commonWidth == 0)
             return false;
 
-        width = sizes[0].Width;
-        height = sizes[0].Height;
+        width = commonWidth;
+        height = commonHeight;
         return true;
     }
 
