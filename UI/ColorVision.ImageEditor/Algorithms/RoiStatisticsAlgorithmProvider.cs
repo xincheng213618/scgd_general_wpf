@@ -1,5 +1,6 @@
 using ColorVision.Algorithms;
 using System;
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Globalization;
@@ -631,17 +632,12 @@ namespace ColorVision.ImageEditor.Algorithms
                 summaryRows.Add(row);
             }
 
-            List<IReadOnlyDictionary<string, JsonElement>> histogramRows = new();
-            foreach (ChannelAccumulator channel in channels)
-            {
-                foreach (HistogramBin bin in channel.Histogram(parameters.HistogramBins))
-                {
-                    histogramRows.Add(Row(
-                        ("Channel", channel.Index), ("ChannelName", channel.Name), ("BinIndex", bin.Index),
-                        ("LowerInclusive", bin.Lower), ("Upper", bin.Upper), ("UpperInclusive", bin.IsUpperInclusive),
-                        ("Count", bin.Count)));
-                }
-            }
+            AlgorithmTableColumn[] histogramColumns =
+            [
+                new("Channel", "integer"), new("ChannelName", "string"), new("BinIndex", "integer"),
+                new("LowerInclusive", "number"), new("Upper", "number"), new("UpperInclusive", "boolean"), new("Count", "integer", "px"),
+            ];
+            List<IReadOnlyDictionary<string, JsonElement>> histogramRows = BuildHistogramRows(channels, parameters.HistogramBins, histogramColumns);
 
             List<IReadOnlyDictionary<string, JsonElement>> candidateRows = candidates.Select(candidate =>
                 (IReadOnlyDictionary<string, JsonElement>)Row(
@@ -687,11 +683,7 @@ namespace ColorVision.ImageEditor.Algorithms
             {
                 new AlgorithmMeasurementArtifact("roi-statistics", measurements),
                 new AlgorithmTableArtifact("roi-statistics-summary", summaryColumns, summaryRows),
-                new AlgorithmTableArtifact("roi-histogram",
-                [
-                    new("Channel", "integer"), new("ChannelName", "string"), new("BinIndex", "integer"),
-                    new("LowerInclusive", "number"), new("Upper", "number"), new("UpperInclusive", "boolean"), new("Count", "integer", "px"),
-                ], histogramRows),
+                new AlgorithmTableArtifact("roi-histogram", histogramColumns, histogramRows),
                 new AlgorithmTableArtifact("bad-pixel-candidates",
                 [
                     new("X", "integer", "px"), new("Y", "integer", "px"), new("Channel", "integer"), new("ChannelName", "string"),
@@ -702,6 +694,53 @@ namespace ColorVision.ImageEditor.Algorithms
                 new AlgorithmOverlayArtifact("roi-statistics-overlay", AlgorithmOverlayLifetime.Transient, overlayItems),
                 new AlgorithmStructuredDataArtifact("roi-statistics-provenance", ResultSchema, provenance),
             };
+        }
+
+        private static List<IReadOnlyDictionary<string, JsonElement>> BuildHistogramRows(
+            ChannelAccumulator[] channels, int bins, AlgorithmTableColumn[] columns)
+        {
+            const int rowsPerBlock = 256;
+            var rows = new List<IReadOnlyDictionary<string, JsonElement>>();
+            var buffer = new ArrayBufferWriter<byte>();
+            using var writer = new Utf8JsonWriter(buffer);
+            int pendingRows = 0;
+            foreach (ChannelAccumulator channel in channels)
+            {
+                foreach (HistogramBin bin in channel.Histogram(bins))
+                {
+                    if (pendingRows == 0) writer.WriteStartArray();
+                    writer.WriteStartArray();
+                    writer.WriteNumberValue(channel.Index);
+                    writer.WriteStringValue(channel.Name);
+                    writer.WriteNumberValue(bin.Index);
+                    writer.WriteNumberValue(bin.Lower);
+                    writer.WriteNumberValue(bin.Upper);
+                    writer.WriteBooleanValue(bin.IsUpperInclusive);
+                    writer.WriteNumberValue(bin.Count);
+                    writer.WriteEndArray();
+                    if (++pendingRows == rowsPerBlock) FlushBlock();
+                }
+            }
+            if (pendingRows != 0) FlushBlock();
+            return rows;
+
+            void FlushBlock()
+            {
+                writer.WriteEndArray();
+                writer.Flush();
+                // The parsed cells retain their block when the scratch buffer is reused.
+                foreach (JsonElement cells in JsonElement.Parse(buffer.WrittenSpan).EnumerateArray())
+                {
+                    var row = new Dictionary<string, JsonElement>(columns.Length, StringComparer.Ordinal);
+                    int column = 0;
+                    foreach (JsonElement cell in cells.EnumerateArray())
+                        row.Add(columns[column++].Name, cell);
+                    rows.Add(row);
+                }
+                buffer.ResetWrittenCount();
+                writer.Reset(buffer);
+                pendingRows = 0;
+            }
         }
 
         private static AlgorithmResult Failure(AlgorithmExecutionContext context, string code, string message, string path)

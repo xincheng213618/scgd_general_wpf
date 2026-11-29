@@ -232,6 +232,45 @@ public sealed class RoiStatisticsBadPixelTests
     }
 
     [Fact]
+    public async Task ColorHistogramKeepsEveryBinAndColumnInOrderAcrossEncodingBlocks()
+    {
+        const int bins = 513;
+        byte[] pixels = [0, 30, 255, 52, 30, 255, 52, 30, 0, 255, 0, 90];
+        using AlgorithmImageBuffer image = new(4, 1, 12, AlgorithmImageFormat.Bgr24, pixels);
+        using AlgorithmResult result = await ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
+        {
+            Invocation = AlgorithmInvocation.Create(StandardAlgorithmIds.RoiStatistics,
+                new RoiStatisticsParameters { HistogramBins = bins, DetectBadPixelCandidates = false }, new RectangleAlgorithmRoi(0, 0, 4, 1)),
+            Inputs = [new AlgorithmInput { Name = "source", Image = image }],
+            RequiredCapabilities = AlgorithmHostCapabilities.Headless | AlgorithmHostCapabilities.Local | AlgorithmHostCapabilities.Roi,
+        });
+
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        AlgorithmTableArtifact histogram = result.GetArtifact<AlgorithmTableArtifact>("roi-histogram")!;
+        Assert.Equal(bins * 3, histogram.Rows.Count);
+        string[] columns = ["Channel", "ChannelName", "BinIndex", "LowerInclusive", "Upper", "UpperInclusive", "Count"];
+        Assert.Equal(columns, histogram.Columns.Select(column => column.Name));
+        for (int channel = 0; channel < 3; channel++)
+        {
+            int[] counts = new int[bins];
+            for (int offset = channel; offset < pixels.Length; offset += 3)
+                counts[pixels[offset] * bins / 256]++;
+            for (int bin = 0; bin < bins; bin++)
+            {
+                var row = histogram.Rows[channel * bins + bin];
+                Assert.Equal(columns, row.Keys);
+                Assert.Equal(channel, row["Channel"].GetInt32());
+                Assert.Equal("BGR"[channel].ToString(), row["ChannelName"].GetString());
+                Assert.Equal(bin, row["BinIndex"].GetInt32());
+                Assert.Equal(bin * 256.0 / bins, row["LowerInclusive"].GetDouble());
+                Assert.Equal((bin + 1) * 256.0 / bins, row["Upper"].GetDouble());
+                Assert.Equal(bin == bins - 1, row["UpperInclusive"].GetBoolean());
+                Assert.Equal(counts[bin], row["Count"].GetInt64());
+            }
+        }
+    }
+
+    [Fact]
     public async Task UnsortedPercentilesInterpolateAcrossUnoccupiedGray16Bins()
     {
         using AlgorithmImageBuffer image = new(2, 1, 4, AlgorithmImageFormat.Gray16, [0, 0, 255, 255]);
