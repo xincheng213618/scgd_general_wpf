@@ -261,6 +261,34 @@ public sealed class PhysicalCameraIdentityTests : IDisposable
     }
 
     [Fact]
+    public void NoConfiguredCamerasLeaveNoModelsForDiscovery()
+    {
+        Assert.Empty(PhyCameraManager.GetConfiguredDiscoveryModels([], usbOnly: false));
+        Assert.Empty(PhyCameraManager.GetConfiguredDiscoveryModels([], usbOnly: true));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DiscoverySelectsOnlyValidDistinctConfiguredModels(bool usbOnly)
+    {
+        PhyCamera[] cameras =
+        [
+            CreateStatusCamera("toup", CameraModel.TOUP_USB),
+            CreateStatusCamera("mil", CameraModel.MIL_CXP_CARD),
+            CreateStatusCamera("hik-card", CameraModel.HK_CARD),
+            CreateStatusCamera("hik-usb-1", CameraModel.HK_USB),
+            CreateStatusCamera("hik-usb-2", CameraModel.HK_USB),
+            CreateStatusCamera("invalid", (CameraModel)int.MaxValue)
+        ];
+        CameraModel[] expected = usbOnly
+            ? [CameraModel.HK_USB, CameraModel.TOUP_USB]
+            : [CameraModel.HK_USB, CameraModel.HK_CARD, CameraModel.MIL_CXP_CARD, CameraModel.TOUP_USB];
+
+        Assert.Equal(expected, PhyCameraManager.GetConfiguredDiscoveryModels(cameras, usbOnly).Order().ToArray());
+    }
+
+    [Fact]
     public void PartialDiscoveryReportsFoundCameraAndKeepsMissingCameraUnconfirmed()
     {
         var found = CreateStatusCamera("found", CameraModel.HK_USB);

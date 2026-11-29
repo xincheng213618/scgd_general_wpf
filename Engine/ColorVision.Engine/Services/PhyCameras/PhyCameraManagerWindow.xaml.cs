@@ -1,15 +1,19 @@
 ﻿using ColorVision.Engine.Services.Devices.Camera.Diagnostics;
 using ColorVision.Themes;
 using ColorVision.UI;
+using log4net;
 using System;
 using System.Collections;
 using System.Globalization;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace ColorVision.Engine.Services.PhyCameras
 {
@@ -91,10 +95,20 @@ namespace ColorVision.Engine.Services.PhyCameras
     /// </summary>
     public partial class PhyCameraManagerWindow : Window
     {
+        private const int DeviceChangeMessage = 0x0219;
+        private const int DeviceNodesChanged = 0x0007;
+        private static readonly ILog log = LogManager.GetLogger(typeof(PhyCameraManagerWindow));
+
         private readonly CancellationTokenSource _statusScanCancellation = new();
+        private readonly DispatcherTimer _deviceChangeTimer;
+        private HwndSource? _windowSource;
+        private Task _pendingStatusScan = Task.CompletedTask;
+
         public static PhyCameraManagerWindowConfig Config  => ConfigService.Instance.GetRequiredService<PhyCameraManagerWindowConfig>();
         public PhyCameraManagerWindow()
         {
+            _deviceChangeTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromSeconds(1) };
+            _deviceChangeTimer.Tick += DeviceChangeTimer_Tick;
             InitializeComponent();
             this.ApplyCaption();
             Config.SetWindow(this);
@@ -117,20 +131,54 @@ namespace ColorVision.Engine.Services.PhyCameras
             ShowSelectedCameraDetails();
         }
 
-        protected override async void OnContentRendered(EventArgs e)
+        protected override void OnSourceInitialized(EventArgs e)
+        {
+            base.OnSourceInitialized(e);
+            _windowSource = PresentationSource.FromVisual(this) as HwndSource;
+            _windowSource?.AddHook(OnWindowMessage);
+        }
+
+        protected override void OnContentRendered(EventArgs e)
         {
             base.OnContentRendered(e);
+            _pendingStatusScan = RefreshConfiguredCameraStatusAsync(usbOnly: false);
+        }
+
+        private IntPtr OnWindowMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            if (message == DeviceChangeMessage && wParam == (IntPtr)DeviceNodesChanged)
+            {
+                _deviceChangeTimer.Stop();
+                _deviceChangeTimer.Start();
+            }
+            return IntPtr.Zero;
+        }
+
+        private void DeviceChangeTimer_Tick(object? sender, EventArgs e)
+        {
+            _deviceChangeTimer.Stop();
+            if (_pendingStatusScan.IsCompleted)
+                _pendingStatusScan = RefreshConfiguredCameraStatusAsync(usbOnly: true);
+            else
+                _deviceChangeTimer.Start();
+        }
+
+        private async Task RefreshConfiguredCameraStatusAsync(bool usbOnly)
+        {
+            CancellationToken cancellationToken = _statusScanCancellation.Token;
             try
             {
-                await PhyCameraManager.GetInstance().RefreshLocalCameraStatusAsync(_statusScanCancellation.Token);
+                await PhyCameraManager.GetInstance().RefreshConfiguredCameraStatusAsync(cancellationToken, usbOnly);
             }
-            catch (OperationCanceledException) when (_statusScanCancellation.IsCancellationRequested)
-            {
-            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+            catch (Exception error) { log.Warn("Configured physical camera refresh failed.", error); }
         }
 
         protected override void OnClosed(EventArgs e)
         {
+            _deviceChangeTimer.Stop();
+            _deviceChangeTimer.Tick -= DeviceChangeTimer_Tick;
+            if (_windowSource is { IsDisposed: false }) _windowSource.RemoveHook(OnWindowMessage);
             _statusScanCancellation.Cancel();
             _statusScanCancellation.Dispose();
             base.OnClosed(e);

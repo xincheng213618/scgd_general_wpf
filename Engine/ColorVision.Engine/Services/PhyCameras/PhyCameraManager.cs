@@ -263,9 +263,21 @@ namespace ColorVision.Engine.Services.PhyCameras
         private IReadOnlyList<cvCameraCSLib.CameraDiscoveryItem> unconfiguredDetectedCameras = [];
         public IReadOnlyList<cvCameraCSLib.CameraDiscoveryItem> UnconfiguredDetectedCameras => unconfiguredDetectedCameras;
 
-        internal async Task RefreshLocalCameraStatusAsync(CancellationToken cancellationToken, CameraModel[]? cameraModels = null)
+        internal static CameraModel[] GetConfiguredDiscoveryModels(IEnumerable<PhyCamera> cameras, bool usbOnly)
         {
-            var summary = await DiscoverCamerasAsync(cameraModels ?? Enum.GetValues<CameraModel>(), cancellationToken);
+            return cameras.Select(camera => camera.Config.CameraModel)
+                .Where(model => Enum.IsDefined(model) && (!usbOnly || model is
+                    CameraModel.QHY_USB or CameraModel.HK_USB or CameraModel.NN_USB or CameraModel.TOUP_USB))
+                .Distinct()
+                .ToArray();
+        }
+
+        internal async Task RefreshConfiguredCameraStatusAsync(CancellationToken cancellationToken, bool usbOnly)
+        {
+            var models = GetConfiguredDiscoveryModels(PhyCameras, usbOnly);
+            if (models.Length == 0) return;
+
+            var summary = await DiscoverCamerasAsync(models, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             PublishLocalDiscovery(summary);
         }
@@ -318,7 +330,7 @@ namespace ColorVision.Engine.Services.PhyCameras
             await _discoveryGate.WaitAsync(cancellationToken);
             try
             {
-                return await Task.Run(() => cvCameraCSLib.SearchCameraIds(models), cancellationToken);
+                return await Task.Run(() => cvCameraCSLib.SearchCameraIds(models.TakeWhile(_ => !cancellationToken.IsCancellationRequested)), cancellationToken);
             }
             finally
             {
