@@ -95,14 +95,17 @@ namespace ColorVision.UI.LogImp
         }
 
         public static bool TryParseLogTimestamp(string line, out DateTime logTime)
+            => TryParseLogTimestamp(line.AsSpan(), out logTime);
+
+        internal static bool TryParseLogTimestamp(ReadOnlySpan<char> line, out DateTime logTime)
         {
             logTime = default;
-            if (line == null || line.Length < LogConstants.LogTimestampLength)
+            if (line.Length < LogConstants.LogTimestampLength)
             {
                 return false;
             }
 
-            ReadOnlySpan<char> timestamp = line.AsSpan(0, LogConstants.LogTimestampLength);
+            ReadOnlySpan<char> timestamp = line[..LogConstants.LogTimestampLength];
             DateTimeFormatInfo format = DateTimeFormatInfo.CurrentInfo;
             // The rolling log uses a fixed ASCII layout. Keep culture-specific calendars and separators on the general parser.
             if (format.Calendar.GetType() == typeof(GregorianCalendar) && format.TimeSeparator == ":"

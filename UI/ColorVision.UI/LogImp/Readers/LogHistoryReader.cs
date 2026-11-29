@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
@@ -7,6 +8,10 @@ namespace ColorVision.UI.LogImp
 {
     public static class LogHistoryReader
     {
+        private const int BufferedLineChars = 16 * 1024;
+        private const int MinimumBufferedFileSize = 128 * 1024;
+        private delegate void LogLineConsumer(ReadOnlySpan<char> text, string? existingString);
+
         public static string ReadDisplayText(TextReader reader, LogLoadState logLoadState, bool reverse, int maxChars)
         {
             return ReadDisplayText(
@@ -83,8 +88,31 @@ namespace ColorVision.UI.LogImp
             StringBuilder? currentEntry = null;
             string? currentLine = null;
 
-            string? line;
-            while ((line = reader.ReadLine()) != null)
+            // The normal history window may skip a large portion of the current file after a restart.
+            if (logLoadState == LogLoadState.SinceStartup && reader.GetType() == typeof(StreamReader)
+                && ((StreamReader)reader).BaseStream is FileStream { CanSeek: true } file && file.Length >= MinimumBufferedFileSize)
+            {
+                ReadBufferedLines(reader, ConsumeLine);
+            }
+            else
+            {
+                string? line;
+                while ((line = reader.ReadLine()) != null)
+                    ConsumeLine(line, line);
+            }
+
+            if (currentLine != null)
+                AddEntry(matchingEntries, ref totalChars, currentEntry?.ToString() ?? currentLine, maxChars);
+
+            if (matchingEntries.Count == 0)
+                return Array.Empty<string>();
+
+            var entries = matchingEntries.ToArray();
+            if (reverse)
+                Array.Reverse(entries);
+            return entries;
+
+            void ConsumeLine(ReadOnlySpan<char> line, string? existingString)
             {
                 if (LogEntryParser.TryParseLogTimestamp(line, out DateTime logTime))
                 {
@@ -94,8 +122,9 @@ namespace ColorVision.UI.LogImp
                         currentEntry = null;
                     }
 
-                    currentLine = ShouldIncludeLogEntry(logLoadState, today, startupTime, logTime) ? line : null;
-                    continue;
+                    currentLine = ShouldIncludeLogEntry(logLoadState, today, startupTime, logTime)
+                        ? existingString ?? line.ToString() : null;
+                    return;
                 }
 
                 if (currentLine != null)
@@ -105,24 +134,59 @@ namespace ColorVision.UI.LogImp
                     currentEntry.Append(line);
                 }
             }
+        }
 
-            if (currentLine != null)
+        private static void ReadBufferedLines(TextReader reader, LogLineConsumer consumeLine)
+        {
+            var partial = new StringBuilder();
+            char[] buffer = ArrayPool<char>.Shared.Rent(BufferedLineChars);
+            bool skipLineFeed = false;
+            try
             {
-                AddEntry(matchingEntries, ref totalChars, currentEntry?.ToString() ?? currentLine, maxChars);
-            }
+                int read;
+                while ((read = reader.Read(buffer.AsSpan(0, BufferedLineChars))) != 0)
+                {
+                    ReadOnlySpan<char> remaining = buffer.AsSpan(0, read);
+                    if (skipLineFeed && remaining[0] == '\n') remaining = remaining[1..];
+                    skipLineFeed = false;
+                    while (!remaining.IsEmpty)
+                    {
+                        int end = remaining.IndexOfAny('\r', '\n');
+                        if (end < 0)
+                        {
+                            partial.Append(remaining);
+                            break;
+                        }
 
-            if (matchingEntries.Count == 0)
+                        if (partial.Length == 0)
+                            consumeLine(remaining[..end], null);
+                        else
+                        {
+                            string line = partial.Append(remaining[..end]).ToString();
+                            if (partial.Capacity > 2 * BufferedLineChars) partial = new StringBuilder();
+                            else partial.Clear();
+                            consumeLine(line, line);
+                        }
+
+                        bool carriageReturn = remaining[end] == '\r';
+                        remaining = remaining[(end + 1)..];
+                        if (carriageReturn)
+                        {
+                            if (remaining.IsEmpty) skipLineFeed = true;
+                            else if (remaining[0] == '\n') remaining = remaining[1..];
+                        }
+                    }
+                }
+                if (partial.Length > 0)
+                {
+                    string line = partial.ToString();
+                    consumeLine(line, line);
+                }
+            }
+            finally
             {
-                return Array.Empty<string>();
+                ArrayPool<char>.Shared.Return(buffer, clearArray: true);
             }
-
-            var entries = matchingEntries.ToArray();
-            if (reverse)
-            {
-                Array.Reverse(entries);
-            }
-
-            return entries;
         }
 
         private static void AddEntry(Queue<string> entries, ref int totalChars, string entryText, int maxChars)
