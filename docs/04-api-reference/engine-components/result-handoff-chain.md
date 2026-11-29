@@ -77,6 +77,8 @@ Copilot 的 `InspectLoadedBatchResults`／`inspect_loaded_batch_results` 只读�
 
 批次详情使用该批次绑定的数据库读取图像和算法主记录，并把连接传给算法明细、底图尺寸恢复和数据列导出。旧入口传入未绑定批次时，首次可用的已验证连接成为该批次的读取来源。切库后重新打开原批次仍查询原库，原库不可用时显示可读取的记录并记日志。
 
+自动测量结果上下文在两类主记录都查询成功时提供明细数量，真实空批次显示零。任一类查询失败时，页面保留已读到的记录，上下文标明查询失败并省略整批结果计数。重新加载同一批次会再次查询原库。
+
 `max_items` 默认40、范围1–100；非空 `cursor` 最多4,096字符，须原样续传。`source_ref` 必须同时提供 `expected_source_instance_id`，目录查询也可传该标识以绑定注册表；`result_ref` 必须属于所选来源，且不能与 cursor 并用。目录与结果行分别按 `source_ref`／`result_ref` Ordinal 升序分页，游标绑定注册表来源、查询模式、对应对象集合 revision、所选批次身份和实际交付末行，分页大小可以改变。每页最多18,000字符完整 JSON，预算不足时只移除尚未交付的尾行，再从实际末行续读。
 
 根对象的 `source=registered_loaded_batch_details`，`mode` 区分 `directory`、`results` 与 `focus`；`source_instance_id` 是应原样传回的注册表标识，`sources_revision`／`inventory_revision` 描述对应对象集合。目录行包含 `source_ref`、`batch_id` 及已加载图像／算法数量，结果行包含 `result_ref`、`kind`、`internal_id`、`type_code`、已脱敏有界 `template_name`、`result_code`、耗时与创建时间。`sources`／`results` 仅承载本页实际交付行，按 `has_more`／`next_cursor` 继续相应流；末页不包含前页，coverage 的 `all_matched_sources_returned`／`all_matched_results_returned` 也只评价当前响应。无注册详情页可以得到真实空目录，不代表数据库没有历史结果。

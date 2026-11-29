@@ -40,6 +40,7 @@ namespace ColorVision.Engine
         private Window? _copilotHostWindow;
         private Window? _hostWindow;
         private bool _isDisposed;
+        private bool _hasLoadedDetails;
         internal bool IsLoadedBatchResultSourceDisposed => _isDisposed;
         private string _lastSelectedResultKind = string.Empty;
         private readonly ObservableCollection<GridViewColumnVisibility> _algorithmDetailColumnVisibilitys = new();
@@ -99,9 +100,10 @@ namespace ColorVision.Engine
             if (_isDisposed)
                 return;
 
+            _hasLoadedDetails = false;
             ViewResultImages.Clear();
             ViewResultAlgs.Clear();
-            LoadPersistedResults(MeasureBatchModel);
+            _hasLoadedDetails = LoadPersistedResults(MeasureBatchModel);
 
             if (ViewResultImages.Count > 0)
                 listView1.SelectedIndex = 0;
@@ -114,18 +116,18 @@ namespace ColorVision.Engine
             PublishCopilotContext();
         }
 
-        private void LoadPersistedResults(MeasureBatchModel batch)
+        private bool LoadPersistedResults(MeasureBatchModel batch)
         {
             MySqlConnectedEndpoint? endpoint = batch.DatabaseEndpoint;
             if (endpoint == null)
             {
                 endpoint = MySqlControl.GetInstance().ConnectedEndpoint;
-                if (endpoint?.IsCurrent != true) return;
+                if (endpoint?.IsCurrent != true) return false;
                 batch.DatabaseEndpoint = endpoint;
             }
 
-            List<MeasureResultImgModel> images;
-            List<AlgResultMasterModel> algorithms;
+            List<MeasureResultImgModel>? images;
+            List<AlgResultMasterModel>? algorithms;
             int batchId = batch.Id;
             try
             {
@@ -136,15 +138,20 @@ namespace ColorVision.Engine
             catch (Exception error)
             {
                 Log.Warn($"批次结果读取失败：batchId={batchId}", error);
-                return;
+                return false;
             }
 
-            AppendResults(ViewResultImages, images, static item => new ViewResultImage(item));
-            AppendResults(ViewResultAlgs, algorithms, item =>
+            if (images != null)
+                AppendResults(ViewResultImages, images, static item => new ViewResultImage(item));
+            if (algorithms != null)
             {
-                item.DatabaseEndpoint = endpoint;
-                return new ViewResultAlg(item, batch.Code);
-            });
+                AppendResults(ViewResultAlgs, algorithms, item =>
+                {
+                    item.DatabaseEndpoint = endpoint;
+                    return new ViewResultAlg(item, batch.Code);
+                });
+            }
+            return images != null && algorithms != null;
         }
 
         private static void AppendResults<TModel, TView>(ObservableCollection<TView> destination,
@@ -183,7 +190,7 @@ namespace ColorVision.Engine
             }
         }
 
-        private static List<T> ReadBatchRows<T>(SqlSugarClient db, int batchId) where T : class, IEntity, new()
+        private static List<T>? ReadBatchRows<T>(SqlSugarClient db, int batchId) where T : class, IEntity, new()
         {
             try
             {
@@ -192,7 +199,7 @@ namespace ColorVision.Engine
             catch (Exception error)
             {
                 Log.Warn($"批次结果读取失败：batchId={batchId}, table={typeof(T).Name}", error);
-                return [];
+                return null;
             }
         }
 
@@ -201,6 +208,7 @@ namespace ColorVision.Engine
             if (_isDisposed)
                 return;
 
+            _hasLoadedDetails = false;
             imagePreview.Clear();
             _algorithmResultPresenter.Clear(_algorithmResultContext);
             ViewResultImages.Clear();
@@ -214,6 +222,7 @@ namespace ColorVision.Engine
                 return;
 
             _isDisposed = true;
+            _hasLoadedDetails = false;
             Loaded -= Page_LifetimeLoaded;
             Loaded -= Page_Loaded;
             Unloaded -= Page_Unloaded;
@@ -472,6 +481,7 @@ namespace ColorVision.Engine
                 LoadedBatchSourceRef = loadedBatchScope?.SourceRef ?? string.Empty,
                 Surface = "Measurement batch details",
                 LoadedBatchCount = 1,
+                LastQuerySucceeded = _hasLoadedDetails,
                 BatchId = MeasureBatchModel.Id,
                 TemplateId = MeasureBatchModel.TId,
                 TemplateName = templateName,
@@ -480,7 +490,7 @@ namespace ColorVision.Engine
                 TotalTimeMilliseconds = MeasureBatchModel.TotalTime,
                 ArchiveStatus = MeasureBatchModel.ArchiveStatus.ToString(),
                 HasResultMessage = !string.IsNullOrWhiteSpace(MeasureBatchModel.Result),
-                HasLoadedDetails = true,
+                HasLoadedDetails = _hasLoadedDetails,
                 ImageResultCount = ViewResultImages.Count,
                 FailedImageResultCount = ViewResultImages.Count(result => result.ResultCode != 0),
                 AlgorithmResultCount = ViewResultAlgs.Count,
