@@ -381,13 +381,44 @@ public sealed class EmbeddedCalibratedImageTests
                 Assert.Equal(new[] { "CIE Y" }, profile.ChannelNames);
                 Assert.Equal(-2, profile.Read(0, 0, 0));
                 Assert.Equal(6, profile.Read(1, 1, 0));
+                var batch = Assert.IsAssignableFrom<IBatchedImageProfileMeasurementSource>(profile);
+                (int X, int Y)[] points = [(1, 1), (0, 0)];
+                double[] values = new double[points.Length];
+                batch.ReadPixels(points, values);
+                Assert.Equal(new double[] { 6, -2 }, values);
                 view.Clear();
                 Assert.Null(view.ImageContentCapability);
                 Assert.Throws<ObjectDisposedException>(() => profile.Read(0, 0, 0));
+                Assert.Throws<ObjectDisposedException>(() => batch.ReadPixels(points, values));
                 Assert.Throws<ObjectDisposedException>(() => option.Open(default));
             });
         }
         finally { WpfTestHost.Invoke(view.Dispose); }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void EmbeddedCieBatchesPreservePointOrderAndRawValuesAcrossBorrowBoundaries(int channels)
+    {
+        float[] values = [-2, 0, 4, 6, float.PositiveInfinity, 0.123456789f, 3, 9, float.NaN, -7, 31, 0.125f];
+        byte[] bytes = MemoryMarshal.AsBytes(values.AsSpan(0, 4 * channels)).ToArray();
+        using var owner = new PoiMeasurementBuffer(bytes, 2, 2, 32, channels);
+        using var cancellation = new CancellationTokenSource();
+        var option = Assert.Single(EmbeddedImageProfileSource.CreateOptions(owner, null, new EmbeddedProfileLifetime()));
+        using var profile = Assert.IsAssignableFrom<IBatchedImageProfileMeasurementSource>(option.Open(cancellation.Token));
+        var points = Enumerable.Range(0, 1027).Select(i => (X: 1 - i % 2, Y: i / 2 % 2)).ToArray();
+        double[] actual = new double[points.Length * channels];
+
+        profile.ReadPixels(points, actual);
+
+        double[] expected = points.SelectMany(point => Enumerable.Range(0, channels)
+            .Select(channel => profile.Read(point.X, point.Y, channel))).ToArray();
+        Assert.Equal(expected.Select(BitConverter.DoubleToInt64Bits), actual.Select(BitConverter.DoubleToInt64Bits));
+        Assert.Throws<ArgumentException>(() => profile.ReadPixels(points, actual.AsMemory(1)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => profile.ReadPixels(new (int, int)[] { (2, 1) }, actual));
+        cancellation.Cancel();
+        Assert.Throws<OperationCanceledException>(() => profile.ReadPixels(points, actual));
     }
 
     [Theory]

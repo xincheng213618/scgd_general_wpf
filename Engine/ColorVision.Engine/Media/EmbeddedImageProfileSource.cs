@@ -16,8 +16,9 @@ internal sealed class EmbeddedProfileLifetime
 }
 
 /// <summary>A request-owned reader borrowing this content's measurement buffer, never its file path.</summary>
-internal sealed class EmbeddedImageProfileSource : IImageProfileMeasurementSource
+internal sealed class EmbeddedImageProfileSource : IBatchedImageProfileMeasurementSource
 {
+    private const int MaximumBorrowedPixels = 1024;
     private PoiMeasurementBuffer? _buffer;
     private readonly CancellationToken _token;
     private readonly int _bits;
@@ -56,9 +57,7 @@ internal sealed class EmbeddedImageProfileSource : IImageProfileMeasurementSourc
 
     public unsafe double Read(int x, int y, int channel)
     {
-        PoiMeasurementBuffer buffer = Volatile.Read(ref _buffer) ?? throw new ObjectDisposedException(nameof(EmbeddedImageProfileSource));
-        _token.ThrowIfCancellationRequested();
-        _lifetime.CheckActive();
+        PoiMeasurementBuffer buffer = GetActiveBuffer();
         if ((uint)x >= (uint)Width || (uint)y >= (uint)Height || (uint)channel >= (uint)RawChannelCount)
             throw new ArgumentOutOfRangeException(nameof(x));
         return buffer.Borrow((pointer, _) =>
@@ -66,6 +65,50 @@ internal sealed class EmbeddedImageProfileSource : IImageProfileMeasurementSourc
             long offset = ((long)channel * Height + y) * Width + x;
             return _bits == 32 ? ((float*)pointer)[offset] : ((double*)pointer)[offset];
         });
+    }
+
+    public void ReadPixels(ReadOnlyMemory<(int X, int Y)> pixels, Memory<double> destination)
+    {
+        PoiMeasurementBuffer buffer = GetActiveBuffer();
+        int channels = RawChannelCount;
+        if (destination.Length < (long)pixels.Length * channels)
+            throw new ArgumentException("The destination is too small for the profile pixels.", nameof(destination));
+
+        for (int offset = 0; offset < pixels.Length;)
+        {
+            int count = Math.Min(MaximumBorrowedPixels, pixels.Length - offset);
+            ReadOnlyMemory<(int X, int Y)> block = pixels.Slice(offset, count);
+            Memory<double> target = destination.Slice(offset * channels, count * channels);
+            buffer.Borrow((pointer, _) =>
+            {
+                ReadPixelBlock(pointer, block.Span, target.Span);
+                return 0;
+            });
+            offset += count;
+            buffer = GetActiveBuffer();
+        }
+    }
+
+    private unsafe void ReadPixelBlock(IntPtr pointer, ReadOnlySpan<(int X, int Y)> pixels, Span<double> destination)
+    {
+        long planePixels = (long)Width * Height;
+        int output = 0;
+        foreach ((int x, int y) in pixels)
+        {
+            if ((uint)x >= (uint)Width || (uint)y >= (uint)Height)
+                throw new ArgumentOutOfRangeException(nameof(pixels));
+            long index = (long)y * Width + x;
+            for (int channel = 0; channel < RawChannelCount; channel++, index += planePixels)
+                destination[output++] = _bits == 32 ? ((float*)pointer)[index] : ((double*)pointer)[index];
+        }
+    }
+
+    private PoiMeasurementBuffer GetActiveBuffer()
+    {
+        PoiMeasurementBuffer buffer = Volatile.Read(ref _buffer) ?? throw new ObjectDisposedException(nameof(EmbeddedImageProfileSource));
+        _token.ThrowIfCancellationRequested();
+        _lifetime.CheckActive();
+        return buffer;
     }
 
     public void Dispose() => Interlocked.Exchange(ref _buffer, null);
