@@ -28,9 +28,7 @@ public sealed class FlowNodeContextMenuTests
 
                 Assert.Equal(new[]
                 {
-                    "校正", "L/BV相机", "CV相机", "通用相机", "---",
-                    "AOI 定位相机（模板）", "AOI 提取相机（模板）",
-                    "AOI 定位相机（参数）", "AOI 提取相机（参数）", "AOI 定位+提取相机"
+                    "校正", "L/BV相机", "CV相机", "通用相机"
                 }, camera.Items.Cast<object>().Select(item => item is Separator ? "---" : Assert.IsType<MenuItem>(item).Header));
 
                 MenuItem sensor = Assert.Single(creationMenu.Items.OfType<MenuItem>(), item => Equals(item.Header, "传感器"));
@@ -46,6 +44,11 @@ public sealed class FlowNodeContextMenuTests
     [InlineData(typeof(FlowEngineLib.RealCommonSensorNode))]
     [InlineData(typeof(FlowEngineLib.Start.ManualFlowStartNode))]
     [InlineData(typeof(FlowEngineLib.Node.Algorithm.AlgorithmGhostV2Node))]
+    [InlineData(typeof(FlowEngineLib.Node.Camera.CVAOICameraNode))]
+    [InlineData(typeof(FlowEngineLib.Node.Camera.CVAOI2CameraNode))]
+    [InlineData(typeof(FlowEngineLib.AOILocatePixelsCameraNode))]
+    [InlineData(typeof(FlowEngineLib.AOIRegisterPixelsCameraNode))]
+    [InlineData(typeof(FlowEngineLib.AOILocAndRegPixelsCameraNode))]
     public void HiddenCreationNodesStillLoadAndPreserveExistingFlowData(Type type) => WpfTestHost.Invoke(() =>
     {
         Assert.DoesNotContain(type, FlowNodeContextMenuService.GetNodeCreationMenuPaths().Keys);
