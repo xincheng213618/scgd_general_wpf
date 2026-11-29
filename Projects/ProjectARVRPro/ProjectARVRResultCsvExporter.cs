@@ -1,5 +1,6 @@
 using Newtonsoft.Json;
 using ProjectARVRPro.Process;
+using ProjectARVRPro.Process.Ghost;
 using System.IO;
 
 namespace ProjectARVRPro;
@@ -53,12 +54,14 @@ public static class ProjectARVRResultCsvExporter
     {
         private readonly Dictionary<(string ProcessType, string? ConfigJson), IProcess> snapshots = [];
 
-        internal IReadOnlyList<ObjectiveTestCsvRow> CollectRows(IEnumerable<ProjectARVRReuslt> results)
+        internal IReadOnlyList<ObjectiveTestCsvRow> CollectRows(IEnumerable<ProjectARVRReuslt> results) =>
+            ReadStepRows(results).SelectMany(static step => step.Rows).ToList();
+
+        private IEnumerable<(IReadOnlyList<ObjectiveTestCsvRow> Rows, bool CanReplaceMetrics)> ReadStepRows(IEnumerable<ProjectARVRReuslt> results)
         {
             ArgumentNullException.ThrowIfNull(results);
 
             IEnumerable<IProcess> processTemplates = templates ?? (IEnumerable<IProcess>)ProcessManager.GetInstance().Processes;
-            var rows = new List<ObjectiveTestCsvRow>();
             foreach (ProjectARVRReuslt result in results.OrderBy(item => item.Id))
             {
                 // Exact replay requires the process and config snapshots captured with the row.
@@ -69,29 +72,49 @@ public static class ProjectARVRResultCsvExporter
                     continue;
 
                 IProcess? process = ResultProcessResolver.ResolveSavedForCsv(result, processTemplates, snapshots);
-                if (process != null)
-                    rows.AddRange(process.GetObjectiveCsvRows(result));
+                if (process is RingGhostProcess ghost && result.ProcessTypeFullName == typeof(RingGhostProcess).FullName)
+                    yield return ghost.ReadCsvSnapshot(result);
+                else if (process != null)
+                    yield return (process.GetObjectiveCsvRows(result), false);
             }
-
-            return rows;
         }
 
-        internal IReadOnlyList<ObjectiveTestResultMetric> CollectMetrics(IEnumerable<ProjectARVRReuslt> results)
+        internal IReadOnlyList<ObjectiveTestResultMetric> CollectMetrics(IEnumerable<ProjectARVRReuslt> results) =>
+            CollectMetricRows(results).Select(row => new ObjectiveTestResultMetric(row.MetricKey, row.MetricHeader, row.MetricValue)).ToArray();
+
+        private List<ObjectiveTestCsvRow> CollectMetricRows(IEnumerable<ProjectARVRReuslt> results)
         {
-            var metrics = new List<ObjectiveTestResultMetric>();
-            var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (ObjectiveTestCsvRow row in CollectRows(results))
+            var rows = new List<ObjectiveTestCsvRow>();
+            var slots = new Dictionary<string, (int Index, int ReplaceableStep)>(StringComparer.OrdinalIgnoreCase);
+            int step = 0;
+            foreach (var (stepRows, canReplace) in ReadStepRows(results))
             {
-                string key = row.MetricKey;
-                if (keys.Add(key))
-                    metrics.Add(new ObjectiveTestResultMetric(key, row.MetricHeader, row.MetricValue));
+                step++;
+                foreach (ObjectiveTestCsvRow row in stepRows)
+                {
+                    string key = row.MetricKey;
+                    if (slots.TryAdd(key, (rows.Count, canReplace ? step : 0)))
+                    {
+                        rows.Add(row);
+                    }
+                    else if (canReplace)
+                    {
+                        var slot = slots[key];
+                        if (slot.ReplaceableStep > 0 && slot.ReplaceableStep < step)
+                        {
+                            // Keep the original column identity and update only its value from the newer step.
+                            rows[slot.Index] = rows[slot.Index] with { MetricValue = row.MetricValue };
+                            slots[key] = (slot.Index, step);
+                        }
+                    }
+                }
             }
-            return metrics;
+            return rows;
         }
 
         internal void CollectMetricValues(IEnumerable<ProjectARVRReuslt> results, Dictionary<string, string> values)
         {
-            foreach (ObjectiveTestCsvRow row in CollectRows(results))
+            foreach (ObjectiveTestCsvRow row in CollectMetricRows(results))
                 values.TryAdd(row.MetricKey, row.MetricValue);
         }
     }

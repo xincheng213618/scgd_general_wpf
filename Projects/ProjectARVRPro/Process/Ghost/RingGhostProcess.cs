@@ -47,8 +47,17 @@ public class RingGhostTestResult
 
 public sealed class RingGhostViewTestResult : RingGhostTestResult
 {
-    public string OutputKey { get; set; } = "RingGhost";
-    public string Status { get; set; } = "DATA_ERROR";
+    private string outputKey = "RingGhost";
+    private string status = "DATA_ERROR";
+    private bool hasOutputKey;
+    private bool hasStatus;
+
+    public string OutputKey { get => outputKey; set { outputKey = value; hasOutputKey = true; } }
+    public string Status { get => status; set { status = value; hasStatus = true; } }
+
+    [JsonIgnore]
+    internal bool HasExplicitWideMetricState => hasOutputKey && hasStatus && !string.IsNullOrWhiteSpace(outputKey);
+
     public string Error { get; set; } = "";
     public int SourceMasterId { get; set; }
     public LocalRingGhostResult? Measurement { get; set; }
@@ -161,14 +170,20 @@ public sealed class RingGhostProcess : ProcessWithRecipeBase<RingGhostProcessCon
             Config.DrawRegions && saved?.Status != "DATA_ERROR" ? measurement?.Regions ?? [] : []);
     }
 
-    public override IReadOnlyList<ObjectiveTestCsvRow> GetObjectiveCsvRows(ProjectARVRReuslt result)
+    public override IReadOnlyList<ObjectiveTestCsvRow> GetObjectiveCsvRows(ProjectARVRReuslt result) => ReadCsvSnapshot(result).Rows;
+
+    internal (IReadOnlyList<ObjectiveTestCsvRow> Rows, bool CanReplaceMetrics) ReadCsvSnapshot(ProjectARVRReuslt result)
     {
         var saved = ReadSaved(result);
-        if (saved == null) return [];
-        return new[] { ("GMR1", saved.GMR1), ("GMR2", saved.GMR2) }.Select(pair => new ObjectiveTestCsvRow(
+        if (saved == null) return ([], false);
+        var rows = new[] { ("GMR1", saved.GMR1), ("GMR2", saved.GMR2) }.Select(pair => new ObjectiveTestCsvRow(
             saved.OutputKey, pair.Item1, pair.Item2?.TestValue ?? "", pair.Item2?.Value.ToString("R", CultureInfo.InvariantCulture) ?? "", "%",
             pair.Item2?.LowLimit.ToString("R", CultureInfo.InvariantCulture) ?? "", pair.Item2?.UpLimit.ToString("R", CultureInfo.InvariantCulture) ?? "",
             pair.Item2 == null ? "DATA_ERROR" : pair.Item2.TestResult ? "PASS" : "FAIL")).ToArray();
+        bool canReplaceMetrics = saved.HasExplicitWideMetricState && (saved is
+            { Status: "PASS" or "FAIL", GMR1: not null, GMR2: not null }
+            or { Status: "DATA_ERROR", GMR1: null, GMR2: null });
+        return (rows, canReplaceMetrics);
     }
 
     public override void GenText(IProcessExecutionContext ctx, Paragraph paragraph, Brush foreground, double fontSize)

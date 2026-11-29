@@ -4,6 +4,7 @@ using Microsoft.Data.Sqlite;
 using Newtonsoft.Json;
 using ProjectARVRPro.Offline;
 using ProjectARVRPro.Process;
+using ProjectARVRPro.Process.Ghost;
 using ProjectARVRPro.Process.OpticCenter;
 using ProjectARVRPro.Process.POI;
 using SqlSugar;
@@ -451,6 +452,73 @@ public sealed class OfflineDataSourceTests
         }
         Assert.Throws<InvalidDataException>(() => store.ExportBatchCsv(rows, csvPath));
         Assert.Equal(lines, File.ReadAllLines(csvPath));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BatchCsvUsesLatestIdentifiedRingGhostStepForHeaderAndLaterRecords(bool compressed)
+    {
+        using var fixture = new Files();
+        string databasePath = fixture.CreateProject("{}");
+        var process = new RingGhostProcess();
+        var configuration = new ProjectARVRReuslt();
+        ResultProcessResolver.Capture(configuration, process);
+        using (var db = new SqliteConnection($"Data Source={databasePath};Pooling=False"))
+        {
+            db.Open();
+            Execute(db, """
+                ALTER TABLE ARVRReuslt ADD COLUMN ViewResultJsonGzip BLOB;
+                ALTER TABLE ARVRReuslt ADD COLUMN ProcessTypeFullName TEXT;
+                ALTER TABLE ARVRReuslt ADD COLUMN ProcessConfigJson TEXT;
+                UPDATE ObjectiveTestResultRecord SET ResultId = CASE Id WHEN 1 THEN 2 ELSE 4 END;
+                UPDATE ARVRReuslt SET BatchId = 10, CreateTime = '2026-09-16 12:00:00', Result = 0 WHERE Id = 2;
+                INSERT INTO ARVRReuslt(Id,SN,BatchId,Model,CreateTime,RunTime,Result) VALUES
+                    (3,'sameSN',20,'PG','2026-09-16 12:01:09',1000,1),(4,'sameSN',20,'PG','2026-09-16 12:01:10',1100,1);
+                """);
+
+            string[] snapshots = [Snapshot("Ghost", 0.3, 0.2), Snapshot("ghost", null, null),
+                Snapshot("Ghost", 0.4, 0.1), Snapshot("GHOST", 0.7, 0.15)];
+            for (int index = 0; index < snapshots.Length; index++)
+            {
+                using var command = db.CreateCommand();
+                command.CommandText = """
+                    UPDATE ARVRReuslt SET ProcessTypeFullName = @type, ProcessConfigJson = @config,
+                        ViewResultJson = @text, ViewResultJsonGzip = @gzip WHERE Id = @id;
+                    """;
+                command.Parameters.AddWithValue("@type", configuration.ProcessTypeFullName!);
+                command.Parameters.AddWithValue("@config", configuration.ProcessConfigJson!);
+                command.Parameters.AddWithValue("@text", compressed ? DBNull.Value : snapshots[index]);
+                command.Parameters.AddWithValue("@gzip", compressed ? Compress(snapshots[index]) : DBNull.Value);
+                command.Parameters.AddWithValue("@id", index + 1);
+                command.ExecuteNonQuery();
+            }
+        }
+
+        string hash = Hash(databasePath);
+        var store = new ResultStatisticsDataStore(databasePath, readOnly: true);
+        var records = store.QueryRecords(All).OrderBy(row => row.Id).ToArray();
+        string path = Path.Combine(fixture.Root, "batch.csv");
+        Assert.Equal(2, store.ExportBatchCsv(records, path));
+        string[] lines = File.ReadAllLines(path);
+        Assert.Equal(3, lines.Length);
+        Assert.Equal("SN,开始时间,结束时间,Ghost_GMR1,Ghost_GMR2", lines[0]);
+        Assert.EndsWith(",,", lines[1]);
+        Assert.EndsWith(",0.7,0.15", lines[2]);
+
+        var originalSteps = new ProjectARVRResultCsvExporter.FlowCsvReader([process])
+            .CollectRows(store.QueryFlowDetailsForExport(records[0]));
+        Assert.Equal(new[] { "0.3", "0.2", "", "" }, originalSteps.Select(row => row.MetricValue));
+        Assert.Equal(new[] { "PASS", "PASS", "DATA_ERROR", "DATA_ERROR" }, originalSteps.Select(row => row.TestResult));
+        Assert.Equal(hash, Hash(databasePath));
+
+        static string Snapshot(string key, double? first, double? second) => JsonConvert.SerializeObject(new RingGhostViewTestResult
+        {
+            OutputKey = key,
+            Status = first.HasValue ? "PASS" : "DATA_ERROR",
+            GMR1 = first.HasValue ? new ObjectiveTestItem { Name = "GMR1", Value = first.Value } : null,
+            GMR2 = second.HasValue ? new ObjectiveTestItem { Name = "GMR2", Value = second.Value } : null,
+        });
     }
 
     [Theory]
