@@ -4,6 +4,8 @@ using System.Buffers;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -207,10 +209,21 @@ namespace ColorVision.ImageEditor.Algorithms
             where TSamples : struct, ISsimSamples
         {
             int bytesPerChannel = reference.Format.BitsPerChannel() / 8;
-            int bytesPerPixel = reference.Format.Channels() * bytesPerChannel;
+            int channelCount = reference.Format.Channels();
+            int bytesPerPixel = channelCount * bytesPerChannel;
             int firstSample = checked(minimumX * bytesPerPixel + channel * bytesPerChannel);
             ReadOnlySpan<byte> referenceRow = reference.Data.Span[checked(row * reference.Stride + firstSample)..];
             ReadOnlySpan<byte> candidateRow = candidate.Data.Span[checked(row * candidate.Stride + firstSample)..];
+            if (!TSamples.RequiresChecks && BitConverter.IsLittleEndian)
+            {
+                if (bytesPerChannel == sizeof(byte))
+                    AddIntegerRow(referenceRow, candidateRow, channelCount, direction, columns);
+                else
+                    AddIntegerRow(MemoryMarshal.Cast<byte, ushort>(referenceRow), MemoryMarshal.Cast<byte, ushort>(candidateRow),
+                        channelCount, direction, columns);
+                return;
+            }
+
             for (int column = 0, offset = 0; column < columns.Length; column++, offset += bytesPerPixel)
             {
                 int x = minimumX + column;
@@ -220,12 +233,18 @@ namespace ColorVision.ImageEditor.Algorithms
                 double left = ReadSample(referenceRow, offset, bytesPerChannel);
                 double right = ReadSample(candidateRow, offset, bytesPerChannel);
                 if (TSamples.RequiresChecks && (!double.IsFinite(left) || !double.IsFinite(right))) continue;
-                sums.X += direction * left;
-                sums.Y += direction * right;
-                sums.X2 += direction * left * left;
-                sums.Y2 += direction * right * right;
-                sums.XY += direction * left * right;
-                sums.Count += direction;
+                sums.AddSample(left, right, direction);
+            }
+        }
+
+        private static void AddIntegerRow<T>(ReadOnlySpan<T> reference, ReadOnlySpan<T> candidate, int channels,
+            int direction, SsimSums[] columns) where T : unmanaged, IBinaryInteger<T>, IUnsignedNumber<T>
+        {
+            for (int column = 0, sample = 0; column < columns.Length; column++, sample += channels)
+            {
+                ref SsimSums sums = ref columns[column];
+                sums.PossibleCount += direction;
+                sums.AddSample(double.CreateChecked(reference[sample]), double.CreateChecked(candidate[sample]), direction);
             }
         }
 
@@ -253,6 +272,16 @@ namespace ColorVision.ImageEditor.Algorithms
             public double XY;
             public int Count;
             public int PossibleCount;
+
+            public void AddSample(double left, double right, int direction)
+            {
+                X += direction * left;
+                Y += direction * right;
+                X2 += direction * left * left;
+                Y2 += direction * right * right;
+                XY += direction * left * right;
+                Count += direction;
+            }
 
             public void AddColumn(in SsimSums column, int direction)
             {

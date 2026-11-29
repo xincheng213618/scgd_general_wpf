@@ -130,6 +130,41 @@ public sealed class ImageComparisonAdvancedV1Tests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task IntegerRectangleSsimMatchesPackedRowsWithOddStrides(bool includeAlpha)
+    {
+        const int width = 7, height = 5, channelCount = 4;
+        ushort[] left = Enumerable.Range(0, width * height * channelCount).Select(i => (ushort)(i * 931 % 65536)).ToArray();
+        ushort[] right = Enumerable.Range(0, left.Length).Select(i => (ushort)((i * 577 + 1000) % 65536)).ToArray();
+        using AlgorithmImageBuffer reference = UShort(left, width, height, AlgorithmImageFormat.Bgra64);
+        using AlgorithmImageBuffer candidate = UShort(right, width, height, AlgorithmImageFormat.Bgra64);
+        using AlgorithmImageBuffer paddedReference = PadRows(reference, 3);
+        using AlgorithmImageBuffer paddedCandidate = PadRows(candidate, 5);
+        RectangleAlgorithmRoi roi = new(2, 1, 4, 3);
+        ImageComparisonParameters parameters = new() { SsimWindowSize = 3, EnableAlignmentPrecheck = false, IncludeAlphaInMetrics = includeAlpha };
+        using AlgorithmResult packed = await RunAsync(reference, candidate, parameters, roi);
+        using AlgorithmResult padded = await RunAsync(paddedReference, paddedCandidate, parameters, roi);
+
+        Assert.Equal(AlgorithmResultStatus.Succeeded, padded.Status);
+        Assert.Equal(12 * (includeAlpha ? 4 : 3), Measurement(padded, "comparison.ssim.valid_window_count"));
+        Assert.Equal(Measurement(packed, "comparison.ssim"), Measurement(padded, "comparison.ssim"));
+        Assert.Equal(
+            packed.GetArtifact<AlgorithmTableArtifact>("image-comparison-channels")!.Rows.Select(row => row["SSIM"].GetDouble()),
+            padded.GetArtifact<AlgorithmTableArtifact>("image-comparison-channels")!.Rows.Select(row => row["SSIM"].GetDouble()));
+
+        static AlgorithmImageBuffer PadRows(AlgorithmImageBuffer image, int padding)
+        {
+            int stride = image.Stride + padding;
+            byte[] pixels = new byte[stride * image.Height];
+            Array.Fill(pixels, byte.MaxValue);
+            for (int y = 0; y < image.Height; y++)
+                image.Data.Span.Slice(y * image.Stride, image.Stride).CopyTo(pixels.AsSpan(y * stride));
+            return new AlgorithmImageBuffer(image.Width, image.Height, stride, image.Format, pixels);
+        }
+    }
+
+    [Theory]
     [InlineData(ImageComparisonArtifactOutputs.All)]
     [InlineData(ImageComparisonArtifactOutputs.None)]
     public async Task RoiRestrictsMetricsAndSsimAndProducesRequestedArtifacts(ImageComparisonArtifactOutputs outputs)
