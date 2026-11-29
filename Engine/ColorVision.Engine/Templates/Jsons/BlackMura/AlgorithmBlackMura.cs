@@ -7,8 +7,6 @@ using System.Collections.Generic;
 
 namespace ColorVision.Engine.Templates.Jsons.BlackMura
 {
-    [DisplayAlgorithm(21, "BlackMura", "Json")]
-
     public class AlgorithmBlackMura : JsonDisplayAlgorithmBase<SingleTemplateDisplayAlgorithmConfig>
     {
 

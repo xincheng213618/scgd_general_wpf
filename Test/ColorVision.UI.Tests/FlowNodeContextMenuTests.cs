@@ -35,6 +35,7 @@ public sealed class FlowNodeContextMenuTests
                 MenuItem pg = Assert.Single(sensor.Items.OfType<MenuItem>(), item => Equals(item.Header, "PG"));
                 Assert.Equal(4, pg.Items.OfType<MenuItem>().Count());
                 Assert.DoesNotContain(creationMenu.Items.OfType<MenuItem>(), item => Equals(item.Header, "PG"));
+                Assert.Contains(typeof(FlowEngineLib.TempCommonSensorNode), FlowNodeContextMenuService.GetNodeCreationMenuPaths().Keys);
             }
             finally { CultureInfo.CurrentUICulture = previousCulture; }
         });
@@ -42,8 +43,12 @@ public sealed class FlowNodeContextMenuTests
 
     [Theory]
     [InlineData(typeof(FlowEngineLib.RealCommonSensorNode))]
+    [InlineData(typeof(FlowEngineLib.CommonSensorNode))]
     [InlineData(typeof(FlowEngineLib.Start.ManualFlowStartNode))]
     [InlineData(typeof(FlowEngineLib.Node.Algorithm.AlgorithmGhostV2Node))]
+    [InlineData(typeof(FlowEngineLib.Node.Algorithm.AlgorithmBlackMuraNode))]
+    [InlineData(typeof(FlowEngineLib.Node.POI.POIAnalysisNode))]
+    [InlineData(typeof(FlowEngineLib.AlgorithmEQENode))]
     [InlineData(typeof(FlowEngineLib.Node.Camera.CVAOICameraNode))]
     [InlineData(typeof(FlowEngineLib.Node.Camera.CVAOI2CameraNode))]
     [InlineData(typeof(FlowEngineLib.AOILocatePixelsCameraNode))]

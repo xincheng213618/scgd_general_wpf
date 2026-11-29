@@ -18,8 +18,10 @@ namespace ColorVision.Engine.Templates.Jsons.BlackMura
     {
         [JsonProperty(nameof(Nle))]
         public int Nle { get; set; }
+        [JsonIgnore]
+        public double LvAvg { get => ReportedLvAvg.GetValueOrDefault(); set => ReportedLvAvg = value; }
         [JsonProperty("lv_avg")]
-        public double LvAvg { get; set; }
+        internal double? ReportedLvAvg { get; set; }
         [JsonProperty("lv_max")]
         public double LvMax { get; set; }
         [JsonProperty("lv_min")]
@@ -33,10 +35,14 @@ namespace ColorVision.Engine.Templates.Jsons.BlackMura
         [JsonProperty("min_pt_y")]
         public int MinPtY { get; set; }
 
+        [JsonIgnore]
+        public double Uniformity { get => ReportedUniformity.GetValueOrDefault(); set => ReportedUniformity = value; }
         [JsonProperty("uniformity")]
-        public double Uniformity { get; set; }
+        internal double? ReportedUniformity { get; set; }
+        [JsonIgnore]
+        public double ZaRelMax { get => ReportedZaRelMax.GetValueOrDefault(); set => ReportedZaRelMax = value; }
         [JsonProperty("za_rel_max")]
-        public double ZaRelMax { get; set; }
+        internal double? ReportedZaRelMax { get; set; }
     }
 
     public class Outputfile

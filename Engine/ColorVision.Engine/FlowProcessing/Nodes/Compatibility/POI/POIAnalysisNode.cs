@@ -6,6 +6,7 @@ using ST.Library.UI.NodeEditor;
 namespace FlowEngineLib.Node.POI;
 
 [STNode("关注点", CategoryOrder = 310)]
+[System.Obsolete("Hidden from the node catalog; retained for existing flows and built-in presets.")]
 [STNodeSerializationModel("FlowEngineLib.dll|FlowEngineLib.Node.POI.POIAnalysisNode")]
 public class POIAnalysisNode : CVBaseServerNode
 {

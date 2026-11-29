@@ -7,6 +7,7 @@ using ST.Library.UI.NodeEditor;
 namespace FlowEngineLib.Node.Algorithm;
 
 [STNode("Algorithm", CategoryOrder = 320)]
+[System.Obsolete("Retired BlackMura flow node retained for loading existing flows.")]
 [STNodeSerializationModel("FlowEngineLib.dll|FlowEngineLib.Node.Algorithm.AlgorithmBlackMuraNode")]
 public class AlgorithmBlackMuraNode : CVBaseServerNode
 {
