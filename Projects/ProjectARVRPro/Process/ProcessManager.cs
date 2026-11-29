@@ -1533,8 +1533,16 @@ namespace ProjectARVRPro.Process
             {
                 if (!Directory.Exists(PersistDirectory)) Directory.CreateDirectory(PersistDirectory);
 
-                string json = JsonConvert.SerializeObject(root, ExportJsonSerializerSettings);
-                WriteTextAtomically(GroupPersistFilePath, json);
+                WriteAtomically(GroupPersistFilePath, writer =>
+                {
+                    JsonSerializer serializer = JsonSerializer.CreateDefault(ExportJsonSerializerSettings);
+                    using var jsonWriter = new JsonTextWriter(writer)
+                    {
+                        Formatting = serializer.Formatting,
+                        CloseOutput = false,
+                    };
+                    serializer.Serialize(jsonWriter, root);
+                });
             }
             catch (Exception ex)
             {
@@ -1561,7 +1569,10 @@ namespace ProjectARVRPro.Process
             return SavePersistedGroups();
         }
 
-        internal static void WriteTextAtomically(string filePath, string contents)
+        internal static void WriteTextAtomically(string filePath, string contents) =>
+            WriteAtomically(filePath, writer => writer.Write(contents));
+
+        private static void WriteAtomically(string filePath, Action<TextWriter> write)
         {
             string? directory = Path.GetDirectoryName(filePath);
             if (string.IsNullOrWhiteSpace(directory))
@@ -1576,11 +1587,11 @@ namespace ProjectARVRPro.Process
                     FileMode.CreateNew,
                     FileAccess.Write,
                     FileShare.None,
-                    4096,
+                    bufferSize: 32 * 1024,
                     FileOptions.WriteThrough))
                 using (var writer = new StreamWriter(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), 4096, leaveOpen: true))
                 {
-                    writer.Write(contents);
+                    write(writer);
                     writer.Flush();
                     stream.Flush(flushToDisk: true);
                 }

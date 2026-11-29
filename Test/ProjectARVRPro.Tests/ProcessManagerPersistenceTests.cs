@@ -68,6 +68,37 @@ public sealed class ProcessManagerPersistenceTests
     }
 
     [Fact]
+    public void FailedSerializationPreservesTheCurrentGroupsAndBackup()
+    {
+        RunInTemporaryPersistenceDirectory(() =>
+        {
+            var manager = new ProcessManager();
+            Assert.True(manager.TrySaveProcessGroups());
+            Assert.True(manager.TryAddGroup("Other model", out string error), error);
+            string path = ProcessManager.GroupPersistFilePath;
+            byte[] current = File.ReadAllBytes(path);
+            byte[] backup = File.ReadAllBytes(path + ".bak");
+            Func<JsonSerializerSettings>? original = JsonConvert.DefaultSettings;
+            try
+            {
+                JsonConvert.DefaultSettings = () => new JsonSerializerSettings
+                {
+                    Converters = { new FailingGroupsConverter() },
+                };
+                Assert.False(manager.TrySaveProcessGroups());
+            }
+            finally
+            {
+                JsonConvert.DefaultSettings = original;
+            }
+
+            Assert.Equal(current, File.ReadAllBytes(path));
+            Assert.Equal(backup, File.ReadAllBytes(path + ".bak"));
+            Assert.Empty(Directory.EnumerateFiles(Path.GetDirectoryName(path)!, "*.tmp"));
+        });
+    }
+
+    [Fact]
     public void CameraOverrideMappingRequiresOneProcessForTheFlowTemplate()
     {
         RunInTemporaryPersistenceDirectory(() =>
@@ -636,6 +667,23 @@ public sealed class ProcessManagerPersistenceTests
             Process = process,
             ConfigJson = JsonConvert.SerializeObject(process.Config)
         };
+    }
+
+    private sealed class FailingGroupsConverter : JsonConverter
+    {
+        public override bool CanConvert(Type objectType) => objectType == typeof(ProcessGroupsRoot);
+        public override bool CanRead => false;
+
+        public override void WriteJson(JsonWriter writer, object? value, JsonSerializer serializer)
+        {
+            writer.WriteStartObject();
+            writer.WritePropertyName("partial");
+            writer.WriteValue(new string('x', 16 * 1024));
+            throw new JsonSerializationException("Synthetic configuration write failure.");
+        }
+
+        public override object ReadJson(JsonReader reader, Type objectType, object? existingValue, JsonSerializer serializer) =>
+            throw new NotSupportedException();
     }
 
     private static void RunInTemporaryPersistenceDirectory(Action action)
