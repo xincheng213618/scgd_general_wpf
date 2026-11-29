@@ -111,7 +111,7 @@ namespace ProjectARVRPro.LegacyARVR
                 row.Add(result.TotalResultString);
                 sb.AppendLine(string.Join(",", row.Select(EscapeCsv)));
             }
-            File.WriteAllText(filePath, sb.ToString(), Encoding.UTF8);
+            AtomicResultFile.Write(filePath, stagingPath => File.WriteAllText(stagingPath, sb.ToString(), Encoding.UTF8));
         }
 
         private static string EscapeCsv(string value)

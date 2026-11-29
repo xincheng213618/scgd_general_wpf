@@ -3,8 +3,11 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using ProjectARVRPro.Exports;
 using ProjectARVRPro.Process;
+using ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity;
 using ProjectARVRPro.Process.OpticCenter;
 using ProjectARVRPro.Process.POI;
+using ProjectARVRPro.Process.Uniformity;
+using ProjectARVRPro.Process.W255;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
@@ -14,6 +17,173 @@ namespace ProjectARVRPro.Tests;
 
 public sealed class ProjectARVRResultCsvExporterTests
 {
+    [Theory]
+    [InlineData("fixed", false)]
+    [InlineData("fixed", true)]
+    [InlineData("keyed", false)]
+    [InlineData("keyed", true)]
+    [InlineData("yw", false)]
+    [InlineData("yw", true)]
+    public void StandardStepCsvUsesSavedUniformityUnitsWithTextAndGzipSnapshots(string kind, bool streaming)
+    {
+        var luminance = PercentageUniformity();
+        var decimalColor = new ObjectiveTestItem { Name = "DecimalColor", Value = 0.0125, UpLimit = 0.02, Unit = "" };
+        var unrelated = new ObjectiveTestItem { Name = "Unrelated", Value = 0.875, LowLimit = 0.75, UpLimit = 0.9, Unit = "%" };
+        (IProcess Process, object Data) fixture = kind switch
+        {
+            "fixed" => (new White255Process { Config = new() { LuminanceUniformityDisplayFormat = UniformityDisplayFormat.Decimal } },
+                new W255TestResult { LuminanceUniformity = luminance, ColorUniformity = decimalColor, CenterLunimance = unrelated }),
+            "keyed" => (new LuminanceChromaticityProcess(), new LuminanceChromaticityTestResult
+            {
+                LuminanceUniformity = luminance,
+                ColorUniformity = new() { Name = "PercentColor", Value = 0.0125, UpLimit = 0.02, Unit = "%", TestValue = "1.25000" },
+                CenterLuminance = unrelated,
+            }),
+            "yw" => (new LuminanceChromaticityYWProcess(), new LuminanceChromaticityYWTestResult
+            {
+                LuminanceUniformity12X7 = luminance,
+                LuminanceUniformity8X7 = new() { Name = "ZeroUniformity", Value = 0, UpLimit = 0.5, Unit = "%" },
+                ColorUniformity12X7 = decimalColor,
+                AverageLuminance12X7 = unrelated,
+            }),
+            _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+        };
+        string snapshot = JsonConvert.SerializeObject(fixture.Data);
+        var result = new ProjectARVRReuslt();
+        ResultProcessResolver.Capture(result, fixture.Process);
+        using var text = streaming ? ResultJsonPayloadStorage.OpenGzipText(ResultJsonPayloadStorage.Compress(snapshot)!, false) : null;
+        result.CsvJsonReader = text;
+        result.ViewResultJson = streaming ? null : snapshot;
+
+        var rows = new ProjectARVRResultCsvExporter.FlowCsvReader([fixture.Process]).CollectRows([result]);
+        AssertRow("PercentUniformity", "87.5", "75", "90", "%", "87.5000%");
+        AssertRow("Unrelated", "0.875", "0.75", "0.9", "%", "0.875");
+        if (kind == "keyed")
+            AssertRow("PercentColor", "1.25", "0", "2", "%", "1.25000");
+        else
+            AssertRow("DecimalColor", "0.0125", "0", "0.02", "", "0.0125");
+        if (kind == "yw")
+            AssertRow("ZeroUniformity", "0", "0", "50", "%", "0");
+
+        var customerRow = Assert.Single(ObjectiveTestCsvRowCollector.FromObject(fixture.Data, "Customer"), row => row.TestItem == "PercentUniformity");
+        Assert.Equal(("0.875", "0.75", "0.9"), (customerRow.TestValue, customerRow.LowerLimit, customerRow.UpperLimit));
+
+        void AssertRow(string item, string value, string lower, string upper, string unit, string metricValue)
+        {
+            var row = Assert.Single(rows, candidate => candidate.TestItem == item);
+            Assert.Equal((value, lower, upper, unit, metricValue, "pass"),
+                (row.TestValue, row.LowerLimit, row.UpperLimit, row.Unit, row.MetricValue, row.TestResult));
+        }
+    }
+
+    [Fact]
+    public void StandardAggregateExportAppliesSavedUniformityUnitsAndBuiltInLuxKeepsItsScale()
+    {
+        var result = new ObjectiveTestResult
+        {
+            W255TestResult = new() { LuminanceUniformity = PercentageUniformity() },
+            LuminanceChromaticityTestResults = new() { ["Panel"] = new() { ColorUniformity = PercentageUniformity() } },
+            LuminanceChromaticityYWTestResults = new() { ["YW"] = new() { LuminanceUniformity8X7 = PercentageUniformity() } },
+        };
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("CV-uniformity-csv-");
+        string path = Path.Combine(directory.FullName, "result.csv");
+        try
+        {
+            ObjectiveTestResultCsvExporter.ExportToCsv(result, path);
+            var standard = File.ReadAllLines(path);
+            ObjectiveTestResultCsvExporter.WriteCsv(result, path);
+            var customer = File.ReadAllLines(path);
+
+            foreach (string screen in new[] { "W255", "Panel", "YW" })
+            {
+                Assert.Contains($"{screen},PercentUniformity,87.5,%,75,90,pass", standard);
+                Assert.Contains($"{screen},PercentUniformity,0.875,%,0.75,0.9,pass", customer);
+            }
+            Assert.Equal(0.875, result.W255TestResult.LuminanceUniformity.Value);
+            Assert.Equal(0.75, result.W255TestResult.LuminanceUniformity.LowLimit);
+            Assert.Contains(ObjectiveTestResultMetricCollector.Collect(result), metric =>
+                metric.Header == "W255_PercentUniformity" && metric.Value == "87.5000%");
+        }
+        finally
+        {
+            foreach (FileInfo file in directory.EnumerateFiles())
+                file.Delete();
+            directory.Delete();
+        }
+    }
+
+    private static ObjectiveTestItem PercentageUniformity() => new()
+    {
+        Name = "PercentUniformity", Value = 0.875, LowLimit = 0.75, UpLimit = 0.9, Unit = "%", TestValue = "87.5000%",
+    };
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void W255StandardExportKeepsHistoricalMeasurementsAndOmitsDefaultAngle(bool streaming)
+    {
+        const string snapshot = """
+            {
+                "HorizontalFieldOfViewAngle":{"Value":24},
+                "VerticalFieldOfViewAngle":{"Value":0,"TestValue":"0"},
+                "DiagonalFieldOfViewAngle":{"Name":"Diagonal_Field_of_View_Angle","Unit":"degree","Value":0,"LowLimit":0,"UpLimit":0,"TestValue":null},
+                "CenterCorrelatedColorTemperature":{"Value":6500,"TestValue":"6500 K"}
+            }
+            """;
+        var process = new White255Process();
+        var result = new ProjectARVRReuslt();
+        ResultProcessResolver.Capture(result, process);
+        using var text = streaming ? ResultJsonPayloadStorage.OpenGzipText(ResultJsonPayloadStorage.Compress(snapshot)!, false) : null;
+        result.CsvJsonReader = text;
+        result.ViewResultJson = streaming ? null : snapshot;
+
+        var rows = new ProjectARVRResultCsvExporter.FlowCsvReader([process]).CollectRows([result]);
+        Assert.Contains(rows, row => row.TestItem == "Horizontal_Field_Of_View_Angle" && row.TestValue == "24" && row.Unit == "degree");
+        Assert.Contains(rows, row => row.TestItem == "Vertical_Field of_View_Angle" && row.TestValue == "0" && row.Unit == "degree");
+        Assert.DoesNotContain(rows, row => row.TestItem == "Diagonal_Field_of_View_Angle");
+        Assert.Contains(rows, row => row.TestItem == "Center_Correlated_Color_Temperature" && row.TestValue == "6500");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FailedStandardCsvExportDoesNotPublishPartialRows(bool hasPreviousReport)
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("ProjectARVRPro-StandardCsv-");
+        string path = Path.Combine(directory.FullName, "TestResults_A_20261128_160000_.csv");
+        byte[] previous = Encoding.UTF8.GetBytes(ProjectARVRResultCsvExporter.Header + "\r\nWhite,Original,1,nit,0,2,PASS\r\n");
+
+        try
+        {
+            if (hasPreviousReport)
+                File.WriteAllBytes(path, previous);
+
+            Assert.Throws<InvalidDataException>(() => ProjectARVRResultCsvExporter.ExportRows(FailingRows(), path));
+
+            if (hasPreviousReport)
+            {
+                Assert.Equal(path, Assert.Single(Directory.EnumerateFiles(directory.FullName)));
+                Assert.Equal(previous, File.ReadAllBytes(path));
+            }
+            else
+            {
+                Assert.Empty(Directory.EnumerateFiles(directory.FullName));
+            }
+        }
+        finally
+        {
+            foreach (FileInfo file in directory.EnumerateFiles())
+                file.Delete();
+            directory.Delete();
+        }
+
+        static IEnumerable<ObjectiveTestCsvRow> FailingRows()
+        {
+            yield return new ObjectiveTestCsvRow("White", "New", "1.2", "1.2", "nit", "0", "2", "PASS");
+            throw new InvalidDataException("Synthetic CSV source failed after the first row.");
+        }
+    }
+
     [Theory]
     [InlineData(" /* comment */ // end", false, false, true)]
     [InlineData(" null", false, false, false)]

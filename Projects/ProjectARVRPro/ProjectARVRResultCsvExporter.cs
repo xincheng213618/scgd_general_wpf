@@ -24,7 +24,8 @@ public static class ProjectARVRResultCsvExporter
     {
         ArgumentNullException.ThrowIfNull(rows);
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
-        File.WriteAllLines(filePath, new[] { Header }.Concat(rows.Select(row => row.ToCsvLine())));
+        AtomicResultFile.Write(filePath, stagingPath =>
+            File.WriteAllLines(stagingPath, new[] { Header }.Concat(rows.Select(row => row.ToCsvLine()))));
     }
 
     public static IReadOnlyList<ObjectiveTestResultMetric> CollectMetrics(IEnumerable<ProjectARVRReuslt> results)
