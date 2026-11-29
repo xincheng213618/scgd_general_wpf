@@ -7147,6 +7147,7 @@
   <data name="CameraPanel_Connect" xml:space="preserve"><value>打開</value></data>
   <data name="CameraPanel_Disconnect" xml:space="preserve"><value>關閉</value></data>
   <data name="CameraPanel_Disconnected" xml:space="preserve"><value>未連接</value></data>
+  <data name="PhyCamera_LocalDetection" xml:space="preserve"><value>本機偵測</value></data>
   <data name="CameraPanel_Ready" xml:space="preserve"><value>已連接 · 待機</value></data>
   <data name="CameraPanel_Working" xml:space="preserve"><value>操作中…</value></data>
   <data name="CameraPanel_WaitingToClose" xml:space="preserve"><value>等待取圖結束後關閉…</value></data>

@@ -2815,6 +2815,7 @@
   <data name="CameraPanel_Connect" xml:space="preserve"><value>打开</value></data>
   <data name="CameraPanel_Disconnect" xml:space="preserve"><value>关闭</value></data>
   <data name="CameraPanel_Disconnected" xml:space="preserve"><value>未连接</value></data>
+  <data name="PhyCamera_LocalDetection" xml:space="preserve"><value>本机检测</value></data>
   <data name="CameraPanel_Ready" xml:space="preserve"><value>已连接 · 待机</value></data>
   <data name="CameraPanel_Working" xml:space="preserve"><value>操作中…</value></data>
   <data name="CameraPanel_WaitingToClose" xml:space="preserve"><value>等待取图结束后关闭…</value></data>

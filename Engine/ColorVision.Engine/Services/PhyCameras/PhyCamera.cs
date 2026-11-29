@@ -124,7 +124,37 @@ namespace ColorVision.Engine.Services.PhyCameras
                 if (_connectionStatus != value) SetProperty(ref _connectionStatus, value);
             }
         }
-        internal bool IsOnline => ConnectionStatus is PhysicalCameraStatus.Online or PhysicalCameraStatus.Opened;
+        internal bool IsOnline => PhysicalPresence == PhysicalCameraStatus.Online;
+
+        private PhysicalCameraStatus physicalPresence;
+        public PhysicalCameraStatus PhysicalPresence
+        {
+            get => physicalPresence;
+            internal set
+            {
+                if (physicalPresence != value) SetProperty(ref physicalPresence, value);
+            }
+        }
+
+        private string? detectedTransport;
+        public string? DetectedTransport
+        {
+            get => detectedTransport;
+            internal set
+            {
+                if (detectedTransport != value) SetProperty(ref detectedTransport, value);
+            }
+        }
+
+        private string? detectedCameraId;
+        public string? DetectedCameraId
+        {
+            get => detectedCameraId;
+            internal set
+            {
+                if (detectedCameraId != value) SetProperty(ref detectedCameraId, value);
+            }
+        }
 
         internal bool CanConfigure => ServiceAuthorization.Can("physical-camera.configure", SysResourceModel);
         internal void DemandConfigurationAccess() => ServiceAuthorization.Demand("physical-camera.configure", SysResourceModel);

@@ -10117,6 +10117,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 本机检测 的本地化字符串。
+        /// </summary>
+        public static string PhyCamera_LocalDetection {
+            get {
+                return ResourceManager.GetString("PhyCamera_LocalDetection", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 相机配置 的本地化字符串。
         /// </summary>
         public static string PhyCameraConfigurationSection {

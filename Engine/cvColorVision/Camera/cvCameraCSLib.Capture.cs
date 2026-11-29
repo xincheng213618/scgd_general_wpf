@@ -36,9 +36,6 @@ namespace cvColorVision
         [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_GetFrame_TIFF",  CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
         public unsafe static extern int CM_GetFrame_TIFF(IntPtr handle, string jsonPm);
 
-        [DllImport(LIBRARY_CVCAMERA, CallingConvention = CallingConvention.StdCall, CharSet = CharSet.Ansi)]
-        public static extern int CM_GetAllCameraIDMD5(StringBuilder jsonCfg, int strLen);
-
         [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_GetLiveFrame",  CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
         public unsafe static extern int CM_GetLiveFrame(IntPtr handle, ref uint w, ref uint h, byte[] rawArray);
 

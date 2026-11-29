@@ -63,6 +63,7 @@ namespace ColorVision.Engine.Services.PhyCameras
             {
                 RefreshEmptyCamera();
                 RefreshCameraSummary();
+                RefreshUnconfiguredDetectedCameras();
             };
             if(PhyCameras.Count > 0)
             {
@@ -258,24 +259,42 @@ namespace ColorVision.Engine.Services.PhyCameras
 
         private bool _isSearchingCameras;
         private readonly SemaphoreSlim _discoveryGate = new(1, 1);
+        private cvCameraCSLib.CameraDiscoverySummary discoverySnapshot = new();
+        private IReadOnlyList<cvCameraCSLib.CameraDiscoveryItem> unconfiguredDetectedCameras = [];
+        public IReadOnlyList<cvCameraCSLib.CameraDiscoveryItem> UnconfiguredDetectedCameras => unconfiguredDetectedCameras;
 
-        internal async Task RefreshLocalCameraStatusAsync(CancellationToken cancellationToken)
+        internal async Task RefreshLocalCameraStatusAsync(CancellationToken cancellationToken, CameraModel[]? cameraModels = null)
         {
-            RefreshOpenedCameraStatus();
-            CameraModel[] cameraModels = GetAutomaticDiscoveryModels(PhyCameras);
-            if (cameraModels.Length == 0) return;
-
-            var summary = await DiscoverCamerasAsync(cameraModels, cancellationToken);
+            var summary = await DiscoverCamerasAsync(cameraModels ?? Enum.GetValues<CameraModel>(), cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
-            RefreshOpenedCameraStatus();
-            if (ApplyDiscoveryStatus(summary, PhyCameras)) RefreshCameraSummary();
+            PublishLocalDiscovery(summary);
         }
 
-        internal static CameraModel[] GetAutomaticDiscoveryModels(IEnumerable<PhyCamera> cameras) =>
-            cameras.Where(camera => camera.ConnectionStatus != PhysicalCameraStatus.Opened).Select(camera => camera.Config.CameraModel)
-                .Intersect(cvCameraCSLib.DefaultFastSearchCameraModels).ToArray();
+        private void PublishLocalDiscovery(cvCameraCSLib.CameraDiscoverySummary summary)
+        {
+            var scannedModels = summary.Models.Select(model => model.CameraModel).ToHashSet();
+            discoverySnapshot.Models.RemoveAll(model => scannedModels.Contains(model.CameraModel));
+            discoverySnapshot.Cameras.RemoveAll(camera => scannedModels.Contains(camera.CameraModel));
+            discoverySnapshot.Models.AddRange(summary.Models);
+            discoverySnapshot.Cameras.AddRange(summary.Cameras);
+            RefreshOpenedCameraStatus();
+            if (ApplyDiscoveryStatus(discoverySnapshot, PhyCameras)) RefreshCameraSummary();
+            RefreshUnconfiguredDetectedCameras();
+        }
 
-        private void RefreshOpenedCameraStatus()
+        private void RefreshUnconfiguredDetectedCameras()
+        {
+            var configured = PhyCameras.Select(camera => camera.Code).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            unconfiguredDetectedCameras = discoverySnapshot.Cameras
+                .Where(camera => !configured.Contains(camera.MD5Id))
+                .OrderByDescending(camera => camera.TransportDisplay != null)
+                .DistinctBy(camera => camera.MD5Id, StringComparer.OrdinalIgnoreCase)
+                .OrderBy(camera => camera.CameraModel).ThenBy(camera => camera.CameraId, StringComparer.Ordinal)
+                .ToArray();
+            OnPropertyChanged(nameof(UnconfiguredDetectedCameras));
+        }
+
+        internal void RefreshOpenedCameraStatus()
         {
             var openedCameras = ServiceManager.Current?.DeviceServices.OfType<DeviceCamera>()
                 .Where(device => (device.CameraBackend.VideoOwned && device.DisplayConfig.IsLocalVideoOpen)
@@ -285,7 +304,7 @@ namespace ColorVision.Engine.Services.PhyCameras
             foreach (PhyCamera camera in PhyCameras)
             {
                 var status = openedCameras.Contains(camera) ? PhysicalCameraStatus.Opened
-                    : camera.ConnectionStatus == PhysicalCameraStatus.Opened ? PhysicalCameraStatus.Unknown : camera.ConnectionStatus;
+                    : camera.PhysicalPresence;
                 if (status == camera.ConnectionStatus) continue;
 
                 camera.ConnectionStatus = status;
@@ -309,20 +328,22 @@ namespace ColorVision.Engine.Services.PhyCameras
 
         internal static bool ApplyDiscoveryStatus(cvCameraCSLib.CameraDiscoverySummary summary, IEnumerable<PhyCamera> cameras)
         {
-            var scannedModels = summary.Models.ToDictionary(result => result.CameraModel, result => result.Success);
-            var detectedCodes = summary.Cameras.ToLookup(result => result.CameraModel, result => result.MD5Id);
+            var scannedModels = summary.Models.ToDictionary(result => result.CameraModel);
+            var detectedCameras = summary.Cameras.ToLookup(result => result.CameraModel);
             bool changed = false;
             foreach (PhyCamera camera in cameras)
             {
                 CameraModel model = camera.Config.CameraModel;
-                if (camera.ConnectionStatus == PhysicalCameraStatus.Opened || !scannedModels.TryGetValue(model, out bool success)) continue;
+                if (!scannedModels.TryGetValue(model, out var scan)) continue;
 
-                var status = !success ? PhysicalCameraStatus.Unknown
-                    : detectedCodes[model].Contains(camera.Code, StringComparer.OrdinalIgnoreCase) ? PhysicalCameraStatus.Online : PhysicalCameraStatus.Offline;
-                if (status == camera.ConnectionStatus) continue;
-
-                camera.ConnectionStatus = status;
-                changed = true;
+                var detected = detectedCameras[model].FirstOrDefault(result => string.Equals(result.MD5Id, camera.Code, StringComparison.OrdinalIgnoreCase));
+                var presence = detected != null ? PhysicalCameraStatus.Online
+                    : scan.Success && scan.Complete ? PhysicalCameraStatus.Offline : PhysicalCameraStatus.Unknown;
+                changed |= camera.PhysicalPresence != presence || camera.ConnectionStatus != PhysicalCameraStatus.Opened && camera.ConnectionStatus != presence;
+                camera.DetectedCameraId = detected?.CameraId;
+                camera.DetectedTransport = detected?.TransportDisplay;
+                camera.PhysicalPresence = presence;
+                if (camera.ConnectionStatus != PhysicalCameraStatus.Opened) camera.ConnectionStatus = presence;
             }
             return changed;
         }
@@ -379,8 +400,7 @@ namespace ColorVision.Engine.Services.PhyCameras
 
         internal void SynchronizeDiscoveredCameraIdentities(cvCameraCSLib.CameraDiscoverySummary summary)
         {
-            RefreshOpenedCameraStatus();
-            if (ApplyDiscoveryStatus(summary, PhyCameras)) RefreshCameraSummary();
+            PublishLocalDiscovery(summary);
             PhysicalCameraIdentity.SynchronizeDiscovered(summary, PhyCameras, SysResourceDao.Instance.GetAll(),
                 ServiceManager.Current?.DeviceServices.AsEnumerable() ?? Enumerable.Empty<DeviceService>(), row => SysResourceDao.Instance.Save(row));
         }
@@ -622,6 +642,8 @@ namespace ColorVision.Engine.Services.PhyCameras
             }
 
             loadedDirectory = true;
+            ApplyDiscoveryStatus(discoverySnapshot, PhyCameras);
+            RefreshUnconfiguredDetectedCameras();
             Loaded?.Invoke(this, EventArgs.Empty);
             RefreshCameraSummary();
         }

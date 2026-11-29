@@ -66,7 +66,7 @@ namespace ColorVision.Engine.Services.PhyCameras.Licenses
             DeleteSelectedCommand = new RelayCommand(a => DeleteSelected(), a => SelectedLicense != null && !isDeletingLicenses);
             ClearExpiredCommand = new RelayCommand(async _ => await ClearExpiredAsync(), _ => !isDeletingLicenses && Licenses.Any(x => x.Status == LicenseStatus.Expired));
             CopyLicenseCommand = new RelayCommand(a => CopyLicense(), a => SelectedLicense != null);
-            GetCameraLicenseCommand = new RelayCommand(a=> GetCameraLicense());
+            GetCameraLicenseCommand = new RelayCommand(async _ => await GetCameraLicenseAsync(), _ => !isDiscoveringCameras);
             GetSpectrumLicenseCommand = new RelayCommand(async _ => await GetSpectrumLicenseAsync(), _ => !isDiscoveringSpectrometers);
 
             SaveToLincenseCommand = new RelayCommand(a=> SaveToLincense());
@@ -200,36 +200,25 @@ namespace ColorVision.Engine.Services.PhyCameras.Licenses
 
 
 
-        private bool _isRefreshing = false;
-        public void GetCameraLicense()
-        {
-            if (_isRefreshing)
-            {
-                return;
-            }
-            _isRefreshing = true;
-            Task.Run((Action)(() =>
-            {
-                int bufferLength = 1024;
-                StringBuilder snBuilder = new StringBuilder(bufferLength);
+        private bool isDiscoveringCameras;
 
-                int ret = cvCameraCSLib.CM_GetAllCameraIDMD5(snBuilder, bufferLength);
-                _isRefreshing = true;
-                // 回到UI线程
-                Application.Current.Dispatcher.Invoke(() =>
-                {
-                    log.Info($"GetAllCameraIDMD5 返回值: {ret}");
-                    if (ret == 1)
-                    {
-                        string cameraIdsMd5 = snBuilder.ToString();
-                        MessageBox1.Show(cameraIdsMd5, Properties.Resources.GetCameraLicense, MessageBoxButton.OK, MessageBoxImage.Information);
-                    }
-                    else
-                    {
-                        MessageBox1.Show(Properties.Resources.GetCameraIdMd5Failed, Properties.Resources.GetCameraLicense, MessageBoxButton.OK, MessageBoxImage.Warning);
-                    }
-                });
-            }));
+        public async Task GetCameraLicenseAsync()
+        {
+            if (isDiscoveringCameras)
+                return;
+            isDiscoveringCameras = true;
+            GetCameraLicenseCommand.RaiseCanExecuteChanged();
+            try
+            {
+                string? cameraIdsMd5 = await Task.Run(cvCameraCSLib.SearchCameraLicenseIds);
+                MessageBox1.Show(cameraIdsMd5 ?? Properties.Resources.GetCameraIdMd5Failed, Properties.Resources.GetCameraLicense,
+                    MessageBoxButton.OK, cameraIdsMd5 == null ? MessageBoxImage.Warning : MessageBoxImage.Information);
+            }
+            finally
+            {
+                isDiscoveringCameras = false;
+                GetCameraLicenseCommand.RaiseCanExecuteChanged();
+            }
         }
         public int MyCallback(IntPtr strText, int nLen)
         {

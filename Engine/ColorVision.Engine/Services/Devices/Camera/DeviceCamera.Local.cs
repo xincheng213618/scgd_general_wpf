@@ -142,6 +142,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 OnPropertyChanged(nameof(RoutesLocally));
                 OnPropertyChanged(nameof(ServiceControlsEnabled));
                 OnPropertyChanged(nameof(MotorReadoutAvailable));
+                PhyCameras.PhyCameraManager.Current?.RefreshOpenedCameraStatus();
             });
         }
 

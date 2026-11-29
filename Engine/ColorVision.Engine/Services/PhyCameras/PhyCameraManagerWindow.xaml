@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:display="clr-namespace:ColorVision.Engine"
         xmlns:local="clr-namespace:ColorVision.Engine.Services.PhyCameras"
         xmlns:properties="clr-namespace:ColorVision.Engine.Properties"
         mc:Ignorable="d"
@@ -111,10 +112,6 @@
                 <TextBlock FontSize="12" Opacity="0.65" Margin="0,4,0,0">
                     <Run Text="{Binding PhyCameras.Count, Mode=OneWay}"/>
                     <Run Text="{x:Static properties:Resources.LabelCamerasSuffix}"/>
-                    <Run Text=" / "/>
-                    <Run Text="{Binding OnlineCameraCount, Mode=OneWay}"/>
-                    <Run Text=" "/>
-                    <Run Text="{x:Static properties:Resources.Online}"/>
                 </TextBlock>
             </StackPanel>
             <WrapPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center">
@@ -149,6 +146,7 @@
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
                     <DockPanel Margin="0,0,0,12">
                         <Border DockPanel.Dock="Right" Background="{DynamicResource GlobalBorderBrush}" CornerRadius="10" Padding="7,2">
@@ -178,12 +176,19 @@
                                                     <ColumnDefinition Width="Auto"/>
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock Text="{Binding DeviceModeDisplayText}" Style="{StaticResource CameraListPrimaryTextStyle}" Margin="0,0,8,0"/>
-                                                <TextBlock Grid.Column="1" Text="{Binding ConnectionStatus, Converter={StaticResource StatusToTextConverter}}"
+                                                <TextBlock Grid.Column="1" Text="{x:Static properties:Resources.DeviceStatusOpened}"
                                                            Foreground="{Binding ConnectionStatus, Converter={StaticResource StatusToBrushConverter}}"
-                                                           FontSize="11" FontWeight="SemiBold"/>
+                                                           FontSize="11" Style="{StaticResource OpenedCameraStatusStyle}"/>
                                             </Grid>
                                             <TextBlock Text="{Binding Code}" Style="{StaticResource CameraListSecondaryTextStyle}"
                                                        FontFamily="Consolas" FontSize="10" Margin="0,6,0,0"/>
+                                            <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                                <TextBlock Text="{display:EngineLang PhyCamera_LocalDetection}" Style="{StaticResource CameraListSecondaryTextStyle}"/>
+                                                <TextBlock Text="{Binding PhysicalPresence, Converter={StaticResource StatusToTextConverter}}"
+                                                           Foreground="{Binding PhysicalPresence, Converter={StaticResource StatusToBrushConverter}}"
+                                                           FontSize="11" Margin="6,0,0,0"/>
+                                                <TextBlock Text="{Binding DetectedTransport}" Style="{StaticResource CameraListSecondaryTextStyle}" Margin="6,0,0,0"/>
+                                            </StackPanel>
                                             <Grid Margin="0,4,0,0">
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="*"/>
@@ -216,6 +221,46 @@
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
+                    <Border Grid.Row="2" BorderBrush="{DynamicResource ButtonBorderBrush}" BorderThickness="0,1,0,0" Padding="0,10,0,0">
+                        <Border.Style>
+                            <Style TargetType="{x:Type Border}">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasItems, ElementName=UnconfiguredCameraList}" Value="True">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource ConsoleSectionTitleStyle}" Margin="0,0,0,8">
+                                <Run Text="{display:EngineLang PhyCamera_LocalDetection}"/>
+                                <Run Text=" · "/>
+                                <Run Text="{x:Static properties:Resources.CameraStatusNotCreated}"/>
+                            </TextBlock>
+                            <ScrollViewer MaxHeight="140" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                <ItemsControl x:Name="UnconfiguredCameraList" ItemsSource="{Binding UnconfiguredDetectedCameras}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="0,0,6,8">
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto"/>
+                                                    <RowDefinition Height="Auto"/>
+                                                </Grid.RowDefinitions>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.ColumnSpan="2" Text="{Binding CameraId}" Style="{StaticResource CameraListPrimaryTextStyle}"/>
+                                                <TextBlock Grid.Row="1" Text="{Binding CameraModel}" Style="{StaticResource CameraListSecondaryTextStyle}"/>
+                                                <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding TransportDisplay}" Style="{StaticResource CameraListSecondaryTextStyle}"/>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </StackPanel>
+                    </Border>
                 </Grid>
             </Border>
             <GridSplitter Grid.Column="1" Width="12" HorizontalAlignment="Stretch" Background="Transparent"

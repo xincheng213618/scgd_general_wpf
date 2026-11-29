@@ -7,9 +7,6 @@ namespace cvColorVision
 {
     public partial class cvCameraCSLib
     {
-        [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_SetCameraType", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
-        public unsafe static extern int CM_SetCameraType(IntPtr handle, CameraType eType);
-
         [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_SetCameraModel", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
         public unsafe static extern int CM_SetCameraModel(IntPtr handle, CameraModel eMdl, CameraMode eMode);
 

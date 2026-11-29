@@ -152,7 +152,7 @@ namespace ColorVision.Engine.Services.PhyCameras
             {
                 if (listView.CustomSort is PhyCameraOnlineComparer) return;
                 listView.CustomSort = new PhyCameraOnlineComparer();
-                listView.LiveSortingProperties.Add(nameof(PhyCamera.ConnectionStatus));
+                listView.LiveSortingProperties.Add(nameof(PhyCamera.PhysicalPresence));
                 listView.IsLiveSorting = true;
             }
         }

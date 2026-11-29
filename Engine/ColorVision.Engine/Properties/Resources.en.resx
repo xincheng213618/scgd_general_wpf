@@ -6197,6 +6197,7 @@ Active cache operations will finish first. Disk files will be kept, and the cach
   <data name="CameraPanel_Connect" xml:space="preserve"><value>Open</value></data>
   <data name="CameraPanel_Disconnect" xml:space="preserve"><value>Close</value></data>
   <data name="CameraPanel_Disconnected" xml:space="preserve"><value>Disconnected</value></data>
+  <data name="PhyCamera_LocalDetection" xml:space="preserve"><value>Local detection</value></data>
   <data name="CameraPanel_Ready" xml:space="preserve"><value>Connected · Ready</value></data>
   <data name="CameraPanel_Working" xml:space="preserve"><value>Working…</value></data>
   <data name="CameraPanel_WaitingToClose" xml:space="preserve"><value>Waiting to close…</value></data>
