@@ -83,6 +83,32 @@ public sealed class CalibrationMapCreationTests
     }
 
     [Fact]
+    public void DefectExportBackfillsItsOwnHeaderAcrossCoordinateBlocks()
+    {
+        const int width = 2051, height = 2;
+        var image = new CalibrationRawAverage(width, height, 16, 1,
+            Enumerable.Range(0, width * height).Select(pixel => pixel % 3 == 1 ? 10.0 : 11.0).ToArray(), 1);
+        using var output = new MemoryStream();
+        byte[] prefix = [1, 2, 3];
+        output.Write(prefix);
+        var expected = Enumerable.Range(0, width * height).Where(pixel => pixel % 3 != 1).ToArray();
+
+        Assert.Equal(expected.Length, CalibrationMapCreation.WriteDefects(output, image, 10, bright: true));
+        Assert.Equal(prefix.Length + sizeof(uint) + 2L * sizeof(uint) * expected.Length, output.Position);
+
+        output.Position = 0;
+        using var reader = new BinaryReader(output);
+        Assert.Equal(prefix, reader.ReadBytes(prefix.Length));
+        Assert.Equal((uint)expected.Length, reader.ReadUInt32());
+        foreach (int pixel in expected)
+        {
+            Assert.Equal((uint)(pixel / width), reader.ReadUInt32());
+            Assert.Equal((uint)(pixel % width), reader.ReadUInt32());
+        }
+        Assert.Equal(output.Length, output.Position);
+    }
+
+    [Fact]
     public void InvalidPixelLayoutZeroUniformityAndCancellationFailExplicitly()
     {
         using var output = new MemoryStream();
