@@ -45,6 +45,7 @@ namespace ProjectARVRPro
     public static class ResultTimelineBuilder
     {
         private const double TimelineUnits = 1000;
+        private const int MaxFlowPhases = 6;
 
         public static ResultTimelinePresentation Build(
             ResultStatisticsRecordRow record,
@@ -69,24 +70,49 @@ namespace ProjectARVRPro
             }
 
             List<ProjectARVRReuslt> details = flowDetails.OrderBy(item => item.Id).ThenBy(item => item.CreateTime).ToList();
-            bool hasRecordedPhasePairs = details.Any(detail => GetMeasuredPhases(detail).Any());
+            Span<MeasuredPhase> phaseBuffer = stackalloc MeasuredPhase[MaxFlowPhases];
+            bool hasRecordedPhasePairs = false;
+            foreach (ProjectARVRReuslt detail in details)
+            {
+                if (ReadMeasuredPhases(detail, phaseBuffer) == 0)
+                    continue;
+
+                hasRecordedPhasePairs = true;
+                break;
+            }
             bool hasMeasuredPhases = false;
             List<ResultTimelineFlowRow> rows = hasRecordedPhasePairs
-                ? BuildMeasuredRows(startTime, endTime, details, out hasMeasuredPhases)
+                ? BuildMeasuredRows(startTime, endTime, details, phaseBuffer, out hasMeasuredPhases)
                 : BuildLegacyRows(startTime, endTime, details);
 
-            List<ResultTimelineSegment> segments = rows.SelectMany(item => item.Segments).ToList();
-            double flowMilliseconds = SumDuration(segments, ResultTimelinePhaseKind.FlowExecution);
-            double switchMilliseconds = SumDuration(
-                segments,
-                ResultTimelinePhaseKind.ExternalPictureSwitch,
-                ResultTimelinePhaseKind.DevicePictureSwitch);
-            double knownNonFlowMilliseconds = SumDuration(
-                segments,
-                ResultTimelinePhaseKind.FlowPreparation,
-                ResultTimelinePhaseKind.PreProcessing,
-                ResultTimelinePhaseKind.ResultProcessing);
-            double unattributedMilliseconds = SumDuration(segments, ResultTimelinePhaseKind.Unattributed);
+            double flowMilliseconds = 0;
+            double switchMilliseconds = 0;
+            double knownNonFlowMilliseconds = 0;
+            double unattributedMilliseconds = 0;
+            foreach (ResultTimelineFlowRow row in rows)
+            {
+                foreach (ResultTimelineSegment segment in row.Segments)
+                {
+                    switch (segment.Kind)
+                    {
+                        case ResultTimelinePhaseKind.FlowExecution:
+                            flowMilliseconds += segment.DurationMilliseconds;
+                            break;
+                        case ResultTimelinePhaseKind.ExternalPictureSwitch:
+                        case ResultTimelinePhaseKind.DevicePictureSwitch:
+                            switchMilliseconds += segment.DurationMilliseconds;
+                            break;
+                        case ResultTimelinePhaseKind.FlowPreparation:
+                        case ResultTimelinePhaseKind.PreProcessing:
+                        case ResultTimelinePhaseKind.ResultProcessing:
+                            knownNonFlowMilliseconds += segment.DurationMilliseconds;
+                            break;
+                        case ResultTimelinePhaseKind.Unattributed:
+                            unattributedMilliseconds += segment.DurationMilliseconds;
+                            break;
+                    }
+                }
+            }
             bool hasCompletePgCycles = TrySumPgCycles(details, startTime, endTime, out double pgCycleMilliseconds);
             string summary = hasMeasuredPhases && hasCompletePgCycles
                 ? $"CT {Format(totalMilliseconds)} · PG→执行结束 {Format(pgCycleMilliseconds)}（含执行 {Format(flowMilliseconds)}） · 执行后/空档 {Format(Math.Max(0, totalMilliseconds - pgCycleMilliseconds))}"
@@ -210,6 +236,7 @@ namespace ProjectARVRPro
             DateTime batchStart,
             DateTime batchEnd,
             List<ProjectARVRReuslt> flowDetails,
+            Span<MeasuredPhase> phaseBuffer,
             out bool hasMeasuredPhases)
         {
             hasMeasuredPhases = false;
@@ -220,21 +247,26 @@ namespace ProjectARVRPro
                 ProjectARVRReuslt detail = flowDetails[index];
                 int sequence = index + 1;
                 string flowName = string.IsNullOrWhiteSpace(detail.Model) ? $"流程 {sequence}" : detail.Model;
-                List<(ResultTimelinePhaseKind Kind, DateTime Start, DateTime End)> flowPhases = GetMeasuredPhases(detail)
-                    .OrderBy(item => item.Start)
-                    .ThenBy(item => item.Kind)
-                    .ToList();
-                bool hasRecordedPhases = flowPhases.Count > 0;
+                int phaseCount = ReadMeasuredPhases(detail, phaseBuffer);
+                bool hasRecordedPhases = phaseCount > 0;
                 if (!hasRecordedPhases)
                 {
                     DateTime inferredEnd = Clamp(detail.CreateTime, batchStart, batchEnd);
                     DateTime inferredStart = Clamp(inferredEnd.AddMilliseconds(-Math.Max(0, detail.RunTime)), batchStart, batchEnd);
                     if (inferredEnd > inferredStart)
-                        flowPhases.Add((ResultTimelinePhaseKind.FlowExecution, inferredStart, inferredEnd));
+                        phaseBuffer[phaseCount++] = new(ResultTimelinePhaseKind.FlowExecution, inferredStart, inferredEnd);
                 }
+
+                Span<MeasuredPhase> flowPhases = phaseBuffer[..phaseCount];
+                flowPhases.Sort(static (left, right) =>
+                {
+                    int order = left.Start.CompareTo(right.Start);
+                    return order != 0 ? order : ((int)left.Kind).CompareTo((int)right.Kind);
+                });
 
                 var segments = new List<ResultTimelineSegment>();
                 DateTime flowCursor = cursor;
+                double executionMilliseconds = 0;
                 foreach ((ResultTimelinePhaseKind kind, DateTime phaseStart, DateTime phaseEnd) in flowPhases)
                 {
                     if (phaseStart < batchStart || phaseEnd > batchEnd)
@@ -243,15 +275,15 @@ namespace ProjectARVRPro
                     hasMeasuredPhases |= hasRecordedPhases;
                     if (phaseStart > flowCursor)
                         segments.Add(CreateSegment(ResultTimelinePhaseKind.Unattributed, flowCursor, phaseStart, batchStart, batchEnd));
-                    segments.Add(CreateSegment(kind, phaseStart, phaseEnd, batchStart, batchEnd));
+                    ResultTimelineSegment segment = CreateSegment(kind, phaseStart, phaseEnd, batchStart, batchEnd);
+                    segments.Add(segment);
+                    if (kind == ResultTimelinePhaseKind.FlowExecution)
+                        executionMilliseconds += segment.DurationMilliseconds;
                     if (phaseEnd > flowCursor)
                         flowCursor = phaseEnd;
                 }
 
                 cursor = flowCursor > cursor ? flowCursor : cursor;
-                double executionMilliseconds = segments
-                    .Where(item => item.Kind == ResultTimelinePhaseKind.FlowExecution)
-                    .Sum(item => item.DurationMilliseconds);
                 rows.Add(new ResultTimelineFlowRow
                 {
                     FlowSequence = sequence,
@@ -290,20 +322,24 @@ namespace ProjectARVRPro
             return rows;
         }
 
-        private static IEnumerable<(ResultTimelinePhaseKind Kind, DateTime Start, DateTime End)> GetMeasuredPhases(ProjectARVRReuslt detail)
+        private readonly record struct MeasuredPhase(ResultTimelinePhaseKind Kind, DateTime Start, DateTime End);
+
+        private static int ReadMeasuredPhases(ProjectARVRReuslt detail, Span<MeasuredPhase> buffer)
         {
-            if (TryCreatePhase(detail.SwitchRequestedAt, detail.SwitchAcknowledgedAt, out DateTime start, out DateTime end))
-                yield return (ResultTimelinePhaseKind.ExternalPictureSwitch, start, end);
-            if (TryCreatePhase(detail.SwitchAcknowledgedAt, detail.PictureSwitchStartedAt, out start, out end))
-                yield return (ResultTimelinePhaseKind.FlowPreparation, start, end);
-            if (TryCreatePhase(detail.PictureSwitchStartedAt, detail.PictureSwitchCompletedAt, out start, out end))
-                yield return (ResultTimelinePhaseKind.DevicePictureSwitch, start, end);
-            if (TryCreatePhase(detail.PictureSwitchCompletedAt, detail.PreProcessingCompletedAt, out start, out end))
-                yield return (ResultTimelinePhaseKind.PreProcessing, start, end);
-            if (TryCreatePhase(detail.FlowStartedAt, detail.FlowCompletedAt, out start, out end))
-                yield return (ResultTimelinePhaseKind.FlowExecution, start, end);
-            if (TryCreatePhase(detail.FlowCompletedAt, detail.ResultProcessingCompletedAt, out start, out end))
-                yield return (ResultTimelinePhaseKind.ResultProcessing, start, end);
+            int count = 0;
+            AddMeasuredPhase(buffer, ref count, ResultTimelinePhaseKind.ExternalPictureSwitch, detail.SwitchRequestedAt, detail.SwitchAcknowledgedAt);
+            AddMeasuredPhase(buffer, ref count, ResultTimelinePhaseKind.FlowPreparation, detail.SwitchAcknowledgedAt, detail.PictureSwitchStartedAt);
+            AddMeasuredPhase(buffer, ref count, ResultTimelinePhaseKind.DevicePictureSwitch, detail.PictureSwitchStartedAt, detail.PictureSwitchCompletedAt);
+            AddMeasuredPhase(buffer, ref count, ResultTimelinePhaseKind.PreProcessing, detail.PictureSwitchCompletedAt, detail.PreProcessingCompletedAt);
+            AddMeasuredPhase(buffer, ref count, ResultTimelinePhaseKind.FlowExecution, detail.FlowStartedAt, detail.FlowCompletedAt);
+            AddMeasuredPhase(buffer, ref count, ResultTimelinePhaseKind.ResultProcessing, detail.FlowCompletedAt, detail.ResultProcessingCompletedAt);
+            return count;
+        }
+
+        private static void AddMeasuredPhase(Span<MeasuredPhase> buffer, ref int count, ResultTimelinePhaseKind kind, DateTime? start, DateTime? end)
+        {
+            if (TryCreatePhase(start, end, out DateTime phaseStart, out DateTime phaseEnd))
+                buffer[count++] = new(kind, phaseStart, phaseEnd);
         }
 
         private static bool TryCreatePhase(DateTime? start, DateTime? end, out DateTime phaseStart, out DateTime phaseEnd)
@@ -336,12 +372,12 @@ namespace ProjectARVRPro
         private static List<ResultTimelineFlowRow> BuildLegacyRows(
             DateTime batchStart,
             DateTime batchEnd,
-            IEnumerable<ProjectARVRReuslt> flowDetails)
+            IReadOnlyList<ProjectARVRReuslt> orderedDetails)
         {
             var rows = new List<ResultTimelineFlowRow>();
             DateTime cursor = batchStart;
             int sequence = 0;
-            foreach (ProjectARVRReuslt detail in flowDetails.OrderBy(item => item.Id).ThenBy(item => item.CreateTime))
+            foreach (ProjectARVRReuslt detail in orderedDetails)
             {
                 sequence++;
                 DateTime flowEnd = Clamp(detail.CreateTime, batchStart, batchEnd);
@@ -410,12 +446,6 @@ namespace ProjectARVRPro
                 DurationMilliseconds = durationMilliseconds,
                 ToolTip = $"{GetPhaseName(kind)} · {startTime:HH:mm:ss.fff} - {endTime:HH:mm:ss.fff} · {Format(durationMilliseconds)}",
             };
-        }
-
-        private static double SumDuration(IEnumerable<ResultTimelineSegment> segments, params ResultTimelinePhaseKind[] kinds)
-        {
-            HashSet<ResultTimelinePhaseKind> included = kinds.ToHashSet();
-            return segments.Where(item => included.Contains(item.Kind)).Sum(item => item.DurationMilliseconds);
         }
 
         private static DateTime Clamp(DateTime value, DateTime minimum, DateTime maximum)

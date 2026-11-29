@@ -227,6 +227,59 @@ public sealed class ResultStatisticsTests
     }
 
     [Fact]
+    public void TimelineBuilderOrdersTiedPhasesAndPreservesLegacyRowsInAMeasuredBatch()
+    {
+        DateTime start = new(2026, 9, 4, 21, 25, 9);
+        var record = new ResultStatisticsRecordRow { StartTime = start, EndTime = start.AddSeconds(10) };
+        ProjectARVRReuslt[] details =
+        [
+            new() { Id = 2, Model = "Legacy", CreateTime = start.AddSeconds(8), RunTime = 1_000 },
+            new()
+            {
+                Id = 1,
+                Model = "Measured",
+                SwitchRequestedAt = start.AddSeconds(1),
+                SwitchAcknowledgedAt = start.AddSeconds(2),
+                FlowStartedAt = start.AddSeconds(1),
+                FlowCompletedAt = start.AddSeconds(4),
+                ResultProcessingCompletedAt = start.AddSeconds(5),
+            },
+        ];
+
+        ResultTimelinePresentation timeline = ResultTimelineBuilder.Build(record, details);
+
+        Assert.True(timeline.HasMeasuredPhases);
+        Assert.Equal(["Measured", "Legacy"], timeline.Rows.Select(row => row.FlowName));
+        Assert.Equal(
+            [ResultTimelinePhaseKind.Unattributed, ResultTimelinePhaseKind.ExternalPictureSwitch,
+                ResultTimelinePhaseKind.FlowExecution, ResultTimelinePhaseKind.ResultProcessing],
+            timeline.Rows[0].Segments.Select(segment => segment.Kind));
+        Assert.Equal(timeline.Rows[0].Segments[1].StartUnits, timeline.Rows[0].Segments[2].StartUnits);
+        Assert.Equal("3.000 s", timeline.Rows[0].ExecutionTimeText);
+        Assert.Equal([2_000d, 1_000d, 2_000d], timeline.Rows[1].Segments.Select(segment => segment.DurationMilliseconds));
+        Assert.Contains("已归因流程 4.000 s · PG应答/切图 1.000 s · 其余处理/空档 6.000 s", timeline.SummaryText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TimelineBuilderKeepsLegacyRowsOrderedByIdAndTime()
+    {
+        DateTime start = new(2026, 9, 4, 21, 25, 9);
+        var record = new ResultStatisticsRecordRow { StartTime = start, EndTime = start.AddSeconds(10) };
+        ProjectARVRReuslt[] details =
+        [
+            new() { Id = 2, Model = "Rerun", CreateTime = start.AddSeconds(7), RunTime = 1_000 },
+            new() { Id = 1, Model = "Latest", CreateTime = start.AddSeconds(9), RunTime = 1_000 },
+            new() { Id = 1, Model = "Earliest", CreateTime = start.AddSeconds(5), RunTime = 1_000 },
+        ];
+
+        ResultTimelinePresentation timeline = ResultTimelineBuilder.Build(record, details);
+
+        Assert.False(timeline.HasMeasuredPhases);
+        Assert.Equal(["Earliest", "Latest", "Rerun"], timeline.Rows.Select(row => row.FlowName));
+        Assert.Equal([1, 2, 3], timeline.Rows.Select(row => row.FlowSequence));
+    }
+
+    [Fact]
     public void TimelineBuilderKeepsAnOutOfBatchPgRequestUnattributed()
     {
         DateTime start = new(2026, 9, 4, 21, 25, 9);
