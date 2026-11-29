@@ -247,11 +247,11 @@ namespace ProjectKB
             if (toExclusive <= from)
                 throw new ArgumentOutOfRangeException(nameof(toExclusive), "结束时间必须晚于开始时间。");
 
-            List<IKBProductionStatisticsInput> results = sourceResults
-                .Where(item => item.CreateTime >= from && item.CreateTime < toExclusive)
-                .OrderBy(item => item.CreateTime)
-                .ThenBy(item => item.Id)
-                .ToList();
+            IReadOnlyList<IKBProductionStatisticsInput> results =
+                sourceResults is List<KBProductionStatisticsInput> storedRows && IsWithinRangeAndOrdered(storedRows, from, toExclusive)
+                    ? storedRows
+                    : sourceResults.Where(item => item.CreateTime >= from && item.CreateTime < toExclusive)
+                        .OrderBy(item => item.CreateTime).ThenBy(item => item.Id).ToList();
             Dictionary<int, ProductionMetricsAccumulator> metricsBySession = [];
             Dictionary<DateTime, ProductionMetricsAccumulator> metricsByHour = [];
             Dictionary<DateTime, ProductionMetricsAccumulator> metricsByDate = [];
@@ -327,17 +327,28 @@ namespace ProjectKB
             }
 
             var visibleSessionIds = sessions.Select(item => item.Id).ToHashSet();
-            List<IKBProductionStatisticsInput> unlinkedResults = results
-                .Where(item => item.ProductionSessionId is not int id || id <= 0 || !visibleSessionIds.Contains(id))
-                .ToList();
-            if (unlinkedResults.Count > 0)
+            ProductionMetricsAccumulator unlinkedMetrics = default;
+            DateTime? unlinkedStart = null;
+            DateTime unlinkedEnd = default;
+            foreach (IKBProductionStatisticsInput item in results)
             {
-                ProductionMetrics metrics = CalculateMetrics(unlinkedResults);
+                if (item.ProductionSessionId is int id && id > 0 && visibleSessionIds.Contains(id))
+                    continue;
+
+                DateTime time = item.CreateTime;
+                if (unlinkedStart == null || time > unlinkedEnd)
+                    unlinkedEnd = time;
+                unlinkedStart ??= time;
+                unlinkedMetrics.Add(item);
+            }
+            if (unlinkedStart is DateTime start)
+            {
+                ProductionMetrics metrics = unlinkedMetrics.ToMetrics();
                 sessionRows.Add(new KBProductionSessionRow
                 {
                     SessionId = 0,
-                    StartTime = unlinkedResults.Min(item => item.CreateTime),
-                    EndTime = unlinkedResults.Max(item => item.CreateTime),
+                    StartTime = start,
+                    EndTime = unlinkedEnd,
                     Stage = "历史数据",
                     ProductionCount = metrics.ProductionCount,
                     GoodCount = metrics.GoodCount,
@@ -409,12 +420,20 @@ namespace ProjectKB
             bucket.Add(item);
         }
 
-        private static ProductionMetrics CalculateMetrics(IEnumerable<IKBProductionStatisticsInput> source)
+        private static bool IsWithinRangeAndOrdered(List<KBProductionStatisticsInput> rows, DateTime from, DateTime toExclusive)
         {
-            ProductionMetricsAccumulator metrics = default;
-            foreach (IKBProductionStatisticsInput item in source)
-                metrics.Add(item);
-            return metrics.ToMetrics();
+            // The database projection owns its list. Its access plan can still yield rows in a different order.
+            DateTime previousTime = from;
+            int previousId = int.MinValue;
+            foreach (KBProductionStatisticsInput row in rows)
+            {
+                DateTime time = row.CreateTime;
+                if (time >= toExclusive || time < previousTime || (time == previousTime && row.Id < previousId))
+                    return false;
+                previousTime = time;
+                previousId = row.Id;
+            }
+            return true;
         }
 
         private struct ProductionMetricsAccumulator

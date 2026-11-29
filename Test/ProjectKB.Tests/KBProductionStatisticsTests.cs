@@ -12,6 +12,46 @@ namespace ProjectKB.Tests;
 
 public class KBProductionStatisticsTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StoredStatisticsRowsKeepRangeOrderAndLegacySessionBounds(bool useOutOfOrderRows)
+    {
+        DateTime from = new(2026, 8, 1);
+        DateTime to = from.AddMonths(2);
+        DateTime first = DateTime.SpecifyKind(from, DateTimeKind.Utc);
+        DateTime last = DateTime.SpecifyKind(from.AddMonths(1), DateTimeKind.Utc);
+        List<KBProductionStatisticsInput> rows =
+        [
+            new() { Id = 1, CreateTime = first, FlowStatus = FlowStatus.Completed, Result = true, RunTime = 100 },
+            new() { Id = 2, CreateTime = from, FlowStatus = FlowStatus.Failed },
+            new() { Id = 3, CreateTime = last, FlowStatus = FlowStatus.Completed, Result = false, RunTime = 300, ProductionSessionId = 13 },
+            new() { Id = 4, CreateTime = from.AddMonths(1), FlowStatus = FlowStatus.Completed, Result = true, RunTime = 200, ProductionSessionId = 7 },
+            new() { Id = 5, CreateTime = from.AddMonths(1), FlowStatus = FlowStatus.Canceled },
+        ];
+        if (useOutOfOrderRows)
+        {
+            rows.Reverse();
+            rows.Add(new() { Id = 6, CreateTime = to, FlowStatus = FlowStatus.Completed, Result = true, RunTime = 9000 });
+        }
+
+        var statistics = KBProductionStatisticsCalculator.CalculateRows(
+            rows, [new KBProductionSession { Id = 7, StartTime = first, TargetProduction = 2 }], from, to, last,
+            KBProductionPeriodMode.All);
+
+        Assert.Equal(5, statistics.TotalRuns);
+        Assert.Equal([1, 2], statistics.TrendRows.Select(row => row.ProductionCount));
+        Assert.Equal([100d, 250d], statistics.TrendRows.Select(row => row.AverageCtMilliseconds));
+        var legacy = Assert.Single(statistics.SessionRows, row => row.SessionId == 0);
+        Assert.Equal(first, legacy.StartTime);
+        Assert.Equal(DateTimeKind.Utc, legacy.StartTime.Kind);
+        Assert.Equal(last, legacy.EndTime);
+        Assert.Equal(DateTimeKind.Utc, legacy.EndTime!.Value.Kind);
+        Assert.Equal(2, legacy.ProductionCount);
+        Assert.Equal(2, legacy.ExecutionFailureCount);
+        Assert.Equal(200, legacy.AverageCtMilliseconds);
+    }
+
     [Fact]
     public void NewStatisticsStateDefaultsToTodayFirstTabFirstPageAndEmptyFilters()
     {
