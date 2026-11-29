@@ -69,10 +69,7 @@ internal partial class FlowNodeComparisonPage : Page
     {
         string search = SearchTextBox.Text.Trim();
         FlowNodeComparisonRow? selected = HistoryListView.SelectedItem as FlowNodeComparisonRow;
-        var rows = _rows.Where(row => search.Length == 0
-            || row.Label.Contains(search, StringComparison.OrdinalIgnoreCase)
-            || row.MessageId.Contains(search, StringComparison.OrdinalIgnoreCase)
-            || row.StatusText.Contains(search, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var rows = _rows.Where(row => search.Length == 0 || row.MatchesSearch(search)).ToArray();
         HistoryListView.ItemsSource = rows;
         HistoryListView.SelectedItem = selected != null && rows.Contains(selected) ? selected : rows.FirstOrDefault();
     }

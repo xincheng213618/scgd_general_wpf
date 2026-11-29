@@ -493,6 +493,7 @@ public sealed class FlowNodeComparisonTests : IDisposable
     public void SelectingAndFilteringBatchesKeepsThePinnedPayload()
     {
         string path = Path.Combine(_directory, "ui.db");
+        string previousSerial = "previous-" + new string('A', 300) + "-long-tail";
         FlowNodeRecord current;
         FlowNodeMessage currentMessage;
         FlowRunRecord run;
@@ -500,8 +501,8 @@ public sealed class FlowNodeComparisonTests : IDisposable
         {
             run = AddRun(db, 10, "current", "flow-a");
             (current, currentMessage) = AddNode(db, 10, "current", "fov", "{\"FOV\":40}");
-            AddRun(db, 11, "previous", "flow-a");
-            AddNode(db, 11, "previous", "fov", "{\"FOV\":42}");
+            AddRun(db, 11, previousSerial, "flow-a");
+            AddNode(db, 11, previousSerial, "fov", "{\"FOV\":42}");
         }
         WpfTestHost.Invoke(() =>
         {
@@ -519,11 +520,14 @@ public sealed class FlowNodeComparisonTests : IDisposable
                 page.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
                 Assert.True(operations.ObservedOperation);
                 PumpUntil(() => baseline.Text.Contains("40") && selected.Text.Contains("40") && list.Items.Count == 2);
+                search.Text = $"  {_time:yyyy/MM/dd HH:mm:ss.fff} · COMPLETE · sn CURRENT  ";
+                Assert.Equal(10, Assert.Single(list.Items.Cast<FlowNodeComparisonRow>()).BatchId);
+                search.Clear();
                 list.SelectedItem = list.Items.Cast<FlowNodeComparisonRow>().Single(row => row.BatchId == 11);
                 PumpUntil(() => selected.Text.Contains("42"));
                 Assert.Contains("40", baseline.Text);
-                search.Text = "previous";
-                Assert.Single(list.Items.Cast<FlowNodeComparisonRow>());
+                search.Text = "LoNg-TaIl";
+                Assert.Equal(11, Assert.Single(list.Items.Cast<FlowNodeComparisonRow>()).BatchId);
                 PumpUntil(() => selected.Text.Contains("42"));
                 Assert.Contains("40", baseline.Text);
                 ((Button)page.FindName("BaselineButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

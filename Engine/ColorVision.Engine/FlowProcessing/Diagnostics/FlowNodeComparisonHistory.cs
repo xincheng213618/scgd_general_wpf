@@ -55,9 +55,11 @@ internal sealed record FlowNodeComparisonHistory(
 
 internal sealed record FlowNodeComparisonRow(FlowNodeRecord Record, FlowNodeMessage? Message)
 {
+    private DateTime Time => Message?.SendTime ?? Record.StartTime;
+
     public int BatchId => Record.BatchId;
     public string SerialNumber => Record.SerialNumber ?? string.Empty;
-    public string TimeText => (Message?.SendTime ?? Record.StartTime).ToString("yyyy/MM/dd HH:mm:ss.fff");
+    public string TimeText => Time.ToString("yyyy/MM/dd HH:mm:ss.fff");
     public string EventName => Message?.EventName ?? "—";
     public string MessageId => Message?.MsgId ?? "—";
     public string DurationText => Record.EndTime.HasValue
@@ -75,4 +77,17 @@ internal sealed record FlowNodeComparisonRow(FlowNodeRecord Record, FlowNodeMess
         });
     public string StatusText => Message?.StatusMessage ?? string.Empty;
     public string Label => $"Batch {BatchId} · {TimeText} · {EventName} · SN {SerialNumber}";
+
+    internal bool MatchesSearch(string search)
+    {
+        const StringComparison comparison = StringComparison.OrdinalIgnoreCase;
+        if (MessageId.Contains(search, comparison) || StatusText.Contains(search, comparison))
+            return true;
+
+        // Search the complete label so queries can span the separators between fields.
+        Span<char> label = stackalloc char[256];
+        return label.TryWrite($"Batch {BatchId} · {Time:yyyy/MM/dd HH:mm:ss.fff} · {EventName} · SN {SerialNumber}", out int length)
+            ? label[..length].Contains(search, comparison)
+            : Label.Contains(search, comparison);
+    }
 }
