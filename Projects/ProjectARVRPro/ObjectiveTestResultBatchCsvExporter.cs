@@ -53,34 +53,38 @@ namespace ProjectARVRPro
             WriteRow(writer, FixedHeaders.Concat(columns.Select(column => column.Header)));
 
             Dictionary<string, string>? values = null;
+            string? emptyMetricFields = null;
             for (int index = 0; index < records.Count; index++)
             {
                 ObjectiveTestResultRecord record = records[index];
-                var row = new List<string>(3 + columns.Count)
-                {
-                    record.SN ?? string.Empty,
-                    record.CreateTime.ToString(TimestampFormat, CultureInfo.InvariantCulture),
-                    record.UpdateTime.ToString(TimestampFormat, CultureInfo.InvariantCulture),
-                };
-
-                if (index < headerSourceIndex)
-                {
-                    row.AddRange(Enumerable.Repeat(string.Empty, columns.Count));
-                }
-                else if (index == headerSourceIndex)
-                {
-                    row.AddRange(columns.Select(column => column.Value));
-                }
-                else
+                if (index > headerSourceIndex)
                 {
                     values ??= new Dictionary<string, string>(columns.Count, StringComparer.OrdinalIgnoreCase);
                     values.Clear();
                     CollectMetricValues(record, getFlowRow(index), fallbackReader, getFallbackSummary, values);
-                    foreach (ObjectiveTestResultMetric column in columns)
-                        row.Add(values.TryGetValue(column.Key, out string? value) ? value : string.Empty);
                 }
 
-                WriteRow(writer, row);
+                writer.Write(ObjectiveTestCsvRow.EscapeCsvField(record.SN));
+                writer.Write(',');
+                writer.Write(record.CreateTime.ToString(TimestampFormat, CultureInfo.InvariantCulture));
+                writer.Write(',');
+                writer.Write(record.UpdateTime.ToString(TimestampFormat, CultureInfo.InvariantCulture));
+
+                bool useHeaderValues = index == headerSourceIndex;
+                if (useHeaderValues || values is { Count: > 0 })
+                {
+                    foreach (ObjectiveTestResultMetric column in columns)
+                    {
+                        writer.Write(',');
+                        string? value = useHeaderValues ? column.Value : values?.GetValueOrDefault(column.Key);
+                        writer.Write(ObjectiveTestCsvRow.EscapeCsvField(value));
+                    }
+                }
+                else
+                {
+                    writer.Write(emptyMetricFields ??= new string(',', columns.Count));
+                }
+                writer.WriteLine();
             }
         }
 
