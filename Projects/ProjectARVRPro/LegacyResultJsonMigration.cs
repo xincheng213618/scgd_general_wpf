@@ -379,9 +379,13 @@ namespace ProjectARVRPro
                 return (0, 0);
 
             int migrated = 0;
+            int? lastId = null;
             while (true)
             {
-                List<LegacyJsonRow> rows = ReadPendingBatch(connection, tableName, legacyColumn, gzipColumn);
+                List<LegacyJsonRow> rows = ReadPendingBatch(connection, tableName, legacyColumn, gzipColumn, lastId);
+                // Recheck the whole range for legacy rows added behind the cursor while writing a batch.
+                if (rows.Count == 0 && lastId.HasValue)
+                    rows = ReadPendingBatch(connection, tableName, legacyColumn, gzipColumn, lastId: null);
                 if (rows.Count == 0)
                     break;
 
@@ -418,6 +422,7 @@ namespace ProjectARVRPro
                     migrated++;
                 }
                 transaction.Commit();
+                lastId = rows[^1].Id;
             }
 
             long pending = ExecuteScalarInt64(
@@ -444,9 +449,12 @@ namespace ProjectARVRPro
             string gzipColumn)
         {
             int cleared = 0;
+            int? lastId = null;
             while (true)
             {
-                List<ResidualJsonRow> rows = ReadResidualBatch(connection, tableName, legacyColumn, gzipColumn);
+                List<ResidualJsonRow> rows = ReadResidualBatch(connection, tableName, legacyColumn, gzipColumn, lastId);
+                if (rows.Count == 0 && lastId.HasValue)
+                    rows = ReadResidualBatch(connection, tableName, legacyColumn, gzipColumn, lastId: null);
                 if (rows.Count == 0)
                     return cleared;
 
@@ -490,6 +498,7 @@ namespace ProjectARVRPro
                     cleared++;
                 }
                 transaction.Commit();
+                lastId = rows[^1].Id;
             }
         }
 
@@ -497,14 +506,18 @@ namespace ProjectARVRPro
             SqliteConnection connection,
             string tableName,
             string legacyColumn,
-            string gzipColumn)
+            string gzipColumn,
+            int? lastId)
         {
             var rows = new List<LegacyJsonRow>(BatchSize);
             using SqliteCommand command = connection.CreateCommand();
             command.CommandText =
                 $"SELECT \"Id\", \"{legacyColumn}\" FROM \"{tableName}\" " +
                 $"WHERE \"{legacyColumn}\" IS NOT NULL AND \"{legacyColumn}\" <> '' AND \"{gzipColumn}\" IS NULL " +
+                (lastId.HasValue ? "AND \"Id\" > $lastId " : string.Empty) +
                 $"ORDER BY \"Id\" LIMIT {BatchSize};";
+            if (lastId.HasValue)
+                command.Parameters.AddWithValue("$lastId", lastId.Value);
             using SqliteDataReader reader = command.ExecuteReader();
             while (reader.Read())
                 rows.Add(new LegacyJsonRow(reader.GetInt32(0), reader.GetString(1)));
@@ -515,14 +528,18 @@ namespace ProjectARVRPro
             SqliteConnection connection,
             string tableName,
             string legacyColumn,
-            string gzipColumn)
+            string gzipColumn,
+            int? lastId)
         {
             var rows = new List<ResidualJsonRow>(BatchSize);
             using SqliteCommand command = connection.CreateCommand();
             command.CommandText =
                 $"SELECT \"Id\", \"{legacyColumn}\", \"{gzipColumn}\" FROM \"{tableName}\" " +
                 $"WHERE \"{legacyColumn}\" IS NOT NULL AND (\"{legacyColumn}\" = '' OR \"{gzipColumn}\" IS NOT NULL) " +
+                (lastId.HasValue ? "AND \"Id\" > $lastId " : string.Empty) +
                 $"ORDER BY \"Id\" LIMIT {BatchSize};";
+            if (lastId.HasValue)
+                command.Parameters.AddWithValue("$lastId", lastId.Value);
             using SqliteDataReader reader = command.ExecuteReader();
             while (reader.Read())
             {

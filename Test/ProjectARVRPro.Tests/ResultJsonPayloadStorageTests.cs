@@ -972,6 +972,64 @@ public sealed class ResultJsonPayloadStorageTests
     }
 
     [Fact]
+    public void LegacyMigrationRevisitsRowsAddedBehindBothBatchCursors()
+    {
+        using var database = new TemporaryPayloadDatabase();
+        database.CreateLegacySchema(includeCompressedColumns: true);
+        const string legacy = """{"value":"pending"}""";
+        const string late = """{"value":"written while migrating"}""";
+        byte[] compressed = Assert.IsType<byte[]>(ResultJsonPayloadStorage.Compress(legacy));
+        using (var connection = new SqliteConnection($"Data Source={database.Path};Pooling=False"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                WITH RECURSIVE ids(id) AS (VALUES(1) UNION ALL SELECT id+1 FROM ids WHERE id<501)
+                INSERT INTO "ARVRReuslt" ("Id", "ViewResultJson") SELECT id, @legacy FROM ids;
+                INSERT INTO "ARVRReuslt" ("Id", "ViewResultJson") VALUES (-2147483648, NULL), (2147483647, @legacy);
+
+                WITH RECURSIVE ids(id) AS (VALUES(1) UNION ALL SELECT id+1 FROM ids WHERE id<501)
+                INSERT INTO "ObjectiveTestResultRecord" ("Id", "ObjectiveTestResultJson", "ObjectiveTestResultJsonGzip")
+                SELECT id, @legacy, @compressed FROM ids;
+                INSERT INTO "ObjectiveTestResultRecord" ("Id", "ObjectiveTestResultJson", "ObjectiveTestResultJsonGzip")
+                VALUES (-2147483648, NULL, @compressed), (2147483647, '', NULL);
+
+                CREATE TRIGGER add_pending_behind_cursor AFTER UPDATE OF "ViewResultJson" ON "ARVRReuslt"
+                WHEN NEW."Id"=501 AND OLD."ViewResultJson" IS NOT NULL AND NEW."ViewResultJson" IS NULL
+                BEGIN
+                    UPDATE "ARVRReuslt" SET "ViewResultJson"='{"value":"written while migrating"}' WHERE "Id"=-2147483648;
+                END;
+                CREATE TRIGGER add_residual_behind_cursor AFTER UPDATE OF "ObjectiveTestResultJson" ON "ObjectiveTestResultRecord"
+                WHEN NEW."Id"=501 AND OLD."ObjectiveTestResultJson" IS NOT NULL AND NEW."ObjectiveTestResultJson" IS NULL
+                BEGIN
+                    UPDATE "ObjectiveTestResultRecord" SET "ObjectiveTestResultJson"=OLD."ObjectiveTestResultJson" WHERE "Id"=-2147483648;
+                END;
+                """;
+            command.Parameters.AddWithValue("@legacy", legacy);
+            command.Parameters.AddWithValue("@compressed", compressed);
+            command.ExecuteNonQuery();
+        }
+
+        LegacyResultJsonMigrationReport report = LegacyResultJsonMigration.Execute(database.Path);
+
+        Assert.Equal(503, report.ViewResultRowsMigrated);
+        Assert.Equal(0, report.ViewResidualRowsCleared);
+        Assert.Equal(0, report.ObjectiveResultRowsMigrated);
+        Assert.Equal(503, report.ObjectiveResidualRowsCleared);
+        Assert.Equal("ok", report.IntegrityCheck);
+        Assert.Equal(late, database.LoadGzip("ARVRReuslt", ResultJsonPayloadStorage.ViewResultColumnName, int.MinValue));
+        Assert.Equal(legacy, database.LoadGzip("ARVRReuslt", ResultJsonPayloadStorage.ViewResultColumnName, int.MaxValue));
+        Assert.Equal(legacy, database.LoadGzip("ObjectiveTestResultRecord", ResultJsonPayloadStorage.ObjectiveResultColumnName, int.MinValue));
+        Assert.Null(database.LoadGzip("ObjectiveTestResultRecord", ResultJsonPayloadStorage.ObjectiveResultColumnName, int.MaxValue));
+        Assert.False(LegacyResultJsonMigration.HasPendingMigration(database.Path));
+
+        LegacyResultJsonMigrationReport repeated = LegacyResultJsonMigration.Execute(database.Path);
+        Assert.Equal(0, repeated.ViewResultRowsMigrated);
+        Assert.Equal(0, repeated.ObjectiveResidualRowsCleared);
+        Assert.Equal("ok", repeated.IntegrityCheck);
+    }
+
+    [Fact]
     public void LegacyMigrationMakesFileNameNullableAndPreservesRowsIndexesAndIdentity()
     {
         using var database = new TemporaryPayloadDatabase();
