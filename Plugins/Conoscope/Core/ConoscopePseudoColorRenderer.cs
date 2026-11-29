@@ -3,6 +3,7 @@ using ColorVision.Core;
 using OpenCvSharp.WpfExtensions;
 using System;
 using System.Buffers;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media.Imaging;
@@ -197,14 +198,54 @@ namespace Conoscope.Core
                     }
                 }
 
-                Array.Sort(values, 0, sampleCount);
                 int quantileIndex = (int)Math.Round((sampleCount - 1) * percentile);
-                return values[Math.Clamp(quantileIndex, 0, sampleCount - 1)];
+                quantileIndex = Math.Clamp(quantileIndex, 0, sampleCount - 1);
+                if (sampleCount > 1024)
+                {
+                    ReadOnlySpan<float> samples = values.AsSpan(0, sampleCount);
+                    // Array.Sort compares both signs of zero as equal. Preserve its
+                    // tie behavior for samples containing negative zero.
+                    if (!MemoryMarshal.Cast<float, int>(samples).Contains(int.MinValue))
+                        return SelectFiniteSample(samples, quantileIndex);
+                }
+
+                Array.Sort(values, 0, sampleCount);
+                return values[quantileIndex];
             }
             finally
             {
                 ArrayPool<float>.Shared.Return(values);
             }
+        }
+
+        private static float SelectFiniteSample(ReadOnlySpan<float> values, int rank)
+        {
+            // Transform finite IEEE-754 bits into keys that increase with the float
+            // values, then count only keys in the chosen prefix at each byte.
+            const uint signBit = 0x80000000u;
+            ReadOnlySpan<uint> rawValues = MemoryMarshal.Cast<float, uint>(values);
+            Span<int> counts = stackalloc int[256];
+            uint prefix = 0;
+            uint prefixMask = 0;
+            for (int shift = 24; shift >= 0; shift -= 8)
+            {
+                counts.Clear();
+                foreach (uint raw in rawValues)
+                {
+                    uint key = (raw & signBit) == 0 ? raw ^ signBit : ~raw;
+                    if ((key & prefixMask) == prefix)
+                        counts[(int)((key >> shift) & 0xffu)]++;
+                }
+
+                int bucket = 0;
+                while (rank >= counts[bucket])
+                    rank -= counts[bucket++];
+                prefix |= (uint)bucket << shift;
+                prefixMask |= 0xffu << shift;
+            }
+
+            uint selectedBits = (prefix & signBit) == 0 ? ~prefix : prefix ^ signBit;
+            return BitConverter.UInt32BitsToSingle(selectedBits);
         }
 
         private static unsafe long CountFinitePixels(OpenCvSharp.Mat source, OpenCvSharp.Mat? mask, int rows, int columns)

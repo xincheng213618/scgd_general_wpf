@@ -34,6 +34,76 @@ public class ConoscopePseudoColorRendererTests
     }
 
     [Fact]
+    public void LargeStridedPercentileMatchesTheSortedFiniteRanksWithinTheMask()
+    {
+        const int width = 131;
+        const int height = 83;
+        const int offsetX = 3;
+        const int offsetY = 2;
+        float[,] source = new float[height + 7, width + 11];
+        byte[,] included = new byte[height + 5, width + 9];
+        List<float> expected = [];
+        for (int y = 0; y < height; y++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                float value = ((x + y * width) % 17) switch
+                {
+                    0 => float.NaN,
+                    1 => float.PositiveInfinity,
+                    2 => float.NegativeInfinity,
+                    3 => float.MaxValue,
+                    4 => float.MinValue,
+                    5 => float.Epsilon,
+                    6 => -float.Epsilon,
+                    _ => ((x * 721 + y * 97) % 293 - 100) * 0.4f
+                };
+                source[y + offsetY, x + offsetX] = value;
+                if ((x + y) % 5 == 0)
+                    continue;
+                included[y + offsetY, x + offsetX] = 255;
+                if (float.IsFinite(value))
+                    expected.Add(value);
+            }
+        }
+
+        using Mat values = Mat.FromArray(source);
+        using Mat mask = Mat.FromArray(included);
+        Rect bounds = new(offsetX, offsetY, width, height);
+        using Mat valueView = values[bounds];
+        using Mat maskView = mask[bounds];
+        expected.Sort();
+
+        foreach (double percentile in new[] { 0, 0.11, 0.5, 0.995, 1 })
+        {
+            int rank = (int)Math.Round((expected.Count - 1) * percentile);
+            Assert.Equal((double)expected[rank], ConoscopePseudoColorRenderer.GetMaskedPercentile(valueView, maskView, percentile));
+        }
+    }
+
+    [Fact]
+    public void LargeMixedZeroPercentileKeepsTheExistingSortTieBit()
+    {
+        const int count = 3_048;
+        float[,] source = new float[1, count];
+        float[] expected = new float[count];
+        float negativeZero = BitConverter.Int32BitsToSingle(int.MinValue);
+        for (int index = 0; index < count; index++)
+        {
+            float value = index % 3 == 0 ? negativeZero : 0;
+            source[0, index] = expected[index] = value;
+        }
+
+        Array.Sort(expected);
+        using Mat values = Mat.FromArray(source);
+        const double percentile = 0.995;
+        int rank = (int)Math.Round((count - 1) * percentile);
+        Assert.Equal(
+            BitConverter.DoubleToInt64Bits(expected[rank]),
+            BitConverter.DoubleToInt64Bits(ConoscopePseudoColorRenderer.GetMaskedPercentile(values, null, percentile)));
+    }
+
+    [Fact]
     public void HeightMapMaskPreservesFractionalCircleBoundary()
     {
         const int width = 4;
