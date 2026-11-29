@@ -33,6 +33,50 @@ public sealed class LuminanceChromaticityUniformityCalculatorTests
         Assert.Equal(Math.Sqrt(0.06 * 0.06 + 0.02 * 0.02), result.ColorUniformity, 12);
     }
 
+    [Theory]
+    [InlineData(0.02)]
+    [InlineData(1e-160)]
+    public void ColorUniformityMatchesFindingTheMaximumAfterEachSquareRoot(double extent)
+    {
+        var points = new List<PoiResultCIExyuvData>
+        {
+            new() { Y = 2, u = 0, v = 0 },
+            new() { Y = 3, u = extent, v = 0 },
+            new() { Y = 4, u = -extent, v = extent },
+            new() { Y = 5, u = Math.BitIncrement(extent), v = -extent },
+        };
+        double expected = 0;
+        for (int i = 0; i < points.Count; i++)
+        {
+            for (int j = i + 1; j < points.Count; j++)
+            {
+                double u = points[i].u - points[j].u;
+                double v = points[i].v - points[j].v;
+                expected = Math.Max(expected, Math.Sqrt(u * u + v * v));
+            }
+        }
+
+        var result = LuminanceChromaticityUniformityCalculator.Calculate(points);
+
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.Equal(BitConverter.DoubleToInt64Bits(expected), BitConverter.DoubleToInt64Bits(result.ColorUniformity));
+    }
+
+    [Theory]
+    [InlineData(1e155)]
+    [InlineData(double.MaxValue)]
+    public void FiniteCoordinatesWithOverflowingDistanceStillFail(double extent)
+    {
+        var result = LuminanceChromaticityUniformityCalculator.Calculate(
+        [
+            new() { Y = 10, u = -extent, v = 0 },
+            new() { Y = 20, u = extent, v = 0 },
+        ]);
+
+        Assert.False(result.Success);
+        Assert.Equal("修正后的POI均匀性计算结果无效。", result.ErrorMessage);
+    }
+
     [Fact]
     public void RejectsInsufficientOrInvalidCorrectedPoiValues()
     {

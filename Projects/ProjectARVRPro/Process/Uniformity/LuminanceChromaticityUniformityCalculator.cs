@@ -54,18 +54,23 @@ namespace ProjectARVRPro.Process.Uniformity
 
         private static double CalculateMaximumDeltaUv(IReadOnlyList<PoiResultCIExyuvData> points)
         {
-            double maximum = 0;
-            for (int i = 0; i < points.Count; i++)
+            double maximumSquaredDistance = 0;
+            int count = points.Count;
+            for (int i = 0; i < count - 1; i++)
             {
-                for (int j = i + 1; j < points.Count; j++)
+                PoiResultCIExyuvData first = points[i];
+                double u = first.u;
+                double v = first.v;
+                for (int j = i + 1; j < count; j++)
                 {
-                    double deltaU = points[i].u - points[j].u;
-                    double deltaV = points[i].v - points[j].v;
-                    maximum = Math.Max(maximum, Math.Sqrt(deltaU * deltaU + deltaV * deltaV));
+                    PoiResultCIExyuvData second = points[j];
+                    double deltaU = u - second.u;
+                    double deltaV = v - second.v;
+                    maximumSquaredDistance = Math.Max(maximumSquaredDistance, deltaU * deltaU + deltaV * deltaV);
                 }
             }
 
-            return maximum;
+            return Math.Sqrt(maximumSquaredDistance);
         }
 
         private static LuminanceChromaticityUniformityCalculationResult Fail(string errorMessage) => new()
