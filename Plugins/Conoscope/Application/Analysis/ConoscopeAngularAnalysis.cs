@@ -17,6 +17,20 @@ namespace Conoscope.ApplicationServices.Analysis
         public const double RadialStepDegrees = 0.1;
         public const int AzimuthSampleCount = 360;
 
+        internal static Func<int, int, ConoscopeXyzValue> CreateLuminanceReader(OpenCvSharp.Mat heldY)
+        {
+            if (heldY.Empty() || heldY.Type() != OpenCvSharp.MatType.CV_32FC1)
+                return (x, y) => new(0, heldY.At<float>(y, x), 0);
+
+            int width = heldY.Cols;
+            int height = heldY.Rows;
+            // The caller keeps this Mat header alive for the whole analysis.
+            var luminance = heldY.GetUnsafeGenericIndexer<float>();
+            return (x, y) => new(0, (uint)x < (uint)width && (uint)y < (uint)height
+                ? luminance[y, x]
+                : heldY.At<float>(y, x), 0);
+        }
+
         public static IReadOnlyList<ConoscopeAngularCurve> Analyze(ConoscopeExportContext source, CancellationToken cancellationToken = default,
             ConoscopeAngularAnalysisOptions? options = null)
         {

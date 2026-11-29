@@ -4185,7 +4185,7 @@ namespace Conoscope
             {
                 ModelName = model, ImageWidth = heldY.Width, ImageHeight = heldY.Height,
                 Center = sourceImageCenter, MaxAngle = MaxAngle, PixelsPerDegree = scale,
-                ReadXyz = (x, y) => new(0, heldY.At<float>(y, x), 0)
+                ReadXyz = ConoscopeAngularAnalysis.CreateLuminanceReader(heldY)
             };
             string metadata = FormattableString.Invariant($"Analysis=AngularLuminance/v2; SourceY=Bilinear; RadialStepDegrees={ConoscopeAngularAnalysis.RadialStepDegrees}; AzimuthSamples={ConoscopeAngularAnalysis.AzimuthSampleCount}; Invalid=NaN; Baseline=None; SourceImageUnchanged=True; DataVersion={document.DataVersion}; SourceSize={heldY.Width}x{heldY.Height}; Center=({context.Center.X:R},{context.Center.Y:R}); PixelsPerDegree={scale:R}; MaxAngle={context.MaxAngle:R}; Exposure={document.ExposureSummary}; Processing={document.ProcessingDescription}");
             bool hasMirror = options.MirrorDirection != ConoscopeMirrorDirection.None;

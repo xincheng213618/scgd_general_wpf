@@ -67,6 +67,52 @@ public sealed class ConoscopeAngularAnalysisTests
         Assert.Equal(0, reads);
     }
 
+    [Fact]
+    public void AngularLuminanceReaderMatchesPixelReadsFromARetainedStridedView()
+    {
+        const int width = 35;
+        const int height = 25;
+        float[,] pixels = new float[height + 4, width + 9];
+        for (int y = 0; y < pixels.GetLength(0); y++)
+        {
+            for (int x = 0; x < pixels.GetLength(1); x++)
+                pixels[y, x] = (x + y * 7) % 53 == 0 ? float.NaN : 2 + x * 0.47f + y * 0.77f;
+        }
+
+        using OpenCvSharp.Mat parent = OpenCvSharp.Mat.FromArray(pixels);
+        using OpenCvSharp.Mat held = parent[new OpenCvSharp.Rect(5, 2, width, height)];
+        Assert.False(held.IsContinuous());
+        parent.Dispose();
+
+        ConoscopeExportContext Context(Func<int, int, ConoscopeXyzValue> read) => new()
+        {
+            ModelName = "Retained luminance view", ImageWidth = width, ImageHeight = height,
+            Center = new Point(16.42, 12.53), MaxAngle = 8.7, PixelsPerDegree = 2.53, ReadXyz = read
+        };
+        var options = new ConoscopeAngularAnalysisOptions
+        {
+            Quantity = ConoscopeAngularQuantity.LuminousIntensity,
+            MirrorDirection = ConoscopeMirrorDirection.TopToBottom
+        };
+
+        var expected = ConoscopeAngularAnalysis.Analyze(Context((x, y) => new(0, held.At<float>(y, x), 0)), options: options);
+        var actual = ConoscopeAngularAnalysis.Analyze(Context(ConoscopeAngularAnalysis.CreateLuminanceReader(held)), options: options);
+
+        Assert.Equal(expected.Count, actual.Count);
+        Assert.Contains(actual, curve => curve.MirroredRaySamples > 0);
+        Assert.Contains(actual, curve => curve.UnavailableMirrorRaySamples > 0);
+        for (int index = 0; index < expected.Count; index++)
+        {
+            Assert.Equal(expected[index].AzimuthDegrees, actual[index].AzimuthDegrees);
+            Assert.Equal(expected[index].Positions, actual[index].Positions);
+            Assert.Equal(expected[index].MirroredRaySamples, actual[index].MirroredRaySamples);
+            Assert.Equal(expected[index].UnavailableMirrorRaySamples, actual[index].UnavailableMirrorRaySamples);
+            Assert.Equal(
+                expected[index].Values.Select(BitConverter.DoubleToInt64Bits),
+                actual[index].Values.Select(BitConverter.DoubleToInt64Bits));
+        }
+    }
+
     private static ConoscopeExportContext Source(Func<int, int, double> luminance, double maximum = 3) => new()
     {
         ModelName = "Synthetic", ImageWidth = 21, ImageHeight = 21, Center = new Point(10, 10),
