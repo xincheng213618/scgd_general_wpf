@@ -1,3 +1,4 @@
+using ColorVision.UI.Desktop.Download;
 using ColorVision.Update;
 using Newtonsoft.Json;
 using System.Diagnostics;
@@ -389,18 +390,27 @@ namespace ColorVision.UI.Tests
             }
         }
 
-        [Fact]
-        public void IncrementalCacheAcceptsAriaUniqueNameWhenCanonicalDownloadIsIncomplete()
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(false, true)]
+        [InlineData(true, false)]
+        [InlineData(true, true)]
+        public void IncrementalCacheFindsThePackageUnderTheDownloadersReservedName(bool useGuid, bool reserveAgain)
         {
             string tempDirectory = Directory.CreateTempSubdirectory("ColorVisionUniqueIncrementalCacheTest-").FullName;
             string canonicalFileName = "ColorVision-Update-[1.4.10.84].cvx";
             string canonicalPath = Path.Combine(tempDirectory, canonicalFileName);
-            string uniquePath = Path.Combine(tempDirectory, "ColorVision-Update-[1.4.10.84](1).cvx");
 
             try
             {
                 File.WriteAllText(canonicalPath, "partial");
                 File.WriteAllText(canonicalPath + ".aria2", string.Empty);
+                string uniquePath = DownloadPathResolver.GetUniqueFilePath(tempDirectory, canonicalFileName, useGuid ? _ => true : null);
+                if (reserveAgain)
+                {
+                    File.WriteAllText(uniquePath + ".aria2", string.Empty);
+                    uniquePath = DownloadPathResolver.GetUniqueFilePath(tempDirectory, Path.GetFileName(uniquePath));
+                }
                 WriteValidIncrementalPackage(uniquePath);
 
                 Assert.Equal(uniquePath, AutoUpdater.FindReadyApplicationPackagePath(tempDirectory, canonicalFileName, isIncremental: true));
@@ -411,13 +421,16 @@ namespace ColorVision.UI.Tests
             }
         }
 
-        [Fact]
-        public void FullInstallerCacheDoesNotConfuseSimilarVersionWithUniqueName()
+        [Theory]
+        [InlineData("(2)")]
+        [InlineData(" (2)")]
+        [InlineData("_20251009080102")]
+        public void FullInstallerCacheDoesNotConfuseSimilarVersionWithUniqueName(string suffix)
         {
             string tempDirectory = Directory.CreateTempSubdirectory("ColorVisionUniqueFullCacheTest-").FullName;
             string canonicalFileName = "ColorVision-1.4.1.1.exe";
             string otherVersionPath = Path.Combine(tempDirectory, "ColorVision-1.4.1.10(1).exe");
-            string uniquePath = Path.Combine(tempDirectory, "ColorVision-1.4.1.1(2).exe");
+            string uniquePath = Path.Combine(tempDirectory, $"ColorVision-1.4.1.1{suffix}.exe");
 
             try
             {

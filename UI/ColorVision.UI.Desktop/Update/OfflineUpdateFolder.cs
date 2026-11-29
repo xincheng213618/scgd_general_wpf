@@ -1,4 +1,5 @@
 using ColorVision.UI.Marketplace;
+using ColorVision.UI.Desktop.Download;
 using log4net;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -10,6 +11,44 @@ using System.Text;
 
 namespace ColorVision.Update
 {
+    /// <summary>An offline package verified against the manifest during background preparation.</summary>
+    public sealed class OfflinePackageReceipt
+    {
+        private readonly FileStamp _stamp;
+
+        internal OfflinePackageReceipt(string packageUrl, string sha256, string path, FileStamp stamp)
+        {
+            PackageUrl = packageUrl;
+            Sha256 = sha256;
+            Path = path;
+            _stamp = stamp;
+        }
+
+        public string PackageUrl { get; }
+        public string Sha256 { get; }
+        public string Path { get; }
+
+        /// <summary>Checks local file metadata for changes since preparation, without reading the package or source.</summary>
+        public bool IsCurrent() => ReadStamp(Path) == _stamp;
+
+        internal readonly record struct FileStamp(long Length, DateTime LastWriteTimeUtc, DateTime CreationTimeUtc);
+
+        internal static FileStamp? ReadStamp(string path)
+        {
+            try
+            {
+                FileInfo file = new(path);
+                return file.Exists && file.Length > 0 && !File.Exists(path + ".aria2")
+                    ? new FileStamp(file.Length, file.LastWriteTimeUtc, file.CreationTimeUtc)
+                    : null;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                return null;
+            }
+        }
+    }
+
     /// <summary>
     /// Serves update requests from an offline update folder produced by <c>Scripts/export_offline_updates.py</c>, so a
     /// local, USB or UNC folder can be listed as an update source next to HTTP services. The update service API is mapped
@@ -139,6 +178,58 @@ namespace ColorVision.Update
 
             return true;
         }
+
+        /// <summary>For folder downloads, require the manifest digest and agreement with any supplied metadata digest.</summary>
+        public static bool TryResolveDownloadIntegrity(string downloadUrl, string? requestedSha256,
+            out string? sourcePath, out string? expectedSha256, out string? error)
+        {
+            if (!TryResolveDownload(downloadUrl, out sourcePath, out expectedSha256, out error))
+            {
+                expectedSha256 = requestedSha256;
+                return false;
+            }
+            if (sourcePath == null)
+            {
+                expectedSha256 = null;
+                return true;
+            }
+
+            try
+            {
+                expectedSha256 = DownloadReuseService.NormalizeSha256(expectedSha256);
+                string? requested = DownloadReuseService.NormalizeSha256(requestedSha256);
+                if (expectedSha256 != null && (requested == null || requested == expectedSha256))
+                    return true;
+                error = "The package SHA-256 does not agree with the offline update folder index.";
+            }
+            catch (ArgumentException ex)
+            {
+                error = ex.Message;
+            }
+            sourcePath = null;
+            expectedSha256 = null;
+            return true;
+        }
+
+        public static Task<OfflinePackageReceipt?> VerifyPackageAsync(string packageUrl, string cachedPath,
+            string expectedSha256, CancellationToken cancellationToken) => Task.Run<OfflinePackageReceipt?>(async () =>
+        {
+            try
+            {
+                if (OfflinePackageReceipt.ReadStamp(cachedPath) is not { } stamp)
+                    return null;
+                string actual = await DownloadReuseService.ComputeSha256Async(cachedPath, cancellationToken).ConfigureAwait(false);
+                if (!string.Equals(actual, expectedSha256, StringComparison.OrdinalIgnoreCase)
+                    || OfflinePackageReceipt.ReadStamp(cachedPath) != stamp)
+                    return null;
+                return new OfflinePackageReceipt(packageUrl, actual, cachedPath, stamp);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                log.Debug($"Could not verify cached offline package '{cachedPath}': {error.Message}");
+                return null;
+            }
+        }, cancellationToken);
 
         private static bool TryGetListedFile(string root, FolderIndex index, string relativeFile, out string? path, out string? sha256)
         {

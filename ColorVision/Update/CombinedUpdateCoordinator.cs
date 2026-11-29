@@ -101,6 +101,10 @@ namespace ColorVision.Update
         private static Task? _prefetchTask;
         private static string? _prefetchPlanKey;
         private static bool _prefetchStarted;
+        private static AutoUpdatePlan? _prefetchApplicationPlan;
+        private static CombinedPluginUpdatePlan? _prefetchPluginPlan;
+        private static IReadOnlyList<OfflinePackageReceipt> _prefetchedApplicationReceipts = Array.Empty<OfflinePackageReceipt>();
+        private static IReadOnlyList<OfflinePackageReceipt> _prefetchedPluginReceipts = Array.Empty<OfflinePackageReceipt>();
 
         public static event EventHandler? PendingStartupUpdateChanged;
 
@@ -364,34 +368,38 @@ namespace ColorVision.Update
             string planKey = CreatePrefetchPlanKey(applicationPlan, pluginPlan);
             lock (_prefetchLock)
             {
-                if (string.Equals(_prefetchPlanKey, planKey, StringComparison.Ordinal) && _prefetchTask != null)
+                if (string.Equals(_prefetchPlanKey, planKey, StringComparison.Ordinal) && _prefetchTask != null
+                    && (!IsOfflineSource(applicationPlan?.SourceUrl) || ReferenceEquals(_prefetchApplicationPlan, applicationPlan))
+                    && (!IsOfflineSource(pluginPlan?.SourceUrl) || ReferenceEquals(_prefetchPluginPlan, pluginPlan)))
                     return;
 
                 CancelPendingPrefetchNoLock();
                 _prefetchPlanKey = planKey;
                 _prefetchCancellation = new CancellationTokenSource();
                 _prefetchStarted = false;
-                _prefetchTask = RunDelayedPrefetchAsync(planKey, applicationPlan, pluginPlan, _prefetchCancellation.Token);
+                _prefetchApplicationPlan = applicationPlan;
+                _prefetchPluginPlan = pluginPlan;
+                _prefetchTask = RunDelayedPrefetchAsync(applicationPlan, pluginPlan, _prefetchCancellation.Token);
             }
         }
 
-        private static async Task RunDelayedPrefetchAsync(string planKey, AutoUpdatePlan? applicationPlan, CombinedPluginUpdatePlan? pluginPlan, CancellationToken cancellationToken)
+        private static async Task RunDelayedPrefetchAsync(AutoUpdatePlan? applicationPlan, CombinedPluginUpdatePlan? pluginPlan, CancellationToken cancellationToken)
         {
             try
             {
                 await Task.Delay(PrefetchDelay, cancellationToken).ConfigureAwait(false);
                 lock (_prefetchLock)
                 {
-                    if (!string.Equals(_prefetchPlanKey, planKey, StringComparison.Ordinal))
+                    if (!CanPublishPrefetchNoLock(cancellationToken))
                         return;
                     _prefetchStarted = true;
                 }
 
                 List<Task<bool>> downloads = new();
                 if (applicationPlan != null)
-                    downloads.Add(AutoUpdater.PrefetchUpdatePlanAsync(applicationPlan, cancellationToken));
+                    downloads.Add(PrefetchApplicationAsync(applicationPlan, cancellationToken));
                 if (pluginPlan?.HasUpdates == true)
-                    downloads.Add(MarketplaceManager.GetInstance().PrefetchCombinedUpdateAsync(pluginPlan, cancellationToken));
+                    downloads.Add(PrefetchPluginsAsync(pluginPlan, cancellationToken));
 
                 if (downloads.Count == 0)
                     return;
@@ -409,6 +417,31 @@ namespace ColorVision.Update
             {
                 log.Warn("Pending update prefetch failed; the normal update path remains available.", ex);
             }
+        }
+
+        private static bool CanPublishPrefetchNoLock(CancellationToken token) =>
+            !token.IsCancellationRequested && _prefetchCancellation?.Token == token;
+
+        private static async Task<bool> PrefetchApplicationAsync(AutoUpdatePlan plan, CancellationToken cancellationToken)
+        {
+            AppPackagePrefetchResult result = await AutoUpdater.PrefetchUpdatePlanAsync(plan, cancellationToken).ConfigureAwait(false);
+            lock (_prefetchLock)
+            {
+                if (CanPublishPrefetchNoLock(cancellationToken))
+                    _prefetchedApplicationReceipts = result.OfflineReceipts;
+            }
+            return result.IsReady;
+        }
+
+        private static async Task<bool> PrefetchPluginsAsync(CombinedPluginUpdatePlan plan, CancellationToken cancellationToken)
+        {
+            var result = await MarketplaceManager.GetInstance().PrefetchCombinedUpdateWithProofAsync(plan, cancellationToken).ConfigureAwait(false);
+            lock (_prefetchLock)
+            {
+                if (CanPublishPrefetchNoLock(cancellationToken))
+                    _prefetchedPluginReceipts = result.OfflineReceipts;
+            }
+            return result.PackagePaths.Count == plan.Updates.Count;
         }
 
         private static async Task FinishPendingPrefetchAsync(CancellationToken cancellationToken)
@@ -460,6 +493,10 @@ namespace ColorVision.Update
             _prefetchTask = null;
             _prefetchPlanKey = null;
             _prefetchStarted = false;
+            _prefetchApplicationPlan = null;
+            _prefetchPluginPlan = null;
+            _prefetchedApplicationReceipts = Array.Empty<OfflinePackageReceipt>();
+            _prefetchedPluginReceipts = Array.Empty<OfflinePackageReceipt>();
         }
 
         private static string CreatePrefetchPlanKey(AutoUpdatePlan? applicationPlan, CombinedPluginUpdatePlan? pluginPlan)
@@ -488,7 +525,20 @@ namespace ColorVision.Update
             }
             else if (applicationPlan != null)
             {
-                applicationPackagesReady = AutoUpdater.TryGetCachedIncrementalPackagePaths(applicationPlan, out applicationPackagePaths);
+                if (IsOfflineSource(applicationPlan.SourceUrl))
+                {
+                    if (IsConfiguredSource(applicationPlan.SourceUrl!))
+                    {
+                        var urls = applicationPlan.VersionsToApply.Distinct()
+                            .Select(version => AutoUpdater.GetPackageDownloadUrl(version, isIncremental: true, applicationPlan.SourceUrl));
+                        IReadOnlyList<OfflinePackageReceipt> receipts;
+                        lock (_prefetchLock)
+                            receipts = ReferenceEquals(applicationPlan, _prefetchApplicationPlan) ? _prefetchedApplicationReceipts : Array.Empty<OfflinePackageReceipt>();
+                        applicationPackagesReady = TryGetVerifiedOfflinePaths(urls, receipts, out applicationPackagePaths);
+                    }
+                }
+                else if (applicationPlan.SourceUrl != null || !MarketplaceConfig.HasFolderSource)
+                    applicationPackagesReady = AutoUpdater.TryGetCachedIncrementalPackagePaths(applicationPlan, out applicationPackagePaths);
                 if (!applicationPackagesReady)
                     log.Info("Skipped exit-time application update because the incremental packages are incomplete.");
             }
@@ -499,7 +549,10 @@ namespace ColorVision.Update
             CombinedPluginUpdatePlan? exitPluginPlan = pluginPlan?.CreateCompatibleSubset(pluginHostVersion);
             IReadOnlyList<string> pluginPackagePaths = Array.Empty<string>();
             bool hasPluginUpdates = exitPluginPlan?.HasUpdates == true;
-            bool pluginPackagesReady = hasPluginUpdates && TryGetCachedPluginPackagePaths(exitPluginPlan!, out pluginPackagePaths);
+            IReadOnlyList<OfflinePackageReceipt> pluginReceipts;
+            lock (_prefetchLock)
+                pluginReceipts = ReferenceEquals(pluginPlan, _prefetchPluginPlan) ? _prefetchedPluginReceipts : Array.Empty<OfflinePackageReceipt>();
+            bool pluginPackagesReady = hasPluginUpdates && TryGetCachedPluginPackagePaths(exitPluginPlan!, pluginReceipts, out pluginPackagePaths);
             if (hasPluginUpdates && !pluginPackagesReady)
                 log.Info("Skipped exit-time plugin update because one or more plugin packages are incomplete.");
             if (pluginPlan?.HasUpdates == true && exitPluginPlan?.HasUpdates != true)
@@ -542,9 +595,40 @@ namespace ColorVision.Update
             return content;
         }
 
-        private static bool TryGetCachedPluginPackagePaths(CombinedPluginUpdatePlan plan, out IReadOnlyList<string> packagePaths)
+        private static bool IsOfflineSource(string? sourceUrl) => sourceUrl != null && MarketplaceConfig.IsFolderSource(sourceUrl);
+
+        private static bool IsConfiguredSource(string sourceUrl) => MarketplaceConfig.ServiceBaseUrls.Contains(sourceUrl, StringComparer.OrdinalIgnoreCase);
+
+        internal static bool TryGetVerifiedOfflinePaths(IEnumerable<string> packageUrls, IReadOnlyList<OfflinePackageReceipt> receipts,
+            out IReadOnlyList<string> packagePaths)
         {
             List<string> paths = new();
+            foreach (string url in packageUrls)
+            {
+                var receipt = receipts.FirstOrDefault(receipt => string.Equals(receipt.PackageUrl, url, StringComparison.OrdinalIgnoreCase));
+                if (receipt?.IsCurrent() != true)
+                {
+                    packagePaths = Array.Empty<string>();
+                    return false;
+                }
+                paths.Add(receipt.Path);
+            }
+            packagePaths = paths;
+            return paths.Count > 0;
+        }
+
+        private static bool TryGetCachedPluginPackagePaths(CombinedPluginUpdatePlan plan, IReadOnlyList<OfflinePackageReceipt> offlineReceipts,
+            out IReadOnlyList<string> packagePaths)
+        {
+            bool isOffline = IsOfflineSource(plan.SourceUrl);
+            if ((isOffline && !IsConfiguredSource(plan.SourceUrl!)) || (plan.SourceUrl == null && MarketplaceConfig.HasFolderSource))
+            {
+                packagePaths = Array.Empty<string>();
+                return false;
+            }
+
+            List<string> paths = new();
+            List<string> offlineUrls = new();
             string downloadDirectory = Environments.DirPluginPackageCache;
             foreach (CombinedPluginUpdateItem item in plan.Updates)
             {
@@ -553,6 +637,12 @@ namespace ColorVision.Update
                 {
                     packagePaths = Array.Empty<string>();
                     return false;
+                }
+
+                if (isOffline)
+                {
+                    offlineUrls.Add(MarketplaceClient.BuildDownloadUrl(plan.SourceUrl!, packageName, item.VersionInfo.Version));
+                    continue;
                 }
 
                 string? existingFile = MarketplaceClient.GetExistingFileIfValid(
@@ -568,6 +658,9 @@ namespace ColorVision.Update
 
                 paths.Add(existingFile);
             }
+
+            if (offlineUrls.Count > 0)
+                return TryGetVerifiedOfflinePaths(offlineUrls, offlineReceipts, out packagePaths);
 
             packagePaths = paths;
             return paths.Count == plan.Updates.Count;

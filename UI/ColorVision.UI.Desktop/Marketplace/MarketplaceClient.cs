@@ -357,7 +357,7 @@ namespace ColorVision.UI.Desktop.Marketplace
             return BuildDownloadUrl(BaseUrl, pluginId, version);
         }
 
-        internal static string BuildDownloadUrl(string sourceUrl, string pluginId, string version)
+        public static string BuildDownloadUrl(string sourceUrl, string pluginId, string version)
         {
             return $"{sourceUrl}/api/packages/{Uri.EscapeDataString(pluginId)}/{Uri.EscapeDataString(version)}";
         }

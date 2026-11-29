@@ -336,21 +336,26 @@ namespace ColorVision.UI.Desktop.Download
                 token.ThrowIfCancellationRequested();
                 if (!task.Runtime.IsRunning(version) || IsStopping) return;
                 _store.UpdateStatus(task.Id, DownloadStatus.Waiting);
+                bool isOffline = OfflineUpdateFolder.TryResolveDownloadIntegrity(task.Url, task.ExpectedSha256,
+                    out string? offlineSource, out string? expectedSha256, out string? offlineError);
+                if (isOffline && offlineSource == null)
+                    throw new IOException(offlineError);
+
                 // Recover a completed promotion if shutdown/cancellation happened before recording completion.
                 if (task.WorkingPath != null && !File.Exists(task.WorkingPath) && File.Exists(task.SavePath) && task.ContentSha256 != null)
                 {
                     string hash = await DownloadReuseService.ComputeSha256Async(task.SavePath, token).ConfigureAwait(false);
-                    if (hash.Equals(task.ContentSha256, StringComparison.OrdinalIgnoreCase))
+                    if (hash.Equals(task.ContentSha256, StringComparison.OrdinalIgnoreCase)
+                        && (!isOffline || hash.Equals(expectedSha256, StringComparison.OrdinalIgnoreCase)))
                     {
                         long length = new FileInfo(task.SavePath).Length;
                         await CompleteTaskAsync(task, version, length, length).ConfigureAwait(false);
                         return;
                     }
                 }
-                if (OfflineUpdateFolder.TryResolveDownload(task.Url, out string? offlineSource, out string? offlineSha256, out string? offlineError))
+                if (offlineSource != null)
                 {
                     // Offline update folders are copied locally instead of downloaded; aria2 cannot read file: URLs.
-                    if (offlineSource == null) throw new FileNotFoundException(offlineError);
                     await ReassignOccupiedSavePathAsync(task, version).ConfigureAwait(false);
                     _localCopyTasks[task.Id] = task;
                     using var offlineSlot = await _copyGate.EnterAsync(() => Config.MaxConcurrentTasks, token).ConfigureAwait(false);
@@ -359,7 +364,7 @@ namespace ColorVision.UI.Desktop.Download
                     _store.UpdateStatus(task.Id, DownloadStatus.Downloading);
                     var offlineCopy = await LocalFileCopyService.CopyAsync(offlineSource, task.SavePath, offlineLength, progress =>
                         PostUI(() => { if (task.Runtime.IsCurrent(version)) ApplyProgress(task, progress.TotalBytes, progress.CopiedBytes, progress.BytesPerSecond); }),
-                        token, task.ExpectedSha256 ?? offlineSha256).ConfigureAwait(false);
+                        token, expectedSha256).ConfigureAwait(false);
                     task.ContentSha256 = offlineCopy.ContentSha256;
                     _store.UpdateContentHash(task.Id, offlineCopy.ContentSha256);
                     await CompleteTaskAsync(task, version, offlineCopy.TotalBytes, offlineCopy.CompletedBytes).ConfigureAwait(false);

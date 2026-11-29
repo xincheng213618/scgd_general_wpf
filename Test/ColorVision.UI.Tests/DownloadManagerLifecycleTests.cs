@@ -1,4 +1,6 @@
 using ColorVision.UI.Desktop.Download;
+using ColorVision.UI.Marketplace;
+using ColorVision.Update;
 using Newtonsoft.Json.Linq;
 using System.Collections.Concurrent;
 using System.Collections.Specialized;
@@ -348,6 +350,65 @@ public sealed class DownloadManagerLifecycleTests : IDisposable
         Assert.Equal(DownloadStatus.Failed, task.Status);
         Assert.False(File.Exists(task.SavePath));
         Assert.True(File.Exists(task.WorkingPath!));
+    }
+
+    [Fact]
+    public async Task OfflineDownloadRejectsConflictingExpectedHashEvenWhenItMatchesSourceBytes()
+    {
+        const string contents = "bytes matching the supplied package metadata";
+        string folder = Path.Combine(_root, "offline");
+        const string relative = "plugins/Demo/Demo-2.0.cvxp";
+        string source = Path.Combine(folder, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(source)!);
+        await File.WriteAllTextAsync(source, contents);
+        await File.WriteAllTextAsync(Path.Combine(folder, OfflineUpdateFolder.IndexFileName), System.Text.Json.JsonSerializer.Serialize(new
+        {
+            format = 1,
+            files = new Dictionary<string, string> { [relative] = Hash("different indexed release bytes") },
+        }));
+
+        string[] previousSources = MarketplaceConfig.ServiceBaseUrls.ToArray();
+        try
+        {
+            MarketplaceConfig.SetServiceBaseUrls(new[] { folder });
+            string url = MarketplaceConfig.BuildUpdateApiUrl("api/packages/Demo/2.0", Assert.Single(MarketplaceConfig.ServiceBaseUrls));
+            var rpc = new FakeRpc();
+            var manager = Manager(rpc);
+            var task = manager.AddVerifiedDownload(url, _root, fileName: "Demo-2.0.cvxp", expectedSha256: Hash(contents));
+            await Idle(manager, task);
+            Assert.Equal(DownloadStatus.Failed, task.Status);
+            Assert.Contains("does not agree", task.ErrorMessage);
+            Assert.False(File.Exists(task.SavePath));
+            Assert.DoesNotContain(rpc.Calls, call => call.Method == "aria2.addUri");
+        }
+        finally
+        {
+            MarketplaceConfig.SetServiceBaseUrls(previousSources);
+            UpdateSourceSelector.Invalidate();
+        }
+    }
+
+    [Fact]
+    public async Task ExitProofUsesOnlyPreparedPackagesForTheRequestedSourceAndRejectsChangedFiles()
+    {
+        const string contents = "prefetched package bytes";
+        const string pathSuffix = "/api/app/updates/2.0.0.0/download";
+        string source = Path.Combine(_root, "removed share");
+        string url = new Uri(source).AbsoluteUri + pathSuffix;
+        string anotherSourceUrl = new Uri(Path.Combine(_root, "another share")).AbsoluteUri + pathSuffix;
+        string cachedPath = Path.Combine(_root, "ColorVision-Update-[2.0.0.0](1).cvx");
+        await File.WriteAllTextAsync(cachedPath, contents);
+        var receipt = Assert.IsType<OfflinePackageReceipt>(await OfflineUpdateFolder.VerifyPackageAsync(url, cachedPath, Hash(contents), CancellationToken.None));
+
+        Assert.False(CombinedUpdateCoordinator.TryGetVerifiedOfflinePaths([url], [], out _));
+        Assert.False(CombinedUpdateCoordinator.TryGetVerifiedOfflinePaths([anotherSourceUrl], [receipt], out _));
+        Assert.False(Directory.Exists(source));
+        Assert.True(CombinedUpdateCoordinator.TryGetVerifiedOfflinePaths([url], [receipt], out var available));
+        Assert.Equal(cachedPath, Assert.Single(available));
+
+        await File.AppendAllTextAsync(cachedPath, "changed");
+        Assert.False(CombinedUpdateCoordinator.TryGetVerifiedOfflinePaths([url], [receipt], out var stale));
+        Assert.Empty(stale);
     }
 
     [Fact]

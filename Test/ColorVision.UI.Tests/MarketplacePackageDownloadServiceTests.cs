@@ -2,15 +2,20 @@
 using ColorVision.UI.Desktop.Download;
 using ColorVision.UI.Desktop.Marketplace;
 using ColorVision.UI.Marketplace;
+using ColorVision.Update;
+using Newtonsoft.Json;
 using System.IO;
 using System.IO.Compression;
 using System.Text;
 
 namespace ColorVision.UI.Tests
 {
+    [Collection(nameof(MarketplaceConfig))]
     public sealed class MarketplacePackageDownloadServiceTests : IDisposable
     {
         private readonly string _downloadDirectory = Path.Combine(Path.GetTempPath(), nameof(MarketplacePackageDownloadServiceTests), Guid.NewGuid().ToString("N"));
+        private string[]? _originalSources;
+        private string? _originalActiveSource;
 
         [Fact]
         public async Task EnsurePackageAvailableAsync_UsesCachedPackageBeforeStartingDownload()
@@ -52,6 +57,86 @@ namespace ColorVision.UI.Tests
             await service.EnsurePackageAvailableAsync(request, showFailureDialog: false);
 
             Assert.Equal("http://relay.test:9998/api/packages/PluginA/1.0.0", Assert.Single(downloader.Invocations).Url);
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("(2)")]
+        [InlineData("_0123456789abcdef0123456789abcdef(1)")]
+        public async Task OfflinePreparationReusesOnlyBytesMatchingTheSelectedIndex(string? alternateSuffix)
+        {
+            var (request, sourcePath, sha256) = CreateOfflinePackage(useMatchingMetadata: alternateSuffix != null);
+            string canonicalPath = Path.Combine(_downloadDirectory, "PluginA-1.0.0.cvxp");
+            string cachePath = canonicalPath;
+            if (alternateSuffix != null)
+            {
+                canonicalPath = CreatePackage("PluginA", "1.0.0", """{"id":"PluginA","name":"Package from another source"}""");
+                cachePath = Path.Combine(_downloadDirectory, $"PluginA-1.0.0{alternateSuffix}.cvxp");
+            }
+            File.Copy(sourcePath, cachePath);
+
+            var downloader = new FakeMarketplacePackageDownloader();
+            var ui = new FakeMarketplacePackageUi(_downloadDirectory);
+            var service = CreateService(new FakeMarketplacePackageClient { ExistingFileResolver = (_, _, _, _) => canonicalPath },
+                downloader, new FakeMarketplacePackageInstaller(), ui);
+
+            MarketplacePreparedPackage package = Assert.Single(await service.PreparePackagesAsync([request], false, false, default));
+
+            Assert.Equal(cachePath, package.Path);
+            var receipt = Assert.IsType<OfflinePackageReceipt>(package.OfflineReceipt);
+            Assert.Equal(cachePath, receipt.Path);
+            Assert.Equal(sha256, receipt.Sha256, ignoreCase: true);
+            Assert.Equal(MarketplaceClient.BuildDownloadUrl(request.SourceUrl!, request.PluginId, request.Version), receipt.PackageUrl);
+            Assert.True(receipt.IsCurrent());
+            Assert.Empty(downloader.Invocations);
+            Assert.False(Directory.Exists(Path.Combine(_downloadDirectory, "Recovery")));
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task OfflinePreparationDoesNotUseOrMoveCacheWithMissingOrConflictingIndexHash(bool listed)
+        {
+            var (request, sourcePath, _) = CreateOfflinePackage(listed, metadataHash: new string('0', 64));
+            string cachePath = Path.Combine(_downloadDirectory, "PluginA-1.0.0.cvxp");
+            File.Copy(sourcePath, cachePath);
+            var downloader = new FakeMarketplacePackageDownloader();
+            var ui = new FakeMarketplacePackageUi(_downloadDirectory);
+            var service = CreateService(new FakeMarketplacePackageClient { ExistingFileResolver = (_, _, _, _) => cachePath },
+                downloader, new FakeMarketplacePackageInstaller(), ui);
+
+            Assert.Null(await service.EnsurePackageAvailableAsync(request));
+
+            Assert.True(File.Exists(cachePath));
+            Assert.False(Directory.Exists(Path.Combine(_downloadDirectory, "Recovery")));
+            Assert.Empty(downloader.Invocations);
+            Assert.Single(ui.Warnings);
+        }
+
+        [Fact]
+        public async Task OfflinePreparationVerifiesTheDownloadedAlternateBeforeReturningIt()
+        {
+            var (request, sourcePath, sha256) = CreateOfflinePackage();
+            string canonicalPath = CreatePackage("PluginA", "1.0.0", """{"id":"PluginA","name":"Other source"}""");
+            string alternatePath = Path.Combine(_downloadDirectory, "PluginA-1.0.0(1).cvxp");
+            var downloader = new FakeMarketplacePackageDownloader
+            {
+                DownloadFactory = _ =>
+                {
+                    File.Copy(sourcePath, alternatePath);
+                    return new DownloadTask { Status = DownloadStatus.Completed, SavePath = alternatePath };
+                },
+            };
+            var service = CreateService(new FakeMarketplacePackageClient { ExistingFileResolver = (_, _, _, _) => canonicalPath },
+                downloader, new FakeMarketplacePackageInstaller(), new FakeMarketplacePackageUi(_downloadDirectory));
+
+            MarketplacePreparedPackage package = Assert.Single(await service.PreparePackagesAsync([request], false, false, default));
+
+            Assert.Equal(alternatePath, package.Path);
+            Assert.Equal(alternatePath, Assert.IsType<OfflinePackageReceipt>(package.OfflineReceipt).Path);
+            Assert.Equal(sha256, downloader.ExpectedSha256, ignoreCase: true);
+            Assert.True(File.Exists(canonicalPath));
+            Assert.Single(downloader.Invocations);
         }
 
         [Fact]
@@ -193,10 +278,14 @@ namespace ColorVision.UI.Tests
             Assert.Contains("DifferentPlugin", Assert.Single(ui.Errors), StringComparison.Ordinal);
         }
 
-        [Fact]
-        public void TryValidateBatchInstall_BlocksManifestWhoseIdentityDoesNotMatchRequest()
+        [Theory]
+        [InlineData("")]
+        [InlineData("(1)(2)")]
+        [InlineData("_0123456789abcdef0123456789abcdef")]
+        [InlineData("(1)_0123456789abcdef0123456789abcdef(2)")]
+        public void TryValidateBatchInstall_BlocksManifestWhoseIdentityDoesNotMatchRequest(string fileSuffix)
         {
-            string packagePath = CreatePackage("PluginA", "1.0.0", """{"id":"DifferentPlugin","version":"1.0.0"}""");
+            string packagePath = CreatePackage("PluginA", "1.0.0" + fileSuffix, """{"id":"DifferentPlugin","version":"1.0.0"}""");
             var ui = new FakeMarketplacePackageUi(_downloadDirectory);
             var service = CreateService(new FakeMarketplacePackageClient(), new FakeMarketplacePackageDownloader(), new FakeMarketplacePackageInstaller(), ui);
 
@@ -355,6 +444,11 @@ namespace ColorVision.UI.Tests
 
         public void Dispose()
         {
+            if (_originalSources != null)
+            {
+                MarketplaceConfig.SetServiceBaseUrls(_originalSources);
+                if (_originalActiveSource != null) MarketplaceConfig.SetActiveServiceBaseUrl(_originalActiveSource);
+            }
             if (Directory.Exists(_downloadDirectory))
             {
                 Directory.Delete(_downloadDirectory, recursive: true);
@@ -382,14 +476,43 @@ namespace ColorVision.UI.Tests
 
         private string CreatePackage(string pluginId, string version, string manifestJson)
         {
-            Directory.CreateDirectory(_downloadDirectory);
             string packagePath = Path.Combine(_downloadDirectory, $"{pluginId}-{version}.cvxp");
+            WritePackage(packagePath, pluginId, manifestJson);
+            return packagePath;
+        }
+
+        private (MarketplacePackageRequest Request, string SourcePath, string Sha256) CreateOfflinePackage(bool listed = true,
+            string? metadataHash = null, bool useMatchingMetadata = false)
+        {
+            const string relativePath = "plugins/PluginA/PluginA-1.0.0.cvxp";
+            string root = Path.Combine(_downloadDirectory, "Offline Source");
+            string path = Path.Combine(root, "plugins", "PluginA", "PluginA-1.0.0.cvxp");
+            WritePackage(path, "PluginA", """{"id":"PluginA","version":"1.0.0"}""");
+            string sha256 = MarketplaceClient.ComputeFileHash(path);
+            var files = new Dictionary<string, string>();
+            if (listed) files[relativePath] = sha256;
+            File.WriteAllText(Path.Combine(root, OfflineUpdateFolder.IndexFileName), JsonConvert.SerializeObject(new { format = 1, files }));
+
+            _originalSources = MarketplaceConfig.ServiceBaseUrls.ToArray();
+            _originalActiveSource = MarketplaceConfig.UpdateSourceUrl;
+            MarketplaceConfig.ConfigureUpdateSources(root);
+            return (new MarketplacePackageRequest
+            {
+                PluginId = "PluginA",
+                Version = "1.0.0",
+                SourceUrl = Assert.Single(MarketplaceConfig.ServiceBaseUrls),
+                ExpectedHash = useMatchingMetadata ? sha256.ToUpperInvariant() : metadataHash,
+            }, path, sha256);
+        }
+
+        private static void WritePackage(string packagePath, string pluginId, string manifestJson)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(packagePath)!);
             using ZipArchive archive = ZipFile.Open(packagePath, ZipArchiveMode.Create);
             ZipArchiveEntry entry = archive.CreateEntry($"{pluginId}/manifest.json");
             using Stream stream = entry.Open();
             using var writer = new StreamWriter(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
             writer.Write(manifestJson);
-            return packagePath;
         }
 
         private sealed class FakeMarketplacePackageClient : IMarketplacePackageClient

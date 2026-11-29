@@ -1,9 +1,12 @@
+using ColorVision.UI;
 using ColorVision.UI.Desktop.Download;
 using ColorVision.UI.Desktop.Marketplace;
 using ColorVision.UI.Marketplace;
 using ColorVision.Update;
 using Newtonsoft.Json;
+using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
@@ -109,6 +112,75 @@ public sealed class OfflineUpdateFolderTests : IDisposable
         Write("app/updates/ColorVision-Update-[9.9.9.9].cvx", "incremental-package");
         WriteIndex();
         Assert.True(AutoUpdater.BuildUpdatePlan(current, latest, folder)!.IsIncremental);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OfflineApplicationCacheUsesTheIndexedDigestInsteadOfAnotherSameVersionPackage(bool incremental)
+    {
+        string previousAppData = Environments.DirAppData;
+        Environments.DirAppData = Path.Combine(_root, "app-data");
+        try
+        {
+            string executable = typeof(AutoUpdater).Assembly.Location;
+            var version = Version.Parse(FileVersionInfo.GetVersionInfo(executable).FileVersion!);
+            string name = incremental ? $"ColorVision-Update-[{version}].cvx" : $"ColorVision-{version}.exe";
+            string relative = $"app/{(incremental ? "updates" : "releases")}/{name}";
+            string cache = AutoUpdater.GetApplicationPackageCacheDirectory(incremental);
+            Directory.CreateDirectory(cache);
+            string canonical = Path.Combine(cache, name);
+            string matching = Path.Combine(cache, Path.GetFileNameWithoutExtension(name) + "(1)" + Path.GetExtension(name));
+            WritePackage(canonical, "other source");
+            WritePackage(matching, "listed source");
+            Assert.True(AutoUpdater.IsApplicationPackageFileReady(canonical, incremental, version));
+            Assert.True(AutoUpdater.IsApplicationPackageFileReady(matching, incremental, version));
+
+            string sourceFile = Path.Combine(_folder, relative.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(sourceFile)!);
+            File.Copy(matching, sourceFile);
+            _files[relative] = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(sourceFile)));
+            WriteIndex();
+            MarketplaceConfig.ConfigureUpdateSources(_folder);
+            string sourceUrl = Assert.Single(MarketplaceConfig.ServiceBaseUrls);
+            var plan = new AutoUpdatePlan
+            {
+                CurrentVersion = new Version(), LatestVersion = version, VersionsToApply = new[] { version },
+                IsIncremental = incremental, SourceUrl = sourceUrl,
+            };
+
+            Assert.Equal(matching, Assert.Single(await AutoUpdater.EnsureUpdatePlanPackagesAsync(plan, false, CancellationToken.None)));
+            AppPackagePrefetchResult prefetched = await AutoUpdater.PrefetchUpdatePlanAsync(plan, CancellationToken.None);
+            Assert.True(prefetched.IsReady);
+            OfflinePackageReceipt receipt = Assert.Single(prefetched.OfflineReceipts);
+            Assert.Equal(matching, receipt.Path);
+            Assert.Equal(_files[relative], receipt.Sha256);
+            Assert.True(receipt.IsCurrent());
+            Assert.False(AutoUpdater.TryGetCachedIncrementalPackagePaths(plan, out _));
+            Assert.True(File.Exists(canonical));
+
+            File.Delete(sourceFile);
+            Assert.Empty(await AutoUpdater.EnsureUpdatePlanPackagesAsync(plan, false, CancellationToken.None));
+            Assert.True(receipt.IsCurrent());
+            File.AppendAllText(matching, "changed cache");
+            Assert.False(receipt.IsCurrent());
+
+            void WritePackage(string path, string content)
+            {
+                if (!incremental)
+                {
+                    File.Copy(executable, path);
+                    File.AppendAllText(path, content);
+                    return;
+                }
+
+                using var archive = ZipFile.Open(path, ZipArchiveMode.Create);
+                archive.CreateEntryFromFile(executable, "ColorVision.exe");
+                using var output = new StreamWriter(archive.CreateEntry("source.txt").Open());
+                output.Write(content);
+            }
+        }
+        finally { Environments.DirAppData = previousAppData; }
     }
 
     [Fact]
