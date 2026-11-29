@@ -1,4 +1,5 @@
-﻿using System.Windows;
+using System.Runtime.InteropServices;
+using System.Windows;
 
 namespace ColorVision.UI.Desktop.ThirdPartyApps.Treemap
 {
@@ -79,42 +80,32 @@ namespace ColorVision.UI.Desktop.ThirdPartyApps.Treemap
             // in the top-left, producing the organised look of WizTree / similar tools.
             items.Sort(static (a, b) => b.area.CompareTo(a.area));
 
-            Squarify(items, 0, bounds);
+            Squarify(CollectionsMarshal.AsSpan(items), bounds);
         }
 
-        private void Squarify(List<(TreemapNode node, double area)> items, int startIndex, Rect bounds)
+        private void Squarify(ReadOnlySpan<(TreemapNode node, double area)> items, Rect bounds)
         {
-            if (startIndex >= items.Count) return;
-            if (bounds.Width < MinNodeSide || bounds.Height < MinNodeSide) return;
-
-            double w = Math.Min(bounds.Width, bounds.Height); // shortest side
-            var row = new List<(TreemapNode node, double area)>();
-
-            int i = startIndex;
-            while (i < items.Count)
+            while (!items.IsEmpty)
             {
-                var candidate = items[i];
-                double newWorst = WorstRatio(row, candidate.area, w);
+                if (bounds.Width < MinNodeSide || bounds.Height < MinNodeSide) return;
 
-                if (row.Count == 0 || newWorst <= WorstRatio(row, 0, w))
+                double shortestSide = Math.Min(bounds.Width, bounds.Height);
+                int count = 1;
+                while (count < items.Length)
                 {
-                    row.Add(candidate);
-                    i++;
+                    var row = items[..count];
+                    double newWorst = WorstRatio(row, items[count].area, shortestSide);
+                    if (!(newWorst <= WorstRatio(row, 0, shortestSide))) break;
+                    count++;
                 }
-                else
-                {
-                    break;
-                }
+
+                bounds = LayoutRow(items[..count], bounds);
+                items = items[count..];
             }
-
-            Rect remaining = LayoutRow(row, bounds);
-            Squarify(items, i, remaining);
         }
 
-        private Rect LayoutRow(List<(TreemapNode node, double area)> row, Rect bounds)
+        private Rect LayoutRow(ReadOnlySpan<(TreemapNode node, double area)> row, Rect bounds)
         {
-            if (row.Count == 0) return bounds;
-
             double rowArea = 0;
             foreach (var r in row) rowArea += r.area;
 
@@ -171,7 +162,7 @@ namespace ColorVision.UI.Desktop.ThirdPartyApps.Treemap
         }
 
         private static double WorstRatio(
-            List<(TreemapNode node, double area)> row,
+            ReadOnlySpan<(TreemapNode node, double area)> row,
             double extra,
             double w)
         {
@@ -179,20 +170,34 @@ namespace ColorVision.UI.Desktop.ThirdPartyApps.Treemap
             foreach (var r in row) sum += r.area;
             if (sum == 0 || w == 0) return double.MaxValue;
 
-            double worst = 0;
             double ww = w * w;
             double ss = sum * sum;
+            if (double.IsFinite(ww) && double.IsFinite(ss))
+            {
+                // With descending positive areas the maximum of the two ratios is at an endpoint.
+                double smallestArea = extra > 0 ? extra : row[^1].area;
+                return Math.Max(AspectRatio(row[0].area, ww, ss), AspectRatio(smallestArea, ww, ss));
+            }
+
+            // Preserve the handling of undefined ratios when extreme bounds overflow.
+            double worst = 0;
             foreach (var (_, area) in row)
             {
-                double r = Math.Max(ww * area / ss, ss / (ww * area));
-                if (r > worst) worst = r;
+                double ratio = AspectRatio(area, ww, ss);
+                if (ratio > worst) worst = ratio;
             }
             if (extra > 0)
             {
-                double r = Math.Max(ww * extra / ss, ss / (ww * extra));
-                if (r > worst) worst = r;
+                double ratio = AspectRatio(extra, ww, ss);
+                if (ratio > worst) worst = ratio;
             }
             return worst;
+        }
+
+        private static double AspectRatio(double area, double ww, double ss)
+        {
+            double weightedArea = ww * area;
+            return Math.Max(weightedArea / ss, ss / weightedArea);
         }
     }
 }
