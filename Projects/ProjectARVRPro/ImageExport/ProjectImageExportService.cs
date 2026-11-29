@@ -1,3 +1,4 @@
+using ColorVision.Common.NativeMethods;
 using ColorVision.ImageEditor;
 using System.IO;
 using System.Text.RegularExpressions;
@@ -236,6 +237,40 @@ internal static class ProjectImageExportService
         return string.Equals(sourcePath, renderedFilePath, StringComparison.OrdinalIgnoreCase)
             ? BuildFilePath(outputDirectory, $"{fileStem}_source", extension)
             : sourcePath;
+    }
+
+    internal static void SaveSourceImageShortcut(string directory, string sourceFileName, string? model, Func<string, string, string>? writeShortcut = null)
+    {
+        string sourcePath = Path.GetFullPath(sourceFileName);
+        string destination = BuildFilePath(directory, $"{Path.GetFileNameWithoutExtension(sourcePath)}_{model}", ".lnk");
+        string stagingFile = Path.Combine(Path.GetDirectoryName(destination)!, $".{Guid.NewGuid():N}.arvrshortcut.lnk");
+
+        // Reserve a new file so an earlier shortcut cannot be taken as evidence of a successful save.
+        using (File.Open(stagingFile, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        {
+        }
+
+        try
+        {
+            string savedTarget = (writeShortcut ?? WriteSourceImageShortcut)(stagingFile, sourcePath);
+            if (string.IsNullOrWhiteSpace(savedTarget) || new FileInfo(stagingFile).Length == 0
+                || !string.Equals(Path.GetFullPath(savedTarget), sourcePath, StringComparison.OrdinalIgnoreCase))
+                throw new IOException($"无法生成原图快捷方式：{destination}");
+
+            File.Move(stagingFile, destination, overwrite: true);
+        }
+        catch
+        {
+            try { File.Delete(stagingFile); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            throw;
+        }
+    }
+
+    private static string WriteSourceImageShortcut(string stagingFile, string sourcePath)
+    {
+        ShortcutCreator.CreateShortcut(Path.GetFileNameWithoutExtension(stagingFile), Path.GetDirectoryName(stagingFile)!, sourcePath);
+        return ShortcutCreator.GetShortcutTargetFile(stagingFile);
     }
 
     internal static string GetResultExtension(ResultImageFormat format) => format switch

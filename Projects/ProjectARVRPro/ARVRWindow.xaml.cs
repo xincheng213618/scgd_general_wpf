@@ -1775,7 +1775,8 @@ namespace ProjectARVRPro
                         objectiveResultSaveStopwatch.Stop();
 
                         long linkSaveMilliseconds = 0;
-                        if (exportConfig.IsSaveLink)
+                        string? sourceImagePath = result.FileName;
+                        if (exportConfig.IsSaveLink && !string.IsNullOrWhiteSpace(sourceImagePath))
                         {
                             Stopwatch linkSaveStopwatch = Stopwatch.StartNew();
                             bool wasExportPending = IsResultExportPending;
@@ -1788,14 +1789,8 @@ namespace ProjectARVRPro
                                     exportConfig.CsvSavePath, exportConfig.AutoCleanupEnabled, exportConfig.MinimumFreeSpaceGB, linkPath);
                                 await linkWrite.EnsureSpaceAsync();
 
-                                if (!Directory.Exists(linkPath))
-                                    Directory.CreateDirectory(linkPath);
-
-                                if (!string.IsNullOrWhiteSpace(result.FileName))
-                                {
-                                    string shortcutName = Path.GetFileNameWithoutExtension(result.FileName) + $"_{result.Model}";
-                                    ColorVision.Common.NativeMethods.ShortcutCreator.CreateShortcut(shortcutName, linkPath, result.FileName, "");
-                                }
+                                Directory.CreateDirectory(linkPath);
+                                ProjectImageExportService.SaveSourceImageShortcut(linkPath, sourceImagePath, result.Model);
                             }
                             catch (Exception ex)
                             {
