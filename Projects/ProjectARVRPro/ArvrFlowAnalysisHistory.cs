@@ -49,12 +49,18 @@ internal static class ArvrFlowAnalysisHistory
         if (hasCode)
             return ResolveExactCode(query, tables, result.Code);
 
-        var queries = tables.Select(table => $"SELECT serial_number, {(table == RunTable ? 1 : 0)} AS is_run FROM {table} WHERE batch_id = @batchId");
+        // Two journal rows or two distinct detail keys are enough to establish ambiguity.
+        const string legacyMatch = """
+            batch_id = @batchId AND (
+                serial_number COLLATE BINARY IN (@sn, @sanitizedSn)
+                OR substr(serial_number, 1, length(@prefix)) COLLATE BINARY = @prefix)
+            """;
+        var candidates = tables.Select(table => table == RunTable
+            ? $"SELECT * FROM (SELECT serial_number, 1 AS is_run FROM {table} WHERE {legacyMatch} LIMIT 2)"
+            : $"SELECT * FROM (SELECT DISTINCT serial_number COLLATE BINARY AS serial_number, 0 AS is_run FROM {table} WHERE {legacyMatch} LIMIT 2)");
         query.CommandText = $"""
             SELECT serial_number, SUM(is_run)
-            FROM ({string.Join(" UNION ALL ", queries)})
-            WHERE serial_number COLLATE BINARY IN (@sn, @sanitizedSn)
-               OR substr(serial_number, 1, length(@prefix)) COLLATE BINARY = @prefix
+            FROM ({string.Join(" UNION ALL ", candidates)})
             GROUP BY serial_number COLLATE BINARY
             LIMIT 2
             """;

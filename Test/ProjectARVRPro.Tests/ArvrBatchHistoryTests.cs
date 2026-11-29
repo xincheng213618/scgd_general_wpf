@@ -44,6 +44,56 @@ public sealed class ArvrBatchHistoryTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LegacyFlowHistoryDistinguishesRepeatedDetailsFromAmbiguousFlowRuns(bool indexed)
+    {
+        var directory = Directory.CreateTempSubdirectory("cv-arvr-legacy-flow-lookup-");
+        string path = Path.Combine(directory.FullName, "FlowNodeRecords.db");
+        try
+        {
+            using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                CREATE TABLE FlowRunRecord(batch_id INTEGER, serial_number TEXT COLLATE NOCASE);
+                CREATE TABLE FlowNodeRecord(batch_id INTEGER, serial_number TEXT COLLATE NOCASE);
+                CREATE TABLE FlowNodeMessage(batch_id INTEGER, serial_number TEXT COLLATE NOCASE);
+                INSERT INTO FlowRunRecord VALUES
+                    (7, 'Component__0715'), (8, 'Component__0715'), (8, 'Component__0715'), (10, 'Component__0715');
+                INSERT INTO FlowNodeRecord VALUES
+                    (7, 'Component__0715'), (7, 'Component__0715'), (7, NULL),
+                    (9, 'Component__Alpha'), (9, 'Component__alpha');
+                INSERT INTO FlowNodeMessage VALUES
+                    (7, 'Component__0715'), (7, 'Component__0715'), (7, 'component__OTHER'),
+                    (10, 'Component__Other'), (11, 'Component__0715'), (11, 'Component__0715');
+                """;
+            command.ExecuteNonQuery();
+            if (indexed)
+            {
+                command.CommandText = """
+                    CREATE INDEX lookup_runs ON FlowRunRecord(batch_id, serial_number);
+                    CREATE INDEX lookup_nodes ON FlowNodeRecord(batch_id, serial_number);
+                    CREATE INDEX lookup_messages ON FlowNodeMessage(batch_id, serial_number);
+                    """;
+                command.ExecuteNonQuery();
+            }
+
+            string Resolve(int id) => ArvrFlowAnalysisHistory.ResolveSerialNumber(path, new() { BatchId = id, SN = "Component?" });
+            Assert.Equal("Component__0715", Resolve(7));
+            Assert.Equal("Component__0715", Resolve(11));
+            Assert.Contains("没有", Assert.Throws<InvalidDataException>(() => Resolve(12)).Message);
+            foreach (int ambiguous in new[] { 8, 9, 10 })
+                Assert.Contains("多个流程运行", Assert.Throws<InvalidDataException>(() => Resolve(ambiguous)).Message);
+        }
+        finally
+        {
+            File.Delete(path);
+            directory.Delete();
+        }
+    }
+
+    [Theory]
     [InlineData("expected-code", "expected-code", "expected-name", true)]
     [InlineData("expected-code", "stale-code", "expected-name", false)]
     [InlineData("", "stored-code", "expected-name", true)]
