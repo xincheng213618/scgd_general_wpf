@@ -1,12 +1,10 @@
 #pragma warning disable CS8601,CS8602
-using ColorVision.Database;
-using ColorVision.Engine;
-using ColorVision.Engine.Templates.Jsons;
 using ColorVision.Engine.Templates.Jsons.MTF2;
 using ColorVision.ImageEditor.Draw;
 using Newtonsoft.Json;
-using SqlSugar;
+using ProjectARVRPro.Recipe;
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Reflection;
 using System.Text;
 
@@ -18,130 +16,72 @@ namespace ProjectARVRPro.Process.MTF.MTFH
     /// </summary>
     public class MTFHProcess : ProcessWithRecipeBase<MTFHProcessConfig, MTFHRecipeConfig>
     {
-        public override async Task<bool> Execute(IProcessExecutionContext ctx)
+        public override Task<bool> Execute(IProcessExecutionContext ctx)
         {
-            if (ctx?.Batch == null || ctx.Result == null) return false;
-            var log = ctx.Log;
-            MTFHRecipeConfig recipeConfig = Config.RecipeConfig;
-            MTFHViewTestResult testResult = new MTFHViewTestResult();
+            if (ctx?.Result == null || ctx.ObjectiveTestResult == null) return Task.FromResult(false);
 
+            string outputName = Config.GetOutputName();
             try
             {
-                var values = ctx.GetMeasureResults();
-                if (values.Count > 0)
-                    ctx.Result.FileName = values[0].FileUrl;
+                if (ctx.Batch == null) throw new InvalidDataException("MTF 058 缺少测量批次。");
 
-                var masters = ctx.ReadMasterResults();
-                foreach (var master in masters.Where(m => m.ImgFileType == ViewResultAlgType.MTF && m.version == "2.0"))
+                var images = ctx.GetMeasureResults();
+                if (images.Count > 0) ctx.Result.FileName = images[0].FileUrl;
+
+                var recipe = Config.RecipeConfig;
+                var testResult = new MTFHViewTestResult();
+                var points = new (string SourceName, ObjectiveTestItem Item, RecipeBase Recipe)[]
                 {
-                    var details = ctx.ReadDetails(DeatilCommonDao.Instance, master.Id);
-                    if (details.Count == 1)
-                    {
-                        var mtfDetail = new MTFDetailViewReslut(details[0]);
-                        var correction = new MtfRecipeCorrection(master.Params);
-                        foreach (var mtf in mtfDetail.MTFResult.result)
-                        {
-                            if (mtf.name == Config.Key_Center_0F)
-                            {
-                                testResult.MTF_H_Center_0F.Value = correction.Apply(mtf.mtfValue ?? 0, recipeConfig.MTF_H_Center_0F, nameof(testResult.MTF_H_Center_0F));
-                                testResult.MTF_H_Center_0F.TestValue = testResult.MTF_H_Center_0F.Value.ToString();
-                                testResult.MTF_H_Center_0F.LowLimit = recipeConfig.MTF_H_Center_0F.Min;
-                                testResult.MTF_H_Center_0F.UpLimit = recipeConfig.MTF_H_Center_0F.Max;
-                                ctx.Result.Result &= testResult.MTF_H_Center_0F.TestResult;
-                            }
-                            else if (mtf.name == Config.Key_LeftUp_0_5F)
-                            {
-                                testResult.MTF_H_LeftUp_0_5F.Value = correction.Apply(mtf.mtfValue ?? 0, recipeConfig.MTF_H_LeftUp_0_5F, nameof(testResult.MTF_H_LeftUp_0_5F));
-                                testResult.MTF_H_LeftUp_0_5F.TestValue = testResult.MTF_H_LeftUp_0_5F.Value.ToString();
-                                testResult.MTF_H_LeftUp_0_5F.LowLimit = recipeConfig.MTF_H_LeftUp_0_5F.Min;
-                                testResult.MTF_H_LeftUp_0_5F.UpLimit = recipeConfig.MTF_H_LeftUp_0_5F.Max;
-                                ctx.Result.Result &= testResult.MTF_H_LeftUp_0_5F.TestResult;
-                            }
-                            else if (mtf.name == Config.Key_RightUp_0_5F)
-                            {
-                                testResult.MTF_H_RightUp_0_5F.Value = correction.Apply(mtf.mtfValue ?? 0, recipeConfig.MTF_H_RightUp_0_5F, nameof(testResult.MTF_H_RightUp_0_5F));
-                                testResult.MTF_H_RightUp_0_5F.TestValue = testResult.MTF_H_RightUp_0_5F.Value.ToString();
-                                testResult.MTF_H_RightUp_0_5F.LowLimit = recipeConfig.MTF_H_RightUp_0_5F.Min;
-                                testResult.MTF_H_RightUp_0_5F.UpLimit = recipeConfig.MTF_H_RightUp_0_5F.Max;
-                                ctx.Result.Result &= testResult.MTF_H_RightUp_0_5F.TestResult;
-                            }
-                            else if (mtf.name == Config.Key_LeftDown_0_5F)
-                            {
-                                testResult.MTF_H_LeftDown_0_5F.Value = correction.Apply(mtf.mtfValue ?? 0, recipeConfig.MTF_H_LeftDown_0_5F, nameof(testResult.MTF_H_LeftDown_0_5F));
-                                testResult.MTF_H_LeftDown_0_5F.TestValue = testResult.MTF_H_LeftDown_0_5F.Value.ToString();
-                                testResult.MTF_H_LeftDown_0_5F.LowLimit = recipeConfig.MTF_H_LeftDown_0_5F.Min;
-                                testResult.MTF_H_LeftDown_0_5F.UpLimit = recipeConfig.MTF_H_LeftDown_0_5F.Max;
-                                ctx.Result.Result &= testResult.MTF_H_LeftDown_0_5F.TestResult;
-                            }
-                            else if (mtf.name == Config.Key_RightDown_0_5F)
-                            {
-                                testResult.MTF_H_RightDown_0_5F.Value = correction.Apply(mtf.mtfValue ?? 0, recipeConfig.MTF_H_RightDown_0_5F, nameof(testResult.MTF_H_RightDown_0_5F));
-                                testResult.MTF_H_RightDown_0_5F.TestValue = testResult.MTF_H_RightDown_0_5F.Value.ToString();
-                                testResult.MTF_H_RightDown_0_5F.LowLimit = recipeConfig.MTF_H_RightDown_0_5F.Min;
-                                testResult.MTF_H_RightDown_0_5F.UpLimit = recipeConfig.MTF_H_RightDown_0_5F.Max;
-                                ctx.Result.Result &= testResult.MTF_H_RightDown_0_5F.TestResult;
-                            }
-                            else if (mtf.name == Config.Key_LeftUp_0_8F)
-                            {
-                                testResult.MTF_H_LeftUp_0_8F.Value = correction.Apply(mtf.mtfValue ?? 0, recipeConfig.MTF_H_LeftUp_0_8F, nameof(testResult.MTF_H_LeftUp_0_8F));
-                                testResult.MTF_H_LeftUp_0_8F.TestValue = testResult.MTF_H_LeftUp_0_8F.Value.ToString();
-                                testResult.MTF_H_LeftUp_0_8F.LowLimit = recipeConfig.MTF_H_LeftUp_0_8F.Min;
-                                testResult.MTF_H_LeftUp_0_8F.UpLimit = recipeConfig.MTF_H_LeftUp_0_8F.Max;
-                                ctx.Result.Result &= testResult.MTF_H_LeftUp_0_8F.TestResult;
-                            }
-                            else if (mtf.name == Config.Key_RightUp_0_8F)
-                            {
-                                testResult.MTF_H_RightUp_0_8F.Value = correction.Apply(mtf.mtfValue ?? 0, recipeConfig.MTF_H_RightUp_0_8F, nameof(testResult.MTF_H_RightUp_0_8F));
-                                testResult.MTF_H_RightUp_0_8F.TestValue = testResult.MTF_H_RightUp_0_8F.Value.ToString();
-                                testResult.MTF_H_RightUp_0_8F.LowLimit = recipeConfig.MTF_H_RightUp_0_8F.Min;
-                                testResult.MTF_H_RightUp_0_8F.UpLimit = recipeConfig.MTF_H_RightUp_0_8F.Max;
-                                ctx.Result.Result &= testResult.MTF_H_RightUp_0_8F.TestResult;
-                            }
-                            else if (mtf.name == Config.Key_LeftDown_0_8F)
-                            {
-                                testResult.MTF_H_LeftDown_0_8F.Value = correction.Apply(mtf.mtfValue ?? 0, recipeConfig.MTF_H_LeftDown_0_8F, nameof(testResult.MTF_H_LeftDown_0_8F));
-                                testResult.MTF_H_LeftDown_0_8F.TestValue = testResult.MTF_H_LeftDown_0_8F.Value.ToString();
-                                testResult.MTF_H_LeftDown_0_8F.LowLimit = recipeConfig.MTF_H_LeftDown_0_8F.Min;
-                                testResult.MTF_H_LeftDown_0_8F.UpLimit = recipeConfig.MTF_H_LeftDown_0_8F.Max;
-                                ctx.Result.Result &= testResult.MTF_H_LeftDown_0_8F.TestResult;
-                            }
-                            else if (mtf.name == Config.Key_RightDown_0_8F)
-                            {
-                                testResult.MTF_H_RightDown_0_8F.Value = correction.Apply(mtf.mtfValue ?? 0, recipeConfig.MTF_H_RightDown_0_8F, nameof(testResult.MTF_H_RightDown_0_8F));
-                                testResult.MTF_H_RightDown_0_8F.TestValue = testResult.MTF_H_RightDown_0_8F.Value.ToString();
-                                testResult.MTF_H_RightDown_0_8F.LowLimit = recipeConfig.MTF_H_RightDown_0_8F.Min;
-                                testResult.MTF_H_RightDown_0_8F.UpLimit = recipeConfig.MTF_H_RightDown_0_8F.Max;
-                                ctx.Result.Result &= testResult.MTF_H_RightDown_0_8F.TestResult;
-                            }
-                        }
-                        testResult.MTFDetailViewReslut = mtfDetail;
-                    }
-                }
-
-                ctx.Result.ViewResultJson = JsonConvert.SerializeObject(testResult);
-
-                // 存入DynamicTestResults
-                var items = new ObservableCollection<ObjectiveTestItem>
-                {
-                    testResult.MTF_H_Center_0F,
-                    testResult.MTF_H_LeftUp_0_5F,
-                    testResult.MTF_H_RightUp_0_5F,
-                    testResult.MTF_H_LeftDown_0_5F,
-                    testResult.MTF_H_RightDown_0_5F,
-                    testResult.MTF_H_LeftUp_0_8F,
-                    testResult.MTF_H_RightUp_0_8F,
-                    testResult.MTF_H_LeftDown_0_8F,
-                    testResult.MTF_H_RightDown_0_8F
+                    (Config.Key_Center_0F, testResult.MTF_H_Center_0F, recipe.MTF_H_Center_0F),
+                    (Config.Key_LeftUp_0_5F, testResult.MTF_H_LeftUp_0_5F, recipe.MTF_H_LeftUp_0_5F),
+                    (Config.Key_RightUp_0_5F, testResult.MTF_H_RightUp_0_5F, recipe.MTF_H_RightUp_0_5F),
+                    (Config.Key_LeftDown_0_5F, testResult.MTF_H_LeftDown_0_5F, recipe.MTF_H_LeftDown_0_5F),
+                    (Config.Key_RightDown_0_5F, testResult.MTF_H_RightDown_0_5F, recipe.MTF_H_RightDown_0_5F),
+                    (Config.Key_LeftUp_0_8F, testResult.MTF_H_LeftUp_0_8F, recipe.MTF_H_LeftUp_0_8F),
+                    (Config.Key_RightUp_0_8F, testResult.MTF_H_RightUp_0_8F, recipe.MTF_H_RightUp_0_8F),
+                    (Config.Key_LeftDown_0_8F, testResult.MTF_H_LeftDown_0_8F, recipe.MTF_H_LeftDown_0_8F),
+                    (Config.Key_RightDown_0_8F, testResult.MTF_H_RightDown_0_8F, recipe.MTF_H_RightDown_0_8F),
                 };
-                ctx.ObjectiveTestResult.DynamicTestResults[Config.GetOutputName()] = items;
+                var pointsByName = points.ToDictionary(point => point.SourceName, StringComparer.Ordinal);
 
-                return true;
+                HashSet<string> measured = new(StringComparer.Ordinal);
+                bool allPassed = true;
+                testResult.MTFDetailViewReslut = FixedMtfMeasurements.Read(ctx, nameof(MTFResult.result), pointsByName.ContainsKey, (name, row, correction) =>
+                {
+                    var point = pointsByName[name];
+                    double value = FixedMtfMeasurements.ReadValue(row, nameof(MTFItem.mtfValue), name);
+                    allPassed &= FixedMtfMeasurements.Populate(point.Item, point.Recipe, value, correction);
+                    measured.Add(name);
+                });
+                FixedMtfMeasurements.RequireComplete(pointsByName.Keys, measured);
+
+                string snapshot = JsonConvert.SerializeObject(testResult);
+                var items = new ObservableCollection<ObjectiveTestItem>(points.Select(point => point.Item));
+                (ctx.ObjectiveTestResult.DynamicTestResults ??= new())[outputName] = items;
+                ctx.Result.ViewResultJson = snapshot;
+                ctx.Result.Result &= allPassed;
+                return Task.FromResult(true);
             }
-            catch (Exception ex)
+            catch (Exception error)
             {
-                log?.Error(ex);
-                return false;
+                string message = $"MTF 058-H 解析失败 [{outputName}]：{error.Message}";
+                ctx.Log.Error(message, error);
+                Reject(ctx, outputName, message);
+                return Task.FromResult(false);
             }
+        }
+
+        public override Task<bool> ExecuteFailure(IProcessExecutionContext ctx)
+        {
+            if (ctx?.Result != null && ctx.ObjectiveTestResult != null)
+                Reject(ctx, Config.GetOutputName(), string.IsNullOrWhiteSpace(ctx.Result.Msg) ? "MTF 058-H 流程未成功完成。" : ctx.Result.Msg);
+            return Task.FromResult(false);
+        }
+
+        private static void Reject(IProcessExecutionContext ctx, string outputName, string message)
+        {
+            FixedMtfMeasurements.MarkFailed(ctx, message);
+            ctx.ObjectiveTestResult.DynamicTestResults?.Remove(outputName);
         }
 
         public override IReadOnlyList<ObjectiveTestCsvRow> GetObjectiveCsvRows(ProjectARVRReuslt result) =>

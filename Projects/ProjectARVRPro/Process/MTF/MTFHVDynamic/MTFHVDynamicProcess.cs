@@ -46,7 +46,7 @@ namespace ProjectARVRPro.Process.MTF.MTFHVDynamic
                 foreach (var master in (ReadMasters?.Invoke(ctx.Batch.Id) ?? ctx.ReadMasterResults()).Where(m => m.ImgFileType == ViewResultAlgType.MTF && m.version == "2.0"))
                 {
                     var details = ReadDetails?.Invoke(master.Id) ?? ctx.ReadDetails(DeatilCommonDao.Instance, master.Id);
-                    if (details.Count != 1)
+                    if (MtfRecordStatus.SkipFailed(master, details, MtfResultRole.Grouped, ctx.Log) || details.Count != 1)
                         continue;
 
                     string? path = JsonConvert.DeserializeObject<ResultFile>(details[0].ResultJson)?.ResultFileName;

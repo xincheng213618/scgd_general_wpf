@@ -1,8 +1,12 @@
+using ColorVision.Database;
+using ColorVision.Engine;
+using ColorVision.Engine.Templates.Jsons;
 using ColorVision.Engine.Templates.Jsons.MTF2;
 using Newtonsoft.Json;
 using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.MTF;
 using ProjectARVRPro.Process.MTF.VRPartition;
+using SqlSugar;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Runtime.CompilerServices;
@@ -130,8 +134,10 @@ public sealed class VRMtfPartitionTests
         Assert.Throws<ArgumentException>(() => VRMtfPartitionCalculator.Calculate(points, config, default));
     }
 
-    [Fact]
-    public async Task FailedMeasurementClearsItsOldOutputWithoutRemovingOtherInstances()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FailedMeasurementClearsItsOldOutputWithoutRemovingOtherInstances(bool flowFailed)
     {
         var process = new VRMtfPartitionProcess();
         var destination = new ObjectiveTestResult();
@@ -142,11 +148,94 @@ public sealed class VRMtfPartitionTests
         context.ObjectiveTestResult = destination;
         context.Result = new ProjectARVRReuslt { ViewResultJson = "old", Result = true };
 
-        Assert.False(await process.Execute(context));
+        if (flowFailed) context.Result.Msg = "capture failed";
+        Assert.False(flowFailed ? await process.ExecuteFailure(context) : await process.Execute(context));
+        if (flowFailed) Assert.Equal("capture failed", context.Result.Msg);
         Assert.False(destination.DynamicTestResults.ContainsKey("vrmtfh"));
         Assert.Single(destination.DynamicTestResults);
         Assert.False(context.Result.Result);
+        Assert.False(destination.TotalResult);
         Assert.Equal(string.Empty, context.Result.ViewResultJson);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(0)]
+    [InlineData(null)]
+    public async Task PartitionChecksOnlyTheNamedMastersStatusBeforeUsingItsCompleteGrid(int? resultCode)
+    {
+        DirectoryInfo fixture = Directory.CreateTempSubdirectory("cv-vr-mtf-status-");
+        const int batchId = 31;
+        try
+        {
+            string path = Path.Combine(fixture.FullName, "grid.json");
+            File.WriteAllText(path, JsonConvert.SerializeObject(new { result = Points(25) }));
+            using (var database = Open())
+            {
+                database.CodeFirst.InitTables(typeof(MeasureResultImgModel), typeof(AlgResultMasterModel), typeof(DetailCommonModel));
+                int selectedId = database.Insertable(new AlgResultMasterModel
+                {
+                    BatchId = batchId, ImgFileType = ViewResultAlgType.MTF, version = "2.0", TName = "Grid-H", ResultCode = resultCode,
+                    CreateDate = new DateTime(2026, 1, 1),
+                }).ExecuteReturnIdentity();
+                database.Insertable(new DetailCommonModel
+                {
+                    PId = selectedId, ResultJson = JsonConvert.SerializeObject(new ResultFile { ResultFileName = path }),
+                }).ExecuteCommand();
+                database.Insertable(new AlgResultMasterModel
+                {
+                    BatchId = batchId, ImgFileType = ViewResultAlgType.MTF, version = "2.0", TName = "Grid-V", ResultCode = 7,
+                    CreateDate = new DateTime(2026, 1, 1),
+                }).ExecuteCommand();
+            }
+
+            var process = new VRMtfPartitionProcess();
+            var config = SmallGrid();
+            config.ResultName = " grid-h ";
+            process.SetProcessConfig(JsonConvert.SerializeObject(config));
+            var other = new ObservableCollection<ObjectiveTestItem> { new() { Value = 2 } };
+            var context = new IProcessExecutionContext(Open)
+            {
+                Batch = new MeasureBatchModel { Id = batchId },
+                Result = new ProjectARVRReuslt { Result = true, ViewResultJson = "old snapshot" },
+                ObjectiveTestResult = new ObjectiveTestResult(),
+            };
+            context.ObjectiveTestResult.DynamicTestResults["vrmtfh"] = [new ObjectiveTestItem { Name = "old" }];
+            context.ObjectiveTestResult.DynamicTestResults["VRMTFV"] = other;
+
+            if (resultCode == -1)
+            {
+                Assert.False(await process.Execute(context));
+                Assert.False(context.Result.Result);
+                Assert.False(context.ObjectiveTestResult.TotalResult);
+                Assert.Contains("执行码 -1", context.Result.Msg);
+                Assert.Empty(context.Result.ViewResultJson!);
+                Assert.Empty(process.GetObjectiveCsvRows(context.Result));
+                Assert.Same(other, Assert.Single(context.ObjectiveTestResult.DynamicTestResults).Value);
+            }
+            else
+            {
+                Assert.True(await process.Execute(context));
+                Assert.True(context.Result.Result);
+                var results = context.ObjectiveTestResult.DynamicTestResults;
+                Assert.Equal(37, results["VRMTFH"].Count);
+                Assert.Equal(0d, results["VRMTFH"][0].Value);
+                Assert.Same(other, results["VRMTFV"]);
+            }
+        }
+        finally
+        {
+            foreach (FileInfo file in fixture.EnumerateFiles()) file.Delete();
+            fixture.Delete();
+        }
+
+        SqlSugarClient Open() => new(new ConnectionConfig
+        {
+            ConnectionString = $"Data Source={Path.Combine(fixture.FullName, "batch.db")};Pooling=False",
+            DbType = DbType.Sqlite,
+            IsAutoCloseConnection = true,
+            InitKeyType = InitKeyType.Attribute,
+        });
     }
 
     [Fact]

@@ -13,6 +13,12 @@ public sealed class MTFProcessTests
     private const string GroupOnly = """
         {"resultChild":[{"name":"HV","horizontalAverage":0.5,"verticalAverage":0.75}]}
         """;
+    private const string FlatOnly = """
+        {"result":[{"name":"flat","mtfValue":0.75}]}
+        """;
+    private const string BothRoles = """
+        {"Result":[{"Name":"flat","MtfValue":0.75}],"ResultChild":[{"Name":"HV","HorizontalAverage":0.5,"VerticalAverage":0.75}]}
+        """;
 
     [Theory]
     [InlineData("no-match", "没有可判定")]
@@ -183,6 +189,97 @@ public sealed class MTFProcessTests
         Assert.All(process.GetObjectiveCsvRows(ctx.Result), row => Assert.Equal("pass", row.TestResult));
     }
 
+    [Theory]
+    [InlineData(false, FlatOnly)]
+    [InlineData(true, GroupOnly)]
+    [InlineData(false, BothRoles)]
+    [InlineData(true, BothRoles)]
+    [InlineData(false, """{"result":[{"name":"failed","mtfValue":"unreadable"}]}""")]
+    [InlineData(true, """{"resultChild":[{"name":"failed"}]}""")]
+    public async Task FailedRecordMatchingTheParserRoleCannotUseItsValuesOrAnEarlierSuccess(bool grouped, string payload)
+    {
+        using var files = new MtfFiles();
+        files.Add(grouped ? GroupOnly : FlatOnly);
+        files.Add(payload, resultCode: -7);
+        IProcess process = grouped ? files.CreateHvProcess() : files.CreateProcess();
+        var ctx = CreateContext();
+        ctx.Result.ViewResultJson = "old snapshot";
+
+        Assert.False(await process.Execute(ctx));
+        AssertRoleFailure(process, ctx, -7);
+    }
+
+    [Theory]
+    [InlineData(false, GroupOnly)]
+    [InlineData(true, FlatOnly)]
+    [InlineData(true, """{"result":[{"name":"flat","mtfValue":0.75}],"resultChild":[{"name":" "}]}""")]
+    public async Task FailureInOnlyTheOtherRoleDoesNotInvalidateTheCurrentMeasurements(bool grouped, string otherPayload)
+    {
+        using var files = new MtfFiles();
+        files.Add(grouped ? GroupOnly : FlatOnly, resultCode: 0);
+        files.Add(otherPayload, resultCode: -1, parameters: StripePattern(5));
+        IProcess process = grouped ? files.CreateHvProcess() : files.CreateProcess();
+        var ctx = CreateContext();
+
+        Assert.True(await process.Execute(ctx));
+        Assert.True(ctx.Result.Result);
+        Assert.Equal(grouped ? 2 : 1, process.GetObjectiveCsvRows(ctx.Result).Count);
+    }
+
+    [Theory]
+    [InlineData(false, 1, true)]
+    [InlineData(false, 2, true)]
+    [InlineData(true, 1, false)]
+    [InlineData(true, 2, false)]
+    [InlineData(false, 5, true)]
+    [InlineData(true, 5, true)]
+    public async Task LocalStripePatternIdentifiesAFailedMasterWithoutDetail(bool grouped, int pattern, bool matches)
+    {
+        using var files = new MtfFiles();
+        files.Add(grouped ? GroupOnly : FlatOnly, resultCode: 0);
+        files.Add(null, withDetail: false, resultCode: -2, parameters: StripePattern(pattern));
+        IProcess process = grouped ? files.CreateHvProcess() : files.CreateProcess();
+        var ctx = CreateContext();
+        ctx.Result.ViewResultJson = "old snapshot";
+
+        Assert.Equal(!matches, await process.Execute(ctx));
+        if (matches)
+            AssertRoleFailure(process, ctx, -2);
+        else
+            Assert.True(ctx.Result.Result);
+    }
+
+    [Theory]
+    [InlineData(false, """{"pattern":5}""")]
+    [InlineData(true, """{"Algorithm":"StripeMtf","Parameters":{"pattern":"5"}}""")]
+    [InlineData(true, """{"Algorithm":"StripeMtf","Parameters":{"pattern":6}}""")]
+    public async Task UntypedFailedMasterDoesNotGuessARoleFromTheOutputKeyOrTemplate(bool grouped, string parameters)
+    {
+        using var files = new MtfFiles();
+        files.Add(grouped ? GroupOnly : FlatOnly);
+        files.Add(null, withDetail: false, resultCode: -1, parameters: parameters, template: "MTF_HV");
+        IProcess process = grouped ? files.CreateHvProcess() : files.CreateProcess();
+        var ctx = CreateContext();
+
+        Assert.True(await process.Execute(ctx));
+        Assert.True(ctx.Result.Result);
+        Assert.Equal(grouped ? 2 : 1, process.GetObjectiveCsvRows(ctx.Result).Count);
+    }
+
+    private static string StripePattern(int pattern) =>
+        JsonConvert.SerializeObject(new { Algorithm = "StripeMtf", Parameters = new { pattern, PercentageDisplay = false } });
+
+    private static void AssertRoleFailure(IProcess process, IProcessExecutionContext ctx, int code)
+    {
+        Assert.False(ctx.Result.Result);
+        Assert.False(ctx.ObjectiveTestResult.TotalResult);
+        Assert.Contains("结果 ID 2", ctx.Result.Msg);
+        Assert.Contains($"ResultCode={code}", ctx.Result.Msg);
+        Assert.Equal(string.Empty, ctx.Result.ViewResultJson);
+        Assert.Empty(process.GetObjectiveCsvRows(ctx.Result));
+        Assert.Equal("panel", Assert.Single(ctx.ObjectiveTestResult.DynamicTestResults).Key);
+    }
+
     private static IProcessExecutionContext CreateContext() => new(_ => [])
     {
         Batch = new MeasureBatchModel { Id = 1 },
@@ -217,13 +314,14 @@ public sealed class MTFProcessTests
             return process;
         }
 
-        internal void Add(string? contents, bool withDetail = true, string version = "2.0")
+        internal void Add(string? contents, bool withDetail = true, string version = "2.0", int? resultCode = null,
+            string? parameters = null, string? template = null)
         {
             int id = masters.Count + 1;
             masters.Add(new AlgResultMasterModel
             {
-                Id = id, ImgFileType = ViewResultAlgType.MTF, version = version,
-                Params = """{"Algorithm":"StripeMtf","Parameters":{"PercentageDisplay":false}}""",
+                Id = id, ImgFileType = ViewResultAlgType.MTF, version = version, ResultCode = resultCode, TName = template,
+                Params = parameters ?? """{"Algorithm":"StripeMtf","Parameters":{"PercentageDisplay":false}}""",
             });
             if (!withDetail)
             {
