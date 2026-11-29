@@ -195,14 +195,28 @@ namespace Pattern.Dot
             }
             else
             {
-                // Create background mat and paste dots in center
-                Mat mat = new Mat(height, width, MatType.CV_8UC3, Config.MainBrush.ToScalar());
                 int startX = (width - fovWidth) / 2;
                 int startY = (height - fovHeight) / 2;
+                return PlaceCentered(dots, height, width, new Rect(startX, startY, fovWidth, fovHeight));
+            }
+        }
 
-                dots.CopyTo(mat[new Rect(startX, startY, fovWidth, fovHeight)]);
-                dots.Dispose();
-                return mat;
+        private Mat PlaceCentered(Mat dots, int height, int width, Rect area)
+        {
+            using (dots)
+            {
+                var image = new Mat(height, width, MatType.CV_8UC3, Config.MainBrush.ToScalar());
+                try
+                {
+                    using Mat target = image[area];
+                    dots.CopyTo(target);
+                    return image;
+                }
+                catch
+                {
+                    image.Dispose();
+                    throw;
+                }
             }
         }
     }
