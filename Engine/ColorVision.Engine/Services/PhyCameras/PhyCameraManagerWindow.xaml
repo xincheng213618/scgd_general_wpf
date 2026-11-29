@@ -3,7 +3,6 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        xmlns:display="clr-namespace:ColorVision.Engine"
         xmlns:local="clr-namespace:ColorVision.Engine.Services.PhyCameras"
         xmlns:properties="clr-namespace:ColorVision.Engine.Properties"
         mc:Ignorable="d"
@@ -112,6 +111,10 @@
                 <TextBlock FontSize="12" Opacity="0.65" Margin="0,4,0,0">
                     <Run Text="{Binding PhyCameras.Count, Mode=OneWay}"/>
                     <Run Text="{x:Static properties:Resources.LabelCamerasSuffix}"/>
+                    <Run Text=" / "/>
+                    <Run Text="{Binding OnlineCameraCount, Mode=OneWay}"/>
+                    <Run Text=" "/>
+                    <Run Text="{x:Static properties:Resources.Online}"/>
                 </TextBlock>
             </StackPanel>
             <WrapPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center">
@@ -176,19 +179,12 @@
                                                     <ColumnDefinition Width="Auto"/>
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock Text="{Binding DeviceModeDisplayText}" Style="{StaticResource CameraListPrimaryTextStyle}" Margin="0,0,8,0"/>
-                                                <TextBlock Grid.Column="1" Text="{x:Static properties:Resources.DeviceStatusOpened}"
+                                                <TextBlock Grid.Column="1" Text="{Binding ConnectionStatus, Converter={StaticResource StatusToTextConverter}}"
                                                            Foreground="{Binding ConnectionStatus, Converter={StaticResource StatusToBrushConverter}}"
-                                                           FontSize="11" Style="{StaticResource OpenedCameraStatusStyle}"/>
+                                                           FontSize="11" FontWeight="SemiBold"/>
                                             </Grid>
                                             <TextBlock Text="{Binding Code}" Style="{StaticResource CameraListSecondaryTextStyle}"
                                                        FontFamily="Consolas" FontSize="10" Margin="0,6,0,0"/>
-                                            <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                                                <TextBlock Text="{display:EngineLang PhyCamera_LocalDetection}" Style="{StaticResource CameraListSecondaryTextStyle}"/>
-                                                <TextBlock Text="{Binding PhysicalPresence, Converter={StaticResource StatusToTextConverter}}"
-                                                           Foreground="{Binding PhysicalPresence, Converter={StaticResource StatusToBrushConverter}}"
-                                                           FontSize="11" Margin="6,0,0,0"/>
-                                                <TextBlock Text="{Binding DetectedTransport}" Style="{StaticResource CameraListSecondaryTextStyle}" Margin="6,0,0,0"/>
-                                            </StackPanel>
                                             <Grid Margin="0,4,0,0">
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="*"/>
@@ -209,8 +205,21 @@
                                                     <ColumnDefinition Width="*"/>
                                                     <ColumnDefinition Width="Auto"/>
                                                 </Grid.ColumnDefinitions>
-                                                <TextBlock Text="{Binding CameraLicenseModel.ExpiryDate, StringFormat={}{0:yyyy-MM-dd}, TargetNullValue='', FallbackValue=''}"
-                                                           Style="{StaticResource CameraListSecondaryTextStyle}" FontSize="10" Margin="0,0,8,0"/>
+                                                <DockPanel Margin="0,0,8,0">
+                                                    <TextBlock Text="{Binding CameraLicenseModel.ExpiryDate, StringFormat={}{0:yyyy-MM-dd}, TargetNullValue='', FallbackValue=''}"
+                                                               FontSize="10" Margin="0,0,16,0">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock" BasedOn="{StaticResource CameraListSecondaryTextStyle}">
+                                                                <Style.Triggers>
+                                                                    <Trigger Property="Text" Value="">
+                                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                                    </Trigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                    <TextBlock Text="{Binding DetectedTransport}" Style="{StaticResource CameraListSecondaryTextStyle}" FontSize="10"/>
+                                                </DockPanel>
                                                 <TextBlock Grid.Column="1" Text="{Binding LicenseListTagText}" Foreground="{Binding LicenseListTagBrush}"
                                                            Visibility="{Binding ShowLicenseListTag, Converter={StaticResource BooleanToVisibilityConverter}}"
                                                            FontSize="10" FontWeight="SemiBold"/>
@@ -233,11 +242,8 @@
                             </Style>
                         </Border.Style>
                         <StackPanel>
-                            <TextBlock Style="{StaticResource ConsoleSectionTitleStyle}" Margin="0,0,0,8">
-                                <Run Text="{display:EngineLang PhyCamera_LocalDetection}"/>
-                                <Run Text=" · "/>
-                                <Run Text="{x:Static properties:Resources.CameraStatusNotCreated}"/>
-                            </TextBlock>
+                            <TextBlock Text="{x:Static properties:Resources.CameraStatusNotCreated}"
+                                       Style="{StaticResource ConsoleSectionTitleStyle}" Margin="0,0,0,8"/>
                             <ScrollViewer MaxHeight="140" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                                 <ItemsControl x:Name="UnconfiguredCameraList" ItemsSource="{Binding UnconfiguredDetectedCameras}">
                                     <ItemsControl.ItemTemplate>

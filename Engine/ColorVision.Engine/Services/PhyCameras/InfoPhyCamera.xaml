@@ -89,35 +89,46 @@
                     </Grid.ColumnDefinitions>
                     <TextBlock Text="{Binding DeviceModeDisplayText}" FontSize="20" FontWeight="SemiBold"
                                TextTrimming="CharacterEllipsis" Margin="0,0,12,0"/>
-                    <TextBlock Grid.Column="1" Text="{x:Static properties:Resources.DeviceStatusOpened}"
-                               Foreground="{Binding ConnectionStatus, Converter={StaticResource StatusToBrushConverter}}"
-                               FontSize="12" Style="{StaticResource OpenedCameraStatusStyle}"/>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding ConnectionStatus, Converter={StaticResource StatusToTextConverter}}"
+                                   Foreground="{Binding ConnectionStatus, Converter={StaticResource StatusToBrushConverter}}"
+                                   FontSize="12" FontWeight="SemiBold"/>
+                        <TextBlock Text="{Binding DetectedTransport, TargetNullValue=''}" FontSize="11" Opacity="0.65" Margin="16,0,0,0">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                                    <Style.Triggers>
+                                        <Trigger Property="Text" Value="">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </StackPanel>
                 </Grid>
-                <TextBox Text="{Binding Code, Mode=OneWay}" Style="{StaticResource CopyableTextBoxStyle}"
-                         FontFamily="Consolas" FontSize="12" Opacity="0.7" Margin="0,4,0,0"/>
+                <Grid Margin="0,4,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBox Text="{Binding Code, Mode=OneWay}" Style="{StaticResource CopyableTextBoxStyle}"
+                             FontFamily="Consolas" FontSize="12" Opacity="0.7"/>
+                    <TextBox Grid.Column="1" Text="{Binding DetectedCameraId, Mode=OneWay, TargetNullValue=''}"
+                             AutomationProperties.Name="{x:Static properties:Resources.CameraID}"
+                             FontFamily="Consolas" FontSize="11" TextWrapping="NoWrap" Margin="20,0,0,0">
+                        <TextBox.Style>
+                            <Style TargetType="TextBox" BasedOn="{StaticResource CopyableTextBoxStyle}">
+                                <Style.Triggers>
+                                    <Trigger Property="Text" Value="">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBox.Style>
+                    </TextBox>
+                </Grid>
                 <TextBlock Text="{Binding CameraInfoMetaText, Mode=OneWay}" FontSize="11" Opacity="0.65"
                            TextWrapping="Wrap" Margin="0,4,0,0"/>
-                <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                    <TextBlock Text="{display:EngineLang PhyCamera_LocalDetection}" FontSize="11" Opacity="0.65"/>
-                    <TextBlock Text="{Binding PhysicalPresence, Converter={StaticResource StatusToTextConverter}}"
-                               Foreground="{Binding PhysicalPresence, Converter={StaticResource StatusToBrushConverter}}"
-                               FontSize="11" Margin="6,0,0,0"/>
-                    <TextBlock Text="{Binding DetectedTransport}" FontSize="11" Opacity="0.65" Margin="6,0,0,0"/>
-                </StackPanel>
-                <DockPanel Margin="0,4,0,0">
-                    <DockPanel.Style>
-                        <Style TargetType="DockPanel">
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding DetectedCameraId}" Value="{x:Null}">
-                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </DockPanel.Style>
-                    <TextBlock Text="{x:Static properties:Resources.CameraID}" FontSize="11" Opacity="0.65" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                    <TextBox Text="{Binding DetectedCameraId, Mode=OneWay}" Style="{StaticResource CopyableTextBoxStyle}"
-                             FontFamily="Consolas" FontSize="11"/>
-                </DockPanel>
 
                 <Border Background="{DynamicResource GlobalBorderBrush}" CornerRadius="6" Padding="10,6" Margin="0,10,0,0">
                     <Grid>
