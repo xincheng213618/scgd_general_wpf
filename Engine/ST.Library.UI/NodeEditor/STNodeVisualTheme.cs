@@ -11,10 +11,10 @@ public sealed class STNodeVisualTheme
 	public STNodeVisualTheme(bool isDark)
 	{
 		IsDark = isDark;
-		Canvas = ColorTranslator.FromHtml(isDark ? "#222426" : "#E7EBF0");
+		Canvas = ColorTranslator.FromHtml(isDark ? "#202328" : "#FAFBFC");
 		Surface = ColorTranslator.FromHtml(isDark ? "#383A3E" : "#FFFFFF");
-		GridMajor = ColorTranslator.FromHtml(isDark ? "#303337" : "#D1D7DF");
-		GridMinor = ColorTranslator.FromHtml(isDark ? "#292C2F" : "#DEE3E9");
+		GridMajor = ColorTranslator.FromHtml(isDark ? "#2D3239" : "#E9EDF2");
+		GridMinor = ColorTranslator.FromHtml(isDark ? "#262B32" : "#F1F4F7");
 		Text = ColorTranslator.FromHtml(isDark ? "#ECEEF2" : "#202936");
 		SecondaryText = ColorTranslator.FromHtml(isDark ? "#B4BBC6" : "#626E7F");
 		Border = ColorTranslator.FromHtml(isDark ? "#484C52" : "#C8D0DB");
