@@ -42,6 +42,55 @@ public sealed class ObjectiveTestItemCollectorTests
         Assert.True(item.TestResult);
     }
 
+    [Fact]
+    public void ReadsGeneratedRowsAlongsideCoercedAndNestedLegacyRows()
+    {
+        const string json = """
+            {
+                "Measurements": [
+                    {"Name":"Measured","TestValue":"0.25","Value":0.25,"LowLimit":0.1,"UpLimit":0.5,"Unit":"%","TestResult":false},
+                    {"Name":"No unit","TestValue":null,"Value":2.0,"LowLimit":0.0,"UpLimit":1.0,"Unit":null,"TestResult":true},
+                    {"Name":"Historical","Value":"-1.5","lowLimit":-2,"unit":"cd/m²"},
+                    {"Name":["invalid"],"Value":4.0,"Nested":{"Name":"Recovered","Value":3.0}}
+                ]
+            }
+            """;
+
+        var items = ObjectiveTestItemCollector.CollectFromJson(json);
+        Assert.Collection(items,
+            item =>
+            {
+                Assert.Equal("Measured", item.Name);
+                Assert.Equal(0.25, item.Value);
+                Assert.Equal(0.1, item.LowLimit);
+                Assert.Equal(0.5, item.UpLimit);
+                Assert.Equal("0.25", item.TestValue);
+                Assert.Equal("%", item.Unit);
+                Assert.True(item.TestResult);
+            },
+            item =>
+            {
+                Assert.Equal("No unit", item.Name);
+                Assert.Equal(2, item.Value);
+                Assert.Null(item.TestValue);
+                Assert.Null(item.Unit);
+                Assert.False(item.TestResult);
+            },
+            item =>
+            {
+                Assert.Equal("Historical", item.Name);
+                Assert.Equal(-1.5, item.Value);
+                Assert.Equal(-2, item.LowLimit);
+                Assert.Equal("cd/m²", item.Unit);
+                Assert.True(item.TestResult);
+            },
+            item =>
+            {
+                Assert.Equal("Recovered", item.Name);
+                Assert.Equal(3, item.Value);
+            });
+    }
+
     [Theory]
     [InlineData("[{},[]")]
     [InlineData("{\"Defects\": []")]

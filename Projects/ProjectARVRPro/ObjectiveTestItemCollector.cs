@@ -60,7 +60,7 @@ namespace ProjectARVRPro
             {
                 try
                 {
-                    var testItem = obj.ToObject<ObjectiveTestItem>();
+                    var testItem = ReadCanonicalItem(obj) ?? obj.ToObject<ObjectiveTestItem>();
                     if (testItem != null)
                     {
                         items.Add(testItem);
@@ -92,6 +92,32 @@ namespace ProjectARVRPro
 
             foreach (var property in obj.Properties())
                 CollectToken(property.Value, items);
+        }
+
+        private static ObjectiveTestItem? ReadCanonicalItem(JObject obj)
+        {
+            // The generated row has exactly these properties. Leave coercion, aliases and host settings to Newtonsoft.
+            if (obj.Count != 7 || JsonConvert.DefaultSettings != null
+                || obj[nameof(ObjectiveTestItem.Name)] is not JValue { Value: string name }
+                || obj[nameof(ObjectiveTestItem.Value)] is not JValue { Value: double value }
+                || obj[nameof(ObjectiveTestItem.LowLimit)] is not JValue { Value: double lowLimit }
+                || obj[nameof(ObjectiveTestItem.UpLimit)] is not JValue { Value: double upLimit }
+                || obj[nameof(ObjectiveTestItem.TestValue)] is not JValue { Value: string or null } testValue
+                || obj[nameof(ObjectiveTestItem.Unit)] is not JValue { Value: string or null } unit
+                || obj[nameof(ObjectiveTestItem.TestResult)] is not JValue { Value: bool })
+            {
+                return null;
+            }
+
+            return new ObjectiveTestItem
+            {
+                Name = name,
+                Value = value,
+                LowLimit = lowLimit,
+                UpLimit = upLimit,
+                TestValue = (string)testValue.Value!,
+                Unit = (string)unit.Value!,
+            };
         }
 
         private static void AddPoiItems(PoixyuvData poiData, ICollection<ObjectiveTestItem> items)
