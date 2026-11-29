@@ -1,4 +1,5 @@
 using FlowEngineLib;
+using FlowEngineLib.Algorithm;
 using FlowEngineLib.Base;
 using FlowEngineLib.Node.Spectrum;
 using Newtonsoft.Json.Linq;
@@ -10,6 +11,38 @@ namespace ColorVision.UI.Tests;
 // Protect the wire contract shared with separately delivered algorithm/device services.
 public sealed class FlowUpstreamProtocolTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AlgorithmRequestCopiesSmuDataAndKeepsItsMeasurementIdentity(bool legacyJson) => StaTest.Run(() =>
+    {
+        var action = new CVStartCFC("algorithm-smu-snapshot");
+        using var resources = action.RuntimeResources;
+        action.MasterValue("example.cvraw", 789, 11);
+        var measurement = new SMUResultData(SMUChannelType.B, -0d, double.Epsilon, 321, 200);
+        action.Data["SMUResult"] = legacyJson ? JObject.FromObject(measurement) : measurement;
+        var node = new AlgorithmProbe();
+        node.Create();
+
+        CVBaseEventObj request = node.Build(action);
+        var data = Assert.IsAssignableFrom<AlgorithmParam>(request.Data);
+        var smu = Assert.IsType<SMUResultData>(data.SMUData);
+        Assert.Equal("MTF", request.EventName);
+        Assert.Equal(789, data.MasterId);
+        Assert.Equal(11, data.MasterResultType);
+        Assert.Equal((SMUChannelType.B, 321, 200), (smu.Channel, smu.MasterId, smu.MasterResultType));
+        Assert.Equal(BitConverter.DoubleToInt64Bits(measurement.V), BitConverter.DoubleToInt64Bits(smu.V));
+        Assert.Equal(BitConverter.DoubleToInt64Bits(measurement.I), BitConverter.DoubleToInt64Bits(smu.I));
+        Assert.NotSame(measurement, smu);
+
+        smu.MasterId = -1;
+        smu.I = -1;
+        var next = Assert.IsAssignableFrom<AlgorithmParam>(node.Build(action).Data).SMUData;
+        Assert.NotSame(smu, next);
+        Assert.Equal(321, next.MasterId);
+        Assert.Equal(double.Epsilon, next.I);
+    });
+
     [Fact]
     public void CalcEqeKeepsBothInputResultsAndTheLegacySmuField() => StaTest.Run(() =>
     {
@@ -122,6 +155,11 @@ public sealed class FlowUpstreamProtocolTests
             masterInput[1] = electrical;
             return getBaseEvent(spectrum);
         }
+    }
+
+    private sealed class AlgorithmProbe : AlgorithmNode
+    {
+        internal CVBaseEventObj Build(CVStartCFC action) => getBaseEvent(action);
     }
 
     private sealed class RemoteEqeProbe : SpectrumEQENode

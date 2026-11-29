@@ -1373,15 +1373,23 @@ public class CVBaseServerNode : CVDeviceNode
 
 	protected SMUResultData GetSMUResult(CVStartCFC start)
 	{
-		if (start.Data.ContainsKey("SMUResult"))
+		if (!start.Data.TryGetValue("SMUResult", out object value)) return null;
+
+		// The request owns a snapshot. Keep the JSON path for legacy shapes and custom serialization.
+		SMUResultData snapshot = null;
+		if (value is SMUResultData measurement && measurement.GetType() == typeof(SMUResultData)
+			&& double.IsFinite(measurement.V) && double.IsFinite(measurement.I)
+			&& JsonConvert.DefaultSettings == null)
 		{
-			string text = JsonConvert.SerializeObject(start.Data["SMUResult"]);
-			if (logger.IsDebugEnabled)
-			{
-				logger.DebugFormat("{0}", text);
-			}
-			return JsonConvert.DeserializeObject<SMUResultData>(text);
+			snapshot = new SMUResultData(measurement.Channel, measurement.V, measurement.I, measurement.MasterId, measurement.MasterResultType);
+			if (!logger.IsDebugEnabled) return snapshot;
 		}
-		return null;
+
+		string text = JsonConvert.SerializeObject(snapshot ?? value);
+		if (logger.IsDebugEnabled)
+		{
+			logger.DebugFormat("{0}", text);
+		}
+		return snapshot ?? JsonConvert.DeserializeObject<SMUResultData>(text);
 	}
 }
