@@ -1321,11 +1321,10 @@ flash_address = 0x00003000
             {
                 float[] values128 = ReadCsvValues(csv128, inputWidth * inputHeight);
                 float[] values255 = ReadCsvValues(csv255, inputWidth * inputHeight);
-                float[] padded128 = PadData(values128, inputWidth, inputHeight, outputWidth, outputHeight, paddingMode);
-                float[] padded255 = PadData(values255, inputWidth, inputHeight, outputWidth, outputHeight, paddingMode);
-                float[] data = new float[padded128.Length + padded255.Length];
-                Array.Copy(padded128, 0, data, 0, padded128.Length);
-                Array.Copy(padded255, 0, data, padded128.Length, padded255.Length);
+                int planeLength = outputWidth * outputHeight;
+                float[] data = new float[planeLength + planeLength];
+                PadData(values128, inputWidth, inputHeight, data.AsSpan(0, planeLength), outputWidth, paddingMode);
+                PadData(values255, inputWidth, inputHeight, data.AsSpan(planeLength), outputWidth, paddingMode);
                 return data;
             }
 
@@ -1338,10 +1337,12 @@ flash_address = 0x00003000
                 {
                     if (index >= expectedCount) break;
 
-                    foreach (string token in line.Split(CsvSeparators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                    ReadOnlySpan<char> input = line.AsSpan();
+                    foreach (Range range in input.SplitAny(CsvSeparators))
                     {
                         if (index >= expectedCount) break;
-                        if (!TryParseFloat(token, out float value)) continue;
+                        ReadOnlySpan<char> token = input[range].Trim();
+                        if (token.IsEmpty || !TryParseFloat(token, out float value)) continue;
                         values[index++] = value <= 0 ? 1.0f : value;
                     }
                 }
@@ -1352,41 +1353,33 @@ flash_address = 0x00003000
                 return values;
             }
 
-            private static float[] PadData(float[] data, int sourceWidth, int sourceHeight, int targetWidth, int targetHeight, int paddingMode)
+            private static void PadData(float[] source, int sourceWidth, int sourceHeight, Span<float> target, int targetWidth, int paddingMode)
             {
-                float[] output = new float[targetWidth * targetHeight];
-                for (int y = 0; y < sourceHeight; y++)
-                    Array.Copy(data, y * sourceWidth, output, y * targetWidth, sourceWidth);
-
-                float meanValue = paddingMode == 3 ? Mean(data) : 0;
+                bool extendEdges = paddingMode is 1 or 2;
+                float meanValue = paddingMode == 3 ? Mean(source) : 0;
 
                 for (int y = 0; y < sourceHeight; y++)
                 {
-                    for (int x = sourceWidth; x < targetWidth; x++)
-                    {
-                        output[y * targetWidth + x] = paddingMode switch
-                        {
-                            1 or 2 => data[y * sourceWidth + sourceWidth - 1],
-                            3 => meanValue,
-                            _ => 0
-                        };
-                    }
+                    Span<float> targetRow = target.Slice(y * targetWidth, targetWidth);
+                    source.AsSpan(y * sourceWidth, sourceWidth).CopyTo(targetRow);
+                    Span<float> rightPadding = targetRow[sourceWidth..];
+                    if (extendEdges)
+                        rightPadding.Fill(targetRow[sourceWidth - 1]);
+                    else if (paddingMode == 3)
+                        rightPadding.Fill(meanValue);
                 }
 
-                for (int y = sourceHeight; y < targetHeight; y++)
+                int bottomStart = sourceHeight * targetWidth;
+                if (extendEdges)
                 {
-                    for (int x = 0; x < targetWidth; x++)
-                    {
-                        output[y * targetWidth + x] = paddingMode switch
-                        {
-                            1 or 2 => output[(sourceHeight - 1) * targetWidth + x],
-                            3 => meanValue,
-                            _ => 0
-                        };
-                    }
+                    ReadOnlySpan<float> lastRow = target.Slice(bottomStart - targetWidth, targetWidth);
+                    for (int offset = bottomStart; offset < target.Length; offset += targetWidth)
+                        lastRow.CopyTo(target.Slice(offset, targetWidth));
                 }
-
-                return output;
+                else if (paddingMode == 3)
+                {
+                    target[bottomStart..].Fill(meanValue);
+                }
             }
 
             private static float Mean(float[] data)
