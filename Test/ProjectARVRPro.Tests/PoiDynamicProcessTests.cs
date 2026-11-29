@@ -5,12 +5,66 @@ using Newtonsoft.Json;
 using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.POI;
 using SqlSugar;
+using System.Globalization;
 using System.IO;
+using System.Windows.Documents;
+using System.Windows.Media;
 
 namespace ProjectARVRPro.Tests;
 
 public sealed class PoiDynamicProcessTests
 {
+    [Fact]
+    public void ResultTextKeepsPointOrderFormattingAndLineBreaks()
+    {
+        using var batch = new PoiBatch();
+        var context = batch.CreateContext();
+        context.Result.ViewResultJson = JsonConvert.SerializeObject(new PoiDynamicTestResult
+        {
+            PoixyuvDatas =
+            [
+                new() { Name = "Top\r\nCenter\rPeak", X = 1.25, Y = -2.5, Z = 3.75, x = 0.25,
+                    y = 0.5, u = 0.75, v = 1, CCT = 4_200, Wave = 610.5 },
+                new() { Name = "Bottom", Y = 2 },
+            ],
+        });
+        var process = new PoiDynamicProcess();
+        process.Config.Name = "  Panel  ";
+        process.Config.ShowConfig = "F2";
+
+        ArvrDrawingOverlayCompatibilityTests.RunOnStaThread(() =>
+        {
+            CultureInfo previous = CultureInfo.CurrentCulture;
+            try
+            {
+                CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fr-FR");
+                var paragraph = new Paragraph();
+
+                process.GenText(context, paragraph, Brushes.Goldenrod, 15.5);
+
+                Run[] lines = paragraph.Inlines.OfType<Run>().ToArray();
+                Assert.Equal(
+                    [
+                        "Panel 关注点结果", "Top", "Center",
+                        "Peak X:1,25 Y:-2,50 Z:3,75 x:0,25 y:0,50 u:0,75 v:1,00 cct:4200,00 wave:610,50",
+                        "Bottom X:0,00 Y:2,00 Z:0,00 x:0,00 y:0,00 u:0,00 v:0,00 cct:0,00 wave:0,00",
+                        string.Empty,
+                    ],
+                    lines.Select(run => run.Text));
+                Assert.Equal(lines.Length - 1, paragraph.Inlines.OfType<LineBreak>().Count());
+                Assert.All(lines, run =>
+                {
+                    Assert.Same(Brushes.Goldenrod, run.Foreground);
+                    Assert.Equal(15.5, run.FontSize);
+                });
+            }
+            finally
+            {
+                CultureInfo.CurrentCulture = previous;
+            }
+        });
+    }
+
     [Theory]
     [InlineData("front", false)]
     [InlineData("", true)]
