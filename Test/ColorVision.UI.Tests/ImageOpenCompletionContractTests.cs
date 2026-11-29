@@ -2785,6 +2785,137 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
         }
     }
 
+    [Fact]
+    public async Task SynchronousOpenerFailureIsObservableAndTheSamePathCanBeRetried()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"colorvision-legacy-open-{Guid.NewGuid():N}.legacy");
+        ImageView? view = null;
+        int attempts = 0;
+        try
+        {
+            File.WriteAllBytes(path, [35]);
+            view = WpfTestHost.Invoke(() =>
+            {
+                EnsureImageViewTestResources();
+                ImageView current = new();
+                current.IEditorToolFactory.IImageOpens[".legacy"] = new SynchronousImageOpen(context =>
+                {
+                    if (++attempts == 1) throw new IOException("Legacy decoder failed.");
+                    context.SetImageSource(BitmapSource.Create(1, 1, 96, 96, PixelFormats.Gray8, null, new byte[] { 35 }, 1));
+                });
+                return current;
+            });
+
+            Task failure = WpfTestHost.Invoke(() =>
+            {
+                Assert.True(view.TryOpenImage(path));
+                return view.ImageOpenCompletion;
+            });
+            Assert.Equal("Legacy decoder failed.", (await Assert.ThrowsAsync<IOException>(() => failure)).Message);
+
+            Task retry = WpfTestHost.Invoke(() =>
+            {
+                Assert.True(view.TryOpenImage(path));
+                return view.ImageOpenCompletion;
+            });
+            await retry;
+            WpfTestHost.Invoke(() =>
+            {
+                Assert.Equal(2, attempts);
+                Assert.IsAssignableFrom<BitmapSource>(view.ViewBitmapSource);
+            });
+        }
+        finally
+        {
+            if (view != null) WpfTestHost.Invoke(view.Dispose);
+            File.Delete(path);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SynchronousOpenerCannotReplaceCompletionOfAReentrantOpen(bool oldOpenerFails)
+    {
+        string firstPath = Path.Combine(Path.GetTempPath(), $"colorvision-legacy-{Guid.NewGuid():N}.first");
+        string nextPath = Path.ChangeExtension(firstPath, ".next");
+        ImageView? view = null;
+        Task? previous = null;
+        Task? next = null;
+        bool previousWasPending = false;
+        try
+        {
+            File.WriteAllBytes(firstPath, [10]);
+            File.WriteAllBytes(nextPath, [20]);
+            WpfTestHost.Invoke(() =>
+            {
+                EnsureImageViewTestResources();
+                ImageView current = view = new();
+                var nextOpener = new SynchronousImageOpen(context => context.SetImageSource(
+                    BitmapSource.Create(2, 1, 96, 96, PixelFormats.Gray8, null, new byte[] { 20, 20 }, 2)));
+                current.IEditorToolFactory.IImageOpens[".next"] = nextOpener;
+                current.IEditorToolFactory.IImageOpens[".first"] = new SynchronousImageOpen(_ =>
+                {
+                    previous = current.ImageOpenCompletion;
+                    previousWasPending = !previous.IsCompleted;
+                    Assert.True(current.TryOpenImage(nextPath));
+                    next = current.ImageOpenCompletion;
+                    if (oldOpenerFails) throw new IOException("The superseded opener failed.");
+                });
+
+                Assert.True(current.TryOpenImage(firstPath));
+                Assert.Same(next, current.ImageOpenCompletion);
+                Assert.Same(nextOpener, current.EditorContext.IImageOpen);
+                Assert.Equal(nextPath, current.Config.GetProperties<string>(ImageViewPropertyKeys.FilePath));
+                Assert.Equal(2, Assert.IsAssignableFrom<BitmapSource>(current.ViewBitmapSource).PixelWidth);
+            });
+
+            Assert.True(previousWasPending);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Assert.IsAssignableFrom<Task>(previous));
+            await Assert.IsAssignableFrom<Task>(next);
+        }
+        finally
+        {
+            if (view != null) WpfTestHost.Invoke(view.Dispose);
+            File.Delete(firstPath);
+            File.Delete(nextPath);
+        }
+    }
+
+    [Fact]
+    public async Task TryOpenImageFromWorkerPublishesImageAndUpdatesNavigation()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"colorvision-worker-open-{Guid.NewGuid():N}.png");
+        ImageView? view = null;
+        try
+        {
+            view = WpfTestHost.Invoke(() =>
+            {
+                EnsureImageViewTestResources();
+                WriteEncodedImage(path);
+                ImageView current = new();
+                current.IEditorToolFactory.IImageOpens[".png"] = new CommonImageOpen(current.EditorContext);
+                return current;
+            });
+
+            Assert.True(await Task.Run(() => view.TryOpenImage(path)));
+            await WpfTestHost.Invoke(() => view.ImageOpenCompletion).WaitAsync(TimeSpan.FromSeconds(10));
+
+            WpfTestHost.Invoke(() =>
+            {
+                Assert.Equal(path, Assert.Single(view.ImageGroupItems).FilePath);
+                Assert.Equal(0, view.SelectedImageIndex);
+                Assert.Equal(path, view.Config.GetProperties<string>(ImageViewPropertyKeys.FilePath));
+                Assert.IsAssignableFrom<BitmapSource>(view.ViewBitmapSource);
+            });
+        }
+        finally
+        {
+            if (view != null) WpfTestHost.Invoke(view.Dispose);
+            File.Delete(path);
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -3922,6 +4053,11 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
         public IEnumerable<IEditorTool> GetEditorTools() => [];
         public void OnEditorToolsActivated(EditorContext context) { }
         public void OnEditorToolsDeactivated(EditorContext context) { }
+    }
+
+    private sealed class SynchronousImageOpen(Action<EditorContext> open) : IImageOpen
+    {
+        public void OpenImage(EditorContext context, string? filePath) => open(context);
     }
 
     private sealed class GatedImageOpen(string pendingPath, bool missing = false) : IPreparedImageOpen, IImageOpenContentLifetime, IDisposable

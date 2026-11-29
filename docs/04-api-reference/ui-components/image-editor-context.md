@@ -31,7 +31,7 @@ related: ["ui.image-editor", "ui.discovery", "ui.configuration", "algorithms.pla
 
 ### 源像素提交与显示发布
 
-静态 PNG/TIFF 的格式解码仍由 ImageEditor 负责。`IAsyncImageOpen.OpenImageAsync` 的 Task 在内容发布完成后结束，兼容的 `OpenImage` 保留旧入口；宿主可等待 `ImageView.ImageOpenCompletion`。换图和清空取消旧请求，迟到的能力准备结果必须释放，不能发布到新图；失败通过完成 Task 返回，格式器日志不等于成功完成。连续帧不使用此静态完成契约。
+静态 PNG/TIFF 的格式解码仍由 ImageEditor 负责。`IAsyncImageOpen.OpenImageAsync` 的 Task 在内容发布完成后结束，兼容的 `OpenImage` 保留旧入口。宿主调用 `TryOpenImage` 后可等待 `ImageView.ImageOpenCompletion`，旧式同步打开器抛出的异常也会从该 Task 返回，失败后允许重试同一路径。换图和清空取消旧请求。打开器回调触发换图时，新请求拥有当前完成 Task 和工具，旧请求的结果只完成自己的 Task。迟到的能力准备结果必须释放，不能发布到新图。连续帧不使用此静态完成契约。
 
 在图像画布右键选择 **在新窗口中打开图像**，可以在独立的 `ImageView` 中查看当前图像。画布为空或仅有结果占位图时不显示该入口。新窗口有自己的图像生命周期，关闭时释放其 `ImageView`。
 

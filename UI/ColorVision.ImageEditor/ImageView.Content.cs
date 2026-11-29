@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using WpfMessageBox = System.Windows.MessageBox;
 
 namespace ColorVision.ImageEditor;
 
@@ -148,12 +149,96 @@ public partial class ImageView
         catch (Exception ex) { log.Error($"Failed to open image: {path}", ex); throw; }
     }
 
-    private void OpenPreparedFile(IPreparedImageOpen opener, string path)
+    private void BeginFileOpen(IImageOpen opener, string path, bool showOpenError)
     {
         var request = new CancellationTokenSource();
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         ImageOpenCompletion = completion.Task;
-        _ = CompletePreparedFileOpenAsync(opener, path, request, completion);
+        _ = opener is IPreparedImageOpen prepared
+            ? CompletePreparedFileOpenAsync(prepared, path, request, completion)
+            : CompleteUnpreparedFileOpenAsync(opener, path, request, completion, showOpenError);
+    }
+
+    private async Task CompleteUnpreparedFileOpenAsync(IImageOpen opener, string path, CancellationTokenSource request,
+        TaskCompletionSource completion, bool showOpenError)
+    {
+        CancellationToken token = request.Token;
+        bool registered = false;
+        bool awaitingDecoder = false;
+        try
+        {
+            long? cachedLength = opener.GetCachedFileLength(path);
+            if (!ReferenceEquals(ImageOpenCompletion, completion.Task) || _document.IsDisposed)
+                throw new OperationCanceledException(token);
+
+            bool fileExists = cachedLength.HasValue || File.Exists(path);
+            registered = true;
+            ReleaseImageContent(fileExists ? opener : null, request);
+            ResetFileOpenMetadata(path, token);
+            if (!fileExists)
+            {
+                completion.TrySetException(new FileNotFoundException("Image file was not found.", path));
+                return;
+            }
+
+            long fileSize = cachedLength ?? new FileInfo(path).Length;
+            Config.SetImageMetadata(ImageViewPropertyKeys.FileSize, fileSize, nameof(ImageView), Properties.Resources.ImageView_MetadataDesc_FileSize);
+            BitmapOpenRequests.VerifyTarget(EditorContext, path, token);
+            EditorContext.IImageOpen = opener;
+
+            if (opener is IAsyncImageOpen asyncOpen)
+            {
+                Task opening = OpenStaticImageAsync(asyncOpen, path, token);
+                if (!token.IsCancellationRequested) IEditorToolFactory.ApplyImageOpenTools(opener);
+                awaitingDecoder = true;
+                await opening;
+            }
+            else
+            {
+                opener.OpenImage(EditorContext, path);
+                BitmapOpenRequests.VerifyTarget(EditorContext, path, token);
+                IEditorToolFactory.ApplyImageOpenTools(opener);
+            }
+            BitmapOpenRequests.VerifyTarget(EditorContext, path, token);
+            completion.TrySetResult();
+        }
+        catch (OperationCanceledException canceled)
+        {
+            completion.TrySetCanceled(canceled.CancellationToken);
+        }
+        catch (Exception error)
+        {
+            // A legacy async decoder can report a real failure after ignoring cancellation.
+            if (awaitingDecoder)
+            {
+                completion.TrySetException(error);
+                return;
+            }
+            if (token.IsCancellationRequested || !ReferenceEquals(ImageOpenCompletion, completion.Task))
+            {
+                completion.TrySetCanceled(token);
+                return;
+            }
+
+            completion.TrySetException(error);
+            if (registered)
+            {
+                ReleaseImageContent();
+                if (ReferenceEquals(ImageOpenCompletion, completion.Task)) IEditorToolFactory.ApplyImageOpenTools(null);
+            }
+            log.Error($"Failed to open image: {path}", error);
+            if (showOpenError && ReferenceEquals(ImageOpenCompletion, completion.Task)) WpfMessageBox.Show(error.Message);
+        }
+        finally
+        {
+            if (!registered) request.Dispose();
+            else if (ReferenceEquals(_staticOpenCancellation, request)
+                && (EditorContext.IImageOpen == null || opener is not IAsyncImageOpen))
+            {
+                _staticOpenCancellation = null;
+                request.Dispose();
+            }
+        }
     }
 
     private async Task CompletePreparedFileOpenAsync(IPreparedImageOpen opener, string path, CancellationTokenSource request, TaskCompletionSource completion)
@@ -163,14 +248,7 @@ public partial class ImageView
         try
         {
             ReleaseImageContent(opener, request);
-            token.ThrowIfCancellationRequested();
-            Config.ClearProperties();
-            token.ThrowIfCancellationRequested();
-            IEditorToolFactory.ApplyImageOpenTools(null);
-            token.ThrowIfCancellationRequested();
-            SetLayerController(null);
-            token.ThrowIfCancellationRequested();
-            Config.SetImageMetadata(ImageViewPropertyKeys.FilePath, path, nameof(ImageView), Properties.Resources.ImageView_MetadataDesc_FilePath);
+            ResetFileOpenMetadata(path, token);
 
             ImageFileMetadata file = await Task.Run(() => opener.ReadFileMetadata(path), token);
             BitmapOpenRequests.VerifyTarget(EditorContext, path, token);
@@ -202,5 +280,18 @@ public partial class ImageView
             if (failure is not FileNotFoundException) log.Error($"Failed to open image: {path}", failure);
             completion.TrySetException(failure);
         }
+    }
+
+    private void ResetFileOpenMetadata(string path, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        Config.ClearProperties();
+        token.ThrowIfCancellationRequested();
+        IEditorToolFactory.ApplyImageOpenTools(null);
+        token.ThrowIfCancellationRequested();
+        SetLayerController(null);
+        token.ThrowIfCancellationRequested();
+        Config.SetImageMetadata(ImageViewPropertyKeys.FilePath, path, nameof(ImageView), Properties.Resources.ImageView_MetadataDesc_FilePath);
+        token.ThrowIfCancellationRequested();
     }
 }
