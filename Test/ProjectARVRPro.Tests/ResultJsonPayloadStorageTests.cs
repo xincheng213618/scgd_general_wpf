@@ -1245,10 +1245,7 @@ public sealed class ResultJsonPayloadStorageTests
             SqliteConnection.ClearAllPools();
             if (!Directory.Exists(_directory))
                 return;
-            File.Delete(Path + "-wal");
-            File.Delete(Path + "-shm");
-            File.Delete(Path + "-journal");
-            File.Delete(Path);
+            TemporarySqliteFileCleanup.DeleteFiles([Path + "-wal", Path + "-shm", Path + "-journal", Path]);
             Directory.Delete(_directory);
         }
 

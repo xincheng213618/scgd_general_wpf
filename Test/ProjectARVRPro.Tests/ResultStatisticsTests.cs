@@ -2284,8 +2284,7 @@ public sealed class ResultStatisticsTests
         {
             SqliteConnection.ClearAllPools();
             // Read-only queries can leave SQLite WAL and shared-memory sidecars.
-            foreach (string path in new[] { Path, Path + "-wal", Path + "-shm" })
-                File.Delete(path);
+            TemporarySqliteFileCleanup.DeleteFiles([Path, Path + "-wal", Path + "-shm"]);
             if (Directory.Exists(_directory))
                 Directory.Delete(_directory);
         }
