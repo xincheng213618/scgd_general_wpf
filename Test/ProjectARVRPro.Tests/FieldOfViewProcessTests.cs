@@ -16,14 +16,18 @@ public sealed class FieldOfViewProcessTests
     private const string CompleteResult = """
         {"Result":{"D_Fov":30,"clolorVisionH_Fov":0,"ClolorVisionV_Fov":"22","H_Fov":99,"V_FOV":88}}
         """;
+    private const string PassingWhite51Result = """{"result":{"clolorVisionH_Fov":24,"clolorVisionV_Fov":18,"D_Fov":30}}""";
+    private const string PassingKeyedResult = """{"result":{"clolorVisionH_Fov":24,"clolorVisionV_Fov":22,"D_Fov":12}}""";
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task SavedDirectionalAnglesPreserveMeasuredZeroAndExistingOutput(bool keyed)
+    [InlineData(false, 0)]
+    [InlineData(true, 0)]
+    [InlineData(false, null)]
+    [InlineData(true, null)]
+    public async Task SavedDirectionalAnglesPreserveMeasuredZeroAndExistingOutput(bool keyed, int? resultCode)
     {
         using var files = new FovFiles();
-        files.Add(CompleteResult);
+        files.Add(resultCode, CompleteResult);
         var ctx = CreateContext();
         IProcess process;
         if (keyed)
@@ -63,8 +67,16 @@ public sealed class FieldOfViewProcessTests
     }
 
     [Theory]
-    [InlineData(false, "master-only", "水平、垂直和对角")]
-    [InlineData(true, "master-only", "水平、垂直和对角")]
+    [InlineData(false, "no-master", "水平、垂直和对角")]
+    [InlineData(true, "no-master", "水平、垂直和对角")]
+    [InlineData(false, "master-only", "执行码 -1")]
+    [InlineData(true, "master-only", "执行码 -1")]
+    [InlineData(false, "failed-after-success", "执行码 -1")]
+    [InlineData(true, "failed-after-success", "执行码 -1")]
+    [InlineData(false, "failure-with-payload", "执行码 -1")]
+    [InlineData(true, "failure-with-payload", "执行码 -1")]
+    [InlineData(false, "missing-details", "实际 0 条")]
+    [InlineData(true, "duplicate-details", "实际 2 条")]
     [InlineData(false, "missing-directional", "ClolorVisionH_Fov")]
     [InlineData(true, "missing-directional", "ClolorVisionH_Fov")]
     [InlineData(false, "nonfinite", "ClolorVisionV_Fov")]
@@ -72,15 +84,24 @@ public sealed class FieldOfViewProcessTests
     public async Task IncompleteAnglesFailAndClearOnlyTheFailedOutput(bool keyed, string failure, string expectedError)
     {
         using var files = new FovFiles();
-        if (failure != "master-only")
-            files.Add(CompleteResult);
-        files.Add(failure switch
+        string passingResult = keyed ? PassingKeyedResult : PassingWhite51Result;
+        if (failure is not ("no-master" or "master-only"))
+            files.Add(0, passingResult);
+        if (failure != "no-master")
         {
-            "missing-directional" => """{"result":{"D_Fov":30,"H_Fov":24,"V_FOV":22,"clolorVisionV_Fov":22}}""",
-            "nonfinite" => """{"result":{"D_Fov":30,"clolorVisionH_Fov":24,"clolorVisionV_Fov":"NaN"}}""",
-            "boolean" => """{"result":{"D_Fov":true,"clolorVisionH_Fov":24,"clolorVisionV_Fov":22}}""",
-            _ => null,
-        });
+            (int ResultCode, string[] Payloads) record = failure switch
+            {
+                "master-only" or "failed-after-success" => (-1, []),
+                "failure-with-payload" => (-1, [passingResult]),
+                "missing-details" => (0, []),
+                "duplicate-details" => (0, [passingResult, passingResult]),
+                "missing-directional" => (0, ["""{"result":{"D_Fov":30,"H_Fov":24,"V_FOV":22,"clolorVisionV_Fov":22}}"""]),
+                "nonfinite" => (0, ["""{"result":{"D_Fov":30,"clolorVisionH_Fov":24,"clolorVisionV_Fov":"NaN"}}"""]),
+                "boolean" => (0, ["""{"result":{"D_Fov":true,"clolorVisionH_Fov":24,"clolorVisionV_Fov":22}}"""]),
+                _ => throw new ArgumentOutOfRangeException(nameof(failure)),
+            };
+            files.Add(record.ResultCode, record.Payloads);
+        }
 
         IProcess process = keyed ? new FieldOfViewProcess { BatchResults = files.Source } : new White51Process { BatchResults = files.Source };
         var ctx = CreateContext();
@@ -148,19 +169,18 @@ public sealed class FieldOfViewProcessTests
             ReadLightAreas = _ => [new AlgResultLightAreaModel()],
         };
 
-        internal void Add(string? json)
+        internal void Add(int? resultCode, params string[] payloads)
         {
             int id = masters.Count + 1;
-            masters.Add(new AlgResultMasterModel { Id = id, ImgFileType = ViewResultAlgType.FOV, ResultCode = json == null ? -1 : 0 });
-            if (json == null)
+            masters.Add(new AlgResultMasterModel { Id = id, ImgFileType = ViewResultAlgType.FOV, ResultCode = resultCode });
+            List<DetailCommonModel> resultDetails = [];
+            for (int index = 0; index < payloads.Length; index++)
             {
-                details[id] = [];
-                return;
+                string path = Path.Combine(directory.FullName, $"fov-{id}-{index}.json");
+                File.WriteAllText(path, payloads[index]);
+                resultDetails.Add(new DetailCommonModel { PId = id, ResultJson = JsonConvert.SerializeObject(new ResultFile { ResultFileName = path }) });
             }
-
-            string path = Path.Combine(directory.FullName, $"fov-{id}.json");
-            File.WriteAllText(path, json);
-            details[id] = [new DetailCommonModel { PId = id, ResultJson = JsonConvert.SerializeObject(new ResultFile { ResultFileName = path }) }];
+            details[id] = resultDetails;
         }
 
         public void Dispose()

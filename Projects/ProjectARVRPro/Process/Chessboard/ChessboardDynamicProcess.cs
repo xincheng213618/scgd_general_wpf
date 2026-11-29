@@ -45,16 +45,14 @@ namespace ProjectARVRPro.Process.Chessboard
                 {
                     if (master.ImgFileType == ViewResultAlgType.POI_XYZ)
                     {
-                        if (File.Exists(master.ImgFile))
-                            ctx.Result.FileName = master.ImgFile;
-                        string? pointError = BatchResults.AppendMeasuredPoints(ctx, master.Id, chessboardResult.PoixyuvDatas);
+                        string? pointError = BatchResults.AppendMeasuredPoints(ctx, master, chessboardResult.PoixyuvDatas);
                         invalidPoiData ??= pointError;
                     }
 
                     if (master.ImgFileType == ViewResultAlgType.PoiAnalysis && master.TName?.Contains(contrastResultName, StringComparison.Ordinal) == true)
                     {
                         databaseContrastFound = true;
-                        double measured = BatchResults.ReadTemplateContrast(ctx, master.Id, contrastResultName);
+                        double measured = BatchResults.ReadTemplateContrast(ctx, master, contrastResultName);
                         double corrected = ChessboardBatchResults.ApplyRecipe(measured, recipeConfig.ChessboardContrast);
                         chessboardResult.ChessboardContrast = Build(
                             contrastResultName,

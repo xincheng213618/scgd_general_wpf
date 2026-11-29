@@ -2,9 +2,12 @@ using ColorVision.Database;
 using ColorVision.Engine;
 using ColorVision.Engine.Services.Results.LightArea;
 using ColorVision.Engine.Templates.Jsons;
+using ColorVision.Engine.Templates.Jsons.PoiAnalysis;
 using ColorVision.Engine.Templates.POI.AlgorithmImp;
 using MQTTMessageLib.Algorithm;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using ProjectARVRPro.Process.Uniformity;
 using System.Globalization;
 using System.IO;
 
@@ -23,6 +26,46 @@ internal sealed class LuminanceChromaticityBatchResults
     internal Func<int, List<DetailCommonModel>>? ReadDetails { get; init; }
     internal Func<int, List<AlgResultLightAreaModel>>? ReadLightAreas { get; init; }
 
+    internal List<PoiPointResultModel> ReadPoiRecord(IProcessExecutionContext context, AlgResultMasterModel master)
+    {
+        RequireSuccessfulRecord(master, "亮色度 POI");
+        return ReadPoints?.Invoke(master.Id) ?? context.ReadDetails(PoiPointResultDao.Instance, master.Id);
+    }
+
+    internal (bool IsLuminance, double Value)? ReadUniformityRecord(IProcessExecutionContext context, AlgResultMasterModel master,
+        string luminanceName, string colorName)
+    {
+        bool isLuminance = LuminanceChromaticityUniformityCalculator.MatchesResultName(master.TName, luminanceName);
+        bool isColor = LuminanceChromaticityUniformityCalculator.MatchesResultName(master.TName, colorName);
+        if (isLuminance && isColor)
+            throw new InvalidDataException($"同一个 PoiAnalysis 结果同时匹配亮度和色度均匀性 TName：{master.TName}。");
+        if (!isLuminance && !isColor) return null;
+
+        string metric = isLuminance ? "亮度均匀性" : "色度均匀性";
+        RequireSuccessfulRecord(master, metric);
+        var details = ReadDetails?.Invoke(master.Id) ?? context.ReadDetails(DeatilCommonDao.Instance, master.Id);
+        if (details.Count != 1)
+            throw new InvalidDataException($"{metric}记录 {master.Id} 需要一条结果明细，实际 {details.Count} 条。");
+
+        string? path = JsonConvert.DeserializeObject<ResultFile>(details[0].ResultJson)?.ResultFileName;
+        if (string.IsNullOrWhiteSpace(path))
+            throw new InvalidDataException($"{metric}记录 {master.Id} 缺少结果文件路径。");
+
+        var json = JObject.Parse(File.ReadAllText(path));
+        if (json.GetValue(nameof(PoiAnalysisResult.result), StringComparison.OrdinalIgnoreCase) is not JObject result
+            || !result.TryGetValue(nameof(PoiAnalysisItem.Value), StringComparison.OrdinalIgnoreCase, out var token)
+            || !TryReadFiniteMeasurement(token, out double measured))
+            throw new InvalidDataException($"{metric}记录 {master.Id} 缺少有限的实测字段 Value。");
+
+        return (isLuminance, measured);
+    }
+
+    private static void RequireSuccessfulRecord(AlgResultMasterModel master, string name)
+    {
+        if (master.ResultCode is int code && code != 0)
+            throw new InvalidDataException($"{name}记录 {master.Id} 执行失败（执行码 {code}）。");
+    }
+
     internal static void RequireCenterValue(PoiPointResultModel point)
     {
         if (string.IsNullOrWhiteSpace(point.Value))
@@ -33,18 +76,22 @@ internal sealed class LuminanceChromaticityBatchResults
         {
             // X/Y and x/y represent different quantities in the same POI payload.
             StringComparison comparison = field is "Y" or "x" or "y" ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
-            if (!json.TryGetValue(field, comparison, out var token) || !IsFiniteMeasurement(token))
+            if (!json.TryGetValue(field, comparison, out var token) || !TryReadFiniteMeasurement(token, out _))
                 throw new InvalidDataException($"中心点 [{point.PoiName}] 缺少有限的实测字段 {field}。");
         }
     }
 
-    private static bool IsFiniteMeasurement(JToken token)
+    private static bool TryReadFiniteMeasurement(JToken token, out double numeric)
     {
         if (token.Type is JTokenType.Integer or JTokenType.Float)
-            return double.IsFinite(token.Value<double>());
+        {
+            numeric = token.Value<double>();
+            return double.IsFinite(numeric);
+        }
 
+        numeric = default;
         return token.Type == JTokenType.String && double.TryParse(token.Value<string>(), NumberStyles.Float | NumberStyles.AllowThousands,
-            CultureInfo.InvariantCulture, out double numeric) && double.IsFinite(numeric);
+            CultureInfo.InvariantCulture, out numeric) && double.IsFinite(numeric);
     }
 
     internal static void RequireFiniteCenter(PoiResultCIExyuvData center)

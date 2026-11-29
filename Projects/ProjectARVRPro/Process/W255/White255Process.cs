@@ -4,15 +4,15 @@ using ColorVision.Engine;
 using ColorVision.Engine.Media;
 using ColorVision.Engine.Services.Results.LightArea;
 using ColorVision.Engine.Templates.Jsons;
-using ColorVision.Engine.Templates.Jsons.FOV2;
-using ColorVision.Engine.Templates.Jsons.PoiAnalysis; // PoiAnalysisDetailViewReslut
 using ColorVision.Engine.Templates.POI.AlgorithmImp; // PoiPointResultModel
 using ColorVision.ImageEditor.Draw;
 using Newtonsoft.Json;
 using ProjectARVRPro.Process.KeyedResults;
+using ProjectARVRPro.Process.KeyedResults.FieldOfView;
 using ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity;
 using ProjectARVRPro.Process.Uniformity;
 using System.IO;
+using System.Runtime.Serialization;
 using System.Windows;
 using System.Windows.Media;
 
@@ -53,11 +53,11 @@ namespace ProjectARVRPro.Process.W255
 
                     if (master.ImgFileType == ViewResultAlgType.POI_XYZ)
                     {
+                        var poiPoints = BatchResults.ReadPoiRecord(ctx, master);
                         if (File.Exists(master.ImgFile))
                         {
                             ctx.Result.FileName = master.ImgFile;
                         }
-                        var poiPoints = BatchResults.ReadPoints?.Invoke(master.Id) ?? ctx.ReadDetails(PoiPointResultDao.Instance, master.Id);
                         if (poiPoints.Count == 0) continue;
 
                         int id = 0;
@@ -137,75 +137,27 @@ namespace ProjectARVRPro.Process.W255
                             }
                         }
                     }
-                    if (master.ImgFileType == ViewResultAlgType.PoiAnalysis && !calculateUniformityFromCorrectedPoi)
+                    if (master.ImgFileType == ViewResultAlgType.PoiAnalysis && !calculateUniformityFromCorrectedPoi &&
+                        BatchResults.ReadUniformityRecord(ctx, master, luminanceUniformityResultName, colorUniformityResultName) is { } measurement)
                     {
-                        bool isLuminanceUniformity = LuminanceChromaticityUniformityCalculator.MatchesResultName(master.TName, luminanceUniformityResultName);
-                        bool isColorUniformity = LuminanceChromaticityUniformityCalculator.MatchesResultName(master.TName, colorUniformityResultName);
-                        if (isLuminanceUniformity && isColorUniformity)
-                            throw new InvalidOperationException($"同一个PoiAnalysis结果同时匹配亮度和色度均匀性TName: {master.TName}");
-
-                        if (isLuminanceUniformity)
+                        if (measurement.IsLuminance)
                         {
-                            var details = BatchResults.ReadDetails?.Invoke(master.Id) ?? ctx.ReadDetails(DeatilCommonDao.Instance, master.Id);
-                            if (details.Count == 1)
-                            {
-                                var view = new PoiAnalysisDetailViewReslut(details[0]);
-                                if (view.PoiAnalysisResult?.result is { } analysis && double.IsFinite(analysis.Value))
-                                {
-                                    SetLuminanceUniformity(ctx, testResult, recipeConfig, analysis.Value);
-                                    hasLuminanceUniformity = true;
-                                }
-                            }
+                            SetLuminanceUniformity(ctx, testResult, recipeConfig, measurement.Value);
+                            hasLuminanceUniformity = true;
                         }
-                        else if (isColorUniformity)
+                        else
                         {
-                            var details = BatchResults.ReadDetails?.Invoke(master.Id) ?? ctx.ReadDetails(DeatilCommonDao.Instance, master.Id);
-                            if (details.Count == 1)
-                            {
-                                var view = new PoiAnalysisDetailViewReslut(details[0]);
-                                if (view.PoiAnalysisResult?.result is { } analysis && double.IsFinite(analysis.Value))
-                                {
-                                    SetColorUniformity(ctx, testResult, recipeConfig, analysis.Value);
-                                    hasColorUniformity = true;
-                                }
-                            }
+                            SetColorUniformity(ctx, testResult, recipeConfig, measurement.Value);
+                            hasColorUniformity = true;
                         }
                     }
 
                     if (master.ImgFileType == ViewResultAlgType.FOV)
                     {
-                        var algResultModels = BatchResults.ReadDetails?.Invoke(master.Id) ?? ctx.ReadDetails(DeatilCommonDao.Instance, master.Id);
-                        if (algResultModels.Count == 1)
-                        {
-                            DFovView view1 = new DFovView(algResultModels[0]);
-
-
-                            view1.Result.result.D_Fov = recipeConfig.DiagonalFieldOfViewAngle.Apply(view1.Result.result.D_Fov);
-                            view1.Result.result.ClolorVisionH_Fov = recipeConfig.HorizontalFieldOfViewAngle.Apply(view1.Result.result.ClolorVisionH_Fov);
-                            view1.Result.result.ClolorVisionV_Fov = recipeConfig.VerticalFieldOfViewAngle.Apply(view1.Result.result.ClolorVisionV_Fov);
-
-
-                            testResult.DiagonalFieldOfViewAngle.LowLimit = recipeConfig.DiagonalFieldOfViewAngle.Min;
-                            testResult.DiagonalFieldOfViewAngle.UpLimit = recipeConfig.DiagonalFieldOfViewAngle.Max;
-                            testResult.DiagonalFieldOfViewAngle.Value = view1.Result.result.D_Fov;
-                            testResult.DiagonalFieldOfViewAngle.TestValue = view1.Result.result.D_Fov.ToString("F4");
-
-                            testResult.HorizontalFieldOfViewAngle.LowLimit = recipeConfig.HorizontalFieldOfViewAngle.Min;
-                            testResult.HorizontalFieldOfViewAngle.UpLimit = recipeConfig.HorizontalFieldOfViewAngle.Max;
-                            testResult.HorizontalFieldOfViewAngle.Value = view1.Result.result.ClolorVisionH_Fov;
-                            testResult.HorizontalFieldOfViewAngle.TestValue = view1.Result.result.ClolorVisionH_Fov.ToString("F4");
-
-                            testResult.VerticalFieldOfViewAngle.LowLimit = recipeConfig.VerticalFieldOfViewAngle.Min;
-                            testResult.VerticalFieldOfViewAngle.UpLimit = recipeConfig.VerticalFieldOfViewAngle.Max;
-                            testResult.VerticalFieldOfViewAngle.Value = view1.Result.result.ClolorVisionV_Fov;
-                            testResult.VerticalFieldOfViewAngle.TestValue = view1.Result.result.ClolorVisionV_Fov.ToString("F4");
-
-                            ctx.Result.Result = ctx.Result.Result && testResult.DiagonalFieldOfViewAngle.TestResult;
-                            ctx.Result.Result = ctx.Result.Result && testResult.HorizontalFieldOfViewAngle.TestResult;
-                            ctx.Result.Result = ctx.Result.Result && testResult.VerticalFieldOfViewAngle.TestResult;
-
-                        }
-
+                        FovAngles angles = FovBatchResults.ReadRecord(master, BatchResults.ReadDetails ?? (id => ctx.ReadDetails(DeatilCommonDao.Instance, id)));
+                        ctx.Result.Result &= FovBatchResults.ApplyRecipe(testResult.DiagonalFieldOfViewAngle, angles.Diagonal, recipeConfig.DiagonalFieldOfViewAngle);
+                        ctx.Result.Result &= FovBatchResults.ApplyRecipe(testResult.HorizontalFieldOfViewAngle, angles.Horizontal, recipeConfig.HorizontalFieldOfViewAngle);
+                        ctx.Result.Result &= FovBatchResults.ApplyRecipe(testResult.VerticalFieldOfViewAngle, angles.Vertical, recipeConfig.VerticalFieldOfViewAngle);
                     }
                 }
 
@@ -315,7 +267,22 @@ namespace ProjectARVRPro.Process.W255
         }
 
         public override IReadOnlyList<ObjectiveTestCsvRow> GetObjectiveCsvRows(ProjectARVRReuslt result) =>
-            GetObjectiveCsvRows<W255TestResult>(result, "W255");
+            GetObjectiveCsvRows<W255CsvResult>(result, "W255");
+
+        private sealed class W255CsvResult : W255TestResult
+        {
+            [OnDeserialized]
+            private void OmitUnmeasuredAngles(StreamingContext context)
+            {
+                HorizontalFieldOfViewAngle = KeepMeasuredAngle(HorizontalFieldOfViewAngle);
+                VerticalFieldOfViewAngle = KeepMeasuredAngle(VerticalFieldOfViewAngle);
+                DiagonalFieldOfViewAngle = KeepMeasuredAngle(DiagonalFieldOfViewAngle);
+            }
+
+            // A measured W255 angle has formatted text even when the actual value and both limits are zero.
+            private static ObjectiveTestItem? KeepMeasuredAngle(ObjectiveTestItem? angle) =>
+                angle is { Value: 0, LowLimit: 0, UpLimit: 0 } && string.IsNullOrWhiteSpace(angle.TestValue) ? null : angle;
+        }
 
         public override void Render (IProcessExecutionContext ctx)
         {

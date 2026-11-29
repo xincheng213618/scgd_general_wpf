@@ -1,105 +1,59 @@
-#pragma warning disable CA1822,CS8601,CS8602
-using ColorVision.Database;
-using ColorVision.Engine; // DAOs
-using ColorVision.Engine.Templates.Jsons; // DetailCommonModel
-using ColorVision.Engine.Templates.Jsons.BinocularFusion;
-using ColorVision.Engine.Templates.Jsons.FindCross; // FindCrossDetailViewReslut
+#pragma warning disable CS8601,CS8602
 using Newtonsoft.Json;
+using ProjectARVRPro.Process.KeyedResults;
+using System.IO;
 
 namespace ProjectARVRPro.Process.OpticCenter
 {
     public class OpticCenterProcess : ProcessWithRecipeBase<OpticCenterProcessConfig, OpticCenterRecipeConfig>
     {
-        public override async Task<bool> Execute(IProcessExecutionContext ctx)
+        public override Task<bool> Execute(IProcessExecutionContext ctx)
         {
-            if (ctx?.Batch == null || ctx.Result == null) return false;
-            var log = ctx.Log;
-            OpticCenterRecipeConfig recipeConfig = Config.RecipeConfig;
-            OpticCenterTestResult testResult = new OpticCenterTestResult { Key = Config.GetOutputKey() };
+            if (ctx?.Result == null || ctx.ObjectiveTestResult == null)
+                return Task.FromResult(false);
+
+            string outputKey = Config.GetOutputKey();
 
             try
             {
-                log?.Info("光轴校准");
+                if (ctx.Batch == null)
+                    throw new InvalidDataException("光学中心缺少测量批次。");
+
+                ctx.Log.Info("光轴校准");
 
                 var values = ctx.GetMeasureResults();
                 if (values.Count > 0)
                     ctx.Result.FileName = values[0].FileUrl;
 
-                var masters = ctx.ReadMasterResults();
-                foreach (var master in masters)
-                {
-
-                    //允许旧版的计算方案
-                    if (master.ImgFileType == ColorVision.Engine.ViewResultAlgType.ARVR_BinocularFusion)
-                    {
-                        log.Info("use ARVR_BinocularFusion");
-                        List<BinocularFusionModel> AlgResultModels = ctx.ReadDetails(BinocularFusionDao.Instance, master.Id);
-                        if (AlgResultModels.Count >= 1)
-                        {
-                            BinocularFusionModel binocularFusionModel = AlgResultModels[0];
-                            testResult.OptCenterXTilt = Build("OptCenterXTilt", recipeConfig.OptCenterXTilt.Apply(binocularFusionModel.XDegree), recipeConfig.OptCenterXTilt.Min, recipeConfig.OptCenterXTilt.Max, "F4");
-                            testResult.OptCenterYTilt = Build("OptCenterYTilt", recipeConfig.OptCenterYTilt.Apply(binocularFusionModel.YDegree), recipeConfig.OptCenterYTilt.Min, recipeConfig.OptCenterYTilt.Max, "F4");
-                            testResult.OptCenterRotation = Build("OptCenterRotation", recipeConfig.OptCenterRotation.Apply(binocularFusionModel.ZDegree), recipeConfig.OptCenterRotation.Min, recipeConfig.OptCenterRotation.Max, "F4");
-                            ctx.Result.Result &= testResult.OptCenterXTilt.TestResult;
-                            ctx.Result.Result &= testResult.OptCenterYTilt.TestResult;
-                            ctx.Result.Result &= testResult.OptCenterRotation.TestResult;
-                        }
-
-                    }
-
-                    if (master.ImgFileType == ViewResultAlgType.FindCross && master.version != "2.0")
-                    {
-                        var details = ctx.ReadDetails(DeatilCommonDao.Instance, master.Id);
-                        if (details.Count == 1)
-                        {
-                            var find = new FindCrossDetailViewReslut(details[0]);
-                            if (master.TName == "optCenter")
-                            {
-                                find.FindCrossResult.result[0].tilt.tilt_x = recipeConfig.OptCenterXTilt.Apply(find.FindCrossResult.result[0].tilt.tilt_x);
-                                find.FindCrossResult.result[0].tilt.tilt_y = recipeConfig.OptCenterYTilt.Apply(find.FindCrossResult.result[0].tilt.tilt_y);
-                                find.FindCrossResult.result[0].rotationAngle = recipeConfig.OptCenterRotation.Apply(find.FindCrossResult.result[0].rotationAngle);
-                                testResult.OptCenterXTilt = Build("OptCenterXTilt", find.FindCrossResult.result[0].tilt.tilt_x, recipeConfig.OptCenterXTilt.Min, recipeConfig.OptCenterXTilt.Max, "F4");
-                                testResult.OptCenterYTilt = Build("OptCenterYTilt", find.FindCrossResult.result[0].tilt.tilt_y, recipeConfig.OptCenterYTilt.Min, recipeConfig.OptCenterYTilt.Max, "F4");
-                                testResult.OptCenterRotation = Build("OptCenterRotation", find.FindCrossResult.result[0].rotationAngle, recipeConfig.OptCenterRotation.Min, recipeConfig.OptCenterRotation.Max, "F4");
-                                ctx.Result.Result &= testResult.OptCenterXTilt.TestResult;
-                                ctx.Result.Result &= testResult.OptCenterYTilt.TestResult;
-                                ctx.Result.Result &= testResult.OptCenterRotation.TestResult;
-                            }
-                            else if (master.TName == "ImageCenter")
-                            {
-                                find.FindCrossResult.result[0].tilt.tilt_x = recipeConfig.ImageCenterXTilt.Apply(find.FindCrossResult.result[0].tilt.tilt_x);
-                                find.FindCrossResult.result[0].tilt.tilt_y = recipeConfig.ImageCenterYTilt.Apply(find.FindCrossResult.result[0].tilt.tilt_y);
-                                find.FindCrossResult.result[0].rotationAngle = recipeConfig.ImageCenterRotation.Apply(find.FindCrossResult.result[0].rotationAngle);
-                                testResult.ImageCenterXTilt = Build("ImageCenterXTilt", find.FindCrossResult.result[0].tilt.tilt_x, recipeConfig.ImageCenterXTilt.Min, recipeConfig.ImageCenterXTilt.Max, "F4");
-                                testResult.ImageCenterYTilt = Build("ImageCenterYTilt", find.FindCrossResult.result[0].tilt.tilt_y, recipeConfig.ImageCenterYTilt.Min, recipeConfig.ImageCenterYTilt.Max, "F4");
-                                testResult.ImageCenterRotation = Build("ImageCenterRotation", find.FindCrossResult.result[0].rotationAngle, recipeConfig.ImageCenterRotation.Min, recipeConfig.ImageCenterRotation.Max, "F4");
-                                ctx.Result.Result &= testResult.ImageCenterXTilt.TestResult;
-                                ctx.Result.Result &= testResult.ImageCenterYTilt.TestResult;
-                                ctx.Result.Result &= testResult.ImageCenterRotation.TestResult;
-                            }
-                        }
-                    }
-                }
-
+                OpticCenterTestResult testResult = new() { Key = outputKey };
+                bool passed = OpticCenterBatchResults.Apply(ctx, testResult, Config.RecipeConfig, "F4", null);
                 ctx.Result.ViewResultJson = JsonConvert.SerializeObject(testResult);
                 ctx.ObjectiveTestResult.OpticCenterTestResult = testResult;
-                return true;
+                ctx.Result.Result &= passed;
+                return Task.FromResult(true);
             }
-            catch (Exception ex)
+            catch (Exception error)
             {
-                log?.Error(ex);
-                return false;
+                string message = $"光学中心解析失败 [{outputKey}]：{error.Message}";
+                ctx.Log.Error(message, error);
+                Reject(ctx, outputKey, message);
+                return Task.FromResult(false);
             }
         }
 
-        private ObjectiveTestItem Build(string name, double value, double low, double up, string fmt) => new ObjectiveTestItem
+        public override Task<bool> ExecuteFailure(IProcessExecutionContext ctx)
         {
-            Name = name,
-            LowLimit = low,
-            UpLimit = up,
-            Value = value,
-            TestValue = value.ToString(fmt)
-        };
+            if (ctx?.Result != null && ctx.ObjectiveTestResult != null)
+                Reject(ctx, Config.GetOutputKey(), string.IsNullOrWhiteSpace(ctx.Result.Msg) ? "光学中心流程未成功完成。" : ctx.Result.Msg);
+            return Task.FromResult(false);
+        }
+
+        private static void Reject(IProcessExecutionContext ctx, string outputKey, string message)
+        {
+            OpticCenterBatchResults.Reject(ctx, message);
+            if (ctx.ObjectiveTestResult.OpticCenterTestResult is { } current && KeyedTestResultDictionary.IsKey(current.GetOutputKey(), outputKey))
+                ctx.ObjectiveTestResult.OpticCenterTestResult = null!;
+        }
 
         public override void GenText(IProcessExecutionContext ctx, System.Windows.Documents.Paragraph paragraph, System.Windows.Media.Brush foreground, double fontSize)
         {

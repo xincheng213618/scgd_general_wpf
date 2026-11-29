@@ -1,8 +1,11 @@
+using ColorVision.Database;
 using ColorVision.Engine;
 using ColorVision.Engine.Templates.POI.AlgorithmImp;
 using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.Black;
 using ProjectARVRPro.Process.W255;
+using SqlSugar;
+using System.IO;
 
 namespace ProjectARVRPro.Tests;
 
@@ -21,7 +24,7 @@ public sealed class BlackProcessTests
 
         Assert.True(await process.Execute(ctx));
         Assert.False(ctx.Result.Result);
-        var contrast = ctx.ObjectiveTestResult.BlackTestResult.FOFOContrast;
+        var contrast = Assert.IsType<ObjectiveTestItem>(ctx.ObjectiveTestResult.BlackTestResult.FOFOContrast);
         Assert.Equal(51200, contrast.Value);
         Assert.Equal(100000, contrast.LowLimit);
         Assert.False(contrast.TestResult);
@@ -64,7 +67,7 @@ public sealed class BlackProcessTests
         var ctx = CreateContext();
 
         Assert.True(await process.Execute(ctx));
-        Assert.Equal(2 * (100 / displayedLuminance), ctx.ObjectiveTestResult.BlackTestResult.FOFOContrast.Value);
+        Assert.Equal(2 * (100 / displayedLuminance), ctx.ObjectiveTestResult.BlackTestResult.FOFOContrast!.Value);
     }
 
     [Fact]
@@ -78,13 +81,109 @@ public sealed class BlackProcessTests
 
         Assert.True(await summed.Execute(ctx));
         Assert.True(ctx.Result.Result);
-        Assert.Equal(81920, ctx.ObjectiveTestResult.BlackTestResult.FOFOContrast.Value);
+        Assert.Equal(81920, ctx.ObjectiveTestResult.BlackTestResult.FOFOContrast!.Value);
 
         var standalone = CreateProcess(points);
         ctx = CreateContext();
         ctx.ObjectiveTestResult.W255TestResult = null!;
         Assert.True(await standalone.Execute(ctx));
         Assert.Equal(2, ctx.ObjectiveTestResult.BlackTestResult.PoixyuvDatas.Count);
+        Assert.Null(ctx.ObjectiveTestResult.BlackTestResult.FOFOContrast);
+        Assert.DoesNotContain(standalone.GetObjectiveCsvRows(ctx.Result), row => row.TestItem == "FOFOContrast");
+    }
+
+    [Theory]
+    [InlineData(null, false, "缺少实测点位")]
+    [InlineData(-1, true, "ResultCode=-1")]
+    public async Task EarlierValidMasterCannotMaskMissingOrFailedBlackPoi(int? status, bool stalePoints, string reason)
+    {
+        using var batch = new BlackBatch();
+        batch.AddMaster(null, CreatePoint("first", 1d / 512));
+        int rejectedId = stalePoints
+            ? batch.AddMaster(status, CreatePoint("stale", 1d / 2048))
+            : batch.AddMaster(status);
+        var ctx = CreateContext(batch.Open);
+        var process = new BlackProcess();
+        process.Config.IsUsingNing = true;
+
+        await AssertRejected(process, ctx, reason);
+        Assert.Contains($"记录 {rejectedId}", ctx.Result.Msg);
+    }
+
+    [Fact]
+    public async Task BatchWithoutPoiFailsEvenWithoutWhiteResult()
+    {
+        using var batch = new BlackBatch();
+        var ctx = CreateContext(batch.Open);
+        ctx.ObjectiveTestResult.W255TestResult = null!;
+
+        await AssertRejected(new BlackProcess(), ctx, "缺少 POI 实测结果");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("""{"X":1,"Z":1,"y":0.32}""")]
+    [InlineData("""{"Y":"NaN"}""")]
+    public async Task SummedModeRejectsAnyPointMissingFiniteMeasuredY(string? unmeasured)
+    {
+        var process = CreateProcess(CreatePoint("first", 1d / 512), new PoiPointResultModel { PoiName = "second", Value = unmeasured });
+        process.Config.IsUsingNing = true;
+
+        await AssertRejected(process, CreateContext(), "黑场点位 [second] 缺少有限的实测亮度 Y");
+    }
+
+    [Fact]
+    public async Task SummedModeJudgesTheCompleteSetOnceAndHonorsExplicitZero()
+    {
+        using var batch = new BlackBatch();
+        var first = CreatePoint("zero", 0);
+        var second = CreatePoint("measured", 1d / 512);
+        batch.AddMaster(null, first);
+        batch.AddMaster(0, second);
+        var ctx = CreateContext(batch.Open);
+        var process = new BlackProcess();
+        process.Config.IsUsingNing = true;
+        double adjustedZero = new PoiResultCIExyuvData(first).Y;
+        double combined = 200 / (adjustedZero + new PoiResultCIExyuvData(second).Y);
+        process.Config.RecipeConfig.FOFOContrast.Min = 0;
+        process.Config.RecipeConfig.FOFOContrast.Max = combined + 1;
+
+        Assert.True(await process.Execute(ctx));
+        Assert.True(ctx.Result.Result);
+        var contrast = Assert.IsType<ObjectiveTestItem>(ctx.ObjectiveTestResult.BlackTestResult.FOFOContrast);
+        Assert.Equal(combined, contrast.Value);
+        Assert.Equal(2, ctx.ObjectiveTestResult.BlackTestResult.PoixyuvDatas.Count);
+    }
+
+    [Fact]
+    public async Task SummedModeDoesNotUseAnEmptyWhitePointList()
+    {
+        var process = CreateProcess(CreatePoint("black", 1d / 512));
+        process.Config.IsUsingNing = true;
+        var ctx = CreateContext();
+        ctx.ObjectiveTestResult.W255TestResult.PoixyuvDatas.Clear();
+
+        await AssertRejected(process, ctx, "缺少白场实测点位");
+    }
+
+    private static async Task AssertRejected(BlackProcess process, IProcessExecutionContext ctx, string reason)
+    {
+        var objective = ctx.ObjectiveTestResult;
+        var white = objective.W255TestResult;
+        objective.BlackTestResult = new();
+        objective.DynamicTestResults["Unrelated"] = [new ObjectiveTestItem { Name = "Existing" }];
+        var unrelated = objective.DynamicTestResults["Unrelated"];
+        ctx.Result.ViewResultJson = "previous black snapshot";
+
+        Assert.False(await process.Execute(ctx));
+        Assert.False(ctx.Result.Result);
+        Assert.False(objective.TotalResult);
+        Assert.Contains(reason, ctx.Result.Msg);
+        Assert.Empty(ctx.Result.ViewResultJson!);
+        Assert.Empty(process.GetObjectiveCsvRows(ctx.Result));
+        Assert.Null(objective.BlackTestResult);
+        Assert.Same(white, objective.W255TestResult);
+        Assert.Same(unrelated, objective.DynamicTestResults["Unrelated"]);
     }
 
     private static BlackProcess CreateProcess(params PoiPointResultModel[] points) => new()
@@ -93,23 +192,70 @@ public sealed class BlackProcessTests
         ReadPoints = _ => [.. points],
     };
 
-    private static IProcessExecutionContext CreateContext() => new(_ => [])
+    private static IProcessExecutionContext CreateContext(Func<SqlSugarClient>? database = null)
     {
-        Batch = new MeasureBatchModel { Id = 1 },
-        Result = new ProjectARVRReuslt { Result = true },
-        ObjectiveTestResult = new ObjectiveTestResult
+        var context = database == null ? new IProcessExecutionContext(_ => []) : new IProcessExecutionContext(database);
+        context.Batch = new MeasureBatchModel { Id = 1 };
+        context.Result = new ProjectARVRReuslt { Result = true };
+        context.ObjectiveTestResult = new ObjectiveTestResult
         {
             W255TestResult = new W255TestResult
             {
                 CenterLunimance = new ObjectiveTestItem { Value = 100 },
                 PoixyuvDatas = [new PoixyuvData { Y = 75 }, new PoixyuvData { Y = 125 }],
             },
-        },
-    };
+        };
+        return context;
+    }
 
     private static PoiPointResultModel CreatePoint(string name, double luminance) => new()
     {
         PoiName = name,
         Value = FormattableString.Invariant($$"""{"X":1,"Y":"{{luminance}}","Z":1,"x":0.32,"y":0.34,"u":0.21,"v":0.47,"CCT":6500}"""),
     };
+
+    private sealed class BlackBatch : IDisposable
+    {
+        private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("cv-black-process-");
+
+        internal BlackBatch()
+        {
+            using var database = Open();
+            database.CodeFirst.InitTables(typeof(MeasureResultImgModel), typeof(AlgResultMasterModel), typeof(PoiPointResultModel));
+        }
+
+        internal SqlSugarClient Open() => new(new ConnectionConfig
+        {
+            ConnectionString = $"Data Source={Path.Combine(directory.FullName, "batch.db")};Pooling=False",
+            DbType = DbType.Sqlite,
+            IsAutoCloseConnection = true,
+            InitKeyType = InitKeyType.Attribute,
+        });
+
+        internal int AddMaster(int? status, params PoiPointResultModel[] points)
+        {
+            using var database = Open();
+            int masterId = database.Insertable(new AlgResultMasterModel
+            {
+                BatchId = 1, ImgFileType = ViewResultAlgType.POI_XYZ, ResultCode = status, CreateDate = new DateTime(2026, 1, 1),
+            }).ExecuteReturnIdentity();
+            foreach (var point in points)
+            {
+                point.Pid = masterId;
+                point.PoiId = 1;
+                point.PoiX = 1;
+                point.PoiY = 1;
+                point.PoiWidth = 3;
+                point.PoiHeight = 3;
+                database.Insertable(point).ExecuteCommand();
+            }
+            return masterId;
+        }
+
+        public void Dispose()
+        {
+            foreach (FileInfo file in directory.EnumerateFiles()) file.Delete();
+            directory.Delete();
+        }
+    }
 }

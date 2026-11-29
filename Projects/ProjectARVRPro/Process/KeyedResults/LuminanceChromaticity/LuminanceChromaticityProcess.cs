@@ -2,7 +2,6 @@
 using ColorVision.Engine;
 using ColorVision.Engine.Media;
 using ColorVision.Engine.Templates.Jsons;
-using ColorVision.Engine.Templates.Jsons.PoiAnalysis;
 using ColorVision.Engine.Templates.POI.AlgorithmImp;
 using Newtonsoft.Json;
 using ProjectARVRPro.Process.Uniformity;
@@ -48,11 +47,19 @@ namespace ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity
                     {
                         hasCenter |= ReadPoiResults(ctx, master, testResult);
                     }
-                    else if (master.ImgFileType == ViewResultAlgType.PoiAnalysis && !calculateUniformityFromCorrectedPoi)
+                    else if (master.ImgFileType == ViewResultAlgType.PoiAnalysis && !calculateUniformityFromCorrectedPoi &&
+                        BatchResults.ReadUniformityRecord(ctx, master, luminanceUniformityResultName, colorUniformityResultName) is { } measurement)
                     {
-                        var loaded = ReadUniformityResult(ctx, master, testResult, luminanceUniformityResultName, colorUniformityResultName);
-                        hasLuminanceUniformity |= loaded.Luminance;
-                        hasColorUniformity |= loaded.Color;
+                        if (measurement.IsLuminance)
+                        {
+                            SetLuminanceUniformity(ctx, testResult, measurement.Value);
+                            hasLuminanceUniformity = true;
+                        }
+                        else
+                        {
+                            SetColorUniformity(ctx, testResult, measurement.Value);
+                            hasColorUniformity = true;
+                        }
                     }
                 }
 
@@ -105,13 +112,15 @@ namespace ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity
 
         private bool ReadPoiResults(IProcessExecutionContext ctx, AlgResultMasterModel master, LuminanceChromaticityViewTestResult testResult)
         {
-            ctx.Result.FileName = master.ImgFile;
+            var points = BatchResults.ReadPoiRecord(ctx, master);
+            if (!string.IsNullOrWhiteSpace(master.ImgFile))
+                ctx.Result.FileName = master.ImgFile;
             testResult.ViewPoixyuvDatas.Clear();
             testResult.PoixyuvDatas.Clear();
 
             int id = 0;
             bool hasCenter = false;
-            foreach (var item in BatchResults.ReadPoints?.Invoke(master.Id) ?? ctx.ReadDetails(PoiPointResultDao.Instance, master.Id))
+            foreach (var item in points)
             {
                 bool isCenter = !string.IsNullOrWhiteSpace(Config.CenterKey) && string.Equals(item.PoiName, Config.CenterKey, StringComparison.OrdinalIgnoreCase);
                 if (isCenter)
@@ -194,35 +203,6 @@ namespace ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity
                 SetColorUniformity(ctx, testResult, calculation.ColorUniformity);
             ctx.Log?.Info($"亮色度均匀性来源: {(useCorrectedPoi ? "corrected-poi" : "raw-poi-fallback")}, key={Config.GetOutputKey()}, pointCount={calculation.PointCount}, luminance={testResult.LuminanceUniformity.Value:R}, color={testResult.ColorUniformity.Value:R}");
             return true;
-        }
-
-        private (bool Luminance, bool Color) ReadUniformityResult(
-            IProcessExecutionContext ctx,
-            AlgResultMasterModel master,
-            LuminanceChromaticityTestResult testResult,
-            string luminanceUniformityResultName,
-            string colorUniformityResultName)
-        {
-            bool isLuminanceUniformity = LuminanceChromaticityUniformityCalculator.MatchesResultName(master.TName, luminanceUniformityResultName);
-            bool isColorUniformity = LuminanceChromaticityUniformityCalculator.MatchesResultName(master.TName, colorUniformityResultName);
-            if (isLuminanceUniformity && isColorUniformity)
-                throw new InvalidOperationException($"同一个PoiAnalysis结果同时匹配亮度和色度均匀性TName: {master.TName}");
-            if (!isLuminanceUniformity && !isColorUniformity)
-                return (false, false);
-
-            var details = BatchResults.ReadDetails?.Invoke(master.Id) ?? ctx.ReadDetails(DeatilCommonDao.Instance, master.Id);
-            if (details.Count != 1)
-                return (false, false);
-
-            var analysis = new PoiAnalysisDetailViewReslut(details[0]).PoiAnalysisResult?.result;
-            if (analysis == null || !double.IsFinite(analysis.Value))
-                return (false, false);
-            var value = analysis.Value;
-            if (isLuminanceUniformity)
-                SetLuminanceUniformity(ctx, testResult, value);
-            else
-                SetColorUniformity(ctx, testResult, value);
-            return (isLuminanceUniformity, isColorUniformity);
         }
 
         private void SetLuminanceUniformity(IProcessExecutionContext ctx, LuminanceChromaticityTestResult testResult, double value)

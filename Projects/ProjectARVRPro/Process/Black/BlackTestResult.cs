@@ -17,7 +17,7 @@ namespace ProjectARVRPro.Process.Black
         /// <summary>
         /// FOFO对比度 测试项
         /// </summary>
-        public ObjectiveTestItem FOFOContrast { get; set; } = new ObjectiveTestItem() { Name = "FOFOContrast", Unit = "%" };
+        public ObjectiveTestItem? FOFOContrast { get; set; }
 
 
     }
