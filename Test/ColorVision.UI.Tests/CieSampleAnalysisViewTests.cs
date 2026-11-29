@@ -63,4 +63,38 @@ public sealed class CieSampleAnalysisViewTests
                 view.Diagram.Markers.Select(marker => (marker.Name, marker.Color)));
         });
     }
+
+    [Fact]
+    public void RefreshRespectsReferenceWhiteAndReplacementSampleWithSameId()
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            var settings = new CieAnalysisSettings();
+            IReadOnlyList<CieAnalysisSample> samples = CieAnalysisIO.ImportSamples(
+                "Name,x,y,Y\nReference,0.31271,0.32902,100\nSample,0.325,0.34,82", settings);
+            var view = new CieSampleAnalysisView();
+            view.AddSamples(samples);
+            CieAnalysisRow original = view.Rows[1];
+
+            view.SetReference(samples[0].Id);
+            view.SetReferenceWhite(new(0.34567, 0.35850), 100);
+
+            CieAnalysisRow compared = view.Rows[1];
+            Assert.Equal(original.Cct, compared.Cct);
+            Assert.Equal(original.Uv, compared.Uv);
+            Assert.NotEqual(original.Lab, compared.Lab);
+            Assert.NotNull(compared.DeltaE00);
+
+            CieAnalysisSample replacement = samples[1] with { Xyz = CieAnalysisMath.XyYToXyz(0.37, 0.37, 82) };
+            CieAnalysisSession session = view.GetSession() with { Samples = [replacement, samples[0]] };
+            view.LoadSession(session);
+
+            CieAnalysisRow replaced = view.Rows[0];
+            var expected = new CieAnalysisRow(replacement, samples[0], session.Settings);
+            Assert.NotEqual(compared.Cct, replaced.Cct);
+            Assert.Equal(expected.Cct, replaced.Cct);
+            Assert.Equal(expected.Uv, replaced.Uv);
+            Assert.Equal(expected.DeltaE00, replaced.DeltaE00);
+        });
+    }
 }

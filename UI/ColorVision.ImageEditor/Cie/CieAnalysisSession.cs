@@ -138,15 +138,34 @@ public sealed class CieAnalysisRow
     public string JncdText => Format(Jncd, "F3");
 
     public CieAnalysisRow(CieAnalysisSample sample, CieAnalysisSample? reference, CieAnalysisSettings settings)
+        : this(sample, reference, settings, previous: null)
+    {
+    }
+
+    internal CieAnalysisRow(CieAnalysisSample sample, CieAnalysisSample? reference, CieAnalysisSettings settings,
+        CieAnalysisRow? previous)
     {
         Sample = sample;
         IsReference = sample.Id == reference?.Id;
-        Uv = CieColorConverter.XyToCie1976uv(Xy);
-        Cct = CieAnalysisMath.EstimateCct(Xy);
+        // Chromaticity and CCT depend only on the original sample's XYZ.
+        if (previous != null && ReferenceEquals(previous.Sample, sample))
+        {
+            Uv = previous.Uv;
+            Cct = previous.Cct;
+        }
+        else
+        {
+            CieChromaticity xy = Xy;
+            Uv = CieColorConverter.XyToCie1976uv(xy);
+            Cct = CieAnalysisMath.EstimateCct(xy);
+        }
+
+        CieXyz white = default;
         if (sample.Basis != CieSampleBasis.ChromaticityOnly)
         {
-            Lab = CieAnalysisMath.XyzToLab(sample.Xyz, settings.WhiteFor(sample.Basis));
-            Luv = CieAnalysisMath.XyzToLuv(sample.Xyz, settings.WhiteFor(sample.Basis));
+            white = settings.WhiteFor(sample.Basis);
+            Lab = CieAnalysisMath.XyzToLab(sample.Xyz, white);
+            Luv = CieAnalysisMath.XyzToLuv(sample.Xyz, white);
         }
         Result = LocalizedText.Get("未设参考");
         if (reference == null) return;
@@ -166,7 +185,6 @@ public sealed class CieAnalysisRow
             Result = LocalizedText.Get("亮度尺度不同");
             return;
         }
-        CieXyz white = settings.WhiteFor(sample.Basis);
         CieLab refLab = CieAnalysisMath.XyzToLab(reference.Xyz, white);
         DeltaE00 = CieAnalysisMath.DeltaE2000(refLab, Lab.Value);
         DeltaE76 = CieAnalysisMath.DeltaE76(refLab, Lab.Value);
