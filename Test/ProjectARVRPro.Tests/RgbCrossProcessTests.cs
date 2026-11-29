@@ -27,8 +27,10 @@ public sealed class RgbCrossProcessTests
     private static JObject Box(double x, double y, double w, double h) => new() { ["x"] = x, ["y"] = y, ["width"] = w, ["height"] = h };
 
     [Theory]
+    [InlineData("1.4.0")]
     [InlineData("1.5.0")]
     [InlineData("1.6.0")]
+    [InlineData("1.6.2")]
     public void StructuredExportKeepsMultiPeakMeasurementAndWarning(string version)
     {
         var json = Measurement();
@@ -38,10 +40,41 @@ public sealed class RgbCrossProcessTests
             ["invocationId"] = json["measurementId"], ["status"] = "Succeeded",
             ["artifacts"] = new JArray(new JObject { ["kind"] = "structuredData", ["name"] = "rgb-cross-measurement", ["data"] = json }) };
         var parsed = RgbCrossResultParser.Parse(wrapped.ToString());
+        Assert.Equal(JsonConvert.SerializeObject(RgbCrossResultParser.Parse(json.ToString())), JsonConvert.SerializeObject(parsed));
         Assert.Equal(version, parsed.AlgorithmVersion);
         Assert.Equal("B:multiple_arm_bands", parsed.Points[0].Warning);
         Assert.Equal(0.5, parsed.Points[0].Comparisons["B-G"].Value);
         Assert.Equal("MEASURED", parsed.Points[0].Comparisons["B-G"].Judgment);
+    }
+
+    [Theory]
+    [InlineData("NaN", "NaN")]
+    [InlineData("Infinity", "Infinity")]
+    [InlineData("-Infinity", "-Infinity")]
+    [InlineData("1e400", "Infinity")]
+    public void StructuredExportKeepsLegacyNumericTokenNormalization(string token, string expectedSource)
+    {
+        var measurement = Measurement();
+        measurement["algorithm"]!["version"] = "1.6.2";
+        var wrapped = new JObject
+        {
+            ["algorithmId"] = RgbCrossResultParser.AlgorithmId,
+            ["algorithmVersion"] = "1.6.2",
+            ["invocationId"] = measurement["measurementId"],
+            ["status"] = "Succeeded",
+            ["artifacts"] = new JArray(new JObject
+            {
+                ["kind"] = "structuredData",
+                ["name"] = "rgb-cross-measurement",
+                ["data"] = measurement,
+            }),
+        };
+        string json = wrapped.ToString(Formatting.None);
+        string legacySource = json.Replace("\"synthetic\"", token, StringComparison.Ordinal);
+        Assert.Equal(expectedSource, RgbCrossResultParser.Parse(legacySource).SourceImageId);
+
+        string invalidMeasurement = json.Replace("\"maximumEdgeSeparationPx\":1.5", "\"maximumEdgeSeparationPx\":" + token, StringComparison.Ordinal);
+        Assert.Throws<InvalidDataException>(() => RgbCrossResultParser.Parse(invalidMeasurement));
     }
 
     [Theory]
