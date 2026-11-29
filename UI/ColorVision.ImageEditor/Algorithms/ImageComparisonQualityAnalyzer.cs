@@ -36,6 +36,8 @@ namespace ColorVision.ImageEditor.Algorithms
     {
         private const int MinimumParallelSsimPixels = 1024 * 1024;
         private const int MaximumParallelSsimWidth = 16 * 1024;
+        private const int MinimumParallelAlignmentPairs = 512 * 1024;
+        private const int MaximumParallelAlignmentWorkers = 4;
 
         public static ImageComparisonQualityResult Analyze(
             AlgorithmImageBuffer reference,
@@ -306,7 +308,7 @@ namespace ColorVision.ImageEditor.Algorithms
                         if (double.IsFinite(luminance)) samples[count++] = new(x, y, luminance);
                     }
                 }
-                return FindAlignment(candidate, samples.AsSpan(0, count), parameters, step, cancellationToken);
+                return FindAlignment(candidate, samples, count, parameters, step, cancellationToken);
             }
             finally
             {
@@ -316,9 +318,51 @@ namespace ColorVision.ImageEditor.Algorithms
 
         private static ImageComparisonAlignmentPrecheck FindAlignment(
             AlgorithmImageBuffer candidate,
-            ReadOnlySpan<AlignmentSample> samples,
+            AlignmentSample[] samples,
+            int sampleCount,
             ImageComparisonParameters parameters,
             int step,
+            CancellationToken cancellationToken)
+        {
+            int radius = parameters.AlignmentSearchRadius;
+            double minimumOverlap = parameters.AlignmentMinimumOverlapFraction;
+            int side = radius * 2 + 1;
+            int scoresCount = side * side;
+            int workers = Math.Min(MaximumParallelAlignmentWorkers, Math.Min(side, Environment.ProcessorCount));
+            if (workers <= 1 || (long)sampleCount * scoresCount < MinimumParallelAlignmentPairs)
+                return SelectAlignmentPeak(candidate, samples.AsSpan(0, sampleCount), radius, minimumOverlap, step, null, cancellationToken);
+
+            CorrelationCandidate[] scores = ArrayPool<CorrelationCandidate>.Shared.Rent(scoresCount);
+            try
+            {
+                Parallel.For(0, side, new ParallelOptions
+                {
+                    MaxDegreeOfParallelism = workers,
+                    CancellationToken = cancellationToken,
+                    TaskScheduler = TaskScheduler.Default,
+                }, row =>
+                {
+                    ReadOnlySpan<AlignmentSample> sampled = samples.AsSpan(0, sampleCount);
+                    int start = row * side;
+                    for (int column = 0; column < side; column++)
+                        scores[start + column] = Correlate(candidate, sampled, column - radius, row - radius, cancellationToken);
+                });
+
+                return SelectAlignmentPeak(candidate, samples.AsSpan(0, sampleCount), radius, minimumOverlap, step, scores, cancellationToken);
+            }
+            finally
+            {
+                ArrayPool<CorrelationCandidate>.Shared.Return(scores);
+            }
+        }
+
+        private static ImageComparisonAlignmentPrecheck SelectAlignmentPeak(
+            AlgorithmImageBuffer candidate,
+            ReadOnlySpan<AlignmentSample> samples,
+            int radius,
+            double minimumOverlap,
+            int step,
+            CorrelationCandidate[]? scores,
             CancellationToken cancellationToken)
         {
             if (samples.Length < 4)
@@ -327,15 +371,18 @@ namespace ColorVision.ImageEditor.Algorithms
             CorrelationCandidate? best = null;
             CorrelationCandidate? second = null;
             CorrelationCandidate? zero = null;
-            int radius = parameters.AlignmentSearchRadius;
+            int side = radius * 2 + 1;
+            // Visit scores in scan order so equal correlations keep the same winner and runner-up.
             for (int dy = -radius; dy <= radius; dy++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 for (int dx = -radius; dx <= radius; dx++)
                 {
-                    CorrelationCandidate value = Correlate(candidate, samples, dx, dy, cancellationToken);
+                    CorrelationCandidate value = scores != null
+                        ? scores[(dy + radius) * side + dx + radius]
+                        : Correlate(candidate, samples, dx, dy, cancellationToken);
                     if (dx == 0 && dy == 0) zero = value;
-                    if (value.OverlapFraction < parameters.AlignmentMinimumOverlapFraction || !double.IsFinite(value.Correlation)) continue;
+                    if (value.OverlapFraction < minimumOverlap || !double.IsFinite(value.Correlation)) continue;
                     if (best is not CorrelationCandidate bestValue || value.Correlation > bestValue.Correlation)
                     {
                         second = best;

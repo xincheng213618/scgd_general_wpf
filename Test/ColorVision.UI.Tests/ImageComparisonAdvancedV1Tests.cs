@@ -268,6 +268,34 @@ public sealed class ImageComparisonAdvancedV1Tests
     }
 
     [Fact]
+    public async Task LargeAlignmentSearchKeepsTheFirstOfTiedPeaksAcrossRows()
+    {
+        const int width = 144, height = 120;
+        byte[] values = new byte[width * height];
+        for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+            values[y * width + x] = (byte)((x & 2) == 0 ? 10 : 110);
+
+        using AlgorithmImageBuffer reference = Gray8(values, width, height);
+        using AlgorithmImageBuffer candidate = reference.Clone();
+        using AlgorithmResult result = await RunAsync(reference, candidate, new ImageComparisonParameters
+        {
+            EnableSsim = false,
+            AlignmentSearchRadius = 8,
+            AlignmentMinimumOverlapFraction = 1,
+        }, roi: new RectangleAlgorithmRoi(12, 12, 120, 96));
+
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        var row = Assert.Single(result.GetArtifact<AlgorithmTableArtifact>("image-comparison-alignment")!.Rows);
+        Assert.Equal("ok", row["Status"].GetString());
+        Assert.Equal(-8, row["EstimatedShiftX"].GetInt32());
+        Assert.Equal(-8, row["EstimatedShiftY"].GetInt32());
+        Assert.Equal(2_880, row["SampleCount"].GetInt64());
+        Assert.Equal(1, row["BestCorrelation"].GetDouble(), 12);
+        Assert.Equal(0, row["PeakMargin"].GetDouble());
+    }
+
+    [Fact]
     public async Task FlatContentProducesInconclusiveAlignmentDiagnostic()
     {
         using AlgorithmImageBuffer reference = Gray8(Enumerable.Repeat((byte)10, 16 * 16).ToArray(), 16, 16);
