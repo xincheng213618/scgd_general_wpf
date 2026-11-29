@@ -2,6 +2,8 @@ using ColorVision.Algorithms;
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Algorithms;
 using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.RoiStatistics;
+using System.Data;
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -47,7 +49,13 @@ public sealed class AlgorithmOverlayManagerTests
 
             tabs.SelectedIndex = 1;
             Assert.Equal(histogramBins * 3, histogram.Items.Count);
-            var histogramRows = histogram.ItemsSource;
+            var histogramRows = Assert.IsType<DataView>(histogram.ItemsSource);
+            DataRowView first = histogramRows[0], last = histogramRows[histogramRows.Count - 1];
+            Assert.Equal(new[] { "0", "B", "0", "0", (256.0 / histogramBins).ToString("G10", CultureInfo.InvariantCulture), "False", "0" },
+                first.Row.ItemArray.Cast<string>());
+            Assert.Equal("R", last["ChannelName"]);
+            Assert.Equal("256", last["Upper"]);
+            Assert.Equal("True", last["UpperInclusive"]);
             tabs.SelectedIndex = 2;
             Assert.NotNull(candidates.ItemsSource);
             Assert.Empty(candidates.Items);

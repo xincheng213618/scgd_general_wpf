@@ -116,13 +116,15 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.RoiStatistics
         {
             DataTable table = new(artifact.Name) { MinimumCapacity = artifact.Rows.Count };
             foreach (AlgorithmTableColumn column in artifact.Columns) table.Columns.Add(column.Name, typeof(string));
+            object[] values = new object[artifact.Columns.Count];
+            table.BeginLoadData();
             foreach (IReadOnlyDictionary<string, JsonElement> source in artifact.Rows)
             {
-                DataRow row = table.NewRow();
-                for (int index = 0; index < artifact.Columns.Count; index++)
-                    row[index] = source.TryGetValue(artifact.Columns[index].Name, out JsonElement value) ? Display(value) : string.Empty;
-                table.Rows.Add(row);
+                for (int index = 0; index < values.Length; index++)
+                    values[index] = source.TryGetValue(artifact.Columns[index].Name, out JsonElement value) ? Display(value) : string.Empty;
+                table.Rows.Add(values);
             }
+            table.EndLoadData();
             return table;
         }
 
