@@ -17,6 +17,11 @@ using ColorVision.Engine.Services.Devices.Spectrum;
 using ColorVision.Engine.Services.Devices.Spectrum.Views;
 using ColorVision.Engine.Services.POI;
 using ColorVision.Engine.Services.Results;
+using ColorVision.Engine.Templates.Jsons.FOV2;
+using ColorVision.Engine.Templates.Jsons.Ghost2;
+using ColorVision.Engine.Templates.Jsons.KB;
+using ColorVision.Engine.Templates.Jsons.MTF2;
+using ColorVision.Engine.Templates.Jsons.OLEDAOI.FPForQuardImg;
 using ColorVision.Core;
 using ColorVision.FileIO;
 using ColorVision.ImageEditor;
@@ -47,6 +52,31 @@ namespace ColorVision.UI.Tests;
 public sealed class DockViewLifecycleTests
 {
     [Fact]
+    public void AlgorithmDevicePanelFiltersItsDropdownWithoutRemovingServiceAlgorithms()
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            using var scope = new Scope();
+            using var device = new DeviceAlgorithm(Resource("algorithm-panel"));
+            var manager = DisplayAlgorithmManager.GetInstance();
+            Type[] hidden = [typeof(AlgorithmFOV2), typeof(AlgorithmMTF2), typeof(AlgorithmGhost2), typeof(AlgorithmKB)];
+            device.DisplayConfig.LastSelectTemplate = Assert.Single(manager.AlgorithmMetas, meta => meta.Type == typeof(AlgorithmGhost2)).Name;
+
+            var panel = Assert.IsType<DisplayAlgorithm>(device.GetDisplayControl());
+            var dropdown = Assert.IsType<ComboBox>(panel.FindName("CB_Algorithms"));
+            var items = dropdown.Items.Cast<DisplayAlgorithmMeta>().ToArray();
+            Assert.Contains(items, meta => meta.Type == typeof(AlgorithmFPForQuardImg));
+            Assert.Same(items[0], dropdown.SelectedItem);
+            Assert.Equal(items[0].Name, device.DisplayConfig.LastSelectTemplate);
+            foreach (Type type in hidden)
+            {
+                Assert.DoesNotContain(items, meta => meta.Type == type);
+                Assert.IsType(type, manager.CreateAlgorithm(type, device));
+            }
+        });
+    }
+
+    [Fact]
     public void HidingAControlReleasesItsDocumentAndShowingItPreservesTheActivePage()
     {
         WpfTestHost.Invoke(() =>
@@ -65,11 +95,17 @@ public sealed class DockViewLifecycleTests
             try
             {
                 manager.ActiveView(other);
+                previousDocument.Closing += (_, e) => e.Cancel = true;
+                previousDocument.Close();
+                Assert.Same(previous, registration.Current);
+                Assert.Contains(previousDocument, scope.Pane.Children);
+
                 displays.SetControlVisible(display, false);
                 Assert.False(registration.IsVisible);
                 Assert.Null(registration.Current);
                 Assert.True(previous.IsDisposed);
                 Assert.Null(previousDocument.Content);
+                Assert.DoesNotContain(previousDocument, scope.Pane.Children);
                 Assert.DoesNotContain(previous, manager.Views);
                 Assert.Same(other, manager.LastActiveView);
 
@@ -96,6 +132,32 @@ public sealed class DockViewLifecycleTests
             {
                 manager.RemoveView(other);
             }
+        });
+    }
+
+    [Fact]
+    public void ACallbackForARetiredDeviceDoesNotBlockItsReplacementsLayout()
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            using var scope = new Scope();
+            var manager = DockViewManager.GetInstance();
+            const string key = "replacement-device";
+            using var retired = new DockViewRegistration(() => new DisposableTestView(), "Original") { PersistenceKey = key };
+            manager.OpenView(retired);
+            var oldView = Assert.IsType<DisposableTestView>(retired.Current);
+            retired.Dispose();
+
+            // The removed device's display card can still have a pending open callback.
+            manager.OpenView(retired);
+            Assert.True(oldView.IsDisposed);
+            Assert.Null(retired.Current);
+
+            using var replacement = new DockViewRegistration(() => new DisposableTestView(), "Replacement") { PersistenceKey = key };
+            manager.RegisterView(replacement);
+            Assert.True(manager.TryGetViewForLayout("DockView:" + key, out var restored));
+            manager.ShowAllViews();
+            Assert.Same(restored, Assert.Single(scope.Pane.Children).Content);
         });
     }
 

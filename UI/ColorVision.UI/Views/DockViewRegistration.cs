@@ -25,20 +25,27 @@ public sealed class DockViewRegistration : IDisposable
     public string Title { get; set; }
     public string? PersistenceKey { get; set; }
     public Control? Current => Volatile.Read(ref _view);
+    internal bool IsDisposed => _disposed;
     /// <summary>Whether the associated device interface may appear in the workspace.</summary>
     public bool IsVisible
     {
         get => Volatile.Read(ref _isVisible);
-        set
-        {
-            if (!_dispatcher.CheckAccess()) { _dispatcher.Invoke(() => IsVisible = value); return; }
-            if (_isVisible == value) return;
-            Volatile.Write(ref _isVisible, value);
-            if (!value) Release();
-        }
+        set => SetVisibility(value);
     }
     public event Action<Control>? ViewCreated;
     public event Action<Control>? ViewReleasing;
+
+    private void SetVisibility(bool value)
+    {
+        if (!_dispatcher.CheckAccess())
+        {
+            _dispatcher.Invoke(() => SetVisibility(value));
+            return;
+        }
+        if (_isVisible == value) return;
+        Volatile.Write(ref _isVisible, value);
+        if (!value) Release();
+    }
 
     public Control GetOrCreate()
     {
