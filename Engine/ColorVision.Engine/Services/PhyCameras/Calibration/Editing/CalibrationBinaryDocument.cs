@@ -112,16 +112,50 @@ public sealed class CalibrationBinaryDocument
 
         ReadOnlySpan<float> coefficients = MemoryMarshal.Cast<byte, float>(payload);
         double coefficientMinimum = double.PositiveInfinity, coefficientMaximum = double.NegativeInfinity;
-        for (int index = 0; index < coefficients.Length; index++)
+        int coefficientIndex = 0;
+        if (Vector.IsHardwareAccelerated && coefficients.Length >= Vector<int>.Count)
         {
-            double coefficient = coefficients[index];
-            if (!double.IsFinite(coefficient)) throw new FormatException($"第 {index} 项必须是有限数值。");
+            ReadOnlySpan<int> bits = MemoryMarshal.Cast<float, int>(coefficients);
+            var magnitudeMask = new Vector<int>(int.MaxValue);
+            var infinityBits = new Vector<int>(0x7f800000);
+            var vectorMinimum = new Vector<int>(int.MaxValue);
+            var vectorMaximum = new Vector<int>(int.MinValue);
+            for (; coefficientIndex <= bits.Length - Vector<int>.Count; coefficientIndex += Vector<int>.Count)
+            {
+                var current = new Vector<int>(bits[coefficientIndex..]);
+                // Let the scalar loop report the first invalid coefficient in the original order.
+                if (Vector.GreaterThanOrEqualAny(current & magnitudeMask, infinityBits))
+                    break;
+
+                // Invert the magnitude bits of negative values so integer order also distinguishes -0 from +0.
+                Vector<int> ordered = current ^ (Vector.ShiftRightArithmetic(current, 31) & magnitudeMask);
+                vectorMinimum = Vector.Min(vectorMinimum, ordered);
+                vectorMaximum = Vector.Max(vectorMaximum, ordered);
+            }
+            if (coefficientIndex != 0)
+            {
+                int minimum = int.MaxValue, maximum = int.MinValue;
+                for (int lane = 0; lane < Vector<int>.Count; lane++)
+                {
+                    minimum = Math.Min(minimum, vectorMinimum[lane]);
+                    maximum = Math.Max(maximum, vectorMaximum[lane]);
+                }
+                coefficientMinimum = ReadOrderedFloat(minimum);
+                coefficientMaximum = ReadOrderedFloat(maximum);
+            }
+        }
+        for (; coefficientIndex < coefficients.Length; coefficientIndex++)
+        {
+            double coefficient = coefficients[coefficientIndex];
+            if (!double.IsFinite(coefficient)) throw new FormatException($"第 {coefficientIndex} 项必须是有限数值。");
             coefficientMinimum = Math.Min(coefficientMinimum, coefficient);
             coefficientMaximum = Math.Max(coefficientMaximum, coefficient);
         }
         Minimum = coefficientMinimum;
         Maximum = coefficientMaximum;
     }
+
+    private static float ReadOrderedFloat(int bits) => BitConverter.Int32BitsToSingle(bits < 0 ? bits ^ int.MaxValue : bits);
 
     public float GetValue(int index)
     {

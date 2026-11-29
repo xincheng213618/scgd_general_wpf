@@ -4,6 +4,7 @@ using ColorVision.Engine.Services.Types;
 using ColorVision.UI.Authorizations;
 using cvColorVision;
 using System.IO;
+using System.Numerics;
 
 namespace ColorVision.UI.Tests;
 
@@ -66,6 +67,56 @@ public sealed class CalibrationBinaryDocumentTests : IDisposable
         Assert.Equal(count, map.ValueCount);
         Assert.Equal(433, map.Minimum);
         Assert.Equal(ushort.MaxValue, map.Maximum);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FloatMapPreservesSignedZeroExtremaAndReadsTheTail(bool legacy)
+    {
+        float[] coefficients = new float[Vector<float>.Count * 3 + 1];
+        coefficients[0] = -0.0f;
+        var zeroMap = CalibrationBinaryDocument.Parse(ServiceTypes.Uniformity, MakeFloatMap(coefficients, legacy));
+        Assert.Equal(long.MinValue, BitConverter.DoubleToInt64Bits(zeroMap.Minimum));
+        Assert.Equal(0, BitConverter.DoubleToInt64Bits(zeroMap.Maximum));
+
+        coefficients[^2] = float.MinValue;
+        coefficients[^1] = float.MaxValue;
+        var map = CalibrationBinaryDocument.Parse(ServiceTypes.Uniformity, MakeFloatMap(coefficients, legacy));
+        Assert.Equal((double)float.MinValue, map.Minimum);
+        Assert.Equal((double)float.MaxValue, map.Maximum);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FloatMapReportsTheFirstNonfiniteValueInsideOrAfterAVector(bool invalidInTail)
+    {
+        int vectorWidth = Vector<float>.Count;
+        float[] coefficients = new float[vectorWidth * 3 + 1];
+        int firstInvalid = invalidInTail ? coefficients.Length - 1 : vectorWidth + 1;
+        coefficients[firstInvalid] = float.NaN;
+        if (!invalidInTail) coefficients[firstInvalid + 1] = float.PositiveInfinity;
+        var error = Assert.Throws<FormatException>(() =>
+            CalibrationBinaryDocument.Parse(ServiceTypes.Uniformity, MakeFloatMap(coefficients, legacy: false)));
+        Assert.Equal($"第 {firstInvalid} 项必须是有限数值。", error.Message);
+    }
+
+    private static byte[] MakeFloatMap(float[] coefficients, bool legacy)
+    {
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream);
+        writer.Write(1u);
+        writer.Write((uint)coefficients.Length);
+        if (!legacy)
+        {
+            writer.Write(32u);
+            writer.Write(1u);
+            writer.Write(16u);
+        }
+        foreach (float coefficient in coefficients)
+            writer.Write(coefficient);
+        return stream.ToArray();
     }
 
     [Fact]
