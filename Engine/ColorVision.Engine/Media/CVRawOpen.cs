@@ -476,25 +476,43 @@ namespace ColorVision.Engine.Media
             if (File.Exists(pointsPath))
             {
                 log.Info("ShowDateFilePath:" + pointsPath);
-                string[] lines = File.ReadAllLines(pointsPath);
-                string[] dimensions = lines[0].Split(',');
-                _ = int.Parse(dimensions[0]);
-                _ = int.Parse(dimensions[1]);
-                pointRows = new();
-                for (int lineIndex = 2; lineIndex < lines.Length; lineIndex++)
-                {
-                    string[] xy = lines[lineIndex].Split(',');
-                    List<Point> points = new();
-                    for (int i = 0; i < xy.Length; i += 4)
-                    {
-                        if (double.TryParse(xy[i], out var x) && double.TryParse(xy[i + 1], out var y))
-                            points.Add(new Point(x, y));
-                    }
-                    pointRows.Add(points);
-                }
+                pointRows = ReadOverlayPointRows(pointsPath);
             }
 
             return new(meta, index, parameters, null, null, pointRows, null);
+        }
+
+        internal static List<List<Point>> ReadOverlayPointRows(string path)
+        {
+            using var reader = new StreamReader(path);
+            string[] dimensions = (reader.ReadLine() ?? throw new IndexOutOfRangeException()).Split(',');
+            _ = int.Parse(dimensions[0]);
+            _ = int.Parse(dimensions[1]);
+            _ = reader.ReadLine(); // The legacy format has a second, descriptive header.
+
+            var rows = new List<List<Point>>();
+            while (reader.ReadLine() is string line)
+            {
+                var points = new List<Point>();
+                ReadOnlySpan<char> row = line.AsSpan();
+                var coordinates = row.Split(',');
+                while (coordinates.MoveNext())
+                {
+                    bool hasX = double.TryParse(row[coordinates.Current], out double x);
+                    if (!coordinates.MoveNext())
+                    {
+                        if (hasX) throw new IndexOutOfRangeException();
+                        break;
+                    }
+                    if (hasX && double.TryParse(row[coordinates.Current], out double y))
+                        points.Add(new Point(x, y));
+
+                    // The other two fields in each group are not used for the overlay.
+                    if (!coordinates.MoveNext() || !coordinates.MoveNext()) break;
+                }
+                rows.Add(points);
+            }
+            return rows;
         }
 
         private CvRawLayerController? InitializeCvFileView(ImageView imageView, string filePath, string displayedLayerId, bool hasRgbLayers,
