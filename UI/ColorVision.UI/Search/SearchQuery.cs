@@ -6,8 +6,13 @@ public static class SearchQuery
     public static IReadOnlyList<SearchResultItem> MatchAndRank(IEnumerable<SearchResultItem> staticItems,
         IEnumerable<SearchResultItem> dynamicItems, string query, int limit = 60,
         string? category = null, IReadOnlyList<string>? recentIds = null, int perSourceLimit = 20)
+        => Rank(staticItems, dynamicItems, query, limit, category, recentIds, perSourceLimit, trackQuotaOverflow: false).Items;
+
+    internal static (IReadOnlyList<SearchResultItem> Items, bool HasQuotaOverflow) Rank(
+        IEnumerable<SearchResultItem> staticItems, IEnumerable<SearchResultItem> dynamicItems, string query, int limit,
+        string? category, IReadOnlyList<string>? recentIds, int perSourceLimit, bool trackQuotaOverflow)
     {
-        if (limit <= 0 || perSourceLimit <= 0) return [];
+        if (limit <= 0 || perSourceLimit <= 0) return ([], false);
         string[] terms = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         string? normalizedQuery = terms.Length == 0 ? null : string.Join(" ", terms);
         var candidates = staticItems.Select(item => (Item: item, ProviderMatched: false))
@@ -22,15 +27,35 @@ public static class SearchQuery
         var identities = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var counts = new Dictionary<string, int>(StringComparer.Ordinal);
         var results = new List<SearchResultItem>();
+        HashSet<string>? excludedByQuota = null;
+        bool quotaOverflow = false;
         foreach (var entry in candidates)
         {
             int count = counts.GetValueOrDefault(entry.Item.ProviderId);
-            if (count >= perSourceLimit || !identities.Add(entry.Item.StableId)) continue;
+            string identity = entry.Item.StableId;
+            if (count >= perSourceLimit)
+            {
+                if (trackQuotaOverflow && !quotaOverflow && !identities.Contains(identity))
+                {
+                    excludedByQuota ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    excludedByQuota.Add(identity);
+                    // Even if later sources recover some of these IDs, the result cap leaves no room for them all.
+                    if (excludedByQuota.Count >= limit - results.Count)
+                    {
+                        quotaOverflow = true;
+                        excludedByQuota = null;
+                    }
+                }
+                continue;
+            }
+            if (!identities.Add(identity)) continue;
+            // A later result from a different source can still represent the same command.
+            excludedByQuota?.Remove(identity);
             counts[entry.Item.ProviderId] = count + 1;
             results.Add(entry.Item);
-            if (results.Count >= limit) break;
+            if (results.Count >= limit) return (results, false);
         }
-        return results;
+        return (results, quotaOverflow || excludedByQuota is { Count: > 0 });
     }
 
     private static int Score(SearchResultItem item, string[] terms, string? normalizedQuery, bool providerMatched, IReadOnlyList<string>? recentIds)
