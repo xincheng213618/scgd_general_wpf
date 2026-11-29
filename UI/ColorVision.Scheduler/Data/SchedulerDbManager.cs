@@ -252,7 +252,7 @@ namespace ColorVision.Scheduler.Data
         internal static (int RunCount, int SuccessCount, int FailureCount, long AvgMs, long MinMs, long MaxMs, string? LastResult, string? LastMessage)
             ReadTaskStats(SqlSugarClient db, string jobName, string groupName)
         {
-            // One statement keeps the counters and the latest execution in the same SQLite snapshot.
+            // Find the latest timestamp during aggregation so the second lookup only visits ties.
             var stats = db.Ado.SqlQuery<TaskStatsRow>("""
                 SELECT summary.*, latest.Result AS LastResult, latest.Message AS LastMessage
                 FROM (
@@ -260,14 +260,16 @@ namespace ColorVision.Scheduler.Data
                            COALESCE(SUM(CASE WHEN Success THEN 1 ELSE 0 END), 0) AS SuccessCount,
                            COALESCE(SUM(ExecutionTimeMs), 0) AS TotalMs,
                            COALESCE(MIN(ExecutionTimeMs), 0) AS MinMs,
-                           COALESCE(MAX(ExecutionTimeMs), 0) AS MaxMs
+                           COALESCE(MAX(ExecutionTimeMs), 0) AS MaxMs,
+                           MAX(StartTime) AS LatestStartTime
                     FROM job_execution_record
                     WHERE JobName = @jobName AND GroupName = @groupName
                 ) AS summary
                 LEFT JOIN job_execution_record AS latest ON latest.Id = (
                     SELECT Id FROM job_execution_record
                     WHERE JobName = @jobName AND GroupName = @groupName
-                    ORDER BY StartTime DESC, Id ASC
+                      AND StartTime IS summary.LatestStartTime
+                    ORDER BY Id ASC
                     LIMIT 1
                 )
                 """, new SugarParameter("@jobName", jobName), new SugarParameter("@groupName", groupName)).Single();
