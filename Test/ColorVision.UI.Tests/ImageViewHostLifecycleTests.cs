@@ -1,11 +1,14 @@
 using ColorVision.Database;
 using ColorVision.Engine;
+using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.Engine.Impl.SolutionImpl;
 using ColorVision.Engine.Media;
 using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices.Camera;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.PhyCameras.Configs;
+using ColorVision.Engine.Services.PhyCameras.Group;
+using ColorVision.Engine.Templates;
 using ColorVision.Engine.Templates.Jsons.FOV2;
 using ColorVision.Engine.Templates.Jsons.KB;
 using ColorVision.Engine.Templates.POI;
@@ -18,6 +21,7 @@ using ColorVision.UI.Sorts;
 using cvColorVision;
 using FlowEngineLib.Algorithm;
 using Newtonsoft.Json.Linq;
+using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.IO;
@@ -238,6 +242,69 @@ public sealed class ImageViewHostLifecycleTests(ITestOutputHelper output)
                 foreach (string file in Directory.EnumerateFiles(directory)) File.Delete(file);
                 Directory.Delete(directory);
             }
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CameraWindowCalibrationSelectionPreservesTheNodeSourceUntilExplicitlyChanged(bool fromFlow)
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            using var scope = new PresentationScope();
+            using var device = new DeviceCamera(Resource("camera-calibration-selection"));
+            device.DisplayConfig.CalibrationTemplateIndex = 1;
+            var node = fromFlow ? new LocalCameraNode { CalibTempName = "Unavailable calibration" } : null;
+            var window = new CameraLocalWindow(device, node);
+            RemoveHandler(window, "Window_Closing", typeof(CancelEventHandler));
+            try
+            {
+                var calibration = new CalibrationParam { Id = 42, Name = "Available calibration" };
+                ObservableCollection<TemplateModel<CalibrationParam>> options = [new(calibration.Name, calibration)];
+                window.UpdateCalibrationTemplateOptions(options);
+                var selection = Assert.IsType<ComboBox>(window.FindName("ComboxCalibrationTemplate"));
+                var message = Assert.IsType<TextBlock>(window.FindName("CalibrationAvailabilityText"));
+                var measure = Assert.IsType<Button>(window.FindName("btn_Meas"));
+                device.CameraBackend.SetLocalStatus(DeviceStatusType.Opened);
+                PumpDispatcher();
+
+                if (node == null)
+                {
+                    Assert.Equal(1, selection.SelectedIndex);
+                    Assert.Same(calibration, window.GetSelectedCalibrationTemplate());
+                    Assert.Equal(Visibility.Collapsed, message.Visibility);
+                    Assert.True(measure.IsEnabled);
+                    return;
+                }
+
+                Assert.Equal("Unavailable calibration", node.CalibTempName);
+                Assert.Equal(-1, selection.SelectedIndex);
+                Assert.Equal(1, device.DisplayConfig.CalibrationTemplateIndex);
+                Assert.Equal(Visibility.Visible, message.Visibility);
+                Assert.Contains(node.CalibTempName, message.Text);
+                Assert.False(measure.IsEnabled);
+                Assert.Contains(node.CalibTempName, Assert.Throws<InvalidOperationException>(window.GetSelectedCalibrationTemplate).Message);
+
+                selection.SelectedIndex = 1;
+                Assert.Equal(calibration.Name, node.CalibTempName);
+                Assert.Same(calibration, window.GetSelectedCalibrationTemplate());
+                Assert.True(measure.IsEnabled);
+                Assert.Equal(Visibility.Collapsed, message.Visibility);
+
+                options.Clear();
+                window.UpdateCalibrationTemplateOptions(options);
+                Assert.Equal(calibration.Name, node.CalibTempName);
+                Assert.False(measure.IsEnabled);
+                Assert.Contains(calibration.Name, message.Text);
+
+                selection.SelectedIndex = 0;
+                Assert.Empty(node.CalibTempName);
+                Assert.Equal(-1, window.GetSelectedCalibrationTemplate()?.Id);
+                Assert.True(measure.IsEnabled);
+                Assert.Equal(Visibility.Collapsed, message.Visibility);
+            }
+            finally { window.Close(); }
         });
     }
 

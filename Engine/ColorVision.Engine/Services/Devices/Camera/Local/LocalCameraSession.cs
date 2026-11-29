@@ -236,6 +236,11 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                     if (openedSuccessfully) SetMeasurementActive(takeImageMode != TakeImageMode.Live);
                     return result;
                 }
+                catch (LocalCameraStartupCleanupException) when (!IsOpen)
+                {
+                    nativeClosePending = true;
+                    throw;
+                }
                 finally
                 {
                     // A failed setup can leave native resources open for an explicit close retry.
@@ -363,6 +368,11 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                         SetMeasurementActive(mode != TakeImageMode.Live);
                     }
                     return result;
+                }
+                catch (LocalCameraStartupCleanupException) when (!IsOpen)
+                {
+                    nativeClosePending = true;
+                    throw;
                 }
                 finally { RefreshStatus(); }
             }

@@ -7,6 +7,11 @@ using System.Text.RegularExpressions;
 
 namespace ColorVision.Engine.Services.Devices.Camera.Local
 {
+    internal sealed class LocalCameraStartupCleanupException(Exception failure, Exception cleanup)
+        : AggregateException("本地相机启动失败，滤光轮串口尚未释放。", failure, cleanup)
+    {
+    }
+
     internal interface ILocalCameraNative
     {
         IReadOnlyList<string> GetCameraIds();
@@ -55,7 +60,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
             {
                 // A failed first preparation must not leave a partial port or stop video.
                 try { ReleaseFilterWheel(handle); }
-                catch (Exception cleanup) { throw new AggregateException(error, cleanup); }
+                catch (Exception cleanup) { throw new LocalCameraStartupCleanupException(error, cleanup); }
                 throw;
             }
         }
@@ -95,7 +100,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                 if (!IsOpen(handle))
                 {
                     try { ReleaseFilterWheel(handle); }
-                    catch (Exception cleanup) { throw new AggregateException(error, cleanup); }
+                    catch (Exception cleanup) { throw new LocalCameraStartupCleanupException(error, cleanup); }
                 }
                 throw;
             }

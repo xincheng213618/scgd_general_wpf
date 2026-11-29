@@ -14,6 +14,7 @@ using FlowEngineLib.Algorithm;
 using log4net;
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
@@ -33,6 +34,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
         private readonly DeviceConfigurationTarget _configurationTarget;
         private readonly LocalCameraNode? _sourceNode;
         private bool _isInitializingNodeSettings;
+        private bool _updatingCalibrationTemplates;
         private bool _isCapturing;
         private bool _synchronizingSession;
         private bool _hasDisplayedCapture;
@@ -153,8 +155,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 AttachLiveCallback();
             }
             UpdateConnectionState(isConnected || Device.CameraBackend.LocalOwned);
-            UpdateCalibrationTemplateOptions();
-            SelectNodeCalibrationTemplate();
+            UpdateCalibrationTemplateOptions(Device.PhyCamera?.CalibrationParams);
             _isInitializingNodeSettings = false;
             UpdateNodeSettingsFromWindow();
             NodeContextHint.Visibility = _sourceNode == null ? Visibility.Collapsed : Visibility.Visible;
@@ -178,20 +179,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
             Device.DisplayConfig.SaveLocalCaptureFiles = _sourceNode.SaveFiles;
         }
 
-        private void SelectNodeCalibrationTemplate()
-        {
-            if (_sourceNode == null || ComboxCalibrationTemplate.Items.Count == 0)
-            {
-                return;
-            }
-
-            string templateName = _sourceNode.CalibTempName;
-            int selectedIndex = ComboxCalibrationTemplate.Items.Cast<TemplateModel<CalibrationParam>>()
-                .Select((item, index) => (item, index))
-                .FirstOrDefault(entry => string.Equals(entry.item.Key, templateName, StringComparison.Ordinal)).index;
-            ComboxCalibrationTemplate.SelectedIndex = string.IsNullOrWhiteSpace(templateName) ? 0 : selectedIndex;
-        }
-
         private void UpdateNodeSettingsFromWindow()
         {
             if (_sourceNode == null || _isInitializingNodeSettings)
@@ -205,9 +192,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
             _sourceNode.FlipMode = Device.DisplayConfig.FlipMode;
             _sourceNode.IsAutoExp = Device.Config.IsAutoExpose;
             _sourceNode.SaveFiles = Device.DisplayConfig.SaveLocalCaptureFiles;
-            _sourceNode.CalibTempName = ComboxCalibrationTemplate.SelectedItem is TemplateModel<CalibrationParam> template && template.Value.Id >= 0
-                ? template.Key
-                : string.Empty;
         }
 
         private bool _isInitializingCameraIdSelection;
@@ -235,7 +219,10 @@ namespace ColorVision.Engine.Services.Devices.Camera
             cb_bpp.IsEnabled = canConfigure;
 
             bool canCapture = isConnected && !busy && !awaitingClose;
-            btn_Meas.IsEnabled = canCapture;
+            string? calibrationError = GetMissingCalibrationMessage();
+            CalibrationAvailabilityText.Text = calibrationError ?? string.Empty;
+            CalibrationAvailabilityText.Visibility = calibrationError == null ? Visibility.Collapsed : Visibility.Visible;
+            btn_Meas.IsEnabled = canCapture && calibrationError == null;
             btn_CalAutoExp.IsEnabled = canCapture;
             HikCaptureTestButton.IsEnabled = canConfigure;
         }
@@ -518,22 +505,46 @@ namespace ColorVision.Engine.Services.Devices.Camera
             return Device.Config.Channel == ImageChannel.Three ? 3 : 1;
         }
 
-        private void UpdateCalibrationTemplateOptions()
+        internal void UpdateCalibrationTemplateOptions(ObservableCollection<TemplateModel<CalibrationParam>>? templates)
         {
-            ComboxCalibrationTemplate.ItemsSource = (Device.PhyCamera?.CalibrationParams).CreateEmpty();
+            var options = templates.CreateEmpty();
+            int selectedIndex = Math.Clamp(Device.DisplayConfig.CalibrationTemplateIndex, 0, options.Count - 1);
+            if (_sourceNode is { } node)
+            {
+                string name = node.CalibTempName;
+                selectedIndex = string.IsNullOrWhiteSpace(name) ? 0 : options
+                    .Select((item, index) => (item, index))
+                    .Where(entry => IsNamedCalibration(entry.item, name))
+                    .Select(entry => entry.index)
+                    .DefaultIfEmpty(-1).First();
+            }
+
+            _updatingCalibrationTemplates = true;
+            try
+            {
+                ComboxCalibrationTemplate.ItemsSource = options;
+                ComboxCalibrationTemplate.SelectedIndex = selectedIndex;
+            }
+            finally { _updatingCalibrationTemplates = false; }
             btn_EditCalibrationTemplate.IsEnabled = Device.PhyCamera != null;
-
-            int itemCount = ComboxCalibrationTemplate.Items.Count;
-            int selectedIndex = itemCount <= 0
-                ? -1
-                : Math.Max(0, Math.Min(Device.DisplayConfig.CalibrationTemplateIndex, itemCount - 1));
-
-            ComboxCalibrationTemplate.SelectedIndex = selectedIndex;
+            ApplyCalibrationSelection(updateNode: false);
         }
 
-        private CalibrationParam? GetSelectedCalibrationTemplate()
+        private static bool IsNamedCalibration(TemplateModel<CalibrationParam> item, string name) =>
+            item.Value.Id >= 0 && string.Equals(item.Key, name, StringComparison.Ordinal);
+
+        private string? GetMissingCalibrationMessage()
         {
-            return ComboxCalibrationTemplate.SelectedValue as CalibrationParam;
+            string? name = _sourceNode?.CalibTempName;
+            if (string.IsNullOrWhiteSpace(name) || (ComboxCalibrationTemplate.SelectedItem is TemplateModel<CalibrationParam> item && IsNamedCalibration(item, name)))
+                return null;
+            return EngineLocalization.Format($"找不到校正模板：{name}");
+        }
+
+        internal CalibrationParam? GetSelectedCalibrationTemplate()
+        {
+            if (GetMissingCalibrationMessage() is { } error) throw new InvalidOperationException(error);
+            return (ComboxCalibrationTemplate.SelectedItem as TemplateModel<CalibrationParam>)?.Value;
         }
 
         private void cb_CM_TYPE_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -877,11 +888,23 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
         private void ComboxCalibrationTemplate_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
+            if (!_updatingCalibrationTemplates) ApplyCalibrationSelection(updateNode: true);
+        }
+
+        private void ApplyCalibrationSelection(bool updateNode)
+        {
+            var selected = ComboxCalibrationTemplate.SelectedItem as TemplateModel<CalibrationParam>;
+            if (updateNode && _sourceNode != null && selected != null)
+                _sourceNode.CalibTempName = selected.Value.Id >= 0 ? selected.Key : string.Empty;
+
             IEnumerable<GroupResource> groups = Device.PhyCamera?.VisualChildren.OfType<GroupResource>() ?? Enumerable.Empty<GroupResource>();
-            CalibrationGroupGainResolver.Synchronize(Device.DisplayConfig, ComboxCalibrationTemplate.SelectedValue as CalibrationParam, groups);
-            Device.DisplayConfig.CalibrationTemplateIndex = ComboxCalibrationTemplate.SelectedIndex;
-            UpdateNodeSettingsFromWindow();
-            SaveDisplayConfig();
+            CalibrationGroupGainResolver.Synchronize(Device.DisplayConfig, selected?.Value, groups);
+            if (selected != null || _sourceNode == null)
+            {
+                Device.DisplayConfig.CalibrationTemplateIndex = ComboxCalibrationTemplate.SelectedIndex;
+                SaveDisplayConfig();
+            }
+            UpdateConnectionState(_isConnected);
         }
 
         private void EditCalibrationTemplate_Click(object sender, RoutedEventArgs e)
@@ -899,7 +922,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             };
             windowTemplate.ShowDialog();
 
-            UpdateCalibrationTemplateOptions();
+            UpdateCalibrationTemplateOptions(Device.PhyCamera?.CalibrationParams);
         }
 
         private void cb_CM_MODE_SelectionChanged(object sender, SelectionChangedEventArgs e)
