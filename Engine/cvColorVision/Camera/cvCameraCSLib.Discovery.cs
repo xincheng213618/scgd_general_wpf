@@ -157,6 +157,7 @@ namespace cvColorVision
                 try
                 {
                     StringBuilder builder = new StringBuilder(bufferSize);
+                    DiscoveryLog.Info($"Local camera discovery started: model={cameraModel}.");
                     int ret = GetAllCameraIDV1(cameraModel, builder, bufferSize);
                     modelResult.NativeResult = ret;
                     // Native discovery uses CV_ERR_CAM_SCAN when no devices are present.
@@ -208,6 +209,7 @@ namespace cvColorVision
                     modelResult.Elapsed = modelStopwatch.Elapsed;
                     modelResult.CameraCount = summary.Cameras.Count(a => a.CameraModel == cameraModel);
                     summary.Models.Add(modelResult);
+                    DiscoveryLog.Info($"Local camera discovery finished: model={cameraModel}, result={modelResult.NativeResult}, cameras={modelResult.CameraCount}, elapsedMs={modelResult.Elapsed.TotalMilliseconds:F0}.");
                 }
             }
 
