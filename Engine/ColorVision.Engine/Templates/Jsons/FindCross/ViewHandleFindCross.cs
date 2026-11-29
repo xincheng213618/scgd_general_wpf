@@ -1,26 +1,26 @@
 ﻿#pragma warning disable
 
 using ColorVision.Common.MVVM;
-using ColorVision.Common.Utilities;
 using ColorVision.Database;
 using ColorVision.Engine.Services.Devices.Algorithm.Views;
 using ColorVision.Engine.Services;
+using ColorVision.Engine.Services.Results;
 using ColorVision.ImageEditor.Draw;
 using ColorVision.UI;
-using log4net;
 using MQTTMessageLib.Algorithm;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Media;
-using ColorVision.Solution.Editor.AvalonEditor;
 
 namespace ColorVision.Engine.Templates.Jsons.FindCross
 {
@@ -68,33 +68,31 @@ namespace ColorVision.Engine.Templates.Jsons.FindCross
         public FindCrossDetailViewReslut(DetailCommonModel detailCommonModel)
         {
             DetailCommonModel = detailCommonModel;
-
-            var restfile = JsonConvert.DeserializeObject<ResultFile>(detailCommonModel.ResultJson);
-            ResultFileName = restfile?.ResultFileName;
-
-            if (File.Exists(ResultFileName))
+            try
             {
-                // Try to parse as FindCrossResult first, fall back to MTFResult for legacy support
-                string fileText = File.ReadAllText(ResultFileName);
-                try
-                {
-                    FindCrossResult = JsonConvert.DeserializeObject<FindCrossResult>(fileText);
-                }
-                catch
-                {
-                    FindCrossResult = null;
-                }
+                ResultFileName = JsonConvert.DeserializeObject<ResultFile>(detailCommonModel.ResultJson)?.ResultFileName;
+                if (string.IsNullOrWhiteSpace(ResultFileName))
+                    throw new InvalidDataException("十字定位结果明细缺少 JSON 文件路径。");
+                FindCrossResult = JsonConvert.DeserializeObject<FindCrossResult>(File.ReadAllText(ResultFileName));
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or JsonException or ArgumentException)
+            {
+                ReadError = error;
             }
         }
         public string? ResultFileName { get; set; }
 
         public FindCrossResult? FindCrossResult { get; set; }
+        internal Exception? ReadError { get; }
+        internal bool HasUsableItems => FindCrossResult?.result is { Count: > 0 } items
+            && items.All(item => item?.center != null && item.tilt != null);
     }
 
 
     public class ViewHandleFindCross : IResultHandleBase
     {
-        private static readonly ILog log = LogManager.GetLogger(typeof(ViewHandleFindCross));
+        private static readonly object DebugMenuTag = new();
+        private const string CsvHeader = "WriteTime,id,name,x,y,w,h,center_x,center_y,rotationAngle,tilt_tilt_x,tilt_tilt_y";
 
         public override string Name => "FindCross";
 
@@ -107,90 +105,80 @@ namespace ColorVision.Engine.Templates.Jsons.FindCross
 
         public override void SideSave(ViewResultAlg result, string selectedPath)
         {
-            // 添加日期时间戳到文件名（只到天）
-            string filePath = selectedPath + "//" + result.Batch + result.ResultType + ".csv";
+            FindCrossDetailViewReslut detail = ReadExportDetail(result);
+            if (detail.ReadError is { } error)
+                throw new InvalidDataException($"无法读取十字定位结果 {result.Id} 的 JSON 文件：{error.Message}", error);
+            if (detail.FindCrossResult?.result is not { Count: > 0 } items)
+                throw new InvalidDataException($"十字定位结果 {result.Id} 的 JSON 没有结果项。");
+            if (!detail.HasUsableItems)
+                throw new InvalidDataException($"十字定位结果 {result.Id} 的 JSON 缺少中心或倾角字段。");
 
-            var MTFDetailViewResluts = result.ViewResults.ToSpecificViewResults<FindCrossDetailViewReslut>();
-            var csvBuilder = new StringBuilder();
-            
-            // For FindCross type, modify header and content
-            if (MTFDetailViewResluts.Count == 1)
+            var records = new StringBuilder();
+            using (var writer = new StringWriter(records, CultureInfo.InvariantCulture))
+            using (var csv = new CsvHelper.CsvWriter(writer, CultureInfo.InvariantCulture))
             {
-                var findCross = MTFDetailViewResluts[0].FindCrossResult?.result;
-                if (findCross != null)
+                string writeTime = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+                for (int i = 0; i < items.Count; i++)
                 {
-                    // 检查文件是否存在以及是否已有标题
-                    bool fileExists = File.Exists(filePath);
-                    bool needHeader = !fileExists;
-                    
-                    if (fileExists)
-                    {
-                        // 读取文件检查是否已有标题
-                        var lines = File.ReadAllLines(filePath, Encoding.UTF8);
-                        if (lines.Length == 0 || !lines[0].Contains("WriteTime"))
-                        {
-                            needHeader = true;
-                        }
-                    }
-                    
-                    int id = 0;
-                    
-                    // 只在需要时写入标题
-                    if (needHeader)
-                    {
-                        csvBuilder.AppendLine($"WriteTime,id,name,x,y,w,h,center_x,center_y,rotationAngle,tilt_tilt_x,tilt_tilt_y");
-                    }
-                    
-                    // 获取当前时间用于记录
-                    string writeTime = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
-                    
-                    foreach (var item in findCross)
-                    {
-                        id++;
-                        csvBuilder.AppendLine($"{writeTime},{id},{item.name},{item.x},{item.y},{item.w},{item.h},{item.center.x},{item.center.y},{item.rotationAngle},{item.tilt.tilt_x},{item.tilt.tilt_y}");
-                    }
-                    File.AppendAllText(filePath, csvBuilder.ToString(), Encoding.UTF8);
-                    return;
+                    FindCrossItem item = items[i];
+                    csv.WriteField(writeTime);
+                    csv.WriteField(i + 1);
+                    csv.WriteField(item.name);
+                    csv.WriteField(item.x);
+                    csv.WriteField(item.y);
+                    csv.WriteField(item.w);
+                    csv.WriteField(item.h);
+                    csv.WriteField(item.center.x);
+                    csv.WriteField(item.center.y);
+                    csv.WriteField(item.rotationAngle);
+                    csv.WriteField(item.tilt.tilt_x);
+                    csv.WriteField(item.tilt.tilt_y);
+                    csv.NextRecord();
                 }
             }
+
+            AlgorithmSideDataFiles.AppendCsvRecords(selectedPath, $"{result.Batch}{result.ResultType}.csv", CsvHeader, records.ToString());
+        }
+
+        private static FindCrossDetailViewReslut ReadExportDetail(ViewResultAlg result)
+        {
+            if (result.ViewResults is { } loaded)
+            {
+                var details = loaded.ToSpecificViewResults<FindCrossDetailViewReslut>();
+                EnsureSingleDetail(result.Id, details.Count);
+                return details[0];
+            }
+            if (!result.TryReadPersistedDetails(DeatilCommonDao.Instance, out var persisted))
+                throw new InvalidDataException($"无法读取十字定位结果 {result.Id} 的数据库明细。");
+            EnsureSingleDetail(result.Id, persisted.Count);
+            return new FindCrossDetailViewReslut(persisted[0]);
+        }
+
+        private static void EnsureSingleDetail(int id, int count)
+        {
+            if (count == 0) throw new InvalidDataException($"十字定位结果 {id} 缺少数据库明细。");
+            if (count > 1) throw new InvalidDataException($"十字定位结果 {id} 有 {count} 条数据库明细，应只有一条。");
         }
 
         public override void Load(ViewResultContext view, ViewResultAlg result)
         {
-            if (result.ViewResults == null)
-            {
-                List<DetailCommonModel> detailCommonModels = result.ReadPersistedDetails(DeatilCommonDao.Instance);
-                result.ViewResults = new ObservableCollection<IViewResult>();
-                if (detailCommonModels.Count == 1)
-                {
-                    FindCrossDetailViewReslut mtfresult = new FindCrossDetailViewReslut(detailCommonModels[0]);
-                    result.ViewResults.Add(mtfresult);
-
-                    RelayCommand SelectrelayCommand = new RelayCommand(a =>
-                    {
-                        PlatformHelper.OpenFolderAndSelectFile(mtfresult.ResultFileName);
-
-                    }, a => File.Exists(mtfresult.ResultFileName));
-
-                    RelayCommand OpenrelayCommand = new RelayCommand(a =>
-                    {
-                        AvalonEditWindow avalonEditWindow = new AvalonEditWindow(mtfresult.ResultFileName) { Owner = Application.Current.GetActiveWindow(), WindowStartupLocation = WindowStartupLocation.CenterOwner };
-                        avalonEditWindow.ShowDialog();
-                    }, a => File.Exists(mtfresult.ResultFileName));
-
-                    result.ContextMenu.Items.Add(new MenuItem() { Header = string.Format(Properties.Resources.SelectResultSetFormat, "1.0"), Command = SelectrelayCommand });
-                    result.ContextMenu.Items.Add(new MenuItem() { Header = string.Format(Properties.Resources.OpenResultSetFormat, "1.0"), Command = OpenrelayCommand });
-                }
-                result.ContextMenu.Items.Add(new MenuItem() { Header = Properties.Resources.Debug, Command = new RelayCommand(a => DisplayAlgorithmManager.GetInstance().SetType(new DisplayAlgorithmParam() { Type = typeof(AlgorithmFindCross), ImageFilePath = result.FilePath })) });
-
-            }
+            if (result.ViewResults != null) return;
+            FindCrossDetailViewReslut? detail = null;
+            if (result.TryReadPersistedDetails(DeatilCommonDao.Instance, out var detailCommonModels) && detailCommonModels.Count == 1)
+                detail = new FindCrossDetailViewReslut(detailCommonModels[0]);
+            result.SetResultFileCommands(detail?.ResultFileName, string.Format(Properties.Resources.SelectResultSetFormat, "1.0"),
+                string.Format(Properties.Resources.OpenResultSetFormat, "1.0"));
+            if (detail?.HasUsableItems == true)
+                result.ViewResults = new ObservableCollection<IViewResult> { detail };
+            if (!result.ContextMenu.Items.OfType<MenuItem>().Any(item => ReferenceEquals(item.Tag, DebugMenuTag)))
+                result.ContextMenu.Items.Add(new MenuItem() { Header = Properties.Resources.Debug, Tag = DebugMenuTag, Command = new RelayCommand(a => DisplayAlgorithmManager.GetInstance().SetType(new DisplayAlgorithmParam() { Type = typeof(AlgorithmFindCross), ImageFilePath = result.FilePath })) });
         }
 
         public override void Handle(ViewResultContext view, ViewResultAlg result)
         {
             OpenSourceImage(view, result);
 
-            if (result.ViewResults.Count == 1)
+            if (result.ViewResults?.Count == 1)
             {
                 if (result.ViewResults[0] is FindCrossDetailViewReslut mTFDetailViewReslut)
                 {

@@ -158,6 +158,8 @@ native 在 `std::lround` 之前计算倾角。需要复算时使用 `diagnostics
 
 单十字与九点 RGB 分离使用不同结果版本；完整九点输出和节点说明见 [十字 RGB 分离](./rgb-cross.md)。部署与 ABI 前提见 [native 集成](../../../02-developer-guide/engine-development/opencv-integration.md)，`HImage` 和缓冲所有权见 [API 参考](../../engine-components/opencv-helper-api.md#himage)，数据库、发布与展示的责任见 [Engine 结果链](../../engine-components/result-handoff-chain.md)。
 
+历史结果 `FindCross 1.0` 的“保存数据列”沿用 `<批次>FindCross.csv`，追加 12 列，每个文件只写一次表头，数值使用小数点。名称中的逗号、引号及换行保留在一个字段。数据库明细缺失或重复、JSON 不可读或缺少有效结果项时会报告失败并保留已有 CSV；修复数据后可对同一结果重试。
+
 ## 原生返回值与托管调用
 
 ```cpp
