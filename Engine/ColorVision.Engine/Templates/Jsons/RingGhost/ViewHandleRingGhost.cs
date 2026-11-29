@@ -1,5 +1,6 @@
 using ColorVision.Database;
 using ColorVision.Engine.Services;
+using ColorVision.Engine.Services.Results;
 using ColorVision.ImageEditor.Algorithms;
 using Newtonsoft.Json;
 using System.Collections.Generic;
@@ -53,6 +54,7 @@ public sealed class ViewHandleRingGhost : IResultHandleBase
     public override void SideSave(ViewResultAlg result, string directory)
     {
         var view = result.ViewResults.OfType<RingGhostView>().Single();
-        File.WriteAllText(Path.Combine(directory, result.Batch + "_Ghost.json"), JsonConvert.SerializeObject(new { view.GMR1, view.GMR2 }));
+        AlgorithmSideDataFiles.Write(result, directory, $"{result.Batch}_Ghost.json",
+            path => File.WriteAllText(path, JsonConvert.SerializeObject(new { view.GMR1, view.GMR2 })));
     }
 }

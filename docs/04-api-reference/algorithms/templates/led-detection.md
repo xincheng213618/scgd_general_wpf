@@ -26,4 +26,4 @@ related: ["algorithms.index","algorithms.json-templates","engine.results"]
 | `TemplateLEDStripDetectionV2` | `LEDStripDetection`，字典 `26` | 同事件，`Version = "2.0"`，可附 POI 模板 |
 | `TemplateLedCheck` | `FindLED`，强类型 | `Event_LED_Check_GetData`，使用灯珠模板和 POI 模板 |
 
-`ViewHandleLEDStripDetectionV2` 从历史明细引用的 JSON 结果文件读取点位，排查时先确认结果版本和文件可读性。`ViewHandleLedCheck` 的 `CanHandle` 为空，自动分发不接管其专用历史结果显示。
+`ViewHandleLEDStripDetectionV2` 从历史明细引用的 JSON 文件读取点位。`result: []` 表示未检出灯条，可导出只有表头的 CSV。明细缺失、文件不可读或点位数据无效时，导出报错并保留已有 CSV。恢复明细或文件后，可对同一条历史记录重新导出。`ViewHandleLedCheck` 的 `CanHandle` 为空，自动分发不接管其专用历史结果显示。

@@ -7,6 +7,7 @@ using ColorVision.Engine.Templates.POI;
 using ColorVision.Engine.Templates.POI.AlgorithmImp;
 using ColorVision.FileIO;
 using ColorVision.ImageEditor;
+using ColorVision.Solution.Editor.AvalonEditor;
 using ColorVision.Themes.Controls;
 using log4net;
 using System;
@@ -15,6 +16,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -27,6 +29,13 @@ namespace ColorVision.Engine.Services
     public class ViewResultAlg : ViewModelBase
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(ViewResultAlg));
+        private static readonly RelayCommand<string> SelectResultFileCommand = new(PlatformHelper.OpenFolderAndSelectFile, File.Exists);
+        private static readonly RelayCommand<string> OpenResultFileCommand = new(path =>
+        {
+            var editor = new AvalonEditWindow(path) { Owner = Application.Current.GetActiveWindow(), WindowStartupLocation = WindowStartupLocation.CenterOwner };
+            editor.ShowDialog();
+        }, File.Exists);
+
         public ObservableCollection<IViewResult> ViewResults { get; set; }
 
         private ContextMenu? _contextMenu;
@@ -49,6 +58,33 @@ namespace ColorVision.Engine.Services
             menu.Items.Add(new MenuItem { Header = Properties.Resources.CreateToPOI, Command = ExportToPoiCommand });
             menu.Closed += static (sender, _) => ((ContextMenu)sender).ClearValue(ContextMenu.PlacementTargetProperty);
             return menu;
+        }
+
+        internal void SetResultFileCommands(string? filePath, string selectHeader, string openHeader)
+        {
+            bool hasPath = !string.IsNullOrWhiteSpace(filePath);
+            ContextMenu? menu = hasPath ? ContextMenu : _contextMenu;
+            if (menu == null) return;
+
+            SetCommand(SelectResultFileCommand, selectHeader);
+            SetCommand(OpenResultFileCommand, openHeader);
+
+            void SetCommand(RelayCommand<string> command, string header)
+            {
+                var item = menu.Items.OfType<MenuItem>().FirstOrDefault(entry => ReferenceEquals(entry.Command, command));
+                if (!hasPath)
+                {
+                    if (item != null) menu.Items.Remove(item);
+                    return;
+                }
+                if (item == null)
+                {
+                    menu.Items.Add(new MenuItem { Header = header, Command = command, CommandParameter = filePath });
+                    return;
+                }
+                item.Header = header;
+                item.CommandParameter = filePath;
+            }
         }
 
         private string? FindAvailableImagePath()

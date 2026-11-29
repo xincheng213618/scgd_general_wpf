@@ -105,6 +105,8 @@ Flow 节点采用当前客户光波导方案“一阶必有、正常未检出输
 
 持久化图像读取、主从记录写入和结果通知沿用原批次的连接。连接切换后，设备视图忽略原连接的迟到通知。
 
+历史列表的“保存数据列”和自动数据列保存均为每条结果导出一个 JSON，字段为 `GMR1`、`GMR2`。文件名优先沿用 `<批次号>_Ghost.json`，同名时追加 `_result-Ghost-<结果ID>`，必要时继续追加序号，保留目标目录中已有的文件。
+
 ## 独立验证与现场一致性
 
 瑞淀公开 Ghosting 示例报告 ghost/parent 亮度比与位移，但使用点阵，未公开本圆环图的物理阶次与 ROI 统计细节，因此不能将上述自动环带均值宣称为瑞淀等效实现。参考 [Radiant 官方资料第 63 页](https://www.radiantvisionsystems.com/sites/default/files/library-documents/Radiant_WBR_P2P-Automotive-Displays_%28GlobalSpec%29_FINAL.pdf#page=63)。 现场需要客户标注的光路阶次和同图瑞淀输出。搜索从主像内侧约 0.15～0.90 倍半径的峰开始。外侧、交叠、圆周证据不足或与主像光晕难以分离的鬼影可能漏检。

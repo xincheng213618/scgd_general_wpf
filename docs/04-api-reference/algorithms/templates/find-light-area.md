@@ -140,7 +140,7 @@ ImageEditor、POI 还可显式选择 `FovLuminanceBoundary`（界面名 **实验
 
 - AA 流程结果：`FindLightArea` 且版本 `AA`，由 AA 所属的 `ViewHandleAAFindPoints` 从公共角点 DAO 加载。
 - 本地 V2 流程结果：`FindLightArea` 且版本 `RobustV2`，由 `ViewHandleLocalFindLuminousArea` 加载。已有本地记录未保存版本，使用空版本且模板名 `RobustV2` 的组合兼容；新成功与失败主记录均保存明确版本，避免按处理器发现顺序分派。
-- 已有独立 AA JSON 结果：`ARVR_AAFindPoints` 且版本 `AA`，仍由 `ViewHandleAAFindPoints` 读取通用明细指向的结果文件；将 JSON `corner` 映射为同一个角点模型供展示。原始 JSON 和 `Points` 布点数据保留，不额外写入角点表，也不改变主结果类型。
+- 已有独立 AA JSON 结果：`ARVR_AAFindPoints` 且版本 `AA`，由 `ViewHandleAAFindPoints` 读取原库唯一通用明细指向的文件。明细数量有误或文件不可用时预览清空。修复后重新选择同一记录即可重试，原文件菜单随路径更新。JSON `corner` 映射为同一个角点模型，原始 JSON 和 `Points` 布点数据保留。
 
 两个处理器的匹配条件互斥。流程角点明细仅在 `ViewResults == null` 时加载，已有集合会复用；失败结果没有明细时不生成角点图元。
 

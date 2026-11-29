@@ -23,7 +23,7 @@ namespace ColorVision.UI.Tests;
 public sealed class ResultHistoryTests
 {
     [Fact]
-    public void SavingSelectedDataContinuesAfterMalformedDetailsAndLockedOutput()
+    public void SavingSelectedDataPreservesLockedOutputAndContinuesAfterFailures()
     {
         DirectoryInfo directory = Directory.CreateTempSubdirectory("cv-result-save-");
         try
@@ -34,17 +34,18 @@ public sealed class ResultHistoryTests
             missingDetails.ViewResults.Clear();
             var locked = CreateRingGhostResult(12, "locked");
             var valid = CreateRingGhostResult(13, "valid");
+            // This result has a filename component that Windows cannot publish.
+            var oversizedFilename = CreateRingGhostResult(14, new string('x', 256));
             var context = new ViewResultContext();
             using (File.Open(lockedPath, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
-                Assert.Equal(new[] { 11, 12 }, AlgorithmResultDataSaver.SaveSelected(context, [missingDetails, locked, valid], directory.FullName));
+                Assert.Equal(new[] { 11, 14 }, AlgorithmResultDataSaver.SaveSelected(context, [missingDetails, locked, oversizedFilename, valid], directory.FullName));
                 Assert.Equal("previous result", File.ReadAllText(lockedPath));
                 Assert.False(File.Exists(Path.Combine(directory.FullName, "missing_Ghost.json")));
+                Assert.Contains("\"GMR2\":0.5", File.ReadAllText(Path.Combine(directory.FullName, "locked_Ghost_result-Ghost-12.json")));
                 Assert.Contains("\"GMR1\":1.25", File.ReadAllText(Path.Combine(directory.FullName, "valid_Ghost.json")));
+                Assert.Empty(directory.EnumerateFiles("*.cv-side-data.tmp"));
             }
-
-            Assert.True(AlgorithmResultDataSaver.TrySave(context, locked, directory.FullName));
-            Assert.Contains("\"GMR2\":0.5", File.ReadAllText(lockedPath));
         }
         finally
         {
@@ -53,7 +54,28 @@ public sealed class ResultHistoryTests
         }
     }
 
-    private static ViewResultAlg CreateRingGhostResult(int id, string batch) => new()
+    [Fact]
+    public void SavingRingGhostResultsWithTheSameBatchKeepsBothMeasurements()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("cv-ring-ghost-export-");
+        try
+        {
+            var first = CreateRingGhostResult(11, "LOT-42");
+            var second = CreateRingGhostResult(12, "LOT-42", 2.5, 0.25);
+
+            Assert.Empty(AlgorithmResultDataSaver.SaveSelected(new ViewResultContext(), [first, second], directory.FullName));
+            Assert.Equal("{\"GMR1\":1.25,\"GMR2\":0.5}", File.ReadAllText(Path.Combine(directory.FullName, "LOT-42_Ghost.json")));
+            Assert.Equal("{\"GMR1\":2.5,\"GMR2\":0.25}", File.ReadAllText(Path.Combine(directory.FullName, "LOT-42_Ghost_result-Ghost-12.json")));
+            Assert.Equal(2, directory.EnumerateFiles().Count());
+        }
+        finally
+        {
+            foreach (FileInfo file in directory.EnumerateFiles()) file.Delete();
+            directory.Delete();
+        }
+    }
+
+    private static ViewResultAlg CreateRingGhostResult(int id, string batch, double gmr1 = 1.25, double gmr2 = 0.5) => new()
     {
         Id = id,
         Batch = batch,
@@ -63,7 +85,7 @@ public sealed class ResultHistoryTests
         [
             new RingGhostView
             {
-                Measurement = new LocalRingGhostResult { GMR1 = 1.25, GMR2 = 0.5 },
+                Measurement = new LocalRingGhostResult { GMR1 = gmr1, GMR2 = gmr2 },
                 ResultFilePath = string.Empty
             }
         ]

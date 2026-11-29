@@ -2,6 +2,7 @@
 using ColorVision.Engine.Services;
 using ColorVision.ImageEditor;
 using ColorVision.UI.Sorts;
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
@@ -47,6 +48,15 @@ namespace ColorVision.Engine
     /// </summary>
     public abstract class IResultHandleBase : IResultHandle
     {
+        protected IResultHandleBase()
+        {
+            // Resolve the virtual implementation once, including overrides in existing plugins.
+            Action<ViewResultAlg, string> save = SideSave;
+            SupportsSideSave = save.Method.DeclaringType != typeof(IResultHandleBase);
+        }
+
+        internal bool SupportsSideSave { get; }
+
         /// <summary>
         /// 处理器显示名称
         /// </summary>

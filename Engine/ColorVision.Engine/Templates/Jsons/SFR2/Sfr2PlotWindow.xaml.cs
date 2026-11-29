@@ -1,4 +1,5 @@
 using Newtonsoft.Json;
+using System;
 using System.IO;
 using System.Linq;
 using System.Windows;
@@ -18,16 +19,25 @@ namespace ColorVision.Engine.Templates.Jsons.SFR2
 
         public void LoadFromFile(string path)
         {
-            if (!File.Exists(path))
+            SFR2ResultFile? data;
+            try
             {
+                data = JsonConvert.DeserializeObject<SFR2ResultFile>(File.ReadAllText(path));
+            }
+            catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+            {
+                ClearPlot();
                 MessageBox.Show(string.Format(Properties.Resources.SfrPlot_FileNotFound, path));
                 return;
             }
-
-            var json = File.ReadAllText(path);
-            var data = JsonConvert.DeserializeObject<SFR2ResultFile>(json);
-            if (data?.result == null || data.result.Count == 0)
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
             {
+                data = null;
+            }
+
+            if (data == null || !data.HasUsableSamples())
+            {
+                ClearPlot();
                 MessageBox.Show(Properties.Resources.SfrPlot_EmptyOrInvalidResult);
                 return;
             }
@@ -36,6 +46,13 @@ namespace ColorVision.Engine.Templates.Jsons.SFR2
             PoiList.ItemsSource = Plot.GetPoiNames().ToList();
             if (PoiList.Items.Count > 0)
                 PoiList.SelectedIndex = 0;
+        }
+
+        private void ClearPlot()
+        {
+            Plot.SetData(new SFR2ResultFile { result = [] });
+            PoiList.ItemsSource = null;
+            TxtResult.Text = string.Empty;
         }
 
         private void PoiList_SelectionChanged(object sender, SelectionChangedEventArgs e)

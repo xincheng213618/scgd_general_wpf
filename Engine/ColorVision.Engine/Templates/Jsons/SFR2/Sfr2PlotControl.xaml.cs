@@ -73,7 +73,8 @@ namespace ColorVision.Engine.Templates.Jsons.SFR2
         {
             if (_data?.result == null) yield break;
             foreach (var r in _data.result)
-                yield return r.name;
+                if (r?.data?.Any(curve => curve?.SampleCount > 0) == true)
+                    yield return r.name;
         }
 
         // 线性插值：MTF@Frequency
@@ -94,8 +95,7 @@ namespace ColorVision.Engine.Templates.Jsons.SFR2
 
         private void AutoSelectFirstPoi()
         {
-            if (_data?.result == null || _data.result.Count == 0) return;
-            _selectedPoi = _data.result[0].name;
+            _selectedPoi = GetPoiNames().FirstOrDefault();
         }
 
         private void Redraw()
@@ -113,9 +113,8 @@ namespace ColorVision.Engine.Templates.Jsons.SFR2
             var palette = new Category10();
             int colorIndex = 0;
 
-            IEnumerable<SFR2ResultItem> poiEnumerable = _showAll
-                ? _data.result
-                : _data.result.Where(r => r.name == _selectedPoi);
+            IEnumerable<SFR2ResultItem> poiEnumerable = _data.result.OfType<SFR2ResultItem>();
+            if (!_showAll) poiEnumerable = poiEnumerable.Where(r => r.name == _selectedPoi);
 
             foreach (var poi in poiEnumerable)
             {
@@ -138,23 +137,19 @@ namespace ColorVision.Engine.Templates.Jsons.SFR2
         private static IEnumerable<(string label, double[] xs, double[] ys)> EnumerateSeries(SFR2ResultItem poi, Sfr2ShowType type)
         {
             if (poi?.data == null) yield break;
+            var curves = poi.data.OfType<SFR2Curve>().Where(curve => curve.SampleCount > 0);
 
             if (type == Sfr2ShowType.All)
             {
-                foreach (var c in poi.data.OrderBy(d => d.id))
-                {
-                    if (c?.frequency == null || c?.domainSamplingData == null) continue;
-                    yield return ($"{poi.name}{GetChildSuffix(c.id)}",
-                                  c.frequency.ToArray(),
-                                  c.domainSamplingData.ToArray());
-                }
+                foreach (var curve in curves.OrderBy(curve => curve.id))
+                    yield return MakeSeries(curve);
                 yield break;
             }
 
             if (type == Sfr2ShowType.HorAverage)
             {
-                var left = poi.data.FirstOrDefault(d => d.id == 0);
-                var right = poi.data.FirstOrDefault(d => d.id == 2);
+                var left = curves.FirstOrDefault(d => d.id == 0);
+                var right = curves.FirstOrDefault(d => d.id == 2);
                 if (TryAverage(left, right, out var xs, out var ys))
                     yield return ($"{poi.name}{GetChildSuffix(-3)}", xs, ys);
                 yield break;
@@ -162,19 +157,19 @@ namespace ColorVision.Engine.Templates.Jsons.SFR2
 
             if (type == Sfr2ShowType.VerAverage)
             {
-                var top = poi.data.FirstOrDefault(d => d.id == 1);
-                var bottom = poi.data.FirstOrDefault(d => d.id == 3);
+                var top = curves.FirstOrDefault(d => d.id == 1);
+                var bottom = curves.FirstOrDefault(d => d.id == 3);
                 if (TryAverage(top, bottom, out var xs, out var ys))
                     yield return ($"{poi.name}{GetChildSuffix(-2)}", xs, ys);
                 yield break;
             }
 
-            int id = (int)type;
-            var curve = poi.data.FirstOrDefault(d => d.id == id);
-            if (curve?.frequency != null && curve?.domainSamplingData != null)
-                yield return ($"{poi.name}{GetChildSuffix(id)}",
-                              curve.frequency.ToArray(),
-                              curve.domainSamplingData.ToArray());
+            var selectedCurve = curves.FirstOrDefault(d => d.id == (int)type);
+            if (selectedCurve != null) yield return MakeSeries(selectedCurve);
+
+            (string label, double[] xs, double[] ys) MakeSeries(SFR2Curve curve) =>
+                ($"{poi.name}{GetChildSuffix(curve.id)}", curve.frequency.Take(curve.SampleCount).ToArray(),
+                    curve.domainSamplingData.Take(curve.SampleCount).ToArray());
         }
 
         private static string GetChildSuffix(int id) => id switch
@@ -251,11 +246,7 @@ namespace ColorVision.Engine.Templates.Jsons.SFR2
             xs = null;
             ys = null;
             if (a == null || b == null) return false;
-            if (a.frequency == null || b.frequency == null) return false;
-            if (a.domainSamplingData == null || b.domainSamplingData == null) return false;
-
-            int n = Math.Min(a.frequency.Count, b.frequency.Count);
-            n = Math.Min(n, Math.Min(a.domainSamplingData.Count, b.domainSamplingData.Count));
+            int n = Math.Min(a.SampleCount, b.SampleCount);
             if (n < 2) return false;
 
             xs = new double[n];
