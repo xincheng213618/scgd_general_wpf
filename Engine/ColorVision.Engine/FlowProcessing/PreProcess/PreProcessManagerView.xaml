@@ -1,23 +1,18 @@
-<Window x:Class="ColorVision.Engine.FlowProcessing.PreProcess.PreProcessManagerWindow"
-        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        xmlns:local="clr-namespace:ColorVision.Engine.FlowProcessing.PreProcess"
-        xmlns:properties="clr-namespace:ColorVision.Engine.Properties"
-        Title="{x:Static properties:Resources.Flow_PreProcess_Title}"
-        Width="1120"
-        Height="680"
-        MinWidth="940"
-        MinHeight="540"
-        Background="{DynamicResource GlobalBackground}"
-        Foreground="{DynamicResource GlobalTextBrush}"
-        d:DataContext="{d:DesignInstance local:PreProcessManager}"
-        mc:Ignorable="d">
-    <Window.Resources>
+<UserControl x:Class="ColorVision.Engine.FlowProcessing.PreProcess.PreProcessManagerView"
+             x:ClassModifier="internal"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:local="clr-namespace:ColorVision.Engine.FlowProcessing.PreProcess"
+             xmlns:properties="clr-namespace:ColorVision.Engine.Properties"
+             Background="{DynamicResource GlobalBackground}"
+             Foreground="{DynamicResource GlobalTextBrush}"
+             d:DataContext="{d:DesignInstance local:PreProcessManager}"
+             mc:Ignorable="d">
+    <UserControl.Resources>
         <local:PreTypeNameConverter x:Key="TypeNameConverter"/>
         <local:PreProcessTooltipConverter x:Key="ProcessTooltipConverter"/>
-        <local:PreBoolToVisibilityConverter x:Key="BoolToVisibilityConverter"/>
 
         <Style x:Key="PreProcessTextBoxStyle" TargetType="{x:Type TextBox}" BasedOn="{StaticResource TextBoxBaseStyle}">
             <Setter Property="Template">
@@ -43,15 +38,10 @@
                 </Setter.Value>
             </Setter>
         </Style>
-    </Window.Resources>
+    </UserControl.Resources>
 
-    <Grid Margin="16">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="*"/>
-            <RowDefinition Height="Auto"/>
-        </Grid.RowDefinitions>
-
-        <Grid Grid.Row="0" IsEnabled="{Binding IsConfigurationAvailable}">
+    <Grid Margin="0,12,0,0">
+        <Grid IsEnabled="{Binding IsConfigurationAvailable}">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="410" MinWidth="340"/>
                 <ColumnDefinition Width="8"/>
@@ -188,20 +178,5 @@
             </Border>
         </Grid>
 
-        <Grid Grid.Row="1" Margin="0,12,0,0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="Auto"/>
-            </Grid.ColumnDefinitions>
-
-            <TextBlock Text="{Binding LastSaveStatus}" TextWrapping="Wrap" Margin="0,0,12,0" VerticalAlignment="Center" Foreground="{DynamicResource GlobalTextBrush}" Opacity="0.58" ToolTip="{Binding PersistPath}"/>
-
-            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button x:Name="ReloadConfigButton" Content="{x:Static properties:Resources.重新加载}" MinWidth="86" Padding="14,5" Margin="0,0,8,0"
-                        Command="{Binding ReloadCommand}" Visibility="{Binding HasConfigurationLoadFailure, Converter={StaticResource BoolToVisibilityConverter}}"/>
-                <Button Content="{x:Static properties:Resources.Flow_PreProcess_SaveNow}" MinWidth="86" Padding="14,5" Command="{Binding SaveCommand}"/>
-                <Button Content="{x:Static properties:Resources.Close}" MinWidth="90" Padding="18,5" Margin="8,0,0,0" Click="CloseButton_Click"/>
-            </StackPanel>
-        </Grid>
     </Grid>
-</Window>
+</UserControl>

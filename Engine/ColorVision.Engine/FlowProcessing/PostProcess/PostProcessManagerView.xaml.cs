@@ -1,6 +1,5 @@
 #pragma warning disable CS8622,CS8625
 using ColorVision.UI;
-using ColorVision.Themes;
 using Newtonsoft.Json;
 using System;
 using System.ComponentModel;
@@ -64,25 +63,21 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess
         }
     }
 
-    /// <summary>
-    /// PostProcessManagerWindow.xaml 的交互逻辑
-    /// </summary>
-    public partial class PostProcessManagerWindow : Window
+    internal sealed partial class PostProcessManagerView : UserControl, IDisposable
     {
-        private PostProcessMeta _currentSelectedMeta;
-        private INotifyPropertyChanged _currentConfig;
-        private PropertyChangedEventHandler _configPropertyChangedHandler;
+        private PostProcessMeta? _currentSelectedMeta;
+        private INotifyPropertyChanged? _currentConfig;
+        private PropertyChangedEventHandler? _configPropertyChangedHandler;
+        private bool _disposed;
 
-        public PostProcessManagerWindow()
+        public PostProcessManagerView()
         {
             InitializeComponent();
-            this.ApplyCaption();
-            Closing += Window_Closing;
         }
 
-        private void Window_Closing(object sender, CancelEventArgs e)
+        public void Dispose()
         {
-            // Cleanup event handlers on window close
+            _disposed = true;
             CleanupEventHandlers();
         }
 
@@ -102,11 +97,6 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess
             }
         }
 
-        private void Window_Initialized(object sender, EventArgs e)
-        {
-
-        }
-
         private void ListView_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             RefreshPropertyPanel();
@@ -120,15 +110,11 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess
 
         private void RefreshPropertyPanel()
         {
-            PropertyPanel.Children.Clear();
+            if (_disposed || PropertyPanel == null)
+                return;
 
-            // Cleanup previous config handler
-            if (_currentConfig != null && _configPropertyChangedHandler != null)
-            {
-                _currentConfig.PropertyChanged -= _configPropertyChangedHandler;
-                _currentConfig = null;
-                _configPropertyChangedHandler = null;
-            }
+            CleanupEventHandlers();
+            PropertyPanel.Children.Clear();
 
             var manager = DataContext as PostProcessManager;
             var selectedMeta = manager?.SelectedProcessMeta;
@@ -145,17 +131,8 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess
                 return;
             }
 
-            // Unsubscribe from previous meta if any
-            if (_currentSelectedMeta != null && _currentSelectedMeta != selectedMeta)
-            {
-                _currentSelectedMeta.PropertyChanged -= SelectedMeta_PropertyChanged;
-            }
-
-            if (_currentSelectedMeta != selectedMeta)
-            {
-                _currentSelectedMeta = selectedMeta;
-                _currentSelectedMeta.PropertyChanged += SelectedMeta_PropertyChanged;
-            }
+            _currentSelectedMeta = selectedMeta;
+            _currentSelectedMeta.PropertyChanged += SelectedMeta_PropertyChanged;
 
             // Add meta info section
             AddMetaInfoSection(selectedMeta);

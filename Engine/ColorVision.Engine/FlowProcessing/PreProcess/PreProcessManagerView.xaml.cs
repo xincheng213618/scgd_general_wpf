@@ -1,8 +1,6 @@
 #pragma warning disable CS8603,CS8622
 using ColorVision.UI;
-using ColorVision.Themes;
 using System;
-using System.ComponentModel;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
@@ -79,41 +77,17 @@ namespace ColorVision.Engine.FlowProcessing.PreProcess
         }
     }
 
-    public class PreBoolToVisibilityConverter : IValueConverter
+    internal partial class PreProcessManagerView : UserControl
     {
-        public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
-        {
-            if (value is bool boolValue)
-            {
-                return boolValue ? Visibility.Visible : Visibility.Collapsed;
-            }
-            return Visibility.Collapsed;
-        }
-
-        public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
-        {
-            return Binding.DoNothing;
-        }
-    }
-
-    public partial class PreProcessManagerWindow : Window
-    {
-        public PreProcessManagerWindow()
+        public PreProcessManagerView()
         {
             InitializeComponent();
-            this.ApplyCaption();
-            Loaded += Window_Loaded;
-            Closing += Window_Closing;
+            Loaded += View_Loaded;
         }
 
-        private void Window_Loaded(object sender, RoutedEventArgs e)
+        private void View_Loaded(object sender, RoutedEventArgs e)
         {
             RefreshPropertyPanel();
-        }
-
-        private void Window_Closing(object sender, CancelEventArgs e)
-        {
-            (DataContext as PreProcessManager)?.SavePersisted();
         }
 
         private void ListView_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -273,17 +247,12 @@ namespace ColorVision.Engine.FlowProcessing.PreProcess
         {
             if (DataContext is not PreProcessManager manager) return;
 
-            var picker = new PreProcessTypeWindow(manager) { Owner = this };
+            var picker = new PreProcessTypeWindow(manager) { Owner = Window.GetWindow(this) };
             if (picker.ShowDialog() == true && picker.SelectedProcessType is { } option)
             {
                 manager.AddProcessCommand.Execute(option);
                 lvProcesses.ScrollIntoView(manager.SelectedProcess);
             }
-        }
-
-        private void CloseButton_Click(object sender, RoutedEventArgs e)
-        {
-            Close();
         }
     }
 }

@@ -14,7 +14,7 @@ related: ["flow.architecture","flow.editor","flow.templates","flow.session","flo
 
 `ViewFlow` 组合 `FlowEditorCanvas`、模板工作区和执行会话；独立窗口 `FlowEngineToolWindow` 复用同一个 `ViewFlow`。底层节点与画布输入见 [ST.Library.UI](../../04-api-reference/engine-components/ST.Library.UI.md)，数据库和包格式见[模板持久化](../../04-api-reference/engine-components/template-flow-chain.md)。
 
-画布右上角按执行顺序提供“预处理”“后处理”两个图文按钮，后面是设置入口。主工作区和独立窗口使用相同入口，分别打开预处理管理和后处理配置窗口。`FlowEditorCanvas` 的 `RightToolbarContent` 允许宿主在设置齿轮前提供业务按钮。
+从画布右上角点击“流程处理”，在同一窗口的“预处理”和“后处理”页签管理两阶段动作。预处理面向所有流程，后处理项按流程模板绑定。主工作区和独立流程窗口都使用这个入口，旁边的齿轮打开画布设置。
 
 画布底部左侧是运行和停止按钮，中间显示执行状态，右下角的“流程分析”可查看节点执行记录。
 

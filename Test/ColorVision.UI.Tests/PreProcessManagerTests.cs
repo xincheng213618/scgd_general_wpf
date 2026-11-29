@@ -1,4 +1,6 @@
 using ColorVision.Engine;
+using ColorVision.Engine.FlowProcessing.Editor;
+using ColorVision.Engine.FlowProcessing.PostProcess;
 using ColorVision.Engine.FlowProcessing.PreProcess;
 using ColorVision.UI;
 using log4net;
@@ -299,11 +301,19 @@ public sealed class PreProcessManagerTests
             var manager = config.Load();
             var theme = new ResourceDictionary { Source = new Uri("/ColorVision.Themes;component/Themes/Theme.xaml", UriKind.Relative) };
             Application.Current.Resources.MergedDictionaries.Add(theme);
-            PreProcessManagerWindow? window = null;
+            FlowProcessingManagerWindow? window = null;
             try
             {
-                window = new PreProcessManagerWindow { DataContext = manager, ShowActivated = false, Left = -10000, Top = -10000 };
+                var postManager = new PostProcessManager(config.Path + ".post");
+                window = new FlowProcessingManagerWindow(manager, postManager) { ShowActivated = false, Left = -10000, Top = -10000 };
                 window.Show();
+                var tabs = Assert.IsType<TabControl>(window.FindName("ProcessTabs"));
+                Assert.Equal(2, tabs.Items.Count);
+                var preTab = Assert.IsType<TabItem>(tabs.Items[0]);
+                var postTab = Assert.IsType<TabItem>(tabs.Items[1]);
+                Assert.Same(preTab, tabs.SelectedItem);
+                var preView = Assert.IsType<PreProcessManagerView>(preTab.Content);
+                Assert.Same(manager, preView.DataContext);
                 var reload = Assert.IsType<Button>(window.FindName("ReloadConfigButton"));
                 Assert.Equal(Visibility.Visible, reload.Visibility);
                 Assert.False(manager.SaveCommand.CanExecute(null));
@@ -331,6 +341,14 @@ public sealed class PreProcessManagerTests
                 PreProcessAction restored = Assert.Single(manager.Processes);
                 Assert.Equal("Restored cleanup", restored.ActionName);
                 Assert.False(restored.IsEnabled);
+
+                manager.SelectedProcess = restored;
+                tabs.SelectedItem = postTab;
+                var postView = Assert.IsType<PostProcessManagerView>(postTab.Content);
+                Assert.Same(postManager, postView.DataContext);
+                tabs.SelectedItem = preTab;
+                Assert.Same(preView, preTab.Content);
+                Assert.Same(restored, manager.SelectedProcess);
             }
             finally
             {

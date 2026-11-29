@@ -6,7 +6,6 @@ using ColorVision.Engine.FlowProcessing.Diagnostics;
 using ColorVision.Engine.FlowProcessing.Editor;
 using ColorVision.Engine.FlowProcessing.Integration;
 using ColorVision.Engine.FlowProcessing.PostProcess;
-using ColorVision.Engine.FlowProcessing.PreProcess;
 using ColorVision.Engine.MQTT;
 using ColorVision.Engine.Services.RC;
 using ColorVision.Engine.Templates;
@@ -1125,15 +1124,7 @@ namespace ColorVision.Engine.FlowProcessing
         }
 
 
-        private void PostProcessManagementButton_Click(object sender, RoutedEventArgs e)
-        {
-            PostProcessManager.GetInstance().Edit();
-        }
-
-        private void PreProcessManagementButton_Click(object sender, RoutedEventArgs e)
-        {
-            PreProcessManager.GetInstance().Edit();
-        }
+        private void FlowProcessingButton_Click(object sender, RoutedEventArgs e) => FlowProcessingManagerWindow.Open();
 
 
         internal async Task DisposeWhenExecutionSettlesAsync()
