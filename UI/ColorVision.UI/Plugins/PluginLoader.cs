@@ -92,7 +92,7 @@ namespace ColorVision.UI.Plugins
             Action<string>? onPluginLoading, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return LoadPluginsCoreAsync("Plugins", moduleCatalog, skipOncePluginIds, onPluginLoading,
+            return LoadPluginsCoreAsync("Plugins", moduleCatalog, skipOncePluginIds, onPluginLoading, PluginLoaderConfig.Instance,
                 async () =>
                 {
                     await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
@@ -106,11 +106,11 @@ namespace ColorVision.UI.Plugins
             IEnumerable<string>? skipOncePluginIds,
             Action<string>? onPluginLoading)
         {
-            return LoadPluginsCoreAsync(path, moduleCatalog, skipOncePluginIds, onPluginLoading, null).GetAwaiter().GetResult();
+            return LoadPluginsCoreAsync(path, moduleCatalog, skipOncePluginIds, onPluginLoading, PluginLoaderConfig.Instance, null).GetAwaiter().GetResult();
         }
 
-        private static async Task<PluginLoadReport> LoadPluginsCoreAsync(string path, ModuleCatalog? moduleCatalog,
-            IEnumerable<string>? skipOncePluginIds, Action<string>? onPluginLoading, Func<Task>? yieldToUi)
+        internal static async Task<PluginLoadReport> LoadPluginsCoreAsync(string path, ModuleCatalog? moduleCatalog,
+            IEnumerable<string>? skipOncePluginIds, Action<string>? onPluginLoading, PluginLoaderConfig pluginConfig, Func<Task>? yieldToUi)
         {
             var results = new List<PluginLoadResult>();
             Volatile.Write(ref _lastReport, PluginLoadReport.Empty);
@@ -121,18 +121,18 @@ namespace ColorVision.UI.Plugins
             var skipOncePluginIdSet = new HashSet<string>(
                 skipOncePluginIds?.Where(id => !string.IsNullOrWhiteSpace(id)) ?? [],
                 StringComparer.OrdinalIgnoreCase);
-            PluginLoaderConfig pluginConfig = PluginLoaderConfig.Instance;
             var plugins = pluginConfig.Plugins;
             path = Path.GetFullPath(path); // 保证path是绝对路径
                                            // 先收集当前所有的插件目录名（通常以插件Id为key）
             string[] directories = Directory.GetDirectories(path);
             var dependencyVersions = new Dictionary<string, Version?>(StringComparer.OrdinalIgnoreCase);
-            var validIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var directoryNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var manifestIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var manifestIdsByDirectory = new Dictionary<string, string>();
             foreach (var directory in directories)
             {
-                string directoryName = Path.GetFileName(directory);
+                directoryNames.Add(Path.GetFileName(directory));
                 string manifestPath = Path.Combine(directory, "manifest.json");
-                bool validManifestIdFound = false;
                 if (File.Exists(manifestPath))
                 {
                     try
@@ -141,19 +141,17 @@ namespace ColorVision.UI.Plugins
                         var manifest = JsonConvert.DeserializeObject<PluginManifest>(manifestContent);
                         if (!string.IsNullOrWhiteSpace(manifest?.Id))
                         {
-                            validIds.Add(manifest.Id);
-                            validManifestIdFound = true;
+                            string manifestId = manifest.Id.Trim();
+                            manifestIds.Add(manifestId);
+                            manifestIdsByDirectory.Add(directory, manifestId);
                         }
                     }
                     catch { /* ignore invalid manifest */ }
                 }
-
-                if (!validManifestIdFound)
-                    validIds.Add(directoryName);
             }
 
             // 删除那些在记录中存在但物理上已不存在的插件
-            var toRemove = plugins.Keys.Where(id => !validIds.Contains(id)).ToList();
+            var toRemove = plugins.Keys.Where(id => !directoryNames.Contains(id) && !manifestIds.Contains(id.Trim())).ToList();
             foreach (var id in toRemove)
             {
                 plugins.Remove(id);
@@ -173,8 +171,6 @@ namespace ColorVision.UI.Plugins
                     => results.Add(new PluginLoadResult(manifest?.Id ?? dirName, directory, status, detail, userMessage, error));
                 try
                 {
-                    PluginInfo pluginInfo = null;
-
                     // Directory-level recovery decisions must run before manifest parsing so a
                     // malformed manifest can still be skipped or disabled safely.
                     if (IsRetiredPlugin(dirName))
@@ -184,7 +180,13 @@ namespace ColorVision.UI.Plugins
                         continue;
                     }
 
-                    if (plugins.TryGetValue(dirName, out pluginInfo) && !pluginInfo.Enabled)
+                    string? persistedManifestId = manifestIdsByDirectory.GetValueOrDefault(directory);
+                    string? directoryAlias = manifestIds.Contains(dirName) ? null : dirName;
+                    // Keep a legacy directory's existing shared state without renaming another manifest's key.
+                    var pluginInfo = persistedManifestId == null && directoryAlias == null
+                        ? pluginConfig.FindPlugin(null, dirName)
+                        : pluginConfig.MergePluginEntries(persistedManifestId, directoryAlias);
+                    if (persistedManifestId == null && pluginInfo is { Enabled: false })
                     {
                         log.Info($"Skipped disabled plugin directory '{directory}'.");
                         Record(PluginLoadStatus.Disabled);
@@ -202,7 +204,7 @@ namespace ColorVision.UI.Plugins
                     {
                         string manifestContent = File.ReadAllText(manifestPath);
                         manifest = JsonConvert.DeserializeObject<PluginManifest>(manifestContent);
-                        if (string.IsNullOrWhiteSpace(manifest.Id))
+                        if (string.IsNullOrWhiteSpace(manifest?.Id))
                         {
                             string detail = $"Plugin manifest is missing an Id: '{manifestPath}'.";
                             log.Warn(detail);
@@ -214,16 +216,16 @@ namespace ColorVision.UI.Plugins
                             ? Path.Combine(directory, manifest.DllName)
                             : Path.Combine(directory, Path.GetFileName(directory) + ".dll");
 
-                        // 加载插件
-                        if (!plugins.TryGetValue(manifest.Id, out pluginInfo))
+                        string configKey = manifest.Id.Trim();
+                        if (!string.Equals(configKey, persistedManifestId, StringComparison.Ordinal))
+                            pluginInfo = pluginConfig.MergePluginEntries(configKey, directoryAlias);
+
+                        if (pluginInfo == null)
                         {
-                            pluginInfo = new PluginInfo { Manifest = manifest, Enabled = true };
-                            plugins[manifest.Id] = pluginInfo;
+                            pluginInfo = new PluginInfo();
+                            plugins[configKey] = pluginInfo;
                         }
-                        else
-                        {
-                            pluginInfo.Manifest = manifest; // 更新manifest
-                        }
+                        pluginInfo.Manifest = manifest;
 
                         if (IsRetiredPlugin(manifest.Id))
                         {
@@ -241,7 +243,7 @@ namespace ColorVision.UI.Plugins
                             continue;
                         }
 
-                        if (ShouldSkipPlugin(skipOncePluginIdSet, manifest.Id, dirName))
+                        if (ShouldSkipPlugin(skipOncePluginIdSet, configKey, dirName))
                         {
                             log.Info($"Skipped plugin '{manifest.Id}' for this startup.");
                             Record(PluginLoadStatus.Skipped);

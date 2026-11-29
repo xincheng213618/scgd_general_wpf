@@ -20,6 +20,12 @@ namespace ColorVision.Recovery
         public static IReadOnlyList<StartupRecoveryPluginItem> Scan(
             string pluginsDirectory,
             StartupFailureInfo? previousFailure = null)
+            => Scan(pluginsDirectory, previousFailure, PluginLoaderConfig.Instance);
+
+        internal static IReadOnlyList<StartupRecoveryPluginItem> Scan(
+            string pluginsDirectory,
+            StartupFailureInfo? previousFailure,
+            PluginLoaderConfig config)
         {
             if (string.IsNullOrWhiteSpace(pluginsDirectory))
                 return Array.Empty<StartupRecoveryPluginItem>();
@@ -34,17 +40,24 @@ namespace ColorVision.Recovery
                 return Array.Empty<StartupRecoveryPluginItem>();
             }
 
-            IReadOnlyDictionary<string, PluginInfo> configuredPlugins =
-                PluginLoaderConfig.Instance.Plugins;
             List<StartupRecoveryPluginItem> items = new();
+            var manifestIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             if (Directory.Exists(fullPluginsDirectory))
             {
-                foreach (string directory in Directory.EnumerateDirectories(fullPluginsDirectory))
-                    items.Add(CreateItem(directory, configuredPlugins));
+                var directories = Directory.EnumerateDirectories(fullPluginsDirectory)
+                    .Select(directory => (Directory: directory, Manifest: ReadManifest(directory)))
+                    .ToArray();
+                foreach (var entry in directories)
+                {
+                    if (entry.Manifest.Id != null)
+                        manifestIds.Add(entry.Manifest.Id);
+                }
+                foreach (var entry in directories)
+                    items.Add(CreateItem(entry.Directory, entry.Manifest, config, manifestIds));
             }
 
-            AddMissingPluginBackups(items, configuredPlugins, fullPluginsDirectory);
+            AddMissingPluginBackups(items, config, fullPluginsDirectory, manifestIds);
             ApplySuspectedLabels(items, previousFailure);
             return items
                 .OrderByDescending(item => item.IsSuspected)
@@ -53,34 +66,36 @@ namespace ColorVision.Recovery
                 .ToArray();
         }
 
+        private static (PluginManifest? Manifest, string? Id, bool Invalid) ReadManifest(string directory)
+        {
+            string manifestPath = Path.Combine(directory, "manifest.json");
+            if (!File.Exists(manifestPath))
+                return (null, null, false);
+
+            try
+            {
+                PluginManifest? manifest = JsonConvert.DeserializeObject<PluginManifest>(File.ReadAllText(manifestPath));
+                return string.IsNullOrWhiteSpace(manifest?.Id)
+                    ? (manifest, null, true)
+                    : (manifest, manifest.Id.Trim(), false);
+            }
+            catch
+            {
+                return (null, null, true);
+            }
+        }
+
         private static StartupRecoveryPluginItem CreateItem(
             string directory,
-            IReadOnlyDictionary<string, PluginInfo> configuredPlugins)
+            (PluginManifest? Manifest, string? Id, bool Invalid) manifestData,
+            PluginLoaderConfig config,
+            IReadOnlySet<string> manifestIds)
         {
-            string directoryName = Path.GetFileName(
-                directory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-            string manifestPath = Path.Combine(directory, "manifest.json");
-            PluginManifest? manifest = null;
-            bool invalidManifest = false;
-
-            if (File.Exists(manifestPath))
-            {
-                try
-                {
-                    manifest = JsonConvert.DeserializeObject<PluginManifest>(File.ReadAllText(manifestPath));
-                    invalidManifest = manifest == null || string.IsNullOrWhiteSpace(manifest.Id);
-                }
-                catch
-                {
-                    invalidManifest = true;
-                }
-            }
-
-            string? pluginId = !invalidManifest && !string.IsNullOrWhiteSpace(manifest?.Id)
-                ? manifest.Id.Trim()
-                : null;
+            string directoryName = Path.GetFileName(directory);
+            var (manifest, pluginId, invalidManifest) = manifestData;
             string pluginKey = pluginId ?? directoryName;
-            PluginInfo? configuredPlugin = FindConfiguredPlugin(configuredPlugins, pluginKey, directoryName);
+            string? directoryAlias = pluginId != null && manifestIds.Contains(directoryName) ? null : directoryName;
+            PluginInfo? configuredPlugin = config.FindPlugin(pluginId, directoryAlias);
 
             return new StartupRecoveryPluginItem
             {
@@ -94,7 +109,7 @@ namespace ColorVision.Recovery
                     : invalidManifest ? "无法读取" : "未知",
                 IsEnabled = configuredPlugin?.Enabled ?? true,
                 LastWriteTime = GetLatestWriteTime(directory),
-                IsLegacy = !File.Exists(manifestPath) || invalidManifest,
+                IsLegacy = pluginId == null,
                 HasInvalidManifest = invalidManifest,
                 IsSuspected = false,
             };
@@ -102,8 +117,9 @@ namespace ColorVision.Recovery
 
         private static void AddMissingPluginBackups(
             List<StartupRecoveryPluginItem> items,
-            IReadOnlyDictionary<string, PluginInfo> configuredPlugins,
-            string pluginsDirectory)
+            PluginLoaderConfig config,
+            string pluginsDirectory,
+            IReadOnlySet<string> manifestIds)
         {
             string? programDirectory = Directory.GetParent(
                 pluginsDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))?.FullName;
@@ -145,10 +161,8 @@ namespace ColorVision.Recovery
                 if (string.IsNullOrWhiteSpace(directoryName))
                     directoryName = backup.PluginId;
 
-                PluginInfo? configuredPlugin = FindConfiguredPlugin(
-                    configuredPlugins,
-                    backup.PluginId,
-                    directoryName);
+                string? directoryAlias = manifestIds.Contains(directoryName) ? null : directoryName;
+                PluginInfo? configuredPlugin = config.FindPlugin(backup.PluginId, directoryAlias);
                 StartupRecoveryPluginItem item = new()
                 {
                     PluginKey = backup.PluginId,
@@ -180,20 +194,6 @@ namespace ColorVision.Recovery
                     item.DirectoryPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
                     backupDirectory,
                     StringComparison.OrdinalIgnoreCase));
-        }
-
-        private static PluginInfo? FindConfiguredPlugin(
-            IReadOnlyDictionary<string, PluginInfo> configuredPlugins,
-            string pluginKey,
-            string directoryName)
-        {
-            if (configuredPlugins.TryGetValue(pluginKey, out PluginInfo? configuredPlugin))
-                return configuredPlugin;
-
-            return configuredPlugins.FirstOrDefault(pair =>
-                    string.Equals(pair.Key, pluginKey, StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(pair.Key, directoryName, StringComparison.OrdinalIgnoreCase))
-                .Value;
         }
 
         private static DateTime GetLatestWriteTime(string directory)

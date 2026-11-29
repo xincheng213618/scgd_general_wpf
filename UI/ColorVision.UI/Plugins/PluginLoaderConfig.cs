@@ -22,7 +22,7 @@ namespace ColorVision.UI.Plugins
             {
                 lock (locker)
                 {
-                    _instance ??= Load();
+                    _instance ??= Load(GetCurrentConfigFilePath());
                     RegisterProcessExitSave();
                     return _instance;
                 }
@@ -34,6 +34,48 @@ namespace ColorVision.UI.Plugins
 
         // 用插件Id作为Key，保证唯一性
         public Dictionary<string, PluginInfo> Plugins { get; set; } = new Dictionary<string, PluginInfo>();
+
+        public PluginInfo? FindPlugin(string? manifestId, string? directoryAlias)
+        {
+            PluginInfo? preferred = null;
+            string? key = manifestId ?? directoryAlias;
+            foreach (var pair in FindMatchingPlugins(manifestId, directoryAlias))
+            {
+                if (!pair.Value.Enabled)
+                    return pair.Value;
+                if (preferred == null || string.Equals(pair.Key, key, StringComparison.Ordinal))
+                    preferred = pair.Value;
+            }
+            return preferred;
+        }
+
+        internal PluginInfo? MergePluginEntries(string? manifestId, string? directoryAlias)
+        {
+            string? key = manifestId ?? directoryAlias;
+            if (key == null)
+                return null;
+
+            var matches = FindMatchingPlugins(manifestId, directoryAlias).ToArray();
+            if (matches.Length == 0)
+                return null;
+
+            PluginInfo info = Plugins.GetValueOrDefault(key) ?? matches[0].Value;
+            info.Enabled = matches.All(pair => pair.Value.Enabled);
+            foreach (var pair in matches)
+            {
+                if (!string.Equals(pair.Key, key, StringComparison.Ordinal))
+                    Plugins.Remove(pair.Key);
+            }
+            Plugins[key] = info;
+            return info;
+        }
+
+        private IEnumerable<KeyValuePair<string, PluginInfo>> FindMatchingPlugins(string? manifestId, string? directoryAlias)
+        {
+            return Plugins.Where(pair => pair.Value != null &&
+                ((manifestId != null && string.Equals(pair.Key.Trim(), manifestId, StringComparison.OrdinalIgnoreCase)) ||
+                 string.Equals(pair.Key, directoryAlias, StringComparison.OrdinalIgnoreCase)));
+        }
 
         public void Save()
         {
@@ -54,9 +96,8 @@ namespace ColorVision.UI.Plugins
             }
         }
 
-        private static PluginLoaderConfig Load()
+        internal static PluginLoaderConfig Load(string configFilePath)
         {
-            string configFilePath = GetCurrentConfigFilePath();
             try
             {
                 if (File.Exists(configFilePath))

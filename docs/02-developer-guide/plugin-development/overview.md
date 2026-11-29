@@ -45,9 +45,9 @@ related: ["plugins.index","plugins.getting-started","ui.discovery"]
 
 ## 禁用状态、缓存与 legacy
 
-`PluginLoaderConfig.Plugins` 主要以 manifest ID 保存 `PluginInfo`。扫描开始时，用磁盘清单中的有效 ID（否则用目录名）计算保留集合，删除已无对应候选的缓存项；这只删配置记录，不卸载程序集。
+`PluginLoaderConfig.Plugins` 以 manifest ID 保存插件状态，旧式插件使用目录名。启动恢复和装载器匹配保存键时忽略大小写。有清单的插件也可接续目录名保存的旧状态，目录名已被其他已安装清单作为 ID 使用时归该清单所有。旧式目录和其他清单使用同一键时沿用原有的共享状态。扫描会清理找不到候选的缓存。
 
-对单个目录，装载器先检查目录名是否退役、缓存中同目录名是否禁用，以及是否属于本次跳过名单，再解析清单。解析后按 manifest ID 新建或更新 `PluginInfo`：新项默认 `Enabled=true`，已有项保留禁用状态，再执行退役/禁用/本次跳过判断。当前退役名单包含 `EventVWR` 和 `CameraTest`。缓存字典的默认键比较与大小写不敏感的退役/跳过集合并不相同；不要通过改 ID 或只改大小写来尝试绕过管理状态。
+装载器把同一插件的历史键合并到当前清单 ID（旧式插件使用当前目录名）。如有重复记录，任一条已禁用就将合并后的记录保存为禁用。插件市场的开关可重新启用这条记录。装载器先排除退役目录和本次跳过的目录，旧式插件和损坏清单也可按目录名禁用，禁用项不检查 DLL。当前退役名单包含 `EventVWR` 和 `CameraTest`。
 
 `skipOncePluginKeys` 可按 manifest ID 或目录名匹配，匹配不区分大小写，只影响该次扫描；它不自动改写 `Enabled`。`Enabled=false` 是后续装载时的跳过条件，不是停止当前插件的命令。
 
