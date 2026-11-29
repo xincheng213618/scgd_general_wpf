@@ -125,8 +125,23 @@ namespace ColorVision.Database
 
         private static LocalTemplateDocument ReadDocument(SqliteDataReader reader) => new(reader.GetInt32(0), reader.GetString(1), reader.GetInt32(2), reader.GetString(3))
         {
-            CreatedUtc = !reader.IsDBNull(4) && DateTime.TryParse(reader.GetString(4), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var date) ? date : null
+            CreatedUtc = ParseCreatedUtc(reader.IsDBNull(4) ? null : reader.GetString(4))
         };
+
+        private static DateTime? ParseCreatedUtc(string? text) =>
+            DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var date) ? date : null;
+
+        public DateTime? Rename(string kind, int id, string name)
+        {
+            using var connection = Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "UPDATE local_templates SET name=$name WHERE kind=$kind AND id=$id RETURNING created_utc";
+            command.Parameters.AddWithValue("$kind", kind);
+            command.Parameters.AddWithValue("$id", id);
+            command.Parameters.AddWithValue("$name", name);
+            var createdUtc = command.ExecuteScalar() ?? throw new InvalidDataException("模板已被删除，无法保存。");
+            return ParseCreatedUtc(createdUtc as string);
+        }
 
         public int Save(string kind, int? id, string name, int schemaVersion, string payload)
         {
