@@ -334,6 +334,7 @@ public sealed class CvFilePixelSafetyTests
         };
         try
         {
+            CVFileReadCache.Release();
             CVFileReadCache.IsEnabled = true;
             Assert.True(CVFileUtil.WriteCIEFile(fixture, out byte[] encoded));
             Assert.True(CVFileUtil.WriteCIEFile(diskPath, fixture));
@@ -358,6 +359,7 @@ public sealed class CvFilePixelSafetyTests
         }
         finally
         {
+            CVFileReadCache.Release();
             CVFileReadCache.IsEnabled = previousCache;
             File.Delete(diskPath);
         }
@@ -803,6 +805,7 @@ public sealed class CvFilePixelSafetyTests
         bool previousCache = CVFileReadCache.IsEnabled;
         try
         {
+            CVFileReadCache.Release();
             CVFileReadCache.IsEnabled = true;
             using CVCIEFile original = new() { Version = 2, Cols = 2, Rows = 2, Channels = 1, Bpp = 8, Data = [11, 12, 13, 14] };
             Assert.True(CVFileUtil.WriteCVRaw(path, original));
@@ -828,6 +831,7 @@ public sealed class CvFilePixelSafetyTests
         }
         finally
         {
+            CVFileReadCache.Release();
             CVFileReadCache.IsEnabled = previousCache;
             File.Delete(path);
         }
