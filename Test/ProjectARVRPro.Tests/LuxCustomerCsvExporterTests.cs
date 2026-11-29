@@ -74,6 +74,41 @@ public sealed class LuxCustomerCsvExporterTests
     }
 
     [Theory]
+    [InlineData(LuxCsvFormat.Current)]
+    [InlineData(LuxCsvFormat.Legacy)]
+    public void WhiteReportPrefersFirstExactPointOverAliasesAndKeepsFirstAliasOtherwise(LuxCsvFormat format)
+    {
+        var white = new W255TestResult
+        {
+            PoixyuvDatas =
+            [
+                new() { Name = "p_1", Y = 100, x = 0.12 },
+                new() { Name = "\u00a0p_2\t", Y = 200, x = 0.24 },
+                new() { Name = " P2 ", Y = 210, x = 0.25 },
+                new() { Name = "P03", Y = 300 },
+                new() { Name = "P10", Y = 400 },
+                new() { Name = null!, Y = 500 },
+                new() { Name = "P1", Y = 123, x = 0.34, y = 0.45, u = 0.21, v = 0.53 },
+                new() { Name = "P1", Y = 900 },
+            ],
+        };
+
+        var rows = LuxCsvProjector.CollectRows(new ObjectiveTestResult { W255TestResult = white }, format);
+
+        Assert.Equal("123", ValueOf("P1(Lv)"));
+        Assert.Equal("0.34", ValueOf("P1(Cx)"));
+        Assert.Equal("0.45", ValueOf("P1(Cy)"));
+        Assert.Equal("0.21", ValueOf("P1(u')"));
+        Assert.Equal("0.53", ValueOf("P1(v')"));
+        Assert.Equal("200", ValueOf("P2(Lv)"));
+        Assert.Equal("0.24", ValueOf("P2(Cx)"));
+        Assert.Equal("0", ValueOf("P3(Lv)"));
+        Assert.Equal("341.625", ValueOf("Average_Luminance"));
+
+        string ValueOf(string name) => Assert.Single(rows, row => row.TestItem == name).TestValue;
+    }
+
+    [Theory]
     [InlineData(LuxCsvFormat.Current, "P2_horizontal", "")]
     [InlineData(LuxCsvFormat.Legacy, "0.4F_LeftUp_horizontal", "%")]
     public void ArMtfProjectionChangesTheLegacyLabelsWithoutMultiplyingRawMtf(LuxCsvFormat format, string itemName, string unit)
