@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace ColorVision.Engine.Services.Devices.PG.Local;
@@ -119,29 +120,46 @@ internal sealed class LocalPGProtocol(ConfigPG config, int timeout, IReadOnlyDic
     private sealed class GecsResponseParser(string request, string expected, bool measurement) : ILocalSensorResponseParser
     {
         private readonly List<byte> buffer = [];
+        private readonly string processing = request + ",PROCESSING";
+        private readonly string measurementPrefix = measurement ? request + "," : string.Empty;
+
         public byte[]? Receive(ReadOnlySpan<byte> bytes)
         {
-            buffer.AddRange(bytes.ToArray());
-            while (buffer.Count >= 6)
+            buffer.AddRange(bytes);
+            ReadOnlySpan<byte> pending = CollectionsMarshal.AsSpan(buffer);
+            Span<char> lengthText = stackalloc char[4];
+            int consumed = 0;
+            try
             {
-                if (buffer[0] != 2 || buffer[1] != 255 || !ushort.TryParse(Encoding.ASCII.GetString(buffer.Skip(2).Take(4).ToArray()), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out ushort length)) throw new InvalidDataException("GECS 回包帧头或长度无效。");
-                int total = length + 7;
-                if (buffer.Count < total) return null;
-                byte[] packet = buffer.Take(total).ToArray();
-                buffer.RemoveRange(0, total);
-                if (packet[^1] != 3) throw new InvalidDataException("GECS 回包帧尾无效。");
-                string payload = Payload(packet);
-                if (payload == "ALIVE" || payload.StartsWith("ALIVE,", StringComparison.Ordinal)) continue;
-                if (payload.Equals(request + ",PROCESSING", StringComparison.OrdinalIgnoreCase)) continue;
-                if (measurement)
+                while (pending.Length >= 6)
                 {
-                    if (!payload.StartsWith(request + ",", StringComparison.Ordinal)) throw new InvalidDataException($"GECS 回包与指令不匹配：{payload}");
-                    _ = Measurement(payload);
+                    Encoding.ASCII.GetChars(pending.Slice(2, 4), lengthText);
+                    if (pending[0] != 2 || pending[1] != 255 || !ushort.TryParse(lengthText, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out ushort length))
+                        throw new InvalidDataException("GECS 回包帧头或长度无效。");
+                    int total = length + 7;
+                    if (pending.Length < total) return null;
+
+                    ReadOnlySpan<byte> packet = pending[..total];
+                    pending = pending[total..];
+                    consumed += total;
+                    if (packet[^1] != 3) throw new InvalidDataException("GECS 回包帧尾无效。");
+                    string payload = Encoding.ASCII.GetString(packet.Slice(6, length));
+                    if (payload == "ALIVE" || payload.StartsWith("ALIVE,", StringComparison.Ordinal)) continue;
+                    if (payload.Equals(processing, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (measurement)
+                    {
+                        if (!payload.StartsWith(measurementPrefix, StringComparison.Ordinal)) throw new InvalidDataException($"GECS 回包与指令不匹配：{payload}");
+                        _ = Measurement(payload);
+                    }
+                    else if (payload != expected) throw new InvalidDataException($"GECS 指令失败或回包不匹配：{payload}");
+                    return packet.ToArray();
                 }
-                else if (payload != expected) throw new InvalidDataException($"GECS 指令失败或回包不匹配：{payload}");
-                return packet;
+                return null;
             }
-            return null;
+            finally
+            {
+                if (consumed != 0) buffer.RemoveRange(0, consumed);
+            }
         }
     }
 }
