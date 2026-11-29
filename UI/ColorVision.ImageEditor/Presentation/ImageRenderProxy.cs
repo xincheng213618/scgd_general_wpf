@@ -24,7 +24,7 @@ internal static class ImageRenderProxy
     private static bool IsRequired(PixelFormat format)
         => format == PixelFormats.Bgr24 || format == PixelFormats.Rgb24 || format == PixelFormats.Gray16 || format == PixelFormats.Rgb48;
 
-    internal static WriteableBitmap? TryCreate(WriteableBitmap source)
+    internal static BitmapSource? TryCreate(WriteableBitmap source)
     {
         PixelFormat format = source.Format;
         if (!IsRequired(format)) return null;
@@ -34,6 +34,15 @@ internal static class ImageRenderProxy
 
         try
         {
+            if (format == PixelFormats.Bgr24 && HasFrozenBackBuffer(source))
+            {
+                // Materialize the converted pixels on this thread for the compositor.
+                var converted = new FormatConvertedBitmap(source, PixelFormats.Bgr32, null, 0);
+                var cached = new CachedBitmap(converted, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+                cached.Freeze();
+                return cached;
+            }
+
             WriteableBitmap proxy = new(width, height, source.DpiX, source.DpiY, PixelFormats.Bgr32, null);
             Int32Rect all = new(0, 0, width, height);
             proxy.Lock();

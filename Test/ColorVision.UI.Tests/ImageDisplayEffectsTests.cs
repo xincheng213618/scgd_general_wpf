@@ -31,7 +31,7 @@ public sealed class ImageDisplayEffectsTests
             return bitmap;
         });
 
-        var proxy = Assert.IsType<WriteableBitmap>(await Task.Run(() => ImageRenderProxy.TryCreate(source)));
+        var proxy = Assert.IsAssignableFrom<BitmapSource>(await Task.Run(() => ImageRenderProxy.TryCreate(source)));
 
         Assert.True(proxy.IsFrozen);
         Assert.Equal(PixelFormats.Bgr32, proxy.Format);
