@@ -11,6 +11,35 @@ namespace ColorVision.UI.Tests;
 // Protect the wire contract shared with separately delivered algorithm/device services.
 public sealed class FlowUpstreamProtocolTests
 {
+    [Fact]
+    public void StatusPayloadKeepsTtlFirstAndLeavesTheActionDataUntouched()
+    {
+        var action = new CVStartCFC("status-protocol") { TTL = 42, FlowStatus = StatusTypeEnum.Completed };
+        using var resources = action.RuntimeResources;
+        action.Data.Add("result", new JObject { ["status"] = "完成" });
+        action.Data.Add("ttl", "extension field");
+        for (int index = 0; index < 32; index++) action.Data.Add($"step/{index}", index);
+
+        JObject status = JObject.Parse(action.BuildStatusMsg("SVR.TEST", "DEV.TEST", 7));
+        var parameters = Assert.IsType<JObject>(status["params"]);
+
+        Assert.Equal("Completed", status.Value<string>("EventName"));
+        Assert.Equal("status-protocol", status.Value<string>("SerialNumber"));
+        Assert.Equal("SVR.TEST", status.Value<string>("ServiceName"));
+        Assert.Equal("DEV.TEST", status.Value<string>("DeviceCode"));
+        Assert.Equal(7, status.Value<int>("ZIndex"));
+        Assert.Equal(new[] { "TTL" }.Concat(action.Data.Keys), parameters.Properties().Select(property => property.Name));
+        Assert.Equal(42, parameters.Value<int>("TTL"));
+        Assert.Equal("extension field", parameters.Value<string>("ttl"));
+        Assert.Equal("完成", parameters["result"]!.Value<string>("status"));
+        Assert.Equal(31, parameters.Value<int>("step/31"));
+        Assert.False(action.Data.ContainsKey("TTL"));
+
+        action.Data.Add("TTL", 123);
+        Assert.Throws<ArgumentException>(() => action.BuildStatusMsg("SVR.TEST", "DEV.TEST", 7));
+        Assert.Equal(123, action.Data["TTL"]);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
