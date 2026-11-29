@@ -1,4 +1,5 @@
 using ColorVision.Solution.Terminal;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -6,6 +7,47 @@ namespace ColorVision.UI.Tests;
 
 public class TerminalViewTests
 {
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    [InlineData(12)]
+    public void MultilineCopyPreservesSoftWrapsHardBreaksAndWideGlyphs(int columns)
+    {
+        StaTest.Run(() =>
+        {
+            var display = new TerminalView();
+            var buffer = new TerminalScreenBuffer(10, 1);
+            buffer.Write("A\x1b[31m中文🙂e\u0301\x1b[0m rest\r\n\r\nz");
+            buffer.Resize(columns, buffer.Rows);
+            var (lines, cursorLine, cursorColumn) = buffer.RenderLines();
+            display.UpdateContent(lines, cursorLine, cursorColumn, buffer.CursorVisible,
+                buffer.IsAlternateScreen, buffer.ScrollbackDiscarded, buffer.ScrollbackCount, buffer.Cols);
+            var layout = (TerminalHistoryLayout)ViewField("_lines").GetValue(display)!;
+            SetSelection(display, (0, 1), (layout.Count - 1, layout[^1].Length));
+
+            Assert.Equal($"中文🙂e\u0301 rest{Environment.NewLine}{Environment.NewLine}z", display.GetSelectedText());
+        });
+    }
+
+    [Fact]
+    public void CopyClipsASelectionWhoseEndDisappearedFromTheActiveScreen()
+    {
+        StaTest.Run(() =>
+        {
+            var display = new TerminalView();
+            var buffer = new TerminalScreenBuffer(20, 4);
+            buffer.Write("abc\r\ndef");
+            var (lines, cursorLine, cursorColumn) = buffer.RenderLines();
+            display.UpdateContent(lines, cursorLine, cursorColumn, buffer.CursorVisible,
+                buffer.IsAlternateScreen, buffer.ScrollbackDiscarded, buffer.ScrollbackCount, buffer.Cols);
+            SetSelection(display, (0, 1), (1, 2));
+
+            display.UpdateContent([lines[0]], 0, 0, true, false, 0, 0, buffer.Cols);
+
+            Assert.Equal("bc" + Environment.NewLine, display.GetSelectedText());
+        });
+    }
+
     [Fact]
     public void DoubleClickSelectionFromTheSecondCellOfAWideCharacterCopiesTheWholeWord()
     {
@@ -92,4 +134,13 @@ public class TerminalViewTests
             Assert.Equal("select-中文🙂.log", display.GetSelectedText());
         });
     }
+
+    private static void SetSelection(TerminalView display, (int Line, int Column) start, (int Line, int Column) end)
+    {
+        ViewField("_selectionStart").SetValue(display, start);
+        ViewField("_selectionEnd").SetValue(display, end);
+    }
+
+    private static FieldInfo ViewField(string name) =>
+        typeof(TerminalView).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!;
 }
