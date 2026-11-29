@@ -35,10 +35,18 @@ internal sealed class SocketTextMessageFramer : IDisposable
             do { ScanJsonByte(buffer[offset++]); }
             while (offset < length && _depth > 0);
 
-            if (_json.Length + offset - start > MaxJsonBytes)
+            int frameBytes = offset - start;
+            long bufferedBytes = _json.Length;
+            if (bufferedBytes + frameBytes > MaxJsonBytes)
                 throw new InvalidDataException($"Socket JSON object exceeds {MaxJsonBytes} bytes.");
 
-            _json.Write(buffer, start, offset - start);
+            if (bufferedBytes == 0 && _depth == 0)
+            {
+                yield return Encoding.UTF8.GetString(buffer, start, frameBytes);
+                continue;
+            }
+
+            _json.Write(buffer, start, frameBytes);
             if (_depth == 0)
             {
                 string message = Encoding.UTF8.GetString(_json.GetBuffer(), 0, (int)_json.Length);
