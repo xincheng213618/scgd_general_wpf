@@ -3,6 +3,8 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using SqlSugar;
 using System;
+using System.Collections.Generic;
+using System.IO;
 
 namespace ColorVision.Engine.Services.Devices.SMU.Dao
 {
@@ -56,10 +58,46 @@ namespace ColorVision.Engine.Services.Devices.SMU.Dao
         internal static double[] ReadValues(string? json)
         {
             if (string.IsNullOrWhiteSpace(json)) return [];
+            if (JsonConvert.DefaultSettings == null && json.AsSpan().TrimStart().StartsWith("[", StringComparison.Ordinal)
+                && TryReadNumericArray(json, out double[] values))
+                return values;
+
             var payload = JToken.Parse(json);
             return payload.Type == JTokenType.String
                 ? JsonConvert.DeserializeObject<double[]>(payload.Value<string>() ?? string.Empty) ?? []
                 : payload.ToObject<double[]>() ?? [];
+        }
+
+        private static bool TryReadNumericArray(string json, out double[] values)
+        {
+            values = [];
+            try
+            {
+                using var reader = new JsonTextReader(new StringReader(json));
+                if (!reader.Read() || reader.TokenType != JsonToken.StartArray) return false;
+
+                var numbers = new List<double>();
+                while (reader.Read())
+                {
+                    if (reader.TokenType == JsonToken.EndArray)
+                    {
+                        if (reader.Read()) return false;
+                        values = numbers.ToArray();
+                        return true;
+                    }
+
+                    // Use the same tokens as JToken.Parse; legacy coercions still use the existing path.
+                    if (reader.Value is double floating) numbers.Add(floating);
+                    else if (reader.Value is long integer) numbers.Add(integer);
+                    else return false;
+                }
+            }
+            catch (JsonReaderException)
+            {
+                // Keep the legacy parsing errors and their paths for invalid results.
+            }
+
+            return false;
         }
     }
 }
