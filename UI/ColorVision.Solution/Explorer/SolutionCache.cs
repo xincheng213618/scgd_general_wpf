@@ -452,11 +452,27 @@ namespace ColorVision.Solution.Explorer
 
                     FileTreeCacheEntry entry = CreateFileEntry(fileInfo, parentPath);
 
-                    // Upsert
-                    if (_db.Queryable<FileTreeCacheEntry>().Any(e => e.FullPath == fullPath))
-                        _db.Updateable(entry).ExecuteCommand();
-                    else
-                        _db.Insertable(entry).ExecuteCommand();
+                    using var connection = new SqliteConnection(_connectionString);
+                    connection.Open();
+                    using var command = connection.CreateCommand();
+                    command.CommandText = $"""
+                        INSERT INTO file_tree_cache ({EntryColumns})
+                        VALUES ($path, $parent, $name, 0, $extension, $size, $ticks)
+                        ON CONFLICT (FullPath) DO UPDATE SET
+                            ParentPath = excluded.ParentPath,
+                            Name = excluded.Name,
+                            IsDirectory = excluded.IsDirectory,
+                            Extension = excluded.Extension,
+                            FileSize = excluded.FileSize,
+                            LastWriteTicks = excluded.LastWriteTicks
+                        """;
+                    command.Parameters.AddWithValue("$path", entry.FullPath);
+                    command.Parameters.AddWithValue("$parent", entry.ParentPath);
+                    command.Parameters.AddWithValue("$name", entry.Name);
+                    command.Parameters.AddWithValue("$extension", entry.Extension);
+                    command.Parameters.AddWithValue("$size", entry.FileSize);
+                    command.Parameters.AddWithValue("$ticks", entry.LastWriteTicks);
+                    command.ExecuteNonQuery();
                 }
                 catch (Exception ex)
                 {

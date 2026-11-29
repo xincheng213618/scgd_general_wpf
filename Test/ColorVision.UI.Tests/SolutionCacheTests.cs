@@ -31,6 +31,43 @@ public sealed class SolutionCacheTests
         Assert.Equal("fixture", File.ReadAllText(internalFile));
     }
 
+    [Fact]
+    public void RefreshingAReopenedCacheUpdatesOnlyTheMatchingFullPath()
+    {
+        using CacheFixture fixture = new();
+        const string name = "图像 '!.txt";
+        string file = fixture.WriteFile(name);
+        string other = Directory.CreateDirectory(Path.Combine(fixture.Root, "other")).FullName;
+        string otherFile = fixture.WriteFile(Path.Combine("other", name));
+        FileTreeCacheEntry original;
+        using (SolutionCache cache = new(fixture.SolutionPath))
+        {
+            cache.AddFile(file, fixture.Root);
+            cache.AddFile(otherFile, other);
+            original = Assert.Single(cache.GetChildren(fixture.Root));
+        }
+
+        File.WriteAllText(file, "updated measurement");
+        File.SetLastWriteTimeUtc(file, new DateTime(2025, 1, 2, 4, 5, 6, DateTimeKind.Utc));
+        using SolutionCache reopened = new(fixture.SolutionPath);
+        reopened.AddFile(file, fixture.Root);
+
+        FileInfo refreshedFile = new(file);
+        FileTreeCacheEntry refreshed = Assert.Single(reopened.GetChildren(fixture.Root));
+        Assert.Equal(original.FullPath, refreshed.FullPath);
+        Assert.Equal(fixture.Root, refreshed.ParentPath);
+        Assert.Equal(name, refreshed.Name);
+        Assert.False(refreshed.IsDirectory);
+        Assert.Equal(".txt", refreshed.Extension);
+        Assert.Equal(refreshedFile.Length, refreshed.FileSize);
+        Assert.Equal(refreshedFile.LastWriteTimeUtc.Ticks, refreshed.LastWriteTicks);
+        Assert.NotEqual(original.FileSize, refreshed.FileSize);
+        Assert.NotEqual(original.LastWriteTicks, refreshed.LastWriteTicks);
+        FileTreeCacheEntry otherEntry = Assert.Single(reopened.GetChildren(other));
+        Assert.Equal(otherFile, otherEntry.FullPath);
+        Assert.Equal(original.FileSize, otherEntry.FileSize);
+    }
+
     [Theory]
     [InlineData("Workspace.cvsln.bak", true)]
     [InlineData("Workspace.cvsln.cache.db-journal", false)]
