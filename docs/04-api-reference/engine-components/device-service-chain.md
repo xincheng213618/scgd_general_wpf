@@ -95,7 +95,7 @@ related: ["engine.index","platform.runtime","operations.device-configuration","e
 
 `GenDeviceDisplayControl()` 沿当前类型树生成主显示区；`GenControl(collection)` 使用指定设备集合。两者都先加入共享 `DisplayFlow`，只有设备 `GetDisplayControl()` 返回 `IDisPlayControl` 才追加该页，最后通过 `DisPlayManager.ReplaceControls` 替换显示集合。
 
-`LoadServices()` 最后发布 `ServiceChanged`，但本身不调用 `GenDeviceDisplayControl()` 或 `ReplaceControls()`；释放设备、清空 `LastGenControl` 也不等于替换主显示集合。初始化器会另行生成显示区；配置窗口在 `OnClosing()` 检测到变化时生成显示区，`OnClosed()` 负责上下文清理。因此资源集合、主显示项和旧窗口引用可能处于不同轮次；新增资源后列表出现、主区域出现、Flow 能按正确 Code 绑定，应分别核对，不能只检查一个窗口。
+同步 `LoadServices()` 最后发布 `ServiceChanged`。初始化器另行生成显示区，配置窗口在 `OnClosing()` 检测到变化时生成显示区，`OnClosed()` 负责上下文清理。MySQL 工位启动时未取得设备目录，原库恢复后首次成功装配会在界面线程应用[待处理的 RC 快照](./rc-registration.md)，随后同步生成主显示项。已有目录只重新绑定连接，继续使用原设备和显示项。新增资源后需分别核对设备列表、主显示区和 Flow 的设备 Code 绑定。
 
 `ReplaceControls` 清空并重新填充显示集合，恢复分组、顺序、置顶、隐藏和开合状态后，优先按稳定 `PersistenceKey` 恢复选中对象，旧配置才回退到 `LastSelectIndex`；索引越界或原对象已隐藏时选择第一个可见项。内置设备使用 `Config.Code` 作为稳定键，工作流程使用固定 `Flow` 键；第三方实现不提供该属性时仍回退到 `DisPlayName`。这只替换显示集合，不调用旧控件的 Dispose。
 

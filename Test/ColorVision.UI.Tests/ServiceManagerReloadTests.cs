@@ -102,6 +102,28 @@ public sealed class ServiceManagerReloadTests
     private static MySqlConnectedEndpoint Endpoint(MySqlDatabaseTarget target, bool current = true) =>
         new(_ => current, () => throw new InvalidOperationException("The directory must not perform a database operation."), target);
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LateDirectoryLoadPublishesDisplaysOnTheDispatcherOnlyAfterApplyingCurrentHierarchy(bool sourceIsCurrent)
+    {
+        var manager = WpfTestHost.Invoke(() => new ServiceManager(Dispatcher.CurrentDispatcher));
+        var endpoint = Endpoint(new MySqlDatabaseTarget("STATION", 3306, "production"));
+        int displayPublications = 0;
+        Task<bool> reload = WpfTestHost.Invoke(() => manager.ReloadServicesAsync(
+            () => Snapshot("Production") with { Endpoint = endpoint },
+            () => sourceIsCurrent,
+            () =>
+            {
+                Assert.True(Application.Current.Dispatcher.CheckAccess());
+                Assert.Equal("Production", Assert.Single(manager.TypeServices).Name);
+                displayPublications++;
+            }));
+
+        Assert.Equal(sourceIsCurrent, await reload.WaitAsync(TestTimeout));
+        Assert.Equal(sourceIsCurrent ? 1 : 0, displayPublications);
+    }
+
     [Fact]
     public async Task SlowOlderReadKeepsDevicesUsableAndCannotReplaceNewerHierarchy()
     {

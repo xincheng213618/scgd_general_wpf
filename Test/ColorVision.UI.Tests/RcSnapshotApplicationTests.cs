@@ -1,3 +1,4 @@
+using ColorVision.Database;
 using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices;
 using ColorVision.Engine.MQTT;
@@ -41,7 +42,7 @@ public sealed class RcSnapshotApplicationTests
 
         Assert.Empty(rc.ServiceTokens);
         Assert.Equal(0, notifications);
-        AssertPendingSnapshots(rc, "original", DeviceStatusType.UnInit);
+        await AssertPendingSnapshotsAsync(rc, "original", DeviceStatusType.UnInit);
 
         if (reconnect)
         {
@@ -49,7 +50,7 @@ public sealed class RcSnapshotApplicationTests
             Assert.False(rc.IsConnect); // The RC has not sent a Startup token yet.
             Assert.Equal("fresh/send", Assert.Single(rc.ServiceTokens).PublishTopic);
             Assert.Equal(1, notifications);
-            AssertPendingSnapshots(rc, "fresh/send", DeviceStatusType.Opened);
+            await AssertPendingSnapshotsAsync(rc, "fresh/send", DeviceStatusType.Opened);
         }
 
         await control.DisconnectAsyncClient();
@@ -72,8 +73,68 @@ public sealed class RcSnapshotApplicationTests
         Assert.True(await control.Connect());
 
         Assert.Empty(rc.ServiceTokens);
-        AssertPendingSnapshots(rc, "original", DeviceStatusType.UnInit);
+        await AssertPendingSnapshotsAsync(rc, "original", DeviceStatusType.UnInit);
         await control.DisconnectAsyncClient();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LateDirectoryUsesTheLatestSnapshotsFromTheCurrentTransportBeforePublishingControls(bool reconnect)
+    {
+        var (control, client) = CreateTransport();
+        using var rc = new MqttRCService(control, token => Task.Delay(Timeout.Infinite, token), startKeepAlive: false);
+        using var mqttDevice = new MQTTServiceBase(control) { DeviceStatus = DeviceStatusType.UnInit };
+        var (terminal, device) = WpfTestHost.Invoke(() => CreateSnapshotTarget(mqttDevice));
+        var manager = WpfTestHost.Invoke(() => new ServiceManager(Dispatcher.CurrentDispatcher, loaded =>
+        {
+            loaded.TypeServices.Single().VisualChildren.Add(terminal);
+            loaded.TerminalServices.Add(terminal);
+            rc.ApplyPendingServiceUpdates(loaded);
+        }));
+        using var managerScope = new OfflineManagerScope(manager);
+        int notifications = 0;
+        rc.ServiceTokensUpdated += (_, _) => notifications++;
+        try
+        {
+            await RunAndDrainDispatcher(async () =>
+            {
+                Assert.True(await control.Connect());
+                await ReceiveSnapshots(rc, client, "old/send", DeviceStatusType.Busy);
+            });
+            Assert.Equal("old/send", Assert.Single(rc.ServiceTokens).PublishTopic);
+            Assert.Equal(1, notifications);
+            WpfTestHost.Invoke(() => rc.ApplyPendingServiceUpdates(manager)); // Startup may finish before SQL is available.
+
+            if (reconnect)
+            {
+                await control.DisconnectAsyncClient();
+                Assert.True(await control.Connect());
+            }
+            else
+                await RunAndDrainDispatcher(() => ReceiveSnapshots(rc, client, "latest/send", DeviceStatusType.Opened));
+
+            var endpoint = new MySqlConnectedEndpoint(_ => true, () => throw new InvalidOperationException("No database is required."));
+            Assert.True(await WpfTestHost.Invoke(() => manager.ReloadServicesAsync(
+                () => CameraDirectory(endpoint), () => true, () =>
+                {
+                    Assert.Equal(reconnect ? "original" : "latest/send", terminal.Config.SendTopic);
+                    Assert.Equal(reconnect ? DeviceStatusType.UnInit : DeviceStatusType.Opened, device.Status.DeviceStatus);
+                })).WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.Equal(reconnect ? 1 : 2, notifications);
+
+            await RunAndDrainDispatcher(() => ReceiveSnapshots(rc, client, "live/send", DeviceStatusType.Busy));
+            WpfTestHost.Invoke(() =>
+            {
+                rc.ApplyPendingServiceUpdates(manager);
+                Assert.Equal("live/send", terminal.Config.SendTopic);
+                Assert.Equal(DeviceStatusType.Busy, device.Status.DeviceStatus);
+            });
+        }
+        finally
+        {
+            await control.DisconnectAsyncClient();
+        }
     }
 
     [Fact]
@@ -335,23 +396,33 @@ public sealed class RcSnapshotApplicationTests
         });
     }
 
-    private static void AssertPendingSnapshots(MqttRCService rc, string sendTopic, DeviceStatusType status)
+    private static Task AssertPendingSnapshotsAsync(MqttRCService rc, string sendTopic, DeviceStatusType status)
     {
-        WpfTestHost.Invoke(() =>
+        return WpfTestHost.Invoke(async () =>
         {
             using var mqttDevice = new MQTTServiceBase(rc.MQTTControl) { DeviceStatus = DeviceStatusType.UnInit };
-            var device = new OfflineDevice("Device.Camera", mqttDevice);
-            var terminal = Terminal("camera-service");
-            terminal.VisualChildren = [device];
-            var manager = OfflineManager();
-            manager.TypeServices = [new TypeService { SysDictionaryModel = new() { Value = (int)ServiceTypes.Camera }, VisualChildren = [terminal] }];
-            manager.TerminalServices = [terminal];
+            var (terminal, device) = CreateSnapshotTarget(mqttDevice);
+            var manager = new ServiceManager(Dispatcher.CurrentDispatcher);
+            Assert.True(await manager.ReloadServicesAsync(() => CameraDirectory(), () => true));
+            manager.TypeServices.Single().VisualChildren.Add(terminal);
+            manager.TerminalServices.Add(terminal);
 
             rc.ApplyPendingServiceUpdates(manager);
 
             Assert.Equal(sendTopic, terminal.Config.SendTopic);
             Assert.Equal(status, device.Status.DeviceStatus);
         });
+    }
+
+    private static ServiceManager.ServiceHierarchySnapshot CameraDirectory(MySqlConnectedEndpoint? endpoint = null) =>
+        new([new() { Value = (int)ServiceTypes.Camera }], new([], [], [], []), 0, endpoint);
+
+    private static (TerminalService Terminal, OfflineDevice Device) CreateSnapshotTarget(MQTTServiceBase mqttDevice)
+    {
+        var device = new OfflineDevice("Device.Camera", mqttDevice);
+        var terminal = Terminal("camera-service");
+        terminal.VisualChildren = [device];
+        return (terminal, device);
     }
 
     public class TransportClient : MQTTControlTests.ClientProxy
@@ -393,10 +464,10 @@ public sealed class RcSnapshotApplicationTests
         private readonly FieldInfo _instance = typeof(ServiceManager).GetField("_instance", BindingFlags.Static | BindingFlags.NonPublic)!;
         private readonly object? _previous;
 
-        public OfflineManagerScope()
+        public OfflineManagerScope(ServiceManager? manager = null)
         {
             _previous = _instance.GetValue(null);
-            _instance.SetValue(null, null);
+            _instance.SetValue(null, manager);
         }
 
         public void Dispose() => _instance.SetValue(null, _previous);

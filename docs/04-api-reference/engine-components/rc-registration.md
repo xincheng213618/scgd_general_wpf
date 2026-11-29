@@ -51,17 +51,11 @@ MQTT 传输与设备请求见[消息契约](../../02-developer-guide/engine-deve
 
 ## 启动早到消息：两槽覆盖，不是可靠队列
 
-`DoUpdateServices` / `UpdateServiceStatus` 检查 `ServiceManager.Current`，不会为处理回包提前创建管理器。仅当实例为 null 时，才分别调用 `PendingServiceUpdateBuffer.StoreServices` / `StoreStatuses`；实例存在时直接尝试应用，不另外等待服务树“完全就绪”。
+接收列表或状态后，先写入对应的 `PendingServiceUpdateBuffer` 槽，再检查 `ServiceManager.Current` 是否已成功装配设备目录。回包不会提前创建管理器。MySQL 工位启动时未取得设备目录，初始化器保留快照，原库恢复后首次成功装配时在界面线程应用，再生成主显示控件。已就绪的目录收到更新时随即处理，覆盖同类仍待应用的快照。
 
 缓冲持有两类对象的引用。同类新快照覆盖旧快照，两个槽独立更新。MQTT 断开或 RC 释放时清空早到槽。同一连接内的列表和状态可能来自不同时间的回包。
 
-服务初始化依次执行：
-
-```text
-取得 ServiceManager → Take 两槽并清空 → 应用列表 → 应用状态 → 生成设备显示控件
-```
-
-`Take()` 在应用前已清空缓冲。应用异常后需要新的 RC 快照。后续 `LoadServices()` 重建服务树本身不再次调用 `ApplyPendingServiceUpdates()`。
+目录已就绪时一次取得并清空两槽，按列表、状态顺序应用，并在各阶段前核对 MQTT 连接代次。目录读取失败或被更新的读取取代时不消费。应用异常后需要新的 RC 快照。同库重连只重新绑定配置连接，无需重新消费已经应用的快照。
 
 ## 服务列表、状态与本地资源的交接
 
@@ -90,7 +84,7 @@ MQTT 传输与设备请求见[消息契约](../../02-developer-guide/engine-deve
 | --- | --- |
 | 正常 MQTT 列表/状态回包 | 通过 `Dispatcher.BeginInvoke` 排队应用。稍后委托执行时的异常不在接收回调外层 `catch` 范围内；没有该回调的捕获日志不能排除应用失败 |
 | 直接调用更新方法 | `UpdateServices`、`DoUpdateServices`、`UpdateServiceStatus` 不为整个应用过程统一切换线程或捕获异常；只有 `UpdateServices` 的最后通知显式使用 `Dispatcher.Invoke` |
-| 启动消费早到槽 | `ServiceInitializer` 以同步 `Dispatcher.Invoke` 调用 `ApplyPendingServiceUpdates`。同步应用失败中断本初始化器后续显示生成、相机资源初始化；异常经初始化任务传到 `StartWindow.InitializedOver` 的逐初始化器 `catch`，记录后继续其它初始化器。已被 `Take` 清空的槽不会恢复 |
+| 消费早到槽 | `ServiceInitializer` 在 Dispatcher 上调用 `ApplyPendingServiceUpdates`。启动时应用失败沿初始化器的异常边界记录。原库恢复后的首次装配会记录应用错误并继续生成显示控件。应用失败后等待下一次 RC 更新 |
 
 上表描述列表/状态的同步应用阶段，不是所有 UI 事件的统一捕获保证；例如 `MQTTDeviceService.DeviceStatus` 还会异步投递 `DeviceStatusChanged`，其订阅者异常属于后续委托。该 setter 每第 4 次收到 `Unknown` 会跳过赋值/通知并将计数归零，其他状态不会重置此计数；因此缺少一次状态通知也不能直接解释成没有收到回包。
 
