@@ -1,11 +1,17 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Enumeration;
 
 namespace ColorVision.Common.Utilities
 {
     public class MemorySize
     {
+        private static readonly EnumerationOptions DirectoryLengthOptions = new()
+        {
+            AttributesToSkip = 0,
+            IgnoreInaccessible = false,
+        };
 
         //所给路径中所对应的文件大小
         public static long FileSize(string filePath)
@@ -20,70 +26,40 @@ namespace ColorVision.Common.Utilities
         /// </summary>
         /// <param name="dirPath">路径</param>
         /// <returns></returns>
-        public static long GetDirectoryLength(string dirPath)
-        {
-            long len = 0;
-            //判断该路径是否存在（是否为文件夹）
-            if (!Directory.Exists(dirPath))
-            {
-                //查询文件的大小
-                len = FileSize(dirPath);
-            }
-            else
-            {
-                //定义一个DirectoryInfo对象
-                DirectoryInfo di = new(dirPath);
-
-                //通过GetFiles方法，获取di目录中的所有文件的大小
-                foreach (FileInfo fi in di.GetFiles())
-                {
-                    len += fi.Length;
-                }
-                //获取di中所有的文件夹，并存到一个新的对象数组中，以进行递归
-                DirectoryInfo[] dis = di.GetDirectories();
-
-                foreach (var item in dis)
-                {
-                    len += GetDirectoryLength(item.FullName);
-
-                }
-            }
-            return len;
-        }
+        public static long GetDirectoryLength(string dirPath) => GetDirectoryLength(dirPath, null);
 
         /// <summary>
         /// 获取指定路径的大小
         /// </summary>
         /// <param name="dirPath">路径</param>
         /// <returns></returns>
-        public static long GetDirectoryLength(string dirPath, string removename)
+        public static long GetDirectoryLength(string dirPath, string? removename)
         {
-            long len = 0;
-            //判断该路径是否存在（是否为文件夹）
             if (!Directory.Exists(dirPath))
-            {
-                //查询文件的大小
-                len = FileSize(dirPath);
-            }
-            else
-            {
-                //定义一个DirectoryInfo对象
-                DirectoryInfo di = new(dirPath);
+                return FileSize(dirPath);
 
-                //通过GetFiles方法，获取di目录中的所有文件的大小
-                foreach (FileInfo fi in di.GetFiles())
-                {
-                    len += fi.Length;
-                }
-                //获取di中所有的文件夹，并存到一个新的对象数组中，以进行递归
-                DirectoryInfo[] dis = di.GetDirectories();
-                foreach (var item in dis)
-                {
-                    if (item.Name != removename)
-                        len += GetDirectoryLength(item.FullName, removename);
-                }
+            var entries = new FileSystemEnumerable<(string? Directory, long Length)>(
+                dirPath,
+                static (ref FileSystemEntry entry) => entry.IsDirectory ? (entry.ToFullPath(), 0L) : (null, entry.Length),
+                DirectoryLengthOptions);
+            long totalLength = 0;
+            List<string>? subdirectories = null;
+            foreach (var (directory, length) in entries)
+            {
+                if (directory is null)
+                    totalLength += length;
+                else if (removename is null || !Path.GetFileName(directory.AsSpan()).Equals(removename.AsSpan(), StringComparison.Ordinal))
+                    (subdirectories ??= new List<string>()).Add(directory);
             }
-            return len;
+
+            // Close this directory's enumeration before descending into any of its children.
+            if (subdirectories is not null)
+            {
+                foreach (string directory in subdirectories)
+                    totalLength += GetDirectoryLength(directory, removename);
+            }
+
+            return totalLength;
         }
         public static bool TryParseMemorySize(string input, out long memorySize)
         {
