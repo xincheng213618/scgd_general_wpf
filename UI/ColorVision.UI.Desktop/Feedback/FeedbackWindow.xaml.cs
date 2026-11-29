@@ -1,6 +1,7 @@
 #pragma warning disable CA1852,CA1863
 using ColorVision.Common.Utilities;
 using ColorVision.Themes;
+using ColorVision.Themes.Controls;
 using ColorVision.UI.LogImp;
 using ColorVision.UI.Marketplace;
 using log4net;
@@ -24,9 +25,7 @@ namespace ColorVision.UI.Desktop.Feedback
         internal int TruncatedAppLogCount { get; init; }
         public string FileName => Path.GetFileName(FilePath);
         public bool FileExists => File.Exists(FilePath);
-        public string SizeText => File.Exists(FilePath)
-            ? $"({new FileInfo(FilePath).Length / 1024.0:F1} KB)"
-            : "(pending)";
+        public string SizeText => FileExists ? FeedbackWindow.FormatFileSize(new FileInfo(FilePath).Length) : "—";
     }
 
     public readonly record struct FeedbackLogRangeOption(int Days, string DisplayName);
@@ -79,15 +78,17 @@ namespace ColorVision.UI.Desktop.Feedback
         }
     }
 
+    internal readonly record struct FeedbackUploadProgress(long BytesSent, long? TotalBytes, bool IsComplete);
+
     /// <summary>
     /// HttpContent wrapper that reports upload progress via IProgress.
     /// </summary>
     internal class ProgressableStreamContent : HttpContent
     {
         private readonly HttpContent _innerContent;
-        private readonly IProgress<double> _progress;
+        private readonly IProgress<FeedbackUploadProgress> _progress;
 
-        public ProgressableStreamContent(HttpContent innerContent, IProgress<double> progress)
+        public ProgressableStreamContent(HttpContent innerContent, IProgress<FeedbackUploadProgress> progress)
         {
             _innerContent = innerContent;
             foreach (var header in _innerContent.Headers)
@@ -100,14 +101,18 @@ namespace ColorVision.UI.Desktop.Feedback
 
         protected override async Task SerializeToStreamAsync(Stream stream, System.Net.TransportContext? context, CancellationToken cancellationToken)
         {
-            long totalLength = _innerContent.Headers.ContentLength ?? -1;
-            await _innerContent.CopyToAsync(new ProgressWriteStream(stream, totalLength, _progress), cancellationToken);
-            _progress.Report(100);
+            long? totalLength = _innerContent.Headers.ContentLength;
+            var progressStream = new ProgressWriteStream(stream, totalLength, _progress);
+            await _innerContent.CopyToAsync(progressStream, cancellationToken);
+            _progress.Report(new FeedbackUploadProgress(progressStream.BytesWritten, totalLength, IsComplete: true));
         }
 
-        private sealed class ProgressWriteStream(Stream inner, long totalLength, IProgress<double> progress) : Stream
+        private sealed class ProgressWriteStream(Stream inner, long? totalLength, IProgress<FeedbackUploadProgress> progress) : Stream
         {
-            private long _written;
+            private static readonly TimeSpan ReportInterval = TimeSpan.FromMilliseconds(200);
+            private long _lastReportTimestamp;
+
+            public long BytesWritten { get; private set; }
 
             public override bool CanRead => false;
             public override bool CanSeek => false;
@@ -138,9 +143,16 @@ namespace ColorVision.UI.Desktop.Feedback
 
             private void Report(int count)
             {
-                _written += count;
-                if (totalLength > 0)
-                    progress.Report(Math.Min(100, (double)_written / totalLength * 100));
+                if (count == 0)
+                    return;
+
+                BytesWritten += count;
+                long now = Stopwatch.GetTimestamp();
+                if (BytesWritten != count && Stopwatch.GetElapsedTime(_lastReportTimestamp, now) < ReportInterval)
+                    return;
+
+                _lastReportTimestamp = now;
+                progress.Report(new FeedbackUploadProgress(BytesWritten, totalLength, IsComplete: false));
             }
 
             public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
@@ -631,6 +643,9 @@ namespace ColorVision.UI.Desktop.Feedback
             }
 
             UploadProgressBar.Value = 0;
+            UploadProgressBar.IsIndeterminate = false;
+            UploadSizeText.Text = FormatUploadSize(0, null);
+            UploadSpeedText.Text = string.Empty;
             UploadProgressPanel.Visibility = Visibility.Visible;
             StatusText.Text = Properties.Resources.Sending + "...";
 
@@ -663,41 +678,53 @@ namespace ColorVision.UI.Desktop.Feedback
                     }
                 }
 
-                // The estimate covers transfer time only; the server may still be saving the feedback afterward.
+                long? totalBytes = form.Headers.ContentLength;
+                UploadSizeText.Text = FormatUploadSize(0, totalBytes);
                 var uploadWatch = Stopwatch.StartNew();
-                var progress = new Progress<double>(percent =>
+                var progress = new Progress<FeedbackUploadProgress>(transfer =>
                 {
-                    if (uploadCompleted)
+                    if (uploadCompleted || uploadCancellation.IsCancellationRequested)
                         return;
 
-                    percent = Math.Clamp(percent, 0, 100);
-                    int wholePercent = (int)percent;
-                    UploadProgressBar.Value = wholePercent;
-                    if (percent >= 100)
+                    UploadSizeText.Text = FormatUploadSize(transfer.BytesSent, transfer.TotalBytes);
+                    UploadProgressBar.IsIndeterminate = !transfer.IsComplete && transfer.TotalBytes is not > 0;
+                    if (transfer.IsComplete)
                     {
+                        UploadProgressBar.Value = 100;
+                        UploadSpeedText.Text = string.Empty;
                         StatusText.Text = Properties.Resources.UploadWaitingForConfirmation;
                         return;
                     }
 
-                    string status = string.Format(Properties.Resources.Uploading, wholePercent);
-                    if (percent >= 1 && uploadWatch.Elapsed >= TimeSpan.FromSeconds(3))
+                    int percent = transfer.TotalBytes is > 0
+                        ? (int)Math.Min(99, 100.0 * transfer.BytesSent / transfer.TotalBytes.Value)
+                        : 0;
+                    UploadProgressBar.Value = percent;
+                    string status = Properties.Resources.Sending;
+
+                    double elapsedSeconds = uploadWatch.Elapsed.TotalSeconds;
+                    if (elapsedSeconds >= 1 && transfer.BytesSent > 0)
                     {
-                        double seconds = uploadWatch.Elapsed.TotalSeconds * (100 - percent) / percent;
-                        if (seconds < TimeSpan.FromDays(1).TotalSeconds)
+                        double bytesPerSecond = transfer.BytesSent / elapsedSeconds;
+                        UploadSpeedText.Text = $"{FormatFileSize((long)bytesPerSecond)}/s";
+                        if (transfer.TotalBytes is long total && total > transfer.BytesSent)
                         {
-                            var remaining = TimeSpan.FromSeconds(Math.Ceiling(seconds));
-                            string time = remaining.TotalHours >= 1
-                                ? remaining.ToString(@"h\:mm\:ss", CultureInfo.InvariantCulture)
-                                : remaining.ToString(@"m\:ss", CultureInfo.InvariantCulture);
-                            status += " · " + string.Format(Properties.Resources.UploadEstimatedRemaining, time);
+                            double seconds = (total - transfer.BytesSent) / bytesPerSecond;
+                            if (elapsedSeconds >= 3 && seconds < TimeSpan.FromDays(1).TotalSeconds)
+                            {
+                                var remaining = TimeSpan.FromSeconds(Math.Ceiling(seconds));
+                                string time = remaining.TotalHours >= 1
+                                    ? remaining.ToString(@"h\:mm\:ss", CultureInfo.InvariantCulture)
+                                    : remaining.ToString(@"m\:ss", CultureInfo.InvariantCulture);
+                                status += " · " + string.Format(Properties.Resources.UploadEstimatedRemaining, time);
+                            }
                         }
                     }
                     StatusText.Text = status;
                 });
 
-                var progressContent = new ProgressableStreamContent(form, progress);
-
-                var response = await httpClient.PostAsync($"{baseUrl}/api/feedback", progressContent, uploadCancellation.Token);
+                using var progressContent = new ProgressableStreamContent(form, progress);
+                using var response = await httpClient.PostAsync($"{baseUrl}/api/feedback", progressContent, uploadCancellation.Token);
                 uploadCompleted = true;
                 if (response.IsSuccessStatusCode)
                 {
@@ -706,7 +733,7 @@ namespace ColorVision.UI.Desktop.Feedback
                     string sentMessage = WithLogTailNotice(Properties.Resources.FeedbackSent,
                         _attachments.Where(attachment => attachment.FileExists).Sum(attachment => attachment.TruncatedAppLogCount));
                     StatusText.Text = sentMessage;
-                    MessageBox.Show(this, sentMessage, Properties.Resources.SendFeedback, MessageBoxButton.OK, MessageBoxImage.Information);
+                    MessageBox1.Show(this, sentMessage, Properties.Resources.SendFeedback, MessageBoxButton.OK, MessageBoxImage.Information);
                     this.Close();
                 }
                 else
@@ -728,6 +755,8 @@ namespace ColorVision.UI.Desktop.Feedback
             finally
             {
                 uploadCompleted = true;
+                UploadProgressBar.IsIndeterminate = false;
+                UploadSpeedText.Text = string.Empty;
                 _uploadCancellation = null;
                 // Multipart content has disposed its file streams before this cleanup runs.
                 if (feedbackSubmitted)
@@ -777,7 +806,10 @@ namespace ColorVision.UI.Desktop.Feedback
             AttachmentsList.IsEnabled = isEnabled;
         }
 
-        private static string FormatFileSize(long bytes)
+        private static string FormatUploadSize(long bytesSent, long? totalBytes) =>
+            $"{FormatFileSize(bytesSent)} / {(totalBytes is long total ? FormatFileSize(total) : "—")}";
+
+        internal static string FormatFileSize(long bytes)
         {
             string[] units = ["B", "KB", "MB", "GB"];
             double value = Math.Max(0, bytes);

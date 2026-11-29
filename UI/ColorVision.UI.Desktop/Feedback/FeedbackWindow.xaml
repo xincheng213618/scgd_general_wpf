@@ -7,8 +7,8 @@
         mc:Ignorable="d"
         Title="{x:Static properties:Resources.SendFeedback}"
         Background="{DynamicResource GlobalBackground}"
-        Height="600" Width="760"
-        MinHeight="560" MinWidth="680"
+        Height="540" Width="700"
+        MinHeight="460" MinWidth="620"
         WindowStartupLocation="CenterOwner"
         ResizeMode="CanResize"
         KeyboardNavigation.TabNavigation="Cycle"
@@ -46,27 +46,62 @@
             <Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="CornerRadius" Value="6"/>
-            <Setter Property="Padding" Value="12"/>
+            <Setter Property="Padding" Value="10"/>
         </Style>
 
         <Style x:Key="FeedbackListBoxStyle" TargetType="{x:Type ListBox}">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Padding" Value="0"/>
-            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
-            <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Disabled"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type ListBox}">
+                        <ItemsPresenter/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
 
         <Style x:Key="FeedbackListBoxItemStyle" TargetType="{x:Type ListBoxItem}">
+            <Setter Property="Padding" Value="10,4"/>
+            <Setter Property="Margin" Value="0,0,0,4"/>
+            <Setter Property="Background" Value="{DynamicResource ButtonBackground}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrush}"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type ListBoxItem}">
+                        <Border x:Name="Surface" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"
+                                CornerRadius="5" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Surface" Property="Background" Value="{DynamicResource GlobalBorderBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource PrimaryBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="FeedbackAttachmentActionStyle" TargetType="{x:Type Button}" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Width" Value="28"/>
+            <Setter Property="Height" Value="28"/>
             <Setter Property="Padding" Value="0"/>
-            <Setter Property="Margin" Value="0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
+            <Setter Property="FontSize" Value="13"/>
         </Style>
     </Window.Resources>
 
-    <Grid Margin="20">
+    <Grid Margin="16">
         <Grid.RowDefinitions>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
@@ -82,16 +117,16 @@
                            Text="{x:Static properties:Resources.FeedbackMessageLabel}"
                            Style="{StaticResource FeedbackSectionTitleStyle}"/>
                 <TextBlock Text="{x:Static properties:Resources.FeedbackMessageHint}"
-                           Margin="0,5,0,10"
+                           Margin="0,4,0,8"
                            Style="{StaticResource FeedbackSecondaryTextBlockStyle}"/>
-                <Border Style="{StaticResource FeedbackSectionBorderStyle}" Margin="0,0,0,18">
+                <Border Style="{StaticResource FeedbackSectionBorderStyle}" Margin="0,0,0,14">
                     <TextBox x:Name="MessageTextBox"
                              AutomationProperties.LabeledBy="{Binding ElementName=MessageLabel}"
                              AcceptsReturn="True"
                              Background="Transparent"
                              BorderThickness="0"
-                             MinHeight="80"
-                             MaxHeight="140"
+                             MinHeight="72"
+                             MaxHeight="136"
                              Padding="0"
                              Text="{x:Static properties:Resources.FeedbackPlaceholder}"
                              TextWrapping="Wrap"
@@ -122,11 +157,9 @@
                             Content="{x:Static properties:Resources.CaptureScreenshot}"
                             Click="CaptureScreenshot_Click" Padding="12,5"/>
                 </Grid>
-                <TextBlock Text="{x:Static properties:Resources.FeedbackAttachmentsHint}"
-                           Margin="0,5,0,8" Style="{StaticResource FeedbackSecondaryTextBlockStyle}"/>
                 <TextBlock x:Name="EmptyAttachmentsText"
                            Text="{x:Static properties:Resources.FeedbackNoAttachments}"
-                           Margin="0,10,0,12">
+                           Margin="0,8,0,4">
                     <TextBlock.Style>
                         <Style TargetType="{x:Type TextBlock}" BasedOn="{StaticResource FeedbackSecondaryTextBlockStyle}">
                             <Style.Triggers>
@@ -139,38 +172,32 @@
                 </TextBlock>
                 <ListBox x:Name="AttachmentsList"
                          AutomationProperties.Name="{x:Static properties:Resources.Attachments}"
+                         Margin="0,7,0,0"
                          Style="{StaticResource FeedbackListBoxStyle}"
                          ItemContainerStyle="{StaticResource FeedbackListBoxItemStyle}">
                     <ListBox.ItemTemplate>
                         <DataTemplate>
-                            <Border BorderBrush="{DynamicResource GlobalBorderBrush1}"
-                                    BorderThickness="0,0,0,1" Padding="0,9">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Margin="0,0,12,0" VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding FileName}" ToolTip="{Binding FileName}"
-                                                   Foreground="{DynamicResource GlobalTextBrush}"/>
-                                        <TextBlock Text="{Binding SizeText}" Margin="0,3,0,0"
-                                                   Style="{StaticResource FeedbackSecondaryTextBlockStyle}"/>
-                                    </StackPanel>
-                                    <Button Grid.Column="1" Content="{x:Static properties:Resources.OpenFolder}"
-                                            Click="OpenAttachmentFolder_Click" Tag="{Binding}"
-                                            IsEnabled="{Binding FileExists, Mode=OneWay}"
-                                            ToolTip="{x:Static properties:Resources.OfflinePackageHint}"
-                                            Margin="0,0,8,0" Padding="10,4" VerticalAlignment="Center"/>
-                                    <Button Grid.Column="2" Click="RemoveAttachment_Click" Tag="{Binding}"
-                                            AutomationProperties.Name="{x:Static properties:Resources.FeedbackRemoveAttachment}"
-                                            ToolTip="{x:Static properties:Resources.FeedbackRemoveAttachment}"
-                                            Width="30" Height="30" Padding="0" VerticalAlignment="Center"
-                                            Background="Transparent" BorderThickness="0">
-                                        <TextBlock Text="&#xE711;" FontFamily="Segoe MDL2 Assets" FontSize="12"/>
-                                    </Button>
-                                </Grid>
-                            </Border>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding FileName}" ToolTip="{Binding FileName}" Margin="0,0,14,0"
+                                           Foreground="{DynamicResource GlobalTextBrush}"/>
+                                <TextBlock Grid.Column="1" Text="{Binding SizeText}" Margin="0,0,12,0"
+                                           Style="{StaticResource FeedbackSecondaryTextBlockStyle}"/>
+                                <Button Grid.Column="2" Content="&#xE838;" Click="OpenAttachmentFolder_Click" Tag="{Binding}"
+                                        IsEnabled="{Binding FileExists, Mode=OneWay}"
+                                        AutomationProperties.Name="{x:Static properties:Resources.OpenFolder}"
+                                        ToolTip="{x:Static properties:Resources.OpenFolder}"
+                                        Style="{StaticResource FeedbackAttachmentActionStyle}"/>
+                                <Button Grid.Column="3" Content="&#xE711;" Click="RemoveAttachment_Click" Tag="{Binding}"
+                                        AutomationProperties.Name="{x:Static properties:Resources.FeedbackRemoveAttachment}"
+                                        ToolTip="{x:Static properties:Resources.FeedbackRemoveAttachment}"
+                                        Style="{StaticResource FeedbackAttachmentActionStyle}"/>
+                            </Grid>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
@@ -178,7 +205,7 @@
             </StackPanel>
         </ScrollViewer>
 
-        <Border x:Name="DiagnosticsPanel" Grid.Row="1" Style="{StaticResource FeedbackSectionBorderStyle}" Margin="0,14,0,0">
+        <Border x:Name="DiagnosticsPanel" Grid.Row="1" Style="{StaticResource FeedbackSectionBorderStyle}" Margin="0,10,0,0">
             <StackPanel>
                 <Grid>
                     <Grid.ColumnDefinitions>
@@ -196,7 +223,7 @@
                     <Button x:Name="PackLogsButton" Grid.Column="2"
                             Content="{x:Static properties:Resources.PackLogs}" Click="PackLogs_Click" Padding="12,5"/>
                 </Grid>
-                <TextBlock x:Name="DiagnosticsHintText" Margin="0,8,0,12" Style="{StaticResource FeedbackSecondaryTextBlockStyle}"/>
+                <TextBlock x:Name="DiagnosticsHintText" Margin="0,6,0,8" Style="{StaticResource FeedbackSecondaryTextBlockStyle}"/>
                 <WrapPanel>
                     <StackPanel Orientation="Horizontal" Margin="0,0,12,4">
                         <TextBlock Text="{x:Static properties:Resources.FeedbackLogRange}" Margin="0,0,8,0"/>
@@ -215,7 +242,7 @@
             </StackPanel>
         </Border>
 
-        <Border x:Name="FeedbackFooter" Grid.Row="2" Margin="0,14,0,0" Padding="0,14,0,0"
+        <Border x:Name="FeedbackFooter" Grid.Row="2" Margin="0,12,0,0" Padding="0,10,0,0"
                 BorderBrush="{DynamicResource GlobalBorderBrush1}" BorderThickness="0,1,0,0">
             <Grid>
                 <Grid.RowDefinitions>
@@ -226,15 +253,14 @@
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <Grid x:Name="UploadProgressPanel" Grid.ColumnSpan="2" Height="24" Margin="0,0,0,10"
-                      Visibility="Collapsed">
-                    <ProgressBar x:Name="UploadProgressBar" Minimum="0" Maximum="100" Value="0"/>
-                    <Border HorizontalAlignment="Right" VerticalAlignment="Center" Margin="3"
-                            Padding="5,0" CornerRadius="3" Background="{DynamicResource GlobalBackground}">
-                        <TextBlock x:Name="UploadPercentText" FontSize="13" FontWeight="SemiBold"
-                                   Text="{Binding Value, ElementName=UploadProgressBar, StringFormat={}{0:0}%}"/>
-                    </Border>
-                </Grid>
+                <StackPanel x:Name="UploadProgressPanel" Grid.ColumnSpan="2" Margin="0,0,0,10" Visibility="Collapsed">
+                    <DockPanel Margin="0,0,0,5">
+                        <TextBlock x:Name="UploadSpeedText" DockPanel.Dock="Right" Margin="12,0,0,0"
+                                   Style="{StaticResource FeedbackSecondaryTextBlockStyle}"/>
+                        <TextBlock x:Name="UploadSizeText" Style="{StaticResource FeedbackSecondaryTextBlockStyle}"/>
+                    </DockPanel>
+                    <ProgressBar x:Name="UploadProgressBar" Height="16" Minimum="0" Maximum="100" Value="0"/>
+                </StackPanel>
                 <TextBlock x:Name="StatusText" Grid.Row="1" Margin="0,0,16,0" MaxHeight="40"
                            ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
                            AutomationProperties.LiveSetting="Polite"
