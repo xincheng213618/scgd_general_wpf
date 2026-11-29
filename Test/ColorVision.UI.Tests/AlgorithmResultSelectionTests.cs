@@ -43,6 +43,36 @@ public sealed class AlgorithmResultSelectionTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MissingOrUnsupportedComplianceOutputNeverShowsPreviousPixelsOrItsInputImage(bool unsupported)
+    {
+        await WpfTestHost.Invoke(async () =>
+        {
+            using var fixture = new ResultViewFixture();
+            string input = fixture.WriteImage("compliance-input.png", 3);
+            string output = fixture.WriteImage("compliance-output.png", 4);
+            string? unavailable = unsupported ? fixture.WriteInvalidImage("compliance-output.cv-no-opener") : null;
+            var previous = fixture.AddResult(1, fixture.ValidImage, fixture.ValidImage);
+            var failed = fixture.AddResult(2, input, unavailable);
+            failed.ResultType = ViewResultAlgType.Compliance_Math;
+            var successful = fixture.AddResult(3, input, output);
+            successful.ResultType = ViewResultAlgType.Compliance_Math;
+
+            fixture.List.SelectedItem = previous;
+            Assert.Equal(2, Assert.IsAssignableFrom<BitmapSource>(fixture.View.ImageView.ViewBitmapSource).PixelWidth);
+
+            fixture.List.SelectedItem = failed;
+            fixture.AssertFailure(failed.Id);
+
+            fixture.List.SelectedItem = successful;
+            await fixture.View.ImageView.ImageOpenCompletion.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(4, Assert.IsAssignableFrom<BitmapSource>(fixture.View.ImageView.ViewBitmapSource).PixelWidth);
+            Assert.Equal(Visibility.Collapsed, fixture.View.SideTextBox.Visibility);
+        });
+    }
+
+    [Theory]
     [InlineData("unchanged")]
     [InlineData("same-file")]
     [InlineData("new-image")]
@@ -249,11 +279,7 @@ public sealed class AlgorithmResultSelectionTests
                     Application.Current.Resources.MergedDictionaries.Add(dictionary);
                 }
 
-                ValidImage = Path.Combine(_directory.FullName, "valid.png");
-                var encoder = new PngBitmapEncoder();
-                encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(2, 2, 96, 96, PixelFormats.Gray8, null, new byte[4], 2)));
-                using (FileStream file = File.Create(ValidImage))
-                    encoder.Save(file);
+                ValidImage = WriteImage("valid.png", 2);
 
                 View = new AlgorithmView(null, deferInitialization: true);
                 View.EnsureInitialized();
@@ -264,6 +290,16 @@ public sealed class AlgorithmResultSelectionTests
                 Dispose();
                 throw;
             }
+        }
+
+        internal string WriteImage(string fileName, int width)
+        {
+            string path = Path.Combine(_directory.FullName, fileName);
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(width, 2, 96, 96, PixelFormats.Gray8, null, new byte[width * 2], width)));
+            using FileStream file = File.Create(path);
+            encoder.Save(file);
+            return path;
         }
 
         internal string WriteInvalidImage(string fileName)

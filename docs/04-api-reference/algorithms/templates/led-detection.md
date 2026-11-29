@@ -20,6 +20,8 @@ related: ["algorithms.index","algorithms.json-templates","engine.results"]
 
 灯条检测和像素级灯珠检测保留模板数据和历史结果读取路径，供旧流程包解析与历史结果排查。区分同编码模板时同时核对模板类型、字典号和请求事件。
 
+`OLED_FindDotsArrayOutFile`（类型 26）的历史预览依次查找原库明细附件、本条记录的结果图和源图。选用路径存在且有对应打开器的文件。没有可用文件时清空预览。
+
 | 历史模板 | 标识 | 请求区分 |
 | --- | --- | --- |
 | `TemplateLEDStripDetection` | `LEDStripDetection`，字典 `21` | `Event_LED_StripDetection` 的旧版参数 |
