@@ -18,6 +18,8 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess.IVL
 {
     public static class IVLViewResultSpectrumExt
     {
+        private static readonly ILog log = LogManager.GetLogger(typeof(IVLViewResultSpectrumExt));
+
         internal static ObservableCollection<ViewResultSpectrum> CreateSpectrumResults(int batchId,
             IEnumerable<SpectumResultEntity> spectrum, IEnumerable<SMUResultModel> smu)
         {
@@ -37,73 +39,55 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess.IVL
 
         public static void SaveToCsv(this ObservableCollection<ViewResultSpectrum> ViewResultSpectrums, string csv)
         {
-            var csvBuilder = new StringBuilder();
-
-            List<string> properties = new();
-            properties.Add("Time");
-            properties.Add("Meas_id");
-            properties.Add("Voltage/V");
-            properties.Add("Current/mA");
-            properties.Add("Lv(cd/m2)");
-            properties.Add("IP");
-            properties.Add("BlueLight");
-            properties.Add("cx");
-            properties.Add("cy");
-            properties.Add("u'");
-            properties.Add("v'");
-            properties.Add("CCT(K)");
-            properties.Add("Dominant Wavelength(nm)");
-            properties.Add("Saturation(%)");
-            properties.Add("Peak Wavelength(nm)");
-            //properties.Add("CRI/Ra");
-            properties.Add("FWHM");
-
-            for (int i = 380; i <= 780; i++)
+            string destination = Path.GetFullPath(csv);
+            string temporaryPath = Path.Combine(Path.GetDirectoryName(destination)!, $".{Guid.NewGuid():N}.ivl-csv.tmp");
+            bool ownsTemporary = false;
+            try
             {
-                properties.Add(i.ToString());
+                using (var stream = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    ownsTemporary = true;
+                    using var writer = new StreamWriter(stream, Encoding.UTF8, bufferSize: 4096);
+                    WriteSpectrumCsv(writer, ViewResultSpectrums);
+                }
+                File.Move(temporaryPath, destination, overwrite: true);
+                ownsTemporary = false;
             }
-            for (int i = 0; i < properties.Count; i++)
+            finally
             {
-                csvBuilder.Append(properties[i]);
-
-                if (i < properties.Count - 1)
-                    csvBuilder.Append(',');
+                if (ownsTemporary)
+                {
+                    try { File.Delete(temporaryPath); }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                    {
+                        log.Warn($"Unable to remove the temporary IVL CSV: {temporaryPath}", error);
+                    }
+                }
             }
-            csvBuilder.AppendLine();
+        }
+
+        private static void WriteSpectrumCsv(TextWriter writer, IEnumerable<ViewResultSpectrum> results)
+        {
+            var row = new StringBuilder(4096);
+            row.Append("Time,Meas_id,Voltage/V,Current/mA,Lv(cd/m2),IP,BlueLight,cx,cy,u',v',CCT(K),Dominant Wavelength(nm),Saturation(%),Peak Wavelength(nm),FWHM");
+            for (int wavelength = 380; wavelength <= 780; wavelength++)
+                row.Append(',').Append(wavelength);
+            writer.WriteLine(row);
 
             int index = 1;
-
-            foreach (var result in ViewResultSpectrums)
+            foreach (ViewResultSpectrum result in results)
             {
-                csvBuilder.Append(result.CreateTime + ",");
-                csvBuilder.Append(index + ",");
-                index++;
-                csvBuilder.Append(result.V + ",");
-                csvBuilder.Append(result.I + ",");
-                csvBuilder.Append(result.Lv + ",");
-                csvBuilder.Append(result.IP + ",");
-                csvBuilder.Append(result.Blue + ",");
-                csvBuilder.Append(result.fx + ",");
-                csvBuilder.Append(result.fy + ",");
-                csvBuilder.Append(result.fu + ",");
-                csvBuilder.Append(result.fv + ",");
-                csvBuilder.Append(result.fCCT + ",");
-                csvBuilder.Append(result.fLd + ",");
-                csvBuilder.Append(result.fPur + ",");
-                csvBuilder.Append(result.fLp + ",");
-                //csvBuilder.Append(result.fRa + ",");
-                csvBuilder.Append(result.fHW + ",");
-
-
+                row.Clear();
+                row.Append(result.CreateTime).Append(',').Append(index++).Append(',')
+                    .Append(result.V).Append(',').Append(result.I).Append(',')
+                    .Append(result.Lv).Append(',').Append(result.IP).Append(',').Append(result.Blue).Append(',')
+                    .Append(result.fx).Append(',').Append(result.fy).Append(',').Append(result.fu).Append(',').Append(result.fv).Append(',')
+                    .Append(result.fCCT).Append(',').Append(result.fLd).Append(',').Append(result.fPur).Append(',')
+                    .Append(result.fLp).Append(',').Append(result.fHW).Append(',');
                 for (int i = 0; i < result.SpectralDatas.Count; i++)
-                {
-                    csvBuilder.Append(result.SpectralDatas[i].AbsoluteSpectrum);
-                    csvBuilder.Append(',');
-                }
-                csvBuilder.AppendLine();
+                    row.Append(result.SpectralDatas[i].AbsoluteSpectrum).Append(',');
+                writer.WriteLine(row);
             }
-            File.WriteAllText(csv, csvBuilder.ToString(), Encoding.UTF8);
-
         }
     }
 
