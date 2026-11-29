@@ -97,6 +97,15 @@ namespace ProjectKB.Properties {
         }
         
         /// <summary>
+        ///   查找类似 CT 范围 的本地化字符串。
+        /// </summary>
+        public static string CT_范围 {
+            get {
+                return ResourceManager.GetString("CT 范围", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 删除 的本地化字符串。
         /// </summary>
         public static string Delete {
@@ -115,11 +124,38 @@ namespace ProjectKB.Properties {
         }
         
         /// <summary>
+        ///   查找类似 KB 生产统计 的本地化字符串。
+        /// </summary>
+        public static string KB_生产统计 {
+            get {
+                return ResourceManager.GetString("KB 生产统计", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 键盘测试 的本地化字符串。
         /// </summary>
         public static string KBDetect {
             get {
                 return ResourceManager.GetString("KBDetect", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 Modbus 连接 的本地化字符串。
+        /// </summary>
+        public static string Modbus_连接 {
+            get {
+                return ResourceManager.GetString("Modbus 连接", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 Modbus配置 的本地化字符串。
+        /// </summary>
+        public static string Modbus配置 {
+            get {
+                return ResourceManager.GetString("Modbus配置", resourceCulture);
             }
         }
         
@@ -142,11 +178,1055 @@ namespace ProjectKB.Properties {
         }
         
         /// <summary>
+        ///   查找类似 Recipe初始值 的本地化字符串。
+        /// </summary>
+        public static string Recipe初始值 {
+            get {
+                return ResourceManager.GetString("Recipe初始值", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 Recipe参数设定 的本地化字符串。
+        /// </summary>
+        public static string Recipe参数设定 {
+            get {
+                return ResourceManager.GetString("Recipe参数设定", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 测试连接 的本地化字符串。
         /// </summary>
         public static string TesConnection {
             get {
                 return ResourceManager.GetString("TesConnection", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 上一次上传还未完成 的本地化字符串。
+        /// </summary>
+        public static string 上一次上传还未完成 {
+            get {
+                return ResourceManager.GetString("上一次上传还未完成", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 上一页 的本地化字符串。
+        /// </summary>
+        public static string 上一页 {
+            get {
+                return ResourceManager.GetString("上一页", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 上传 的本地化字符串。
+        /// </summary>
+        public static string 上传 {
+            get {
+                return ResourceManager.GetString("上传", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 下一页 的本地化字符串。
+        /// </summary>
+        public static string 下一页 {
+            get {
+                return ResourceManager.GetString("下一页", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 不良品 的本地化字符串。
+        /// </summary>
+        public static string 不良品 {
+            get {
+                return ResourceManager.GetString("不良品", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 不良点 的本地化字符串。
+        /// </summary>
+        public static string 不良点 {
+            get {
+                return ResourceManager.GetString("不良点", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 产量 的本地化字符串。
+        /// </summary>
+        public static string 产量 {
+            get {
+                return ResourceManager.GetString("产量", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 今天 的本地化字符串。
+        /// </summary>
+        public static string 今天 {
+            get {
+                return ResourceManager.GetString("今天", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 今日产量 的本地化字符串。
+        /// </summary>
+        public static string 今日产量 {
+            get {
+                return ResourceManager.GetString("今日产量", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 会话 的本地化字符串。
+        /// </summary>
+        public static string 会话 {
+            get {
+                return ResourceManager.GetString("会话", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 保存 的本地化字符串。
+        /// </summary>
+        public static string 保存 {
+            get {
+                return ResourceManager.GetString("保存", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 修改管理员密码 的本地化字符串。
+        /// </summary>
+        public static string 修改管理员密码 {
+            get {
+                return ResourceManager.GetString("修改管理员密码", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 全部 的本地化字符串。
+        /// </summary>
+        public static string 全部 {
+            get {
+                return ResourceManager.GetString("全部", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 全部应用初始值 的本地化字符串。
+        /// </summary>
+        public static string 全部应用初始值 {
+            get {
+                return ResourceManager.GetString("全部应用初始值", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 关闭 的本地化字符串。
+        /// </summary>
+        public static string 关闭 {
+            get {
+                return ResourceManager.GetString("关闭", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 刷新 的本地化字符串。
+        /// </summary>
+        public static string 刷新 {
+            get {
+                return ResourceManager.GetString("刷新", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 历史结果图像像素宽度 的本地化字符串。
+        /// </summary>
+        public static string 历史结果图像像素宽度 {
+            get {
+                return ResourceManager.GetString("历史结果图像像素宽度", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 历史结果图像像素高度 的本地化字符串。
+        /// </summary>
+        public static string 历史结果图像像素高度 {
+            get {
+                return ResourceManager.GetString("历史结果图像像素高度", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 历史结果坐标空间宽度 的本地化字符串。
+        /// </summary>
+        public static string 历史结果坐标空间宽度 {
+            get {
+                return ResourceManager.GetString("历史结果坐标空间宽度", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 历史结果坐标空间高度 的本地化字符串。
+        /// </summary>
+        public static string 历史结果坐标空间高度 {
+            get {
+                return ResourceManager.GetString("历史结果坐标空间高度", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 原始密码 的本地化字符串。
+        /// </summary>
+        public static string 原始密码 {
+            get {
+                return ResourceManager.GetString("原始密码", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 参数设定 的本地化字符串。
+        /// </summary>
+        public static string 参数设定 {
+            get {
+                return ResourceManager.GetString("参数设定", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 取消 的本地化字符串。
+        /// </summary>
+        public static string 取消 {
+            get {
+                return ResourceManager.GetString("取消", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 复制 的本地化字符串。
+        /// </summary>
+        public static string 复制 {
+            get {
+                return ResourceManager.GetString("复制", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 复制到选中 的本地化字符串。
+        /// </summary>
+        public static string 复制到选中 {
+            get {
+                return ResourceManager.GetString("复制到选中", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 复制自 的本地化字符串。
+        /// </summary>
+        public static string 复制自 {
+            get {
+                return ResourceManager.GetString("复制自", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 天产量 的本地化字符串。
+        /// </summary>
+        public static string 天产量 {
+            get {
+                return ResourceManager.GetString("天产量", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 失败 的本地化字符串。
+        /// </summary>
+        public static string 失败 {
+            get {
+                return ResourceManager.GetString("失败", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 寄存器地址 的本地化字符串。
+        /// </summary>
+        public static string 寄存器地址 {
+            get {
+                return ResourceManager.GetString("寄存器地址", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 将初始值应用到全部模板 的本地化字符串。
+        /// </summary>
+        public static string 将初始值应用到全部模板 {
+            get {
+                return ResourceManager.GetString("将初始值应用到全部模板", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 将初始值应用到当前选中的模板 的本地化字符串。
+        /// </summary>
+        public static string 将初始值应用到当前选中的模板 {
+            get {
+                return ResourceManager.GetString("将初始值应用到当前选中的模板", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 小时 的本地化字符串。
+        /// </summary>
+        public static string 小时 {
+            get {
+                return ResourceManager.GetString("小时", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 小时产量 的本地化字符串。
+        /// </summary>
+        public static string 小时产量 {
+            get {
+                return ResourceManager.GetString("小时产量", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 工号 的本地化字符串。
+        /// </summary>
+        public static string 工号 {
+            get {
+                return ResourceManager.GetString("工号", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 已配置 的本地化字符串。
+        /// </summary>
+        public static string 已配置 {
+            get {
+                return ResourceManager.GetString("已配置", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 平均 CT 的本地化字符串。
+        /// </summary>
+        public static string 平均_CT {
+            get {
+                return ResourceManager.GetString("平均 CT", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 应用初始值 的本地化字符串。
+        /// </summary>
+        public static string 应用初始值 {
+            get {
+                return ResourceManager.GetString("应用初始值", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 开始时间 的本地化字符串。
+        /// </summary>
+        public static string 开始时间 {
+            get {
+                return ResourceManager.GetString("开始时间", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 当前 的本地化字符串。
+        /// </summary>
+        public static string 当前 {
+            get {
+                return ResourceManager.GetString("当前", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 当前模板已配置Recipe判定或背光自动修正项 的本地化字符串。
+        /// </summary>
+        public static string 当前模板已配置Recipe判定或背光自动修正项 {
+            get {
+                return ResourceManager.GetString("当前模板已配置Recipe判定或背光自动修正项", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 当前模板未配置任何Recipe判定或背光自动修正项 的本地化字符串。
+        /// </summary>
+        public static string 当前模板未配置任何Recipe判定或背光自动修正项 {
+            get {
+                return ResourceManager.GetString("当前模板未配置任何Recipe判定或背光自动修正项", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 当前范围暂无趋势数据 的本地化字符串。
+        /// </summary>
+        public static string 当前范围暂无趋势数据 {
+            get {
+                return ResourceManager.GetString("当前范围暂无趋势数据", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 总执行次数 的本地化字符串。
+        /// </summary>
+        public static string 总执行次数 {
+            get {
+                return ResourceManager.GetString("总执行次数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 恢复初始值 的本地化字符串。
+        /// </summary>
+        public static string 恢复初始值 {
+            get {
+                return ResourceManager.GetString("恢复初始值", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 成功 的本地化字符串。
+        /// </summary>
+        public static string 成功 {
+            get {
+                return ResourceManager.GetString("成功", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 按周 的本地化字符串。
+        /// </summary>
+        public static string 按周 {
+            get {
+                return ResourceManager.GetString("按周", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 按天 的本地化字符串。
+        /// </summary>
+        public static string 按天 {
+            get {
+                return ResourceManager.GetString("按天", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 按月 的本地化字符串。
+        /// </summary>
+        public static string 按月 {
+            get {
+                return ResourceManager.GetString("按月", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 提示 的本地化字符串。
+        /// </summary>
+        public static string 提示 {
+            get {
+                return ResourceManager.GetString("提示", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 改密 的本地化字符串。
+        /// </summary>
+        public static string 改密 {
+            get {
+                return ResourceManager.GetString("改密", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 数据清理 的本地化字符串。
+        /// </summary>
+        public static string 数据清理 {
+            get {
+                return ResourceManager.GetString("数据清理", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 新密码 的本地化字符串。
+        /// </summary>
+        public static string 新密码 {
+            get {
+                return ResourceManager.GetString("新密码", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 日期 的本地化字符串。
+        /// </summary>
+        public static string 日期 {
+            get {
+                return ResourceManager.GetString("日期", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 有效产量 的本地化字符串。
+        /// </summary>
+        public static string 有效产量 {
+            get {
+                return ResourceManager.GetString("有效产量", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 未启用 的本地化字符串。
+        /// </summary>
+        public static string 未启用 {
+            get {
+                return ResourceManager.GetString("未启用", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 末页 的本地化字符串。
+        /// </summary>
+        public static string 末页 {
+            get {
+                return ResourceManager.GetString("末页", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 本周 的本地化字符串。
+        /// </summary>
+        public static string 本周 {
+            get {
+                return ResourceManager.GetString("本周", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 本地检测历史写入失败 的本地化字符串。
+        /// </summary>
+        public static string 本地检测历史写入失败 {
+            get {
+                return ResourceManager.GetString("本地检测历史写入失败", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 本小时产量 的本地化字符串。
+        /// </summary>
+        public static string 本小时产量 {
+            get {
+                return ResourceManager.GetString("本小时产量", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 本月 的本地化字符串。
+        /// </summary>
+        public static string 本月 {
+            get {
+                return ResourceManager.GetString("本月", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 机种 的本地化字符串。
+        /// </summary>
+        public static string 机种 {
+            get {
+                return ResourceManager.GetString("机种", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 权限未启用 的本地化字符串。
+        /// </summary>
+        public static string 权限未启用 {
+            get {
+                return ResourceManager.GetString("权限未启用", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 查询 的本地化字符串。
+        /// </summary>
+        public static string 查询 {
+            get {
+                return ResourceManager.GetString("查询", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 查询失败 的本地化字符串。
+        /// </summary>
+        public static string 查询失败 {
+            get {
+                return ResourceManager.GetString("查询失败", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 查询条件仅本次运行记忆 的本地化字符串。
+        /// </summary>
+        public static string 查询条件仅本次运行记忆 {
+            get {
+                return ResourceManager.GetString("查询条件仅本次运行记忆", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 检测时间 的本地化字符串。
+        /// </summary>
+        public static string 检测时间 {
+            get {
+                return ResourceManager.GetString("检测时间", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 检测记录 的本地化字符串。
+        /// </summary>
+        public static string 检测记录 {
+            get {
+                return ResourceManager.GetString("检测记录", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 模板 的本地化字符串。
+        /// </summary>
+        public static string 模板 {
+            get {
+                return ResourceManager.GetString("模板", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 模板设定集 的本地化字符串。
+        /// </summary>
+        public static string 模板设定集 {
+            get {
+                return ResourceManager.GetString("模板设定集", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 正在读取生产统计和检测记录... 的本地化字符串。
+        /// </summary>
+        public static string 正在读取生产统计和检测记录___ {
+            get {
+                return ResourceManager.GetString("正在读取生产统计和检测记录...", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 每条记录即一次完整检测 的本地化字符串。
+        /// </summary>
+        public static string 每条记录即一次完整检测 {
+            get {
+                return ResourceManager.GetString("每条记录即一次完整检测", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 流程分析 的本地化字符串。
+        /// </summary>
+        public static string 流程分析 {
+            get {
+                return ResourceManager.GetString("流程分析", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 流程失败 的本地化字符串。
+        /// </summary>
+        public static string 流程失败 {
+            get {
+                return ResourceManager.GetString("流程失败", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 流程执行分析 的本地化字符串。
+        /// </summary>
+        public static string 流程执行分析 {
+            get {
+                return ResourceManager.GetString("流程执行分析", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 流程状态 的本地化字符串。
+        /// </summary>
+        public static string 流程状态 {
+            get {
+                return ResourceManager.GetString("流程状态", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 消息 的本地化字符串。
+        /// </summary>
+        public static string 消息 {
+            get {
+                return ResourceManager.GetString("消息", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 状态 的本地化字符串。
+        /// </summary>
+        public static string 状态 {
+            get {
+                return ResourceManager.GetString("状态", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 生产会话 的本地化字符串。
+        /// </summary>
+        public static string 生产会话 {
+            get {
+                return ResourceManager.GetString("生产会话", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 生产信息 的本地化字符串。
+        /// </summary>
+        public static string 生产信息 {
+            get {
+                return ResourceManager.GetString("生产信息", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 生产统计 的本地化字符串。
+        /// </summary>
+        public static string 生产统计 {
+            get {
+                return ResourceManager.GetString("生产统计", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 目录 的本地化字符串。
+        /// </summary>
+        public static string 目录 {
+            get {
+                return ResourceManager.GetString("目录", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 目标 的本地化字符串。
+        /// </summary>
+        public static string 目标 {
+            get {
+                return ResourceManager.GetString("目标", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 目标产量 的本地化字符串。
+        /// </summary>
+        public static string 目标产量 {
+            get {
+                return ResourceManager.GetString("目标产量", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 确定 的本地化字符串。
+        /// </summary>
+        public static string 确定 {
+            get {
+                return ResourceManager.GetString("确定", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 确认密码 的本地化字符串。
+        /// </summary>
+        public static string 确认密码 {
+            get {
+                return ResourceManager.GetString("确认密码", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 站别 的本地化字符串。
+        /// </summary>
+        public static string 站别 {
+            get {
+                return ResourceManager.GetString("站别", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 管理员登录 的本地化字符串。
+        /// </summary>
+        public static string 管理员登录 {
+            get {
+                return ResourceManager.GetString("管理员登录", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 累计产量 的本地化字符串。
+        /// </summary>
+        public static string 累计产量 {
+            get {
+                return ResourceManager.GetString("累计产量", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 线别 的本地化字符串。
+        /// </summary>
+        public static string 线别 {
+            get {
+                return ResourceManager.GetString("线别", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 结束时间 的本地化字符串。
+        /// </summary>
+        public static string 结束时间 {
+            get {
+                return ResourceManager.GetString("结束时间", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 结果 的本地化字符串。
+        /// </summary>
+        public static string 结果 {
+            get {
+                return ResourceManager.GetString("结果", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 统计周期 的本地化字符串。
+        /// </summary>
+        public static string 统计周期 {
+            get {
+                return ResourceManager.GetString("统计周期", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 编辑初始值 的本地化字符串。
+        /// </summary>
+        public static string 编辑初始值 {
+            get {
+                return ResourceManager.GetString("编辑初始值", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 良品 的本地化字符串。
+        /// </summary>
+        public static string 良品 {
+            get {
+                return ResourceManager.GetString("良品", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 良品 / 不良品 的本地化字符串。
+        /// </summary>
+        public static string 良品___不良品 {
+            get {
+                return ResourceManager.GetString("良品 / 不良品", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 良品率 的本地化字符串。
+        /// </summary>
+        public static string 良品率 {
+            get {
+                return ResourceManager.GetString("良品率", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 解锁 的本地化字符串。
+        /// </summary>
+        public static string 解锁 {
+            get {
+                return ResourceManager.GetString("解锁", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 设备号 的本地化字符串。
+        /// </summary>
+        public static string 设备号 {
+            get {
+                return ResourceManager.GetString("设备号", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 设置 的本地化字符串。
+        /// </summary>
+        public static string 设置 {
+            get {
+                return ResourceManager.GetString("设置", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 请输入管理员账号和密码 的本地化字符串。
+        /// </summary>
+        public static string 请输入管理员账号和密码 {
+            get {
+                return ResourceManager.GetString("请输入管理员账号和密码", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 达成率 的本地化字符串。
+        /// </summary>
+        public static string 达成率 {
+            get {
+                return ResourceManager.GetString("达成率", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 连接{0} 的本地化字符串。
+        /// </summary>
+        public static string 连接_0_ {
+            get {
+                return ResourceManager.GetString("连接{0}", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 连接情况: 的本地化字符串。
+        /// </summary>
+        public static string 连接情况_ {
+            get {
+                return ResourceManager.GetString("连接情况:", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 选中设为初始值 的本地化字符串。
+        /// </summary>
+        public static string 选中设为初始值 {
+            get {
+                return ResourceManager.GetString("选中设为初始值", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 通用查询 的本地化字符串。
+        /// </summary>
+        public static string 通用查询 {
+            get {
+                return ResourceManager.GetString("通用查询", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 重启服务 的本地化字符串。
+        /// </summary>
+        public static string 重启服务 {
+            get {
+                return ResourceManager.GetString("重启服务", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 重启服务失败 的本地化字符串。
+        /// </summary>
+        public static string 重启服务失败 {
+            get {
+                return ResourceManager.GetString("重启服务失败", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 重启服务超时 的本地化字符串。
+        /// </summary>
+        public static string 重启服务超时 {
+            get {
+                return ResourceManager.GetString("重启服务超时", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 重新导出 LC CSV... 的本地化字符串。
+        /// </summary>
+        public static string 重新导出_LC_CSV___ {
+            get {
+                return ResourceManager.GetString("重新导出 LC CSV...", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 重新导出 LV CSV 的本地化字符串。
+        /// </summary>
+        public static string 重新导出_LV_CSV {
+            get {
+                return ResourceManager.GetString("重新导出 LV CSV", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 重新导出 LV CSV... 的本地化字符串。
+        /// </summary>
+        public static string 重新导出_LV_CSV___ {
+            get {
+                return ResourceManager.GetString("重新导出 LV CSV...", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 重置 的本地化字符串。
+        /// </summary>
+        public static string 重置 {
+            get {
+                return ResourceManager.GetString("重置", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 键盘测试 的本地化字符串。
+        /// </summary>
+        public static string 键盘测试 {
+            get {
+                return ResourceManager.GetString("键盘测试", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 首页 的本地化字符串。
+        /// </summary>
+        public static string 首页 {
+            get {
+                return ResourceManager.GetString("首页", resourceCulture);
             }
         }
     }
