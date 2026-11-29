@@ -268,6 +268,18 @@ namespace ColorVision.Engine.Services.Devices.Camera
         public DisplayShaderFilterState DisplayShaderFilter { get => _DisplayShaderFilter; set { _DisplayShaderFilter = value ?? new DisplayShaderFilterState(); OnPropertyChanged(); } }
         private DisplayShaderFilterState _DisplayShaderFilter = new DisplayShaderFilterState();
 
+        [Browsable(false)]
+        public bool PseudoColorAutoRange
+        {
+            get => _pseudoColorAutoRange;
+            set
+            {
+                if (_pseudoColorAutoRange != value)
+                    SetProperty(ref _pseudoColorAutoRange, value);
+            }
+        }
+        private bool _pseudoColorAutoRange = true;
+
         [JsonIgnore]
         public bool IsLocalVideoOpen { get => _IsLocalVideoOpen; set { _IsLocalVideoOpen = value; OnPropertyChanged(); } }
         private bool _IsLocalVideoOpen;

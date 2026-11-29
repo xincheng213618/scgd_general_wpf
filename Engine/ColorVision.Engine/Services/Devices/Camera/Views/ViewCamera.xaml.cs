@@ -40,6 +40,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
         private int _disposeState;
         private bool _messageSubscribed;
         private IDisposable? _resultSubscription;
+        private CameraPseudoColorRangePreference? _pseudoColorRangePreference;
         private bool _initializationStarted;
         private LocalCameraPreview? localPreview;
         private int localPreviewResultId = -1;
@@ -164,6 +165,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
             string deviceCode = Device.Code;
             if (!string.IsNullOrWhiteSpace(deviceCode))
                 ImageView.ConfigurationCode = $"Camera:{deviceCode}";
+            _pseudoColorRangePreference = new(ImageView.EditorContext.ProcessingContext.DisplayEffects.PseudoColor, Device.DisplayConfig);
 
             listView1.ItemsSource = ViewResults;
 
@@ -611,6 +613,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
             localPreview = null;
             localPreviewOwner = null;
             localPreviewEndpoint = null;
+            _pseudoColorRangePreference?.Dispose();
             if (ImageView != null)
             {
                 ImageView.StatusBarItemsChanged -= ImageView_StatusBarItemsChanged;

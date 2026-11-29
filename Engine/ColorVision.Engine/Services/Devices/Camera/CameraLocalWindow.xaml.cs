@@ -25,6 +25,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(CameraLocalWindow));
         private readonly CameraRealtimeFramePipeline _localRealtimePipeline = new();
+        private readonly CameraPseudoColorRangePreference _pseudoColorRangePreference;
         private bool _disposed;
         private bool _isConnected;
         private bool _isRefreshingCameraIds;
@@ -71,6 +72,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             ApplyNodeSettingsToWindow();
             InitializeComponent();
             FovImageViewRunner.BindCamera(ImageView, Device);
+            _pseudoColorRangePreference = new(ImageView.EditorContext.ProcessingContext.DisplayEffects.PseudoColor, Device.DisplayConfig);
             ColorVision.Themes.ThemeManagerExtensions.ApplyCaption(this);
             DataContext = Device;
             Closed += (_, _) => Dispose();
@@ -115,7 +117,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
             if (e.PropertyName is nameof(DisplayCameraConfig.UseHikMvs) or nameof(Configs.ConfigCamera.CameraModel) or nameof(Configs.ConfigCamera.CameraMode))
                 Dispatcher.BeginInvoke(() => { if (!_disposed) UpdateConnectionState(Device.CameraBackend.LocalOwned); });
-            if (_sourceNode == null || _isInitializingNodeSettings)
+            if (_sourceNode == null || _isInitializingNodeSettings || e.PropertyName == nameof(DisplayCameraConfig.PseudoColorAutoRange))
             {
                 return;
             }
@@ -1002,6 +1004,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             Device.DisplayConfig.PropertyChanged -= CaptureSettings_PropertyChanged;
             Device.Config.PropertyChanged -= CaptureSettings_PropertyChanged;
             _localRealtimePipeline.Dispose();
+            _pseudoColorRangePreference.Dispose();
             ImageView.Dispose();
             rawArray = null;
             srcrawArray = null;
