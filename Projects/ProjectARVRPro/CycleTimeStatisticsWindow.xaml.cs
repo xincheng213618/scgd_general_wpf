@@ -1403,50 +1403,49 @@ namespace ProjectARVRPro
             plot.Axes.Right.Max = Math.Max(1, averageCtSeconds.Where(double.IsFinite).DefaultIfEmpty(0).Max() * 1.15);
         }
 
-        private void RenderHomeDetailTrend(
+        internal static void RenderHomeDetailTrend(
             ScottPlot.Plot plot,
             IReadOnlyList<ResultStatisticsTrendPoint> points,
             ResultStatisticsPeriodMode mode,
             DateTime from,
             DateTime toExclusive)
         {
-            double[] eventTimes = points.Select(item => item.Time.ToOADate()).ToArray();
-            double[] ctSeconds = points.Select(item => item.AverageCtMilliseconds / 1000d).ToArray();
-            double[] stemXs = new double[points.Count * 3];
-            double[] stemYs = new double[points.Count * 3];
-            for (int index = 0; index < points.Count; index++)
+            int count = points.Count;
+            double[] stemXs = new double[count * 3];
+            double[] stemYs = new double[count * 3];
+            double[] cumulativeXs = new double[count * 2 + 2];
+            double[] cumulativeYs = new double[count * 2 + 2];
+            double maximumCt = count == 0 ? 0 : double.NaN;
+            for (int index = 0; index < count; index++)
             {
-                int offset = index * 3;
-                stemXs[offset] = eventTimes[index];
-                stemXs[offset + 1] = eventTimes[index];
-                stemXs[offset + 2] = double.NaN;
-                stemYs[offset] = 0;
-                stemYs[offset + 1] = ctSeconds[index];
-                stemYs[offset + 2] = double.NaN;
+                ResultStatisticsTrendPoint point = points[index];
+                double time = point.Time.ToOADate();
+                double ct = point.AverageCtMilliseconds / 1000d;
+                int stemOffset = index * 3;
+                stemXs[stemOffset] = time;
+                stemXs[stemOffset + 1] = time;
+                stemXs[stemOffset + 2] = double.NaN;
+                stemYs[stemOffset + 1] = ct;
+                stemYs[stemOffset + 2] = double.NaN;
+
+                int cumulativeOffset = index * 2 + 1;
+                cumulativeXs[cumulativeOffset] = time;
+                cumulativeYs[cumulativeOffset] = index;
+                cumulativeXs[cumulativeOffset + 1] = time;
+                cumulativeYs[cumulativeOffset + 1] = index + 1;
+                if (ct > maximumCt || double.IsNaN(maximumCt))
+                    maximumCt = ct;
             }
 
             ScottPlot.Plottables.Scatter ctPlot = plot.Add.Scatter(stemXs, stemYs);
             ctPlot.LegendText = "逐条整组 CT";
             ctPlot.Color = ScottPlot.Color.FromHex("#4D8DFF");
-            ctPlot.LineWidth = points.Count > 5_000 ? 0.6f : 1f;
+            ctPlot.LineWidth = count > 5_000 ? 0.6f : 1f;
             ctPlot.MarkerSize = 0;
 
-            double rangeStart = from.ToOADate();
-            double rangeEnd = toExclusive.ToOADate();
-            double[] cumulativeXs = new double[points.Count * 2 + 2];
-            double[] cumulativeYs = new double[points.Count * 2 + 2];
-            cumulativeXs[0] = rangeStart;
-            cumulativeYs[0] = 0;
-            for (int index = 0; index < points.Count; index++)
-            {
-                int offset = index * 2 + 1;
-                cumulativeXs[offset] = eventTimes[index];
-                cumulativeYs[offset] = index;
-                cumulativeXs[offset + 1] = eventTimes[index];
-                cumulativeYs[offset + 1] = index + 1;
-            }
-            cumulativeXs[^1] = rangeEnd;
-            cumulativeYs[^1] = points.Count;
+            cumulativeXs[0] = from.ToOADate();
+            cumulativeXs[^1] = toExclusive.ToOADate();
+            cumulativeYs[^1] = count;
 
             ScottPlot.Plottables.Scatter cumulativePlot = plot.Add.Scatter(cumulativeXs, cumulativeYs);
             cumulativePlot.Axes.YAxis = plot.Axes.Right;
@@ -1457,12 +1456,12 @@ namespace ProjectARVRPro
 
             ConfigureHomeTimeAxis(plot, mode, from, toExclusive);
             plot.Axes.Left.Min = 0;
-            plot.Axes.Left.Max = Math.Max(1, ctSeconds.DefaultIfEmpty(0).Max() * 1.15);
+            plot.Axes.Left.Max = Math.Max(1, maximumCt * 1.15);
             plot.Axes.Right.Min = 0;
-            plot.Axes.Right.Max = Math.Max(1, points.Count * 1.05);
+            plot.Axes.Right.Max = Math.Max(1, count * 1.05);
         }
 
-        private void ConfigureHomeTimeAxis(ScottPlot.Plot plot, ResultStatisticsPeriodMode mode, DateTime from, DateTime toExclusive)
+        private static void ConfigureHomeTimeAxis(ScottPlot.Plot plot, ResultStatisticsPeriodMode mode, DateTime from, DateTime toExclusive)
         {
             var ticks = new ScottPlot.TickGenerators.DateTimeAutomatic();
             ticks.LabelFormatter = time =>
