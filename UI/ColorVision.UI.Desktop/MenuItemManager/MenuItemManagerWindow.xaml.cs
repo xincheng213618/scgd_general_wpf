@@ -151,10 +151,14 @@ namespace ColorVision.UI.Desktop.MenuItemManager
 
         private Dictionary<MenuItemScopeKey, MenuItemSetting> CreateSettingsByKey()
         {
-            return CurrentSurfaceSettings
-                .Where(setting => !string.IsNullOrWhiteSpace(setting.GuidId))
-                .GroupBy(GetScopeKey)
-                .ToDictionary(group => group.Key, group => group.First());
+            var settingsByKey = new Dictionary<MenuItemScopeKey, MenuItemSetting>();
+            foreach (var setting in CurrentSurfaceSettings)
+            {
+                if (!string.IsNullOrWhiteSpace(setting.GuidId))
+                    settingsByKey.TryAdd(GetScopeKey(setting), setting);
+            }
+
+            return settingsByKey;
         }
 
         private Dictionary<MenuItemScopeKey, List<MenuItemSetting>> CreateChildrenLookup()
@@ -179,6 +183,7 @@ namespace ColorVision.UI.Desktop.MenuItemManager
 
         private void BuildAvailableOwnerGuids()
         {
+            var settingsByKey = CreateSettingsByKey();
             var options = new Dictionary<MenuItemScopeKey, OwnerGuidOption>
             {
                 [RootKey] = new OwnerGuidOption
@@ -198,7 +203,7 @@ namespace ColorVision.UI.Desktop.MenuItemManager
                     {
                         TargetName = key.TargetName,
                         GuidId = key.GuidId,
-                        DisplayPath = $"[{key.TargetName}] {GetCurrentPath(setting)}"
+                        DisplayPath = $"[{key.TargetName}] {GetCurrentPath(setting, settingsByKey)}"
                     };
                 }
             }
@@ -407,29 +412,32 @@ namespace ColorVision.UI.Desktop.MenuItemManager
         private void RefreshMenuItemList()
         {
             var searchText = SearchBox?.Text?.Trim() ?? string.Empty;
-            List<MenuItemSetting> items;
+            var settingsByKey = CreateSettingsByKey();
+            List<MenuItemListRow> rows;
 
             if (!string.IsNullOrWhiteSpace(searchText))
             {
-                items = CurrentSurfaceSettings
-                    .Where(setting => IsSearchMatch(setting, searchText))
-                    .OrderBy(GetCurrentPath, StringComparer.OrdinalIgnoreCase)
+                rows = CurrentSurfaceSettings
+                    .Select(setting => (Setting: setting, Path: GetCurrentPath(setting, settingsByKey)))
+                    .Where(item => GetDisplayName(item.Setting).Contains(searchText, StringComparison.OrdinalIgnoreCase)
+                        || item.Path.Contains(searchText, StringComparison.OrdinalIgnoreCase))
+                    .OrderBy(item => item.Path, StringComparer.OrdinalIgnoreCase)
+                    .Select(item => new MenuItemListRow(item.Setting, item.Path))
                     .ToList();
-                ListTitle.Text = $"Search Results ({items.Count})";
+                ListTitle.Text = $"Search Results ({rows.Count})";
             }
             else
             {
                 MenuItemScopeKey ownerKey = _selectedOwnerKey;
-                var settingsByKey = CreateSettingsByKey();
-                items = CurrentSurfaceSettings
+                rows = CurrentSurfaceSettings
                     .Where(setting => (ResolveOwnerKey(setting, GetEffectiveOwner(setting), settingsByKey) ?? RootKey) == ownerKey)
                     .OrderBy(GetEffectiveOrder)
                     .ThenBy(GetDisplayName, StringComparer.OrdinalIgnoreCase)
+                    .Select(setting => new MenuItemListRow(setting, GetCurrentPath(setting, settingsByKey)))
                     .ToList();
-                ListTitle.Text = ownerKey == RootKey ? $"Top-level Menu Items ({items.Count})" : $"Direct Children ({items.Count})";
+                ListTitle.Text = ownerKey == RootKey ? $"Top-level Menu Items ({rows.Count})" : $"Direct Children ({rows.Count})";
             }
 
-            var rows = items.Select(CreateListRow).ToList();
             MenuItemScopeKey? selectedKey = _selectedSetting == null ? null : GetScopeKey(_selectedSetting);
 
             try
@@ -446,21 +454,9 @@ namespace ColorVision.UI.Desktop.MenuItemManager
             }
         }
 
-        private bool IsSearchMatch(MenuItemSetting setting, string searchText)
-        {
-            return GetDisplayName(setting).Contains(searchText, StringComparison.OrdinalIgnoreCase)
-                || GetCurrentPath(setting).Contains(searchText, StringComparison.OrdinalIgnoreCase);
-        }
-
-        private MenuItemListRow CreateListRow(MenuItemSetting setting)
-        {
-            return new MenuItemListRow(setting, GetCurrentPath(setting));
-        }
-
-        private string GetCurrentPath(MenuItemSetting setting)
+        private string GetCurrentPath(MenuItemSetting setting, Dictionary<MenuItemScopeKey, MenuItemSetting> settingsByKey)
         {
             var parts = new List<string> { GetDisplayName(setting) };
-            var settingsByKey = CreateSettingsByKey();
             string currentGuid = GetEffectiveOwner(setting);
             MenuItemSetting currentSetting = setting;
             var visited = new HashSet<MenuItemScopeKey>();
@@ -489,14 +485,16 @@ namespace ColorVision.UI.Desktop.MenuItemManager
             return string.Join(" > ", parts);
         }
 
-        private string GetPathForGuid(MenuItemSetting source, string? guid)
+        private string GetPathForGuid(
+            MenuItemSetting source,
+            string? guid,
+            Dictionary<MenuItemScopeKey, MenuItemSetting> settingsByKey)
         {
             if (string.IsNullOrWhiteSpace(guid)) return string.Empty;
             if (string.Equals(guid, RootGuid, StringComparison.Ordinal)) return "Menu";
 
-            var settingsByKey = CreateSettingsByKey();
             MenuItemScopeKey? key = ResolveOwnerKey(source, guid, settingsByKey);
-            return key.HasValue && settingsByKey.TryGetValue(key.Value, out var setting) ? GetCurrentPath(setting) : guid;
+            return key.HasValue && settingsByKey.TryGetValue(key.Value, out var setting) ? GetCurrentPath(setting, settingsByKey) : guid;
         }
 
         private void MenuItemDataGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -798,11 +796,12 @@ namespace ColorVision.UI.Desktop.MenuItemManager
                 DetailTitle.Text = GetDisplayName(setting);
                 DetailPanel.Children.Clear();
 
-                AddInfoRow(DetailPanel, "Current path", GetCurrentPath(setting));
+                var settingsByKey = CreateSettingsByKey();
+                AddInfoRow(DetailPanel, "Current path", GetCurrentPath(setting, settingsByKey));
                 AddInfoRow(DetailPanel, "Target", setting.TargetName);
                 AddInfoRow(DetailPanel, "GuidId", setting.GuidId);
-                AddInfoRow(DetailPanel, "Default owner", GetPathForGuid(setting, setting.OwnerGuid));
-                AddInfoRow(DetailPanel, "Current owner", GetPathForGuid(setting, GetEffectiveOwner(setting)));
+                AddInfoRow(DetailPanel, "Default owner", GetPathForGuid(setting, setting.OwnerGuid, settingsByKey));
+                AddInfoRow(DetailPanel, "Current owner", GetPathForGuid(setting, GetEffectiveOwner(setting), settingsByKey));
                 AddInfoRow(DetailPanel, "Source assembly", setting.SourceAssembly ?? "Unknown");
                 AddInfoRow(DetailPanel, "Source type", setting.SourceType ?? "Unknown");
 
@@ -819,7 +818,7 @@ namespace ColorVision.UI.Desktop.MenuItemManager
 
                 DetailPanel.Children.Add(CreateSectionLabel("Move to"));
                 List<OwnerGuidOption> ownerOptions = GetValidOwnerGuidOptions(setting);
-                MenuItemScopeKey currentOwnerKey = ResolveOwnerKey(setting, GetEffectiveOwner(setting))
+                MenuItemScopeKey currentOwnerKey = ResolveOwnerKey(setting, GetEffectiveOwner(setting), settingsByKey)
                     ?? new MenuItemScopeKey(setting.TargetName, RootGuid);
                 var ownerCombo = new ComboBox
                 {
