@@ -105,7 +105,6 @@ namespace Conoscope.Processing.Preprocess
                 new Size(backgroundKernelSize, backgroundKernelSize));
             using Mat background = new Mat();
             using Mat diff = new Mat();
-            using Mat rawMask = new Mat();
 
             Cv2.MorphologyEx(gray8, background, darkSpot ? MorphTypes.Close : MorphTypes.Open, kernel);
             if (darkSpot)
@@ -117,20 +116,28 @@ namespace Conoscope.Processing.Preprocess
                 Cv2.Subtract(gray8, background, diff);
             }
 
-            double threshold = Math.Max(1, Math.Min(255, 255.0 * options.ThresholdPercent / 100.0));
-            Cv2.Threshold(diff, rawMask, threshold, 255, ThresholdTypes.Binary);
-
-            Mat filteredMask = FilterMaskByArea(rawMask, options.MinArea, options.MaxArea, out componentCount);
-            if (componentCount > 0)
+            var mask = new Mat();
+            try
             {
-                int dilateKernelSize = ConoscopeNumericHelper.NormalizeOddKernelSize(Math.Max(1, options.RepairRadius));
-                using Mat dilateKernel = Cv2.GetStructuringElement(
-                    MorphShapes.Ellipse,
-                    new Size(dilateKernelSize, dilateKernelSize));
-                Cv2.Dilate(filteredMask, filteredMask, dilateKernel);
-            }
+                double threshold = Math.Max(1, Math.Min(255, 255.0 * options.ThresholdPercent / 100.0));
+                Cv2.Threshold(diff, mask, threshold, 255, ThresholdTypes.Binary);
+                componentCount = FilterMaskByArea(mask, options.MinArea, options.MaxArea);
+                if (componentCount > 0)
+                {
+                    int dilateKernelSize = ConoscopeNumericHelper.NormalizeOddKernelSize(Math.Max(1, options.RepairRadius));
+                    using Mat dilateKernel = Cv2.GetStructuringElement(
+                        MorphShapes.Ellipse,
+                        new Size(dilateKernelSize, dilateKernelSize));
+                    Cv2.Dilate(mask, mask, dilateKernel);
+                }
 
-            return filteredMask;
+                return mask;
+            }
+            catch
+            {
+                mask.Dispose();
+                throw;
+            }
         }
 
         private static Mat NormalizeToGray8(Mat source)
@@ -143,16 +150,15 @@ namespace Conoscope.Processing.Preprocess
             return gray8;
         }
 
-        private static unsafe Mat FilterMaskByArea(Mat rawMask, int minArea, int maxArea, out int componentCount)
+        private static unsafe int FilterMaskByArea(Mat mask, int minArea, int maxArea)
         {
-            Mat filtered = new Mat(rawMask.Rows, rawMask.Cols, MatType.CV_8UC1, Scalar.All(0));
             using Mat labels = new Mat();
             using Mat stats = new Mat();
             using Mat centroids = new Mat();
 
-            int labelsCount = Cv2.ConnectedComponentsWithStats(rawMask, labels, stats, centroids);
+            int labelsCount = Cv2.ConnectedComponentsWithStats(mask, labels, stats, centroids);
             bool[] acceptedLabels = new bool[labelsCount];
-            componentCount = 0;
+            int componentCount = 0;
             for (int labelIndex = 1; labelIndex < labelsCount; labelIndex++)
             {
                 int area = stats.At<int>(labelIndex, 4);
@@ -165,9 +171,16 @@ namespace Conoscope.Processing.Preprocess
                 componentCount++;
             }
 
+            // The threshold mask already has the right pixels if no component was rejected.
+            if (componentCount == labelsCount - 1)
+            {
+                return componentCount;
+            }
+
             if (componentCount == 0)
             {
-                return filtered;
+                mask.SetTo(Scalar.All(0));
+                return 0;
             }
 
             int rows = labels.Rows;
@@ -175,15 +188,17 @@ namespace Conoscope.Processing.Preprocess
             for (int row = 0; row < rows; row++)
             {
                 int* labelsRow = (int*)labels.Ptr(row);
-                byte* filteredRow = (byte*)filtered.Ptr(row);
+                byte* maskRow = (byte*)mask.Ptr(row);
                 for (int column = 0; column < columns; column++)
                 {
-                    int label = labelsRow[column];
-                    filteredRow[column] = label > 0 && acceptedLabels[label] ? (byte)255 : (byte)0;
+                    if (!acceptedLabels[labelsRow[column]])
+                    {
+                        maskRow[column] = 0;
+                    }
                 }
             }
 
-            return filtered;
+            return componentCount;
         }
 
         private static Mat ReplaceChannelWithDustRepair(
