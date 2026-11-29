@@ -209,6 +209,38 @@ public sealed class ImagingCorrectionV1Tests
     }
 
     [Fact]
+    public async Task PaddedGray16FlatFieldKeepsStrictBoundsAndRasterOrderTargets()
+    {
+        using AlgorithmImageBuffer source = UShortBuffer(3, 2, [9000, 9000, 9000, 9000, 9000, 9000]);
+        using AlgorithmImageBuffer dark = UShortBuffer(3, 2, [1000, 1000, 1000, 1000, 2000, 2200]);
+        byte[] paddedFlat = new byte[14];
+        Array.Fill(paddedFlat, byte.MaxValue);
+        ushort[] flatCodes = [3000, 3001, 5000, 8000, 5000, 8001];
+        for (int index = 0; index < flatCodes.Length; index++)
+            BinaryPrimitives.WriteUInt16LittleEndian(paddedFlat.AsSpan(index / 3 * 7 + index % 3 * 2), flatCodes[index]);
+        using AlgorithmImageBuffer flat = new(3, 2, 7, AlgorithmImageFormat.Gray16, paddedFlat);
+
+        using AlgorithmResult result = await RunAsync(source, new ImagingCorrectionParameters
+        {
+            EnableDarkFrame = true,
+            EnableFlatField = true,
+            ReferenceZeroThresholdNormalized = Response(3000, 1000),
+            ReferenceSaturationThresholdNormalized = 8000 / 65535d,
+        }, [Input("dark-frame", dark), Input("flat-field", flat)]);
+
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        Assert.Equal(new byte[] { 0, 255, 255, 0, 255, 0 }, Image(result, "correction-validity-mask").Data.ToArray());
+        var stage = Assert.Single(result.GetArtifact<AlgorithmTableArtifact>("imaging-correction-stages")!.Rows,
+            row => row["Stage"].GetString() == "flat-field");
+        Assert.Equal(3, stage["ValidPixels"].GetInt64());
+        Assert.Equal(3, stage["ValidSamples"].GetInt64());
+        Assert.Equal((Response(3001, 1000) + Response(5000, 1000) + Response(5000, 2000)) / 3,
+            stage["Target0"].GetDouble());
+
+        static double Response(ushort flat, ushort dark) => flat / 65535d - dark / 65535d;
+    }
+
+    [Fact]
     public async Task ZeroAndSaturatedReferencesFollowStructuredPoliciesAndRangeRules()
     {
         using AlgorithmImageBuffer source = ByteBuffer(2, 1, [100, 100]);
