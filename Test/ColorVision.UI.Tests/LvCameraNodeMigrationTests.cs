@@ -199,21 +199,37 @@ public sealed class LvCameraNodeMigrationTests
         Assert.Equal(2, unresolved);
     }
 
-    [Fact]
-    public void RestoreNormalizationUpdatesKnownNodesAlongsideOpaquePluginData()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RestoreNormalizationUpdatesKnownNodesAlongsideOpaquePluginData(bool opaqueFirst)
     {
         var legacy = ReadRawCanvas(Convert.ToBase64String(ReadLegacyCanvas("ColorVision.Engine.dll|ColorVision.Engine.FlowProcessing.Nodes.LVCameraNode")));
         var unknown = ReadRawCanvas(Convert.ToBase64String(ReadLegacyCanvas("Plugin.dll|UnavailableNode")));
-        byte[] opaque = unknown.Nodes[0].Concat(new byte[] { 3, 0, 0, 0, 102, 111, 111, 4, 0, 0, 0, 0, 255, 0, 128 }).ToArray();
+        byte[] opaqueProperty = new byte[256 * 1024];
+        new Random(3287).NextBytes(opaqueProperty);
+        using var opaqueNode = new MemoryStream();
+        using var writer = new BinaryWriter(opaqueNode);
+        writer.Write(unknown.Nodes[0]);
+        writer.Write(3);
+        writer.Write("foo"u8);
+        writer.Write(opaqueProperty.Length);
+        writer.Write(opaqueProperty);
+        byte[] opaque = opaqueNode.ToArray();
+        int opaqueIndex = opaqueFirst ? 0 : 1;
+        int legacyIndex = 1 - opaqueIndex;
+        byte[][] nodes = new byte[2][];
+        nodes[opaqueIndex] = opaque;
+        nodes[legacyIndex] = legacy.Nodes[0];
         using var output = new MemoryStream();
-        STNodeCanvasWriter.WriteRaw(output, [legacy.Nodes[0], opaque], legacy.Connections, 21, -13, 1.25f);
+        STNodeCanvasWriter.WriteRaw(output, nodes, legacy.Connections, 21, -13, 1.25f);
 
         string normalized = FlowNodeIdentityNormalizer.Normalize(Convert.ToBase64String(output.ToArray()), out int changed, out int unresolved);
         Assert.Equal(1, changed);
         Assert.Equal(1, unresolved);
         var after = ReadRawCanvas(normalized);
-        Assert.Equal(opaque, after.Nodes[1]);
-        Assert.Equal(Properties(legacy.Nodes[0]), Properties(after.Nodes[0]));
+        Assert.Equal(opaque, after.Nodes[opaqueIndex]);
+        Assert.Equal(Properties(legacy.Nodes[0]), Properties(after.Nodes[legacyIndex]));
         Assert.Equal(legacy.Connections, after.Connections);
         Assert.Equal(new float[] { 21, -13, 1.25f }, after.View);
     }

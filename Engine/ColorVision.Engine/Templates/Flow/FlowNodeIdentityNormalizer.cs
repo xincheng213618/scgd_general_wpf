@@ -1,6 +1,5 @@
 using ST.Library.UI.NodeEditor;
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Text;
 
@@ -20,45 +19,54 @@ internal static class FlowNodeIdentityNormalizer
         using var reader = new BinaryReader(new MemoryStream(body));
         float x = reader.ReadSingle(), y = reader.ReadSingle(), scale = reader.ReadSingle();
         int nodeCount = reader.ReadInt32();
-        var payloads = new List<byte[]>(nodeCount);
+        long firstNodeOffset = reader.BaseStream.Position;
+        byte[][]? payloads = null;
         for (int i = 0; i < nodeCount; i++)
         {
-            byte[] payload = reader.ReadBytes(reader.ReadInt32());
+            ReadOnlySpan<byte> payload = ReadValidatedNode(reader, body);
             int guidOffset = 1 + payload[0];
             int propertyOffset = guidOffset + 1 + payload[guidOffset];
-            string model = Encoding.UTF8.GetString(payload, 1, payload[0]);
-            string guid = Encoding.UTF8.GetString(payload, guidOffset + 1, payload[guidOffset]);
+            string model = Encoding.UTF8.GetString(payload.Slice(1, payload[0]));
+            string guid = Encoding.UTF8.GetString(payload.Slice(guidOffset + 1, payload[guidOffset]));
             if (!STNodeTypeRegistry.TryGetNodeType(guid, model, out Type type))
             {
                 unresolvedNodes++;
+                continue;
             }
-            else
-            {
-                string currentModel = STNodeTypeRegistry.GetModelByType(type);
-                string currentGuid = type.GUID.ToString();
-                if (model != currentModel || guid != currentGuid)
-                {
-                    byte[] modelBytes = Encoding.UTF8.GetBytes(currentModel);
-                    byte[] guidBytes = Encoding.UTF8.GetBytes(currentGuid);
-                    if (modelBytes.Length > byte.MaxValue || guidBytes.Length > byte.MaxValue)
-                        throw new InvalidDataException("当前节点类型标识超过 STND v1 长度限制。");
 
-                    using var node = new MemoryStream();
-                    node.WriteByte((byte)modelBytes.Length);
-                    node.Write(modelBytes);
-                    node.WriteByte((byte)guidBytes.Length);
-                    node.Write(guidBytes);
-                    // Keep opaque plugin properties, node IDs and option order byte-for-byte.
-                    node.Write(payload.AsSpan(propertyOffset));
-                    payload = node.ToArray();
-                    updatedNodes++;
-                }
-            }
-            payloads.Add(payload);
+            string currentModel = STNodeTypeRegistry.GetModelByType(type);
+            string currentGuid = type.GUID.ToString();
+            if (model == currentModel && guid == currentGuid)
+                continue;
+
+            byte[] modelBytes = Encoding.UTF8.GetBytes(currentModel);
+            byte[] guidBytes = Encoding.UTF8.GetBytes(currentGuid);
+            if (modelBytes.Length > byte.MaxValue || guidBytes.Length > byte.MaxValue)
+                throw new InvalidDataException("当前节点类型标识超过 STND v1 长度限制。");
+
+            int newGuidOffset = 1 + modelBytes.Length;
+            int newPropertyOffset = newGuidOffset + 1 + guidBytes.Length;
+            byte[] replacement = new byte[newPropertyOffset + payload.Length - propertyOffset];
+            replacement[0] = (byte)modelBytes.Length;
+            modelBytes.CopyTo(replacement.AsSpan(1));
+            replacement[newGuidOffset] = (byte)guidBytes.Length;
+            guidBytes.CopyTo(replacement.AsSpan(newGuidOffset + 1));
+            // Keep opaque plugin properties, node IDs and option order byte-for-byte.
+            payload[propertyOffset..].CopyTo(replacement.AsSpan(newPropertyOffset));
+            (payloads ??= new byte[nodeCount][])[i] = replacement;
+            updatedNodes++;
         }
 
-        if (updatedNodes == 0)
+        if (payloads == null)
             return dataBase64;
+
+        // Only materialize unchanged payloads when the canvas must be written again.
+        reader.BaseStream.Position = firstNodeOffset;
+        for (int i = 0; i < nodeCount; i++)
+        {
+            ReadOnlySpan<byte> payload = ReadValidatedNode(reader, body);
+            payloads[i] ??= payload.ToArray();
+        }
 
         int connectionCount = reader.ReadInt32();
         var connections = new long[connectionCount];
@@ -66,6 +74,16 @@ internal static class FlowNodeIdentityNormalizer
             connections[i] = reader.ReadInt64();
         using var output = new MemoryStream();
         STNodeCanvasWriter.WriteRaw(output, payloads, connections, x, y, scale);
-        return Convert.ToBase64String(output.ToArray());
+        return output.TryGetBuffer(out ArraySegment<byte> encoded)
+            ? Convert.ToBase64String(encoded.AsSpan())
+            : Convert.ToBase64String(output.ToArray());
+    }
+
+    private static ReadOnlySpan<byte> ReadValidatedNode(BinaryReader reader, byte[] body)
+    {
+        int length = reader.ReadInt32();
+        int offset = (int)reader.BaseStream.Position;
+        reader.BaseStream.Position += length;
+        return body.AsSpan(offset, length);
     }
 }
