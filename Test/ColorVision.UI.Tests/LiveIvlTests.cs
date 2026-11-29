@@ -55,6 +55,21 @@ public sealed class LiveIvlTests
         Assert.Null(snapshot.Points.Single(p => p.Luminance == 100).Current);
     }
 
+    [Fact]
+    public void LegacyFallbackTreatsNullAndEmptyDeviceCodesAsTheSameSeries()
+    {
+        var first = Smu(1, 1, 1, 10);
+        first.DeviceCode = null;
+        var second = Smu(2, 2, 2, 20);
+        second.DeviceCode = string.Empty;
+
+        var snapshot = LiveIvlData.Build(Batch(), [second, first], [],
+            [new() { Id = 1, Time = Start.AddSeconds(1.5), Luminance = 100 }], []);
+
+        Assert.Equal("SMU /A/Z1", Assert.Single(snapshot.Points.Take(2).Select(point => point.Series).Distinct()));
+        Assert.Equal(10, snapshot.Points.Single(point => point.Luminance == 100).Current);
+    }
+
     [Theory]
     [InlineData("[1,2,1]", "[0.001,0.002,0.001]")]
     [InlineData("\"[1,2,1]\"", "\"[0.001,0.002,0.001]\"")]
