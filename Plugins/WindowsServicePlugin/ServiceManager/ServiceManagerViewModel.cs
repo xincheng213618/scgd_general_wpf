@@ -138,9 +138,10 @@ namespace WindowsServicePlugin.ServiceManager
 
         public void RefreshAll()
         {
+            var installedServices = Services.Count > 1 ? WinServiceHelper.ReadInstalledServiceNames() : null;
             foreach (var svc in Services)
             {
-                svc.RefreshStatus();
+                svc.RefreshStatusFromSnapshot(installedServices);
                 // 如果有安装路径配置, 更新ExePath
                 if (string.IsNullOrEmpty(svc.ExePath) && !string.IsNullOrEmpty(Config.BaseLocation))
                 {

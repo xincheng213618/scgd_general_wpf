@@ -37,6 +37,29 @@ namespace WindowsServicePlugin.ServiceManager
             return false;
         }
 
+        internal static HashSet<string>? ReadInstalledServiceNames()
+        {
+            ServiceController[] services = [];
+            try
+            {
+                services = ServiceController.GetServices();
+                HashSet<string> names = new(services.Length, StringComparer.OrdinalIgnoreCase);
+                foreach (var service in services)
+                    names.Add(service.ServiceName);
+                return names;
+            }
+            catch (Exception ex)
+            {
+                log.Error("读取已安装服务列表失败", ex);
+                return null;
+            }
+            finally
+            {
+                foreach (var service in services)
+                    service.Dispose();
+            }
+        }
+
         public static ServiceControllerStatus GetServiceStatus(string serviceName)
         {
             try
