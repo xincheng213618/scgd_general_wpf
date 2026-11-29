@@ -16,6 +16,14 @@ namespace ColorVision.ImageEditor.EditorTools.ThreeD
     /// <summary>Streams the immutable detail mesh; neither camera transforms nor reduced interaction geometry are exported.</summary>
     internal static class HeightMapModelExporter
     {
+        private static readonly Lazy<string[]> PaletteTextureLines = new(() =>
+        {
+            var lines = new string[256];
+            for (int i = 0; i < lines.Length; i++)
+                lines[i] = FormattableString.Invariant($"vt {(i + 0.5) / 256:R} 0.5");
+            return lines;
+        });
+
         public static Task ExportAsync(HeightMapDxGeometry geometry, byte[]? bgrLut, double heightScale,
             string filePath, bool hideTexture, CancellationToken cancellationToken)
         {
@@ -119,10 +127,21 @@ namespace ColorVision.ImageEditor.EditorTools.ThreeD
                 Vector3 p = positions[i];
                 WriteVector(writer, "v ", p.X, p.Y, p.Z * heightScale);
             }
+            string[]? paletteTextureLines = textureCoordinates.Length >= 4096 ? PaletteTextureLines.Value : null;
             for (int i = 0; i < textureCoordinates.Length; i++)
             {
                 if ((i & 1023) == 0) token.ThrowIfCancellationRequested();
                 Vector2 uv = textureCoordinates[i];
+                if (paletteTextureLines != null && uv.Y == 0.5f)
+                {
+                    // Generated meshes sample the middle of one of the 256 texture entries.
+                    int entry = (int)(uv.X * 256 - 0.5f);
+                    if ((uint)entry < paletteTextureLines.Length && uv.X == (entry + 0.5f) / 256)
+                    {
+                        writer.WriteLine(paletteTextureLines[entry]);
+                        continue;
+                    }
+                }
                 writer.Write("vt "); WriteNumber(writer, uv.X); writer.Write(' ');
                 WriteNumber(writer, 1 - uv.Y); writer.WriteLine();
             }
