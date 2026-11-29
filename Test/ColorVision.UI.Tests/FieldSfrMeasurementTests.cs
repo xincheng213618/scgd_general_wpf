@@ -53,7 +53,15 @@ public sealed class FieldSfrMeasurementTests
             foreach (string key in new[] { "slope", "edgeFitRms_px", "mtf50_cyclesPerPixel" })
                 Assert.Equal(horizontalField[cell][key].GetDouble(), verticalField[transposedCell][key].GetDouble());
             for (int bin = 0; bin < 65; bin++)
-                Assert.Equal(horizontalCurves[cell * 65 + bin]["mtf"].GetDouble(), verticalCurves[transposedCell * 65 + bin]["mtf"].GetDouble());
+            {
+                var horizontalBin = horizontalCurves[cell * 65 + bin];
+                var verticalBin = verticalCurves[transposedCell * 65 + bin];
+                Assert.Equal(cell, horizontalBin["cell"].GetInt32());
+                Assert.Equal(transposedCell, verticalBin["cell"].GetInt32());
+                Assert.Equal(bin / 128.0, horizontalBin["cyclesPerPixel"].GetDouble());
+                Assert.Equal(horizontalBin["cyclesPerPixel"].GetDouble(), verticalBin["cyclesPerPixel"].GetDouble());
+                Assert.Equal(horizontalBin["mtf"].GetDouble(), verticalBin["mtf"].GetDouble());
+            }
         }
 
         static ValueTask<AlgorithmResult> Run(AlgorithmImageBuffer image, bool horizontalEdge)

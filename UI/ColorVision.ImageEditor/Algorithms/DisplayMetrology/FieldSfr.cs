@@ -37,6 +37,12 @@ public sealed partial class DisplayMetrologyProvider
         }
     }
 
+    private static class SfrCurveFrequencies
+    {
+        public static readonly JsonElement[] Values = AlgorithmJson.ToElement(
+            Enumerable.Range(0, DftFrequencyCount).Select(bin => bin / 128.0).ToArray()).EnumerateArray().ToArray();
+    }
+
     private sealed record EdgeSfr(bool Valid, string Reason, double Slope = 0, double Residual = 0, double? Mtf50 = null, double[]? Mtf = null);
 
     private static void MeasureFieldSfr(float[] signal, int width, int height, FieldSfrParameters p, List<AlgorithmArtifact> artifacts, CancellationToken token)
@@ -82,7 +88,18 @@ public sealed partial class DisplayMetrologyProvider
                 frequencies.Add(result.Mtf50.Value);
                 fieldMap[index] = (byte)Math.Clamp((int)Math.Round(result.Mtf50.Value * 510), 1, 255);
             }
-            for (int i = 0; i < result.Mtf!.Length; i++) curves.Add(Row(("cell", index), ("cyclesPerPixel", i / 128.0), ("mtf", result.Mtf[i])));
+            // The bins keep one JSON owner per measured curve, and all curves share the frequency axis.
+            JsonElement cell = AlgorithmJson.ToElement(index);
+            int bin = 0;
+            foreach (JsonElement mtf in AlgorithmJson.ToElement(result.Mtf!).EnumerateArray())
+            {
+                curves.Add(new Dictionary<string, JsonElement>(3)
+                {
+                    ["cell"] = cell,
+                    ["cyclesPerPixel"] = SfrCurveFrequencies.Values[bin++],
+                    ["mtf"] = mtf,
+                });
+            }
             shapes.Add(Box($"SFR-{index}", bounds));
         }
         if (valid == 0) throw new MeasurementException("no_valid_slanted_edges", "没有有效斜边。每格须包含一条完整、接近竖直（或启用水平）的斜边，且边缘两侧均有稳定平台。");
