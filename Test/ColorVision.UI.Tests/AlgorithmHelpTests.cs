@@ -240,7 +240,7 @@ public sealed class AlgorithmHelpTests
             var catalog = new AlgorithmHelpCatalog(Path.Combine(AppContext.BaseDirectory, "Assets", "Help"));
             Type[] nodes = typeof(LocalGridDistortionNode).Assembly.GetTypes()
                 .Where(type => !type.IsAbstract && typeof(LocalFlowNodeBase).IsAssignableFrom(type)
-                    && type.GetCustomAttribute<STNodeAttribute>()?.Path == "Flow_LocalAlgorithms"
+                    && type.GetCustomAttribute<STNodeAttribute>()?.Path is "Flow_LocalAlgorithms" or "Algorithm"
                     && type != typeof(CommandLineScriptNode) && type != typeof(LocalCleanupNode))
                 .ToArray();
             Assert.NotEmpty(nodes);
