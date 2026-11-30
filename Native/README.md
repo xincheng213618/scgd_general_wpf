@@ -13,6 +13,7 @@ resource prerequisites when this directory is delivered without the docs tree.
 
 - `include/`: shared ABI headers consumed by the native projects
 - `ColorVisionIcons64/`: native icon and resource DLL project used by the desktop app
+- `ColorVision.CvRawPropertyHandler/`: x64 Windows property handler and schema for [CVRAW file details](../docs/04-api-reference/engine-components/ColorVision.ShellExtension.md#cvraw-详细信息)
 - `opencv_helper/`: CPU and OpenCV-based native interop library
 - `opencv_cuda/`: CUDA-accelerated native interop library
 - `opencv_opengl/`: experimental OpenGL-related native module

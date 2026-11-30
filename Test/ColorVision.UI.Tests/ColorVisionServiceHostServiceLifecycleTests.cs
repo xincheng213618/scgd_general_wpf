@@ -131,6 +131,52 @@ public sealed class ColorVisionServiceHostServiceLifecycleTests
     }
 
     [Fact]
+    public async Task SystemIntegrationUpdateDoesNotBlockStartAndMustDrainOnStop()
+    {
+        FakePipeServer pipeServer = new(completeOnStop: true);
+        FakeScanProtectionLifetime scanProtection = new(stopInitiallyCompleted: true);
+        TaskCompletionSource updateStarted = NewCompletionSource();
+        using ManualResetEventSlim finishUpdate = new(initialState: false);
+        using TestService service = new(
+            () => pipeServer,
+            scanProtection,
+            requestAdditionalTime: _ => { },
+            systemIntegrationUpdate: () =>
+            {
+                updateStarted.TrySetResult();
+                finishUpdate.Wait();
+            });
+        FakeScmController scm = new(service);
+        Task start = Task.Run(scm.Start);
+        Task? stop = null;
+
+        try
+        {
+            await Task.WhenAll(start, updateStarted.Task).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(FakeScmState.Running, scm.State);
+
+            stop = scm.StopAsync();
+            Assert.True(SpinWait.SpinUntil(() => pipeServer.StopCalls == 1, TimeSpan.FromSeconds(5)));
+            await Assert.ThrowsAsync<TimeoutException>(() => stop.WaitAsync(TimeSpan.FromMilliseconds(150)));
+            Assert.Equal(FakeScmState.StopPending, scm.State);
+            Assert.Equal(0, pipeServer.DisposeCalls);
+
+            finishUpdate.Set();
+            await stop.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.Equal(FakeScmState.Stopped, scm.State);
+            Assert.Equal(1, pipeServer.DisposeCalls);
+        }
+        finally
+        {
+            finishUpdate.Set();
+            await start.WaitAsync(TimeSpan.FromSeconds(5));
+            stop ??= scm.StopAsync();
+            await stop.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+    }
+
+    [Fact]
     public async Task StartFailureDrainsPartiallyStartedCleanupBeforeReportingFailure()
     {
         InvalidOperationException marker = new("pipe startup failed");
@@ -369,7 +415,8 @@ public sealed class ColorVisionServiceHostServiceLifecycleTests
             Func<Task, TimeSpan, bool>? waitForCompletion = null,
             Action<int>? requestAdditionalTime = null,
             Action<TimeSpan>? reportOverBudget = null,
-            Action<Exception>? reportShutdownFailure = null)
+            Action<Exception>? reportShutdownFailure = null,
+            Action? systemIntegrationUpdate = null)
             : base(
                 serverFactory,
                 scanProtection,
@@ -377,7 +424,8 @@ public sealed class ColorVisionServiceHostServiceLifecycleTests
                 waitForCompletion,
                 requestAdditionalTime,
                 reportOverBudget,
-                reportShutdownFailure)
+                reportShutdownFailure,
+                systemIntegrationUpdate: systemIntegrationUpdate)
         {
         }
 

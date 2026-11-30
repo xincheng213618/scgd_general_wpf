@@ -5281,12 +5281,16 @@
       "knowledge_id": "engine.shell-extension",
       "knowledge_type": "topic",
       "status": "current",
-      "summary": "Explorer 的 CVRAW/CVCIE COM provider 如何读取像素、生成非测量用途缩略图，以及源码脚本与 ServiceHost 注册的不同副作用和失败边界。",
+      "summary": "Explorer 的 CVRAW 详细信息、CVRAW/CVCIE 缩略图，以及安装器、ServiceHost 和源码脚本的注册边界。",
       "aliases": [
         "文件关联注册",
         "文件关联",
         "FileAssociationHelper",
         "RegisterFileAssociations",
+        "CVRAW 详细信息",
+        "CVRAW 资源管理器属性",
+        "CVRAW 位深",
+        "CvRawPropertyHandler",
         "资源管理器没有cvraw缩略图",
         "cvcie缩略图颜色不对",
         "缩略图读取会锁文件吗",
@@ -5302,6 +5306,7 @@
         "RegisterThumbnail.ps1"
       ],
       "code_paths": [
+        "Native/ColorVision.CvRawPropertyHandler",
         "Engine/ColorVision.ShellExtension",
         "Engine/ColorVision.FileIO/CVFileUtil.cs",
         "ColorVision/Update/Export/FileAssociationHelper.cs",
@@ -5323,11 +5328,12 @@
         "ColorVision/Update",
         "Engine/ColorVision.FileIO",
         "Engine/ColorVision.ShellExtension",
+        "Native/ColorVision.CvRawPropertyHandler",
         "UI/ColorVision.UI",
         "src/ColorVisionServiceHost"
       ],
       "domain": "engine",
-      "title": "Explorer 缩略图读取与 COM 注册",
+      "title": "Explorer 详细信息、缩略图与 COM 注册",
       "source": "docs/04-api-reference/engine-components/ColorVision.ShellExtension.md",
       "url": "/04-api-reference/engine-components/ColorVision.ShellExtension",
       "searchable": true

@@ -100,6 +100,10 @@ SCM `OnStop` 的两分钟是正常耗时预算，不是强杀或提前报告Stop
 
 SCM启动会启动更新扫描保护 `ApplicationUpdateScanProtectionService`、启动完整性监视器 `ApplicationStartupIntegrityMonitor` 和pipe；后台启动任务完成不是“Service started”日志的前提。控制台 `--run` 没有启动SCM路径中的完整性监视器，两种启动方式不完全等价。控制台停止入口 `Program.BeginConsoleShutdown` 取消pipe token并请求扫描保护停止；控制台finally另行等待pipe和扫描保护的停止任务，再Dispose，不取消已接纳命令。后台组件分别见[临时扫描排除与清理](../../02-developer-guide/deployment/update-scan-protection.md)和[启动失败上报与缺依赖告警](./startup-integrity.md)，pipe停止完成不等于排除项已全部撤销或主程序健康。
 
+SCM 的 pipe 开始运行后，服务在后台检查待应用的机器级组件版本，停止服务时等待当前操作结束。小版本更新沿用现有 ServiceHost 自更新机制，新服务启动后即能运行随版本发布的集成代码，旧版主程序生成的更新脚本无需识别新组件。该入口使用服务内固定代码和随服务交付的资源，只处理检测到的每计算机 ColorVision 安装。
+
+系统组件版本独立于主程序版本。收到同一组件版本已完成的记录后跳过执行；只有注册目标、文件和系统状态都就绪才写完成记录。完整安装和后台应用需要使用相同的系统目标、完成记录与互斥方式。服务将集成失败写入运行日志，失败版本留待下次服务启动重试，主程序更新仍按原流程完成。当前集成见 [CVRAW 详细信息](../../04-api-reference/engine-components/ColorVision.ShellExtension.md#cvraw-详细信息)。
+
 ## 包、运行实例与就绪判定
 
 `ServiceHostProtocol.PackageDirectory` 优先向上最多8级寻找 `src/ColorVisionServiceHost/bin`，在首个有候选的祖先下递归选修改时间最新的Host可执行文件；没有源码构建候选才回退主程序目录的 `ServiceHost/`。这不是最高语义版本选择，也不能总是假定正在使用安装包附带版本。安装目标是Windows `CommonApplicationData/ColorVision/ServiceHost`，与源码输出及主程序附带包是不同目录。

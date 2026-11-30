@@ -207,6 +207,32 @@
           Condition="'$(ColorVisionIconsSource)' != ''" />
   </Target>
 
+  <PropertyGroup>
+    <CvRawPropertyHandlerDirectory>$(MSBuildProjectDirectory)\..\Native\ColorVision.CvRawPropertyHandler</CvRawPropertyHandlerDirectory>
+    <CvRawPropertyHandlerSource>$(CvRawPropertyHandlerDirectory)\bin\$(Platform)\$(Configuration)\ColorVision.CvRawPropertyHandler.dll</CvRawPropertyHandlerSource>
+  </PropertyGroup>
+
+  <Target Name="CollectCvRawPropertyHandlerRuntimeFiles" Condition="Exists('$(CvRawPropertyHandlerSource)')">
+    <ItemGroup>
+      <CvRawPropertyHandlerRuntimeFiles Include="$(CvRawPropertyHandlerSource)" />
+      <CvRawPropertyHandlerRuntimeFiles Include="$(CvRawPropertyHandlerDirectory)\ColorVision.CvRaw.propdesc" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="CopyCvRawPropertyHandlerRuntimeFiles" AfterTargets="Build" DependsOnTargets="CollectCvRawPropertyHandlerRuntimeFiles">
+    <Copy SourceFiles="@(CvRawPropertyHandlerRuntimeFiles)" DestinationFolder="$(OutputPath)" SkipUnchangedFiles="true" />
+  </Target>
+
+  <Target Name="AddCvRawPropertyHandlerRuntimeFilesToPublish" AfterTargets="ComputeFilesToPublish" DependsOnTargets="CollectCvRawPropertyHandlerRuntimeFiles">
+    <ItemGroup>
+      <ResolvedFileToPublish Include="@(CvRawPropertyHandlerRuntimeFiles)">
+        <RelativePath>%(Filename)%(Extension)</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+        <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
+
   <Target Name="CopyServiceHostRuntimeFiles" AfterTargets="Build">
     <PropertyGroup>
       <ServiceHostOutputPath>..\src\ColorVisionServiceHost\bin\$(Platform)\$(Configuration)\$(TargetFramework)\</ServiceHostOutputPath>

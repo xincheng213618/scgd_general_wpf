@@ -9,6 +9,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyProduct>ColorVision Service Host</AssemblyProduct>
+    <CvRawIntegrationDirectory>$(MSBuildProjectDirectory)\..\..\Native\ColorVision.CvRawPropertyHandler</CvRawIntegrationDirectory>
+    <CvRawIntegrationHandler>$(CvRawIntegrationDirectory)\bin\$(Platform)\$(Configuration)\ColorVision.CvRawPropertyHandler.dll</CvRawIntegrationHandler>
+    <CvRawIntegrationSchema>$(CvRawIntegrationDirectory)\ColorVision.CvRaw.propdesc</CvRawIntegrationSchema>
   </PropertyGroup>
 
   <ItemGroup>
@@ -20,5 +23,13 @@
   <ItemGroup>
     <None Include="Tasks\*.ps1" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+
+  <Target Name="CollectCvRawIntegrationResources" BeforeTargets="AssignTargetPaths"
+          Condition="Exists('$(CvRawIntegrationHandler)') And Exists('$(CvRawIntegrationSchema)')">
+    <ItemGroup>
+      <EmbeddedResource Include="$(CvRawIntegrationHandler)" LogicalName="ColorVision.SystemIntegrations.CvRaw.Handler" />
+      <EmbeddedResource Include="$(CvRawIntegrationSchema)" LogicalName="ColorVision.SystemIntegrations.CvRaw.Schema" />
+    </ItemGroup>
+  </Target>
 
 </Project>

@@ -76,7 +76,14 @@ VERSION_RE = re.compile(r"(\d+\.\d+\.\d+\.\d+)")
 INSTALLER_EXTENSIONS = {".exe", ".msi", ".zip", ".rar"}
 DEFAULT_PROJECT_NAME = "ColorVision"
 
+CVRAW_SYSTEM_INTEGRATION_ASSETS = (
+    ("ColorVision.CvRawPropertyHandler.dll", "ColorVision.SystemIntegrations.CvRaw.Handler"),
+    ("ColorVision.CvRaw.propdesc", "ColorVision.SystemIntegrations.CvRaw.Schema"),
+)
+
 CRITICAL_RUNTIME_PROJECT_OUTPUTS = (
+    ("Native/ColorVision.CvRawPropertyHandler/bin/x64/Release/ColorVision.CvRawPropertyHandler.dll", "ColorVision.CvRawPropertyHandler.dll"),
+    ("Native/ColorVision.CvRawPropertyHandler/ColorVision.CvRaw.propdesc", "ColorVision.CvRaw.propdesc"),
     ("Engine/ColorVision.Engine/bin/x64/Release/net10.0-windows/ColorVision.Engine.dll", "ColorVision.Engine.dll"),
     ("UI/ColorVision.Common/bin/x64/Release/net10.0-windows7.0/ColorVision.Common.dll", "ColorVision.Common.dll"),
     ("UI/ColorVision.UI/bin/x64/Release/net10.0-windows7.0/ColorVision.UI.dll", "ColorVision.UI.dll"),
@@ -143,10 +150,10 @@ def validate_runtime_copy_integrity(
             report(f"Runtime integrity input is missing: {project_output} -> {runtime_output}")
             return False
         if not files_match(project_output, runtime_output):
-            report(f"Runtime DLL differs from its project output: {project_output} -> {runtime_output}")
+            report(f"Runtime file differs from its project output: {project_output} -> {runtime_output}")
             return False
 
-    report(f"Verified {len(project_outputs)} runtime DLL copies against their project outputs.")
+    report(f"Verified {len(project_outputs)} runtime file copies against their project outputs.")
     return True
 
 
@@ -173,13 +180,13 @@ def ensure_runtime_copy_integrity(
             runtime_output.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(project_output, runtime_output)
         except OSError as exc:
-            report(f"Could not repair runtime DLL copy: {project_output} -> {runtime_output}: {exc}")
+            report(f"Could not repair runtime file copy: {project_output} -> {runtime_output}: {exc}")
             return False
 
         if not runtime_output.is_file() or not files_match(project_output, runtime_output):
-            report(f"Runtime DLL still differs after repair: {project_output} -> {runtime_output}")
+            report(f"Runtime file still differs after repair: {project_output} -> {runtime_output}")
             return False
-        report(f"Repaired runtime DLL copy: {project_output} -> {runtime_output}")
+        report(f"Repaired runtime file copy: {project_output} -> {runtime_output}")
 
     return validate_runtime_copy_integrity(
         solution_path,
@@ -292,6 +299,59 @@ def validate_installer_help_assets(solution_root: Path, installed_files: set[str
         raise ValueError("Advanced Installer does not include desktop help assets: " + ", ".join(missing_paths))
 
 
+def validate_cvraw_system_integration(aip_path: Path, runtime_directory: Path) -> None:
+    root = ElementTree.parse(aip_path).getroot()
+    msi_tables = "./COMPONENT[@cid='caphyon.advinst.msicomp."
+    directories = msi_tables + "MsiDirsComponent']/ROW"
+    components = msi_tables + "MsiCompsComponent']/ROW"
+    files = msi_tables + "MsiFilesComponent']/ROW"
+    registry = msi_tables + "MsiRegsComponent']/ROW"
+    protected_directory = "ColorVisionSystemCvRaw_Dir"
+    system_directory = "ColorVisionSystemComponents_Dir"
+    for identifier, parent, name in (
+        ("ProgramFiles64Folder", "TARGETDIR", "ProgramFiles64Folder"),
+        (system_directory, "ProgramFiles64Folder", "ColorVision System Components"),
+        (protected_directory, system_directory, "CvRaw"),
+    ):
+        directory = root.find(f"{directories}[@Directory='{identifier}']")
+        if (
+            directory is None or directory.get("Directory_Parent") != parent
+            or directory.get("DefaultDir", "").split(":", 1)[0].rsplit("|", 1)[-1] != name
+        ):
+            raise ValueError(f"Advanced Installer does not map CVRAW to the protected x64 Program Files directory: {identifier}")
+
+    service_host = (runtime_directory / "ServiceHost" / "ColorVisionServiceHost.dll").read_bytes()
+    for name, resource in CVRAW_SYSTEM_INTEGRATION_ASSETS:
+        component = root.find(f"{components}[@Component='{name}']")
+        file = root.find(f"{files}[@File='{name}']")
+        if (
+            component is None or component.get("Directory_") != protected_directory
+            or component.get("Condition", "").replace(" ", "") != "ALLUSERS=1"
+            or component.get("Attributes") != "256" or component.get("KeyPath") != name
+            or file is None or file.get("Component_") != name or file.get("FileName", "").rsplit("|", 1)[-1] != name
+            or file.get("SelfReg") != ("true" if name.endswith(".dll") else "false")
+        ):
+            raise ValueError(f"Advanced Installer does not deliver {name} as a per-machine CVRAW system component.")
+
+        runtime_asset = (runtime_directory / name).resolve()
+        installer_source = aip_path.parent / file.get("SourcePath", "").replace("\\", "/")
+        if installer_source.resolve() != runtime_asset:
+            raise ValueError(f"Advanced Installer does not source {name} from the current release output.")
+
+        # CLR embedded assets have a NUL-terminated metadata name and a length-prefixed payload.
+        payload = runtime_asset.read_bytes()
+        if (
+            not payload or (resource.encode("ascii") + b"\0") not in service_host
+            or (len(payload).to_bytes(4, "little") + payload) not in service_host
+        ):
+            raise ValueError(f"The release ServiceHost is missing the current embedded CVRAW asset: {name}")
+
+    handler = CVRAW_SYSTEM_INTEGRATION_ASSETS[0][0]
+    server = root.find(f"{registry}[@Registry='CvRawPropertyHandlerServer']")
+    if server is None or server.get("Component_") != handler or server.get("Value") != f"[#{handler}]":
+        raise ValueError("Advanced Installer does not register the protected CVRAW handler DLL.")
+
+
 def rebuild_project(msbuild_path: Path, solution_path: Path, advanced_installer_path: Path, aip_path: Path) -> bool:
     try:
         print(f"Running MSBuild: {msbuild_path} {solution_path}")
@@ -324,6 +384,7 @@ def rebuild_project(msbuild_path: Path, solution_path: Path, advanced_installer_
             installed_files = collect_installer_shared_files(aip_path, runtime_directory)
             validate_basic_template_runtime(runtime_directory, installed_files)
             validate_installer_help_assets(solution_path.parent, installed_files)
+            validate_cvraw_system_integration(aip_path, runtime_directory)
         except (OSError, ValueError, ElementTree.ParseError) as exc:
             print(f"Installer delivery check failed: {exc}")
             return False
