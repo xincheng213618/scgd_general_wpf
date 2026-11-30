@@ -1241,7 +1241,6 @@ namespace Spectrum
 
                 if (integrationTime.HasValue)
                 {
-                    Manager.IntTime = integrationTime.Value;
                     log.Info($"自动积分时间获取成功: {integrationTime.Value}ms");
                 }
                 else

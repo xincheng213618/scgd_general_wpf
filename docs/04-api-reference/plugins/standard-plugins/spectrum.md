@@ -69,7 +69,9 @@ Windows build 22000 或更高版本固定尝试将菜单与原生最小化、最
 
 测量入口的 `TryGetCalibrationNotReadyReason` 还会重算两个文件的 SHA-256。文件在加载后被替换，即使按钮先前可用，本次测量也会拒绝并要求重新加载；文件不存在或不可读也会使快照失效。排查时同时看 `CalibrationStatus` 和本次测量结果。
 
-测量按配置执行暗场、自动积分、采集和 EQE 派生，然后把结果与测量画像放进同一数据库事务。Manager 返回 `SpectrumMeasurementResult`；MainWindow 只做异步 UI 投影，历史曲线在第一次查看时延迟生成。
+测量先按配置确定积分时间，再按需校零、采集亮谱和计算 EQE。启用自动积分时先取得建议时间。启用同步频率时，使用与主程序本地光谱相同的规则换算实际积分时间和平均次数。本轮校零与亮谱采集使用同一组实际参数，结果和测量画像也记录这组参数。输入框保留换算前的值，供下一轮测量使用。通过界面、Socket 或定时任务单独执行普通校零时，按当前输入执行同样的同步换算。自动积分只在正式测量或显式获取时执行。
+
+Manager 将结果与测量画像写入同一数据库事务，并返回 `SpectrumMeasurementResult`。MainWindow 异步更新界面，历史曲线在第一次查看时生成。
 
 独立 WPF 入口是 `App.Application_Startup`，仍初始化配置、许可证和公共 Socket 模块，依赖匹配的 ColorVision 库、原生 DLL/驱动及标定资源；不是只复制一个可执行文件就能测量。独立更新在 `Update/SpectrumUpdateService.cs` 内维持自身责任边界，不应依赖主程序 ServiceHost 才能交付独立版。
 

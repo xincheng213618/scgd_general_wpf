@@ -14,8 +14,8 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Local;
 
 public sealed class LocalSpectrumParameters
 {
-    internal const double MinimumIntegralTime = 0.001;
-    internal const double MaximumIntegralTime = 2_147_483.5;
+    internal const double MinimumIntegralTime = SpectrumSyncTiming.MinimumIntegralTime;
+    internal const double MaximumIntegralTime = SpectrumSyncTiming.MaximumIntegralTime;
 
     public float IntegralTime { get; set; } = 100;
     public int NumberOfAverage { get; set; } = 1;
@@ -42,61 +42,21 @@ public sealed class LocalSpectrumParameters
 
     public void Validate()
     {
-        ValidateIntegralTime(IntegralTime);
+        SpectrumSyncTiming.ValidateIntegralTime(IntegralTime);
         if (NumberOfAverage < 1)
             throw new InvalidOperationException("平均次数至少为 1。");
         if (Eqe && (!double.IsFinite(AFactor) || AFactor <= 0 || !float.IsFinite(Voltage) || !float.IsFinite(Current) || Current <= 0))
             throw new InvalidOperationException("EQE 系数和电流必须大于 0，电压必须为有限值。");
     }
 
-    internal static void ValidateIntegralTime(float time)
-    {
-        if (!IsRepresentableIntegralTime(time))
-            throw new InvalidOperationException($"积分时间必须在 {MinimumIntegralTime:0.###} 至 {MaximumIntegralTime:0.###} ms 范围内。");
-    }
-
-    private static bool IsRepresentableIntegralTime(float time)
-    {
-        // The SDK multiplies single-precision milliseconds by 1000 before converting to signed int.
-        double microseconds = time * 1000f;
-        return microseconds >= 1 && microseconds <= int.MaxValue;
-    }
-
     internal LocalSpectrumParameters WithSyncFrequencyTiming(GetDataConfig settings)
     {
         if (!settings.IsSyncFrequencyEnabled) return this;
 
-        double period = 1000.0 / settings.Syncfreq;
-        int factor = settings.SyncfreqFactor;
-        if (!double.IsFinite(period) || period <= 0 || factor < 1)
-            throw new InvalidOperationException("同步频率和系数必须大于 0，且频率须为有限值。");
-
-        // Match CM_Emission_GetDataSyncfreq so both native acquisitions use the same timing.
-        float time;
-        int average = NumberOfAverage;
-        if (IntegralTime >= period)
-        {
-            time = (float)(Math.Round(IntegralTime / period, MidpointRounding.AwayFromZero) * period);
-        }
-        else
-        {
-            double ratio = period / IntegralTime;
-            if (ratio >= int.MaxValue)
-                throw new InvalidOperationException("同步频率计算的平均次数超出范围。");
-            int samplesPerPeriod = (int)ratio + 1;
-            long samples = (long)samplesPerPeriod * average;
-            if (samples > int.MaxValue / factor)
-                throw new InvalidOperationException("同步频率计算的平均次数超出范围。");
-            average = (int)(samples * factor);
-            time = (float)(period / samplesPerPeriod);
-        }
-
-        if (!IsRepresentableIntegralTime(time))
-            throw new InvalidOperationException("同步频率计算的积分时间超出原生微秒范围。");
-
+        var timing = SpectrumSyncTiming.Calculate(IntegralTime, NumberOfAverage, settings.Syncfreq, settings.SyncfreqFactor);
         var effective = (LocalSpectrumParameters)MemberwiseClone();
-        effective.IntegralTime = time;
-        effective.NumberOfAverage = average;
+        effective.IntegralTime = timing.IntegralTime;
+        effective.NumberOfAverage = timing.NumberOfAverage;
         return effective;
     }
 }
@@ -426,9 +386,9 @@ internal sealed class LocalSpectrumSession : IDisposable
             if (settings.StepCount < 1) throw new InvalidOperationException("自适应校零步数至少为 1。");
             if (settings.StepTime < 1) throw new InvalidOperationException("自适应校零积分间隔至少为 1 ms。");
             if (settings.NumberOfAverage < 1) throw new InvalidOperationException("自适应校零平均次数至少为 1。");
-            LocalSpectrumParameters.ValidateIntegralTime(settings.BeginIntegralTime);
+            SpectrumSyncTiming.ValidateIntegralTime(settings.BeginIntegralTime);
             float lastTime = settings.BeginIntegralTime + (long)settings.StepCount * settings.StepTime;
-            LocalSpectrumParameters.ValidateIntegralTime(lastTime);
+            SpectrumSyncTiming.ValidateIntegralTime(lastTime);
 
             opticalScope?.EnsureCurrent();
             using var ndOperation = UsesNdDarkPath(c, opticalScope) ? nd.Acquire(c.NDConfig, opticalScope) : null;
@@ -470,7 +430,7 @@ internal sealed class LocalSpectrumSession : IDisposable
         if (code == Spectrometer.AutoExposureCancelledErrorCode) throw new OperationCanceledException("光谱仪自动曝光已停止。", token);
         Check(code, "自动积分");
         token.ThrowIfCancellationRequested();
-        LocalSpectrumParameters.ValidateIntegralTime(time);
+        SpectrumSyncTiming.ValidateIntegralTime(time);
         return time;
     }
 

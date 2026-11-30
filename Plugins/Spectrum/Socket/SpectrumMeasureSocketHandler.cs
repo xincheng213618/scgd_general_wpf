@@ -52,7 +52,8 @@ namespace Spectrum.Socket
                         Ra = result.ColorRendering.Ra,
                         result.IP,
                         result.Blue,
-                        manager.IntTime
+                        IntTime = measurement.Timing.IntegralTime,
+                        Average = measurement.Timing.Average
                     }
                 };
             }

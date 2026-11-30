@@ -13,6 +13,7 @@
 
   <ItemGroup>
     <Content Include="pic.ico" />
+    <Compile Include="..\..\Engine\ColorVision.Engine\Services\Devices\Spectrum\SpectrumSyncTiming.cs" Link="SpectrumSyncTiming.cs" />
   </ItemGroup>
 
   <!-- Keep the tested native-caption implementation in sync with the main shell,
