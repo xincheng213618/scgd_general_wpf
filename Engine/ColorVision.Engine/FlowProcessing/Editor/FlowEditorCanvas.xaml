@@ -64,18 +64,17 @@
                 </StackPanel>
             </Grid>
 
-            <Border Grid.Column="1" Margin="10,0,0,0" Padding="5" CornerRadius="7"
-                    VerticalAlignment="Top"
-                    Background="{DynamicResource GlobalBackground}"
-                    BorderBrush="{DynamicResource GlobalBorderBrush}" BorderThickness="1">
-                <StackPanel Orientation="Horizontal">
+            <Grid Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Top">
+                <Border Background="{DynamicResource GlobalBackground}" BorderBrush="{DynamicResource GlobalBorderBrush}"
+                        BorderThickness="1" CornerRadius="7" Opacity="0.82"/>
+                <StackPanel Orientation="Horizontal" Margin="4">
                     <ContentPresenter Content="{Binding RightToolbarContent, RelativeSource={RelativeSource AncestorType={x:Type local:FlowEditorCanvas}}}"
                                       VerticalAlignment="Center"/>
-                    <Button x:Name="SettingsButton" Width="34" Height="32" Margin="2,0" Style="{DynamicResource CV.Button.SettingsIcon}"
-                            Click="SettingsButton_Click" ToolTip="{engine:EngineLang 工作流程设置}"
+                    <Button x:Name="SettingsButton" Width="32" Height="32" Style="{DynamicResource CV.Button.WorkspaceIcon}"
+                            Content="&#xE713;" Click="SettingsButton_Click" ToolTip="{engine:EngineLang 工作流程设置}"
                             AutomationProperties.Name="{engine:EngineLang 工作流程设置}"/>
                 </StackPanel>
-            </Border>
+            </Grid>
         </Grid>
 
         <Canvas x:Name="PropertyEditorOverlay"

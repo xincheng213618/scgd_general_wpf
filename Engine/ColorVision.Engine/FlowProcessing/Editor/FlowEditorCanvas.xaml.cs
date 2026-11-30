@@ -63,7 +63,7 @@ namespace ColorVision.Engine.FlowProcessing.Editor
             set => SetValue(ToolbarContentProperty, value);
         }
 
-        /// <summary>Host-provided actions displayed before the canvas theme and settings buttons.</summary>
+        /// <summary>Host actions displayed beside the canvas settings button.</summary>
         public object? RightToolbarContent
         {
             get => GetValue(RightToolbarContentProperty);
@@ -750,14 +750,10 @@ namespace ColorVision.Engine.FlowProcessing.Editor
 
         private void SettingsButton_Click(object sender, RoutedEventArgs e)
         {
-            var window = new PropertyEditorWindow(_settings, PropertyEditorEditMode.Immediate)
+            var window = new FlowEditorSettingsWindow(_settings)
             {
-                Title = EngineLocalization.Get("工作流程设置"),
-                Owner = Window.GetWindow(this),
-                WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                Width = 760, Height = 640, MinWidth = 600, MinHeight = 420
+                Owner = Window.GetWindow(this)
             };
-            window.Resources.MergedDictionaries.Add(Resources);
             window.ShowDialog();
             SaveSettings();
         }

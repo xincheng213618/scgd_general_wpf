@@ -4,7 +4,10 @@ using ColorVision.Themes;
 using ST.Library.UI.NodeEditor;
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace ColorVision.UI.Tests;
 
@@ -101,8 +104,70 @@ public sealed class FlowEditorSettingsTests
     {
         Assert.Same(view.EditorCanvas.FindResource("ButtonBackground"), view.RunButton.Background);
         Assert.Same(view.RunButton.Background, view.StopButton.Background);
-        Assert.Same(view.RunButton.Background, view.ExecutionAnalysisButton.Background);
+        Assert.Equal(Colors.Transparent, Assert.IsType<SolidColorBrush>(view.ExecutionAnalysisButton.Background).Color);
+        Assert.Same(view.EditorCanvas.FindResource("CV.Text.WorkspaceMuted"), view.ExecutionAnalysisButton.Foreground);
         Assert.Same(view.EditorCanvas.FindResource("GlobalTextBrush"), view.logTextBox.Foreground);
+        var processing = Assert.IsType<Button>(view.EditorCanvas.RightToolbarContent);
+        Assert.Equal(Colors.Transparent, Assert.IsType<SolidColorBrush>(processing.Background).Color);
+    }
+
+    [Fact]
+    public void SettingsWindowPreviewsLiveAndCanResetToOpeningOrDefaultValues()
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            ThemeManager previousManager = ThemeManager.Current;
+            ResourceDictionary[] previousResources = Application.Current.Resources.MergedDictionaries.ToArray();
+            using var manager = new ThemeManager();
+            FlowEditorSettingsWindow? window = null;
+            try
+            {
+                ThemeManager.Current = manager;
+                manager.ApplyTheme(Application.Current, Theme.Light);
+                var settings = new FlowEditorSettings { ThemeMode = FlowEditorThemeMode.Dark, ShowGrid = false, AccentColor = Colors.Coral };
+                using var canvas = new FlowEditorCanvas(settings);
+                window = new FlowEditorSettingsWindow(settings);
+                window.Dispatcher.Invoke(() => { }, DispatcherPriority.DataBind);
+                var customTheme = Assert.IsType<RadioButton>(window.FindName("CustomThemeButton"));
+                var palette = Assert.IsAssignableFrom<FrameworkElement>(window.FindName("CustomColorsSection"));
+                var showGrid = Assert.IsAssignableFrom<ToggleButton>(window.FindName("ShowGridCheckBox"));
+                var reset = Assert.IsType<Button>(window.FindName("ResetButton"));
+                var defaults = Assert.IsType<Button>(window.FindName("ResetDefaultsButton"));
+
+                Assert.Equal(Visibility.Collapsed, palette.Visibility);
+                Assert.False(canvas.NodeEditor.ShowGrid);
+                customTheme.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                showGrid.SetCurrentValue(ToggleButton.IsCheckedProperty, true);
+                showGrid.GetBindingExpression(ToggleButton.IsCheckedProperty)?.UpdateSource();
+                Assert.Equal(FlowEditorThemeMode.Custom, settings.ThemeMode);
+                Assert.Equal(Visibility.Visible, palette.Visibility);
+                Assert.Equal(System.Drawing.Color.Coral.ToArgb(), canvas.NodeEditor.VisualTheme.Accent.ToArgb());
+                Assert.Equal(Assert.IsType<SolidColorBrush>(Application.Current.FindResource("CV.Surface.Window")).Color,
+                    Assert.IsType<SolidColorBrush>(window.Background).Color);
+                Assert.True(settings.ShowGrid);
+                Assert.True(canvas.NodeEditor.ShowGrid);
+
+                defaults.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal(FlowEditorThemeMode.FollowApplication, settings.ThemeMode);
+                Assert.Equal(new FlowEditorSettings().AccentColor, settings.AccentColor);
+                Assert.Same(STNodeVisualTheme.Light, canvas.NodeEditor.VisualTheme);
+                Assert.Equal(Visibility.Collapsed, palette.Visibility);
+
+                reset.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal(FlowEditorThemeMode.Dark, settings.ThemeMode);
+                Assert.Equal(Colors.Coral, settings.AccentColor);
+                Assert.Same(STNodeVisualTheme.Dark, canvas.NodeEditor.VisualTheme);
+                Assert.False(settings.ShowGrid);
+                Assert.False(canvas.NodeEditor.ShowGrid);
+            }
+            finally
+            {
+                window?.Close();
+                ThemeManager.Current = previousManager;
+                Application.Current.Resources.MergedDictionaries.Clear();
+                foreach (ResourceDictionary resource in previousResources) Application.Current.Resources.MergedDictionaries.Add(resource);
+            }
+        });
     }
 
     [Fact]
