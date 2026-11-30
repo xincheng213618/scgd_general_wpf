@@ -359,7 +359,7 @@
     <value>開啟器執行期</value>
   </data>
   <data name="Cie_Title" xml:space="preserve">
-    <value>CIE 色度圖</value>
+    <value>色度圖</value>
   </data>
   <data name="Cie_CoordinateSystem" xml:space="preserve">
     <value>座標系</value>

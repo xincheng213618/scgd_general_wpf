@@ -799,7 +799,7 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
-        ///   查找类似 CIE 色度图 的本地化字符串。
+        ///   查找类似 色度图 的本地化字符串。
         /// </summary>
         public static string Cie_Title {
             get {

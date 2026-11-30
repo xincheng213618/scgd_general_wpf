@@ -320,7 +320,7 @@
     <value>Opener Runtime</value>
   </data>
   <data name="Cie_Title" xml:space="preserve">
-    <value>CIE Chromaticity Diagram</value>
+    <value>Chromaticity Diagram</value>
   </data>
   <data name="Cie_CoordinateSystem" xml:space="preserve">
     <value>Coordinate System</value>

@@ -5388,7 +5388,7 @@ Check the logs or contact your administrator.</value>
     <value>Bright Spot Detection Templates</value>
   </data>
   <data name="仅包含 xy 色坐标的结果可显示到 CIE 色度图" xml:space="preserve">
-    <value>Only results containing xy chromaticity coordinates can be shown in the CIE diagram</value>
+    <value>Only results containing xy chromaticity coordinates can be shown in the chromaticity diagram</value>
   </data>
   <data name="仅支持加载 .sql 备份文件。" xml:space="preserve">
     <value>Only .sql backup files are supported.</value>

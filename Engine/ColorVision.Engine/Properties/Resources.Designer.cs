@@ -16172,7 +16172,7 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 仅包含 xy 色坐标的结果可显示到 CIE 色度图 的本地化字符串。
+        ///   查找类似 仅包含 xy 色坐标的结果可显示到色度图 的本地化字符串。
         /// </summary>
         public static string 仅包含_xy_色坐标的结果可显示到_CIE_色度图 {
             get {

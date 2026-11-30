@@ -1987,7 +1987,7 @@
     <value>亮点检测模板管理</value>
   </data>
   <data name="仅包含 xy 色坐标的结果可显示到 CIE 色度图" xml:space="preserve">
-    <value>仅包含 xy 色坐标的结果可显示到 CIE 色度图</value>
+    <value>仅包含 xy 色坐标的结果可显示到色度图</value>
   </data>
   <data name="仅支持加载 .sql 备份文件。" xml:space="preserve">
     <value>仅支持加载 .sql 备份文件。</value>

@@ -6338,7 +6338,7 @@
     <value>亮點檢測模板管理</value>
   </data>
   <data name="仅包含 xy 色坐标的结果可显示到 CIE 色度图" xml:space="preserve">
-    <value>僅包含 xy 色座標的結果可顯示到 CIE 色度圖</value>
+    <value>僅包含 xy 色座標的結果可顯示到色度圖</value>
   </data>
   <data name="仅支持加载 .sql 备份文件。" xml:space="preserve">
     <value>僅支持加載 .sql 備份文件。</value>

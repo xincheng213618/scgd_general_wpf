@@ -364,7 +364,7 @@ namespace ColorVision.ImageEditor.Cie
 
         private void ShowMessage(string message, MessageBoxImage image)
         {
-            const string title = "CIE 色度图";
+            string title = Properties.Resources.Cie_Title;
             Window? owner = Window.GetWindow(this);
             if (owner == null)
             {
