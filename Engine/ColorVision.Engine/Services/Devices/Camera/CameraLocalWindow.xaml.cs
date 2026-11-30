@@ -133,8 +133,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
             m_etakeImageMode = Device.Config.TakeImageMode;
             m_nBppIndex = Device.Config.ImageBpp == ImageBpp.bpp16 ? 1 : 0;
 
-            Device.LocalCameraSession.EnsureInitialized();
-
             cb_CM_TYPE.SelectedIndex = (int)m_eCameraMdl;
             cb_CM_MODE.SelectedIndex = (int)m_eCameraMode;
             _synchronizingSession = true;
@@ -270,26 +268,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
             return true;
         }
 
-        private void RefreshChannelsFromCamera()
-        {
-            if (m_hCamHandle == IntPtr.Zero)
-            {
-                return;
-            }
-
-            UInt32 channelCount = 0;
-            int result = cvCameraCSLib.CM_GetChannels(m_hCamHandle, ref channelCount);
-            if (result != cvErrorDefine.CV_ERR_SUCCESS)
-            {
-                log.Error(LocalCameraCaptureService.CreateNativeException("查询本地相机通道失败", result));
-                return;
-            }
-
-            bool isThreeChannel = channelCount == 3;
-            cb_Channels.SelectedIndex = isThreeChannel ? 1 : 0;
-            Device.Config.Channel = isThreeChannel ? ImageChannel.Three : ImageChannel.One;
-        }
-
         private string ResolvePreferredCameraId(IReadOnlyList<string> cameraIds)
         {
             return LocalCameraSession.SelectCameraId(cameraIds, Device.Config.CameraID, Device.Config.CameraCode);
@@ -320,7 +298,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 {
                     cb_CM_ID.SelectedItem = cameraIds.FirstOrDefault(id => id.Equals(preferredCameraId, StringComparison.OrdinalIgnoreCase));
                     cb_CM_ID.Text = preferredCameraId;
-                    ReportCameraSettingFailure(cvCameraCSLib.CM_SetCameraID(m_hCamHandle, preferredCameraId), "设置本地相机 ID 失败");
                 }
             }
             finally
@@ -549,11 +526,9 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
         private void cb_CM_TYPE_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (Device.CameraBackend.LocalOwned) return;
-            if (m_hCamHandle == IntPtr.Zero) return;
+            if (Device.CameraBackend.LocalOwned || cb_CM_TYPE.SelectedIndex < 0) return;
             m_eCameraMdl = (CameraModel)cb_CM_TYPE.SelectedIndex;
             Device.Config.CameraModel = m_eCameraMdl;
-            ReportCameraSettingFailure(cvCameraCSLib.CM_SetCameraModel(m_hCamHandle, m_eCameraMdl, m_eCameraMode), "设置本地相机型号失败", showMessage: true);
         }
 
         private void cb_CM_ID_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -564,19 +539,12 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 return;
             }
 
-            if (m_hCamHandle == IntPtr.Zero) return;
             string cameraId = cb_CM_ID.SelectedItem switch
             {
                 ComboBoxItem item => item.Content?.ToString()?.Trim() ?? string.Empty,
                 string selectedCameraId => selectedCameraId.Trim(),
                 _ => GetSelectedCameraId()
             };
-            int result = cvCameraCSLib.CM_SetCameraID(m_hCamHandle, cameraId);
-            if (result != cvErrorDefine.CV_ERR_SUCCESS)
-            {
-                ReportCameraSettingFailure(result, "设置本地相机 ID 失败", showMessage: true);
-                return;
-            }
             SaveDeviceConfig(() => Device.Config.CameraID = cameraId);
         }
 
@@ -874,15 +842,28 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
         private void btn_reset_Click(object sender, RoutedEventArgs e)
         {
-            int nErr = cvErrorDefine.CV_ERR_UNKNOWN;
-
-            if ((nErr = cvCameraCSLib.CM_Reset(m_hCamHandle, 1000)) != cvErrorDefine.CV_ERR_SUCCESS)
+            try
             {
-                string szMsg = "";
-                cvCameraCSLib.CM_GetErrorMessage(nErr, ref szMsg);
-                MessageBox.Show(szMsg);
-                btn_Connect.IsEnabled = true;
-                return;
+                if (m_eCameraMdl != CameraModel.QHY_USB)
+                    throw LocalCameraCaptureService.CreateNativeException(Properties.Resources.CameraReset, cvErrorDefine.CV_ERR_CAM_TYPE_NOT);
+
+                var session = Device.LocalCameraSession;
+                lock (session.SyncRoot)
+                {
+                    IntPtr handle = session.EnsureInitialized();
+                    int result = cvCameraCSLib.CM_SetCameraModel(handle, m_eCameraMdl, m_eCameraMode);
+                    if (result == cvErrorDefine.CV_ERR_SUCCESS)
+                        result = cvCameraCSLib.CM_SetCameraID(handle, ResolveWindowCameraId(GetSelectedCameraId()));
+                    if (result == cvErrorDefine.CV_ERR_SUCCESS)
+                        result = cvCameraCSLib.CM_Reset(handle, 1000);
+                    if (result != cvErrorDefine.CV_ERR_SUCCESS)
+                        throw LocalCameraCaptureService.CreateNativeException(Properties.Resources.CameraReset, result);
+                }
+            }
+            catch (Exception ex)
+            {
+                log.Error("Local camera reset failed.", ex);
+                MessageBox1.Show(Application.Current.GetActiveWindow(), ex.Message, "ColorVision");
             }
         }
 
@@ -927,16 +908,11 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
         private void cb_CM_MODE_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (m_hCamHandle == IntPtr.Zero) return;
+            if (Device.CameraBackend.LocalOwned || cb_CM_MODE.SelectedIndex < 0 ||
+                m_eCameraMode == (CameraMode)cb_CM_MODE.SelectedIndex) return;
             m_eCameraMode = (CameraMode)cb_CM_MODE.SelectedIndex;
             Device.Config.CameraMode = m_eCameraMode;
-            int result = cvCameraCSLib.CM_SetCameraModel(m_hCamHandle, m_eCameraMdl, m_eCameraMode);
-            if (result != cvErrorDefine.CV_ERR_SUCCESS)
-            {
-                ReportCameraSettingFailure(result, "设置本地相机模式失败", showMessage: true);
-                return;
-            }
-            RefreshChannelsFromCamera();
+            cb_Channels.SelectedIndex = m_eCameraMode == CameraMode.LV_MODE ? 0 : 1;
         }
 
         private void checkBox1_CheckedChanged(object sender, RoutedEventArgs e)

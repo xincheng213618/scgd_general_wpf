@@ -13,4 +13,8 @@
   <data name="CalibrationParameters" xml:space="preserve"><value>校正参数</value></data>
   <data name="ChannelParameters" xml:space="preserve"><value>通道参数</value></data>
   <data name="均值滤波" xml:space="preserve"><value>均值滤波</value></data>
+  <data name="CameraRuntimeRestartRequired" xml:space="preserve"><value>已准备 {0} 相机运行库。请重启 ColorVision 后再使用此相机。</value></data>
+  <data name="CameraRuntimeLoadFailed" xml:space="preserve"><value>无法加载 {0} 相机运行库。请检查本机相机驱动后重试。</value></data>
+  <data name="CameraRuntimeMissing" xml:space="preserve"><value>缺少 {0} 相机运行库。请先在物理相机管理中搜索该型号。</value></data>
+  <data name="CameraRuntimeDownloadFailed" xml:space="preserve"><value>无法下载或验证 {0} 相机运行库。请检查网络连接后重试。</value></data>
 </root>

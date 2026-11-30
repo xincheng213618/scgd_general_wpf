@@ -13,4 +13,8 @@
   <data name="CalibrationParameters" xml:space="preserve"><value>校正參數</value></data>
   <data name="ChannelParameters" xml:space="preserve"><value>通道參數</value></data>
   <data name="均值滤波" xml:space="preserve"><value>均值濾波</value></data>
+  <data name="CameraRuntimeRestartRequired" xml:space="preserve"><value>已準備 {0} 相機執行階段。請重新啟動 ColorVision 後再使用此相機。</value></data>
+  <data name="CameraRuntimeLoadFailed" xml:space="preserve"><value>無法載入 {0} 相機執行階段。請檢查本機相機驅動程式後重試。</value></data>
+  <data name="CameraRuntimeMissing" xml:space="preserve"><value>缺少 {0} 相機執行階段。請先在實體相機管理中搜尋該型號。</value></data>
+  <data name="CameraRuntimeDownloadFailed" xml:space="preserve"><value>無法下載或驗證 {0} 相機執行階段。請檢查網路連線後重試。</value></data>
 </root>

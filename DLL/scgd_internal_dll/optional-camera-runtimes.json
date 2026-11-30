@@ -1,0 +1,22 @@
+{
+  "packages": [
+    {
+      "model": "IKAP_CARD",
+      "relativePath": "Tool/CameraRuntime/IKAP_CARD/8ec781e7fb2d017837dd8870b9b9740f9aa471a64fcdaa7ba7a777c2ddc32091/IKapC.dll",
+      "sha256": "8EC781E7FB2D017837DD8870B9B9740F9AA471A64FCDAA7BA7A777C2DDC32091",
+      "length": 9065984
+    },
+    {
+      "model": "NN_USB",
+      "relativePath": "Tool/CameraRuntime/NN_USB/03fa8c42dffa154b37c31fe0ab1597dbf9c68557a1e4b363f173e6ccbd029926/nncam.dll",
+      "sha256": "03FA8C42DFFA154B37C31FE0AB1597DBF9C68557A1E4B363F173E6CCBD029926",
+      "length": 23278592
+    },
+    {
+      "model": "TOUP_USB",
+      "relativePath": "Tool/CameraRuntime/TOUP_USB/ba8f7f8126be3e76bf27a433bd65df7b4f1db3a18ba7faef859697e79421055a/toupcam.dll",
+      "sha256": "BA8F7F8126BE3E76BF27A433BD65DF7B4F1DB3A18BA7FAEF859697E79421055A",
+      "length": 24125232
+    }
+  ]
+}

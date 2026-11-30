@@ -13,6 +13,7 @@ internal static class CameraNativeLibrary
     private static readonly object LoadLock = new();
     private static IntPtr library;
     internal static IntPtr LoadedModule => Volatile.Read(ref library);
+    internal static string? BundledRuntimeDirectory => FindNativeDirectory(typeof(CameraNativeLibrary).Assembly);
 
 #pragma warning disable CA2255 // Every device binding in this assembly shares the same native resolver.
     [ModuleInitializer]
@@ -27,28 +28,33 @@ internal static class CameraNativeLibrary
         {
             if (library != IntPtr.Zero) return library;
 
-            string assemblyDirectory = Path.GetDirectoryName(assembly.Location) ?? AppContext.BaseDirectory;
-            foreach (string directory in new[]
-            {
-                Path.Combine(assemblyDirectory, "runtimes", "win-x64", "native"),
-                Path.Combine(AppContext.BaseDirectory, "runtimes", "win-x64", "native"),
-                assemblyDirectory,
-                AppContext.BaseDirectory
-            })
-            {
-                string path = Path.Combine(directory, libraryName);
-                if (!File.Exists(path)) continue;
+            string? directory = FindNativeDirectory(assembly);
+            if (directory == null) return IntPtr.Zero;
 
-                // SCGDCamLayer and other vendor SDKs call LoadLibrary by name after initialization.
-                // Keep their directory in the process search path, including for those later calls.
-                if (!SetDllDirectory(directory)) throw new Win32Exception(Marshal.GetLastWin32Error());
-                IntPtr loaded = NativeLibrary.Load(path, assembly, DllImportSearchPath.UseDllDirectoryForDependencies | DllImportSearchPath.SafeDirectories);
-                Volatile.Write(ref library, loaded);
-                return loaded;
-            }
+            // SCGDCamLayer and other vendor SDKs call LoadLibrary by name after initialization.
+            // Keep their directory in the process search path, including for those later calls.
+            if (!SetDllDirectory(directory)) throw new Win32Exception(Marshal.GetLastWin32Error());
+            IntPtr loaded = NativeLibrary.Load(Path.Combine(directory, libraryName), assembly,
+                DllImportSearchPath.UseDllDirectoryForDependencies | DllImportSearchPath.SafeDirectories);
+            Volatile.Write(ref library, loaded);
+            return loaded;
         }
+    }
 
-        return IntPtr.Zero;
+    private static string? FindNativeDirectory(Assembly assembly)
+    {
+        string assemblyDirectory = Path.GetDirectoryName(assembly.Location) ?? AppContext.BaseDirectory;
+        foreach (string directory in new[]
+        {
+            Path.Combine(assemblyDirectory, "runtimes", "win-x64", "native"),
+            Path.Combine(AppContext.BaseDirectory, "runtimes", "win-x64", "native"),
+            assemblyDirectory,
+            AppContext.BaseDirectory
+        })
+        {
+            if (File.Exists(Path.Combine(directory, "cvCamera.dll"))) return directory;
+        }
+        return null;
     }
 
     [DllImport("kernel32.dll", EntryPoint = "SetDllDirectoryW", CharSet = CharSet.Unicode, SetLastError = true)]

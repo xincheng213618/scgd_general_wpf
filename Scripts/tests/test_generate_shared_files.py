@@ -69,6 +69,15 @@ class SharedFilesGeneratorTests(unittest.TestCase):
         self.assertEqual(set(), manifest_only)
         self.assertEqual(set(), runtime_only)
 
+    def test_optional_camera_runtimes_are_not_host_shared_files(self) -> None:
+        native_folder = self.root_dir / "runtimes" / "win-x64" / "native"
+        native_folder.mkdir(parents=True)
+        (native_folder / "NNcam.DLL").write_bytes(b"optional")
+        (self.root_dir / "TOUPCAM.dll").write_bytes(b"optional")
+        (native_folder / "qhyccd.dll").write_bytes(b"required")
+
+        self.assertEqual(["runtimes/win-x64/native/qhyccd.dll"], collect_shared_files(self.root_dir))
+
     def test_compare_reports_both_drift_directions(self) -> None:
         manifest_only, runtime_only = compare_shared_file_sets(
             ["Host.dll", "new/Runtime.dll"],

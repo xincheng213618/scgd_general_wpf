@@ -34,6 +34,7 @@ try:
     from .native_runtime_integrity import ensure_native_runtime_integrity
     from .build_update import get_all_files, get_file_version
     from .installer_shared_files import collect_installer_shared_files
+    from .optional_camera_runtimes import OptionalCameraRuntime, load_optional_camera_runtimes, optional_camera_runtime_output_paths
     from .build_basic_templates import validate_runtime as validate_basic_template_runtime
     from .operations_watchdog_runtime import (
         REQUIRED_OPERATIONS_WATCHDOG_RUNTIME_PATHS,
@@ -63,6 +64,7 @@ except ImportError:
     from native_runtime_integrity import ensure_native_runtime_integrity
     from build_update import get_all_files, get_file_version
     from installer_shared_files import collect_installer_shared_files
+    from optional_camera_runtimes import OptionalCameraRuntime, load_optional_camera_runtimes, optional_camera_runtime_output_paths
     from build_basic_templates import validate_runtime as validate_basic_template_runtime
     from operations_watchdog_runtime import (
         REQUIRED_OPERATIONS_WATCHDOG_RUNTIME_PATHS,
@@ -202,7 +204,8 @@ def validate_installer_runtime_dlls(
         installer_source_paths = read_installer_source_paths(aip_path)
         validate_service_host_runtime(runtime_path)
         validate_operations_watchdog_runtime(runtime_path)
-    except (ElementTree.ParseError, OSError) as exc:
+        optional_camera_paths = optional_camera_runtime_output_paths()
+    except (ElementTree.ParseError, OSError, ValueError) as exc:
         report(f"Could not validate Advanced Installer runtime: {exc}")
         return False
 
@@ -210,12 +213,19 @@ def validate_installer_runtime_dlls(
         source_path.rsplit("/", 1)[-1]
         for source_path in installer_source_paths
     }
+    included_optional_runtimes = sorted(installer_sources & optional_camera_paths)
+    if included_optional_runtimes:
+        report("Advanced Installer includes on-demand camera DLLs: " + ", ".join(included_optional_runtimes))
+        return False
+
     native_runtime_path = runtime_path / "runtimes" / "win-x64" / "native"
     runtime_dlls = [*runtime_path.glob("*.dll"), *native_runtime_path.glob("*.dll")]
     missing_dlls = sorted(
         file_path.name
         for file_path in runtime_dlls
-        if file_path.is_file() and file_path.name.casefold() not in installer_sources
+        if (file_path.is_file()
+            and file_path.relative_to(runtime_path).as_posix().casefold() not in optional_camera_paths
+            and file_path.name.casefold() not in installer_sources)
     )
     if missing_dlls:
         report("Advanced Installer does not include runtime DLLs: " + ", ".join(missing_dlls))
@@ -397,6 +407,7 @@ def publish_primary_release(
     *,
     runtime_directory: Path,
     aip_path: Path,
+    camera_runtimes: tuple[OptionalCameraRuntime, ...] = (),
     upload_func: Callable[[str | Path, RemoteUploadSettings], bool] = upload_file,
     upload_content_func: Callable[[str | bytes, str, RemoteUploadSettings], bool] = backend_upload_content,
 ) -> bool:
@@ -419,6 +430,19 @@ def publish_primary_release(
     if not should_update_version(latest_version, current_version):
         print(f"The current version ({current_version}) is up to date.")
         return False
+
+    try:
+        for runtime in camera_runtimes:
+            runtime.validate_payload()
+    except (OSError, ValueError) as exc:
+        print(f"Optional camera runtime verification failed: {exc}")
+        return False
+
+    for runtime in camera_runtimes:
+        print(f"Uploading optional camera runtime: {runtime.remote_folder}/{runtime.source_path.name}")
+        if not upload_func(runtime.source_path, replace(remote_settings, folder_name=runtime.remote_folder)):
+            print("Optional camera runtime upload failed; the primary release will not be published.")
+            return False
 
     print(f"Uploading primary release package: {latest_file.name}")
     if not upload_func(latest_file, remote_settings):
@@ -570,6 +594,12 @@ def main() -> int:
         print(f"No installer file matches the built FileVersion {latest_version}.")
         return 1
 
+    try:
+        camera_runtimes = load_optional_camera_runtimes()
+    except (OSError, ValueError) as exc:
+        print(f"Optional camera runtime manifest failed: {exc}")
+        return 1
+
     if not publish_primary_release(
         latest_version,
         latest_file,
@@ -577,6 +607,7 @@ def main() -> int:
         remote_settings,
         runtime_directory=runtime_executable.parent,
         aip_path=project.aip_path,
+        camera_runtimes=camera_runtimes,
     ):
         return 1
     return 0

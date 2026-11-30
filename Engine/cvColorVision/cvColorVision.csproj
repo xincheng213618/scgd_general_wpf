@@ -23,6 +23,7 @@
 
 	<ItemGroup>
 		<EmbeddedResource Include="Devices\Spectrometer\ColorRenderingData\*.csv" LogicalName="cvColorVision.ColorRenderingData.%(Filename)%(Extension)" />
+		<EmbeddedResource Include="..\..\DLL\scgd_internal_dll\optional-camera-runtimes.json" LogicalName="cvColorVision.OptionalCameraRuntimes" />
 		<None Update="Devices\Spectrometer\ColorRenderingData\NOTICE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" TargetPath="ThirdPartyNotices\Colour-Science.txt" Pack="true" PackagePath="contentFiles/any/any/ThirdPartyNotices/Colour-Science.txt" />
 	</ItemGroup>
 	<ItemGroup>

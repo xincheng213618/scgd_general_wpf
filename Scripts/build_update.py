@@ -9,6 +9,7 @@ from pathlib import Path, PurePosixPath
 try:
     from .backend_client import upload_file_to_folder
     from .native_runtime_integrity import ensure_native_runtime_integrity, validate_native_archive
+    from .optional_camera_runtimes import optional_camera_runtime_output_paths
     from .operations_watchdog_runtime import (
         REQUIRED_OPERATIONS_WATCHDOG_RUNTIME_PATHS,
         validate_operations_watchdog_runtime,
@@ -18,6 +19,7 @@ try:
 except ImportError:
     from backend_client import upload_file_to_folder
     from native_runtime_integrity import ensure_native_runtime_integrity, validate_native_archive
+    from optional_camera_runtimes import optional_camera_runtime_output_paths
     from operations_watchdog_runtime import (
         REQUIRED_OPERATIONS_WATCHDOG_RUNTIME_PATHS,
         validate_operations_watchdog_runtime,
@@ -223,6 +225,7 @@ def get_file_version(file_path):
 def get_all_files(directory, include_shell_extension=True):
     """获取目录下的所有文件路径"""
     file_paths = []
+    optional_camera_paths = optional_camera_runtime_output_paths()
     for root, dirs, files in os.walk(directory):
         dirs[:] = [d for d in dirs if d.lower() not in EXCLUDED_OUTPUT_DIRECTORIES]
         for file in files:
@@ -231,6 +234,8 @@ def get_all_files(directory, include_shell_extension=True):
 
             absolute_path = os.path.join(root, file)
             relative_path = os.path.relpath(absolute_path, directory)
+            if normalize_archive_relative_path(relative_path).casefold() in optional_camera_paths:
+                continue
             if relative_path.lower() in EXCLUDED_ROOT_OUTPUT_FILES:
                 continue
             if not include_shell_extension and is_shell_extension_file(relative_path):

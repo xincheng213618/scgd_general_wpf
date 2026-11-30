@@ -7,8 +7,11 @@ namespace cvColorVision
 {
     public partial class cvCameraCSLib
     {
+        public static int CM_SetCameraModel(IntPtr handle, CameraModel eMdl, CameraMode eMode) =>
+            OptionalCameraRuntime.Invoke(eMdl, () => SetCameraModelNative(handle, eMdl, eMode));
+
         [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_SetCameraModel", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
-        public unsafe static extern int CM_SetCameraModel(IntPtr handle, CameraModel eMdl, CameraMode eMode);
+        private static extern int SetCameraModelNative(IntPtr handle, CameraModel eMdl, CameraMode eMode);
 
         [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_SetImageBpp", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
         public unsafe static extern int CM_SetImageBpp(IntPtr handle, int nBpp);

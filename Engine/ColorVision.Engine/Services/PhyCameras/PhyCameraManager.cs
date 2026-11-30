@@ -262,6 +262,7 @@ namespace ColorVision.Engine.Services.PhyCameras
         private cvCameraCSLib.CameraDiscoverySummary discoverySnapshot = new();
         private IReadOnlyList<cvCameraCSLib.CameraDiscoveryItem> unconfiguredDetectedCameras = [];
         public IReadOnlyList<cvCameraCSLib.CameraDiscoveryItem> UnconfiguredDetectedCameras => unconfiguredDetectedCameras;
+        public string CameraSdkRestartMessage { get; private set; } = string.Empty;
 
         internal static CameraModel[] GetConfiguredDiscoveryModels(IEnumerable<PhyCamera> cameras, bool usbOnly)
         {
@@ -289,6 +290,15 @@ namespace ColorVision.Engine.Services.PhyCameras
             discoverySnapshot.Cameras.RemoveAll(camera => scannedModels.Contains(camera.CameraModel));
             discoverySnapshot.Models.AddRange(summary.Models);
             discoverySnapshot.Cameras.AddRange(summary.Cameras);
+            string restartMessage = string.Join(Environment.NewLine, discoverySnapshot.Models
+                .Where(model => model.RestartRequired)
+                .Select(model => model.ErrorMessage)
+                .Distinct());
+            if (restartMessage != CameraSdkRestartMessage)
+            {
+                CameraSdkRestartMessage = restartMessage;
+                OnPropertyChanged(nameof(CameraSdkRestartMessage));
+            }
             RefreshOpenedCameraStatus();
             if (ApplyDiscoveryStatus(discoverySnapshot, PhyCameras)) RefreshCameraSummary();
             RefreshUnconfiguredDetectedCameras();
@@ -330,7 +340,7 @@ namespace ColorVision.Engine.Services.PhyCameras
             await _discoveryGate.WaitAsync(cancellationToken);
             try
             {
-                return await Task.Run(() => cvCameraCSLib.SearchCameraIds(models.TakeWhile(_ => !cancellationToken.IsCancellationRequested)), cancellationToken);
+                return await Task.Run(() => cvCameraCSLib.SearchCameraIds(models, cancellationToken), cancellationToken);
             }
             finally
             {

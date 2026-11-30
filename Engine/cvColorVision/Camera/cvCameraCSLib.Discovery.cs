@@ -36,6 +36,7 @@ namespace cvColorVision
             public TimeSpan Elapsed { get; set; }
             public int CameraCount { get; set; }
             public string ErrorMessage { get; set; } = string.Empty;
+            public bool RestartRequired { get; set; }
         }
 
         public class CameraDiscoveryItem
@@ -96,6 +97,9 @@ namespace cvColorVision
 
         public const string NativeLogDirectoryEnvironmentVariable = "COLORVISION_NATIVE_LOG_DIRECTORY";
 
+        public static void ConfigureOptionalCameraRuntimeDownload(Uri serviceBaseUri) =>
+            OptionalCameraRuntime.Configure(serviceBaseUri);
+
         public static void InitResource(IntPtr CallBackFunc, IntPtr hOperate_data)
         {
             // An explicit process setting takes precedence over the host's log4net directory.
@@ -119,12 +123,18 @@ namespace cvColorVision
         private static extern int InitResourceNative(IntPtr CallBackFunc, IntPtr hOperate_data);
         [DllImport(LIBRARY_CVCAMERA, EntryPoint = "ReleaseResource", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
         public unsafe static extern int ReleaseResource();
-        [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_CreatCameraManagerV1", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
         // Null or empty selects the native defaults; explicit files remain supported for compatibility.
-        public unsafe static extern IntPtr CM_CreatCameraManagerV1(CameraModel eMdl, CameraMode eMode, string cfgFilename);
+        public static IntPtr CM_CreatCameraManagerV1(CameraModel eMdl, CameraMode eMode, string cfgFilename) =>
+            OptionalCameraRuntime.Invoke(eMdl, () => CreateCameraManagerV1Native(eMdl, eMode, cfgFilename));
+
+        [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_CreatCameraManagerV1", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
+        private static extern IntPtr CreateCameraManagerV1Native(CameraModel eMdl, CameraMode eMode, string cfgFilename);
 
         [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_GetCameraIDV1",  CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
-        private unsafe static extern int GetAllCameraIDV1(CameraModel eMdl, StringBuilder sn, int len);
+        private static extern int GetAllCameraIDV1Native(CameraModel eMdl, StringBuilder sn, int len);
+
+        private static int GetAllCameraIDV1(CameraModel model, StringBuilder buffer, int capacity, bool allowDownload = true, CancellationToken cancellationToken = default) =>
+            OptionalCameraRuntime.Invoke(model, () => GetAllCameraIDV1Native(model, buffer, capacity), allowDownload, cancellationToken);
       
         public static int GetAllCameraIDV1(CameraModel eMdl, ref string szText)
         {
@@ -138,7 +148,10 @@ namespace cvColorVision
             return result;
         }
 
-        public static CameraDiscoverySummary SearchCameraIds(IEnumerable<CameraModel> cameraModels, int bufferSize = 10240)
+        public static CameraDiscoverySummary SearchCameraIds(IEnumerable<CameraModel> cameraModels, int bufferSize = 10240) =>
+            SearchCameraIds(cameraModels, CancellationToken.None, bufferSize);
+
+        public static CameraDiscoverySummary SearchCameraIds(IEnumerable<CameraModel> cameraModels, CancellationToken cancellationToken, int bufferSize = 10240)
         {
             if (cameraModels == null)
             {
@@ -148,17 +161,23 @@ namespace cvColorVision
             var summary = new CameraDiscoverySummary();
             var totalStopwatch = Stopwatch.StartNew();
             var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            CameraModel[] models = cameraModels.Distinct().ToArray();
+            var preparationFailures = OptionalCameraRuntime.PrepareForScan(models, cancellationToken);
 
-            foreach (CameraModel cameraModel in cameraModels.Distinct())
+            foreach (CameraModel cameraModel in models)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 var modelResult = new CameraDiscoveryModelResult { CameraModel = cameraModel };
                 var modelStopwatch = Stopwatch.StartNew();
 
                 try
                 {
-                    StringBuilder builder = new StringBuilder(bufferSize);
                     DiscoveryLog.Info($"Local camera discovery started: model={cameraModel}.");
-                    int ret = GetAllCameraIDV1(cameraModel, builder, bufferSize);
+                    if (preparationFailures.TryGetValue(cameraModel, out var preparationError))
+                        throw preparationError;
+
+                    StringBuilder builder = new StringBuilder(bufferSize);
+                    int ret = GetAllCameraIDV1(cameraModel, builder, bufferSize, cancellationToken: cancellationToken);
                     modelResult.NativeResult = ret;
                     // Native discovery uses CV_ERR_CAM_SCAN when no devices are present.
                     // An empty result is a completed search, not a discovery failure.
@@ -198,10 +217,11 @@ namespace cvColorVision
                         modelResult.ErrorMessage = $"CM_GetCameraIDV1 returned {ret}";
                     }
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
                 {
                     modelResult.Success = false;
                     modelResult.ErrorMessage = ex.Message;
+                    modelResult.RestartRequired = ex is CameraRuntimeRestartRequiredException;
                 }
                 finally
                 {
@@ -229,7 +249,7 @@ namespace cvColorVision
                 try
                 {
                     builder.Clear();
-                    int result = GetAllCameraIDV1(model, builder, builder.Capacity);
+                    int result = GetAllCameraIDV1(model, builder, builder.Capacity, allowDownload: false);
                     if (result == cvErrorDefine.CV_ERR_SUCCESS)
                     {
                         foreach ((string cameraId, _, _) in ExtractCameraIds(ParseCameraDiscovery(builder.ToString(), settings)))

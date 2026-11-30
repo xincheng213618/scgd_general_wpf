@@ -6,6 +6,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable
 
+try:
+    from .optional_camera_runtimes import optional_camera_runtime_output_paths
+except ImportError:
+    from optional_camera_runtimes import optional_camera_runtime_output_paths
+
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parent
@@ -27,6 +32,7 @@ def normalize_relative_path(path: str | Path) -> str:
 def collect_shared_files(root_dir: Path, *, excluded_files: Iterable[Path] = ()) -> list[str]:
     root_dir = root_dir.resolve()
     resolved_excluded_files = {file_path.resolve() for file_path in excluded_files}
+    optional_camera_paths = optional_camera_runtime_output_paths()
     shared_files: list[str] = []
     for current_root, dir_names, file_names in os.walk(root_dir, topdown=True):
         dir_names[:] = sorted(dir_name for dir_name in dir_names if dir_name.lower() not in EXCLUDED_DIR_NAMES)
@@ -41,6 +47,8 @@ def collect_shared_files(root_dir: Path, *, excluded_files: Iterable[Path] = ())
             if file_path.resolve() in resolved_excluded_files:
                 continue
             relative_path = file_path.relative_to(root_dir)
+            if relative_path.as_posix().casefold() in optional_camera_paths:
+                continue
             if (
                 file_path.suffix.lower() == ".pdb"
                 and relative_path.parts

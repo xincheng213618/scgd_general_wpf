@@ -1,3 +1,4 @@
+import hashlib
 import json
 import tempfile
 import unittest
@@ -16,6 +17,7 @@ from Scripts.build import (
 )
 from Scripts.service_host_runtime import REQUIRED_SERVICE_HOST_RUNTIME_PATHS
 from Scripts.operations_watchdog_runtime import REQUIRED_OPERATIONS_WATCHDOG_RUNTIME_PATHS
+from Scripts.optional_camera_runtimes import OptionalCameraRuntime
 
 
 class InstallerRuntimeValidationTests(unittest.TestCase):
@@ -124,6 +126,20 @@ class InstallerRuntimeValidationTests(unittest.TestCase):
 
         self.assertTrue(validate_installer_runtime_dlls(self.runtime_directory, aip_path, report=lambda _: None))
 
+    def test_optional_camera_dll_can_exist_in_build_output_but_not_in_installer(self) -> None:
+        native_relative_path = "runtimes/win-x64/native/toupcam.dll"
+        native_path = self.runtime_directory / native_relative_path
+        native_path.parent.mkdir(parents=True)
+        native_path.write_bytes(b"optional camera")
+
+        aip_path = self._write_aip(REQUIRED_SERVICE_HOST_RUNTIME_PATHS)
+        self.assertTrue(validate_installer_runtime_dlls(self.runtime_directory, aip_path, report=lambda _: None))
+
+        aip_path = self._write_aip(REQUIRED_SERVICE_HOST_RUNTIME_PATHS, (native_relative_path,))
+        report = mock.Mock()
+        self.assertFalse(validate_installer_runtime_dlls(self.runtime_directory, aip_path, report=report))
+        report.assert_called_with("Advanced Installer includes on-demand camera DLLs: toupcam.dll")
+
     def test_runtime_copy_integrity_rejects_a_mismatched_dll(self) -> None:
         solution_root = self.root / "source"
         project_output = solution_root / "Module" / "bin" / "Module.dll"
@@ -227,6 +243,11 @@ class PrimaryReleasePublishTests(unittest.TestCase):
             username="user",
             password="password",
         )
+        runtime_source = self.root / "toupcam.dll"
+        runtime_payload = b"optional camera"
+        runtime_source.write_bytes(runtime_payload)
+        digest = hashlib.sha256(runtime_payload).hexdigest()
+        self.camera_runtime = OptionalCameraRuntime(runtime_source, f"Tool/CameraRuntime/TOUP_USB/{digest}", digest, len(runtime_payload))
 
     def tearDown(self) -> None:
         self._temp_directory.cleanup()
@@ -236,6 +257,8 @@ class PrimaryReleasePublishTests(unittest.TestCase):
 
         def upload_file(path, _settings):
             events.append(("file", Path(path).name))
+            if Path(path) == self.camera_runtime.source_path:
+                self.assertEqual(self.camera_runtime.remote_folder, _settings.folder_name)
             return True
 
         def upload_content(content, remote_filename, _settings):
@@ -257,6 +280,7 @@ class PrimaryReleasePublishTests(unittest.TestCase):
                 self.settings,
                 runtime_directory=self.runtime,
                 aip_path=self.aip,
+                camera_runtimes=(self.camera_runtime,),
                 upload_func=upload_file,
                 upload_content_func=upload_content,
             )
@@ -264,6 +288,7 @@ class PrimaryReleasePublishTests(unittest.TestCase):
         self.assertTrue(result)
         self.assertEqual(
             [
+                ("file", "toupcam.dll"),
                 ("file", "ColorVision-1.2.3.4.exe"),
                 ("file", "CHANGELOG.md"),
                 ("manifest", "net10.0-windows-x64.json"),
@@ -271,6 +296,33 @@ class PrimaryReleasePublishTests(unittest.TestCase):
             ],
             events,
         )
+
+    def test_optional_camera_upload_failure_blocks_primary_release(self) -> None:
+        upload = mock.Mock(return_value=False)
+        upload_content = mock.Mock()
+        with mock.patch("Scripts.build.backend_fetch_latest_version", return_value="1.2.3.3"):
+            result = publish_primary_release(
+                "1.2.3.4", self.installer, self.changelog, self.settings,
+                runtime_directory=self.runtime, aip_path=self.aip,
+                camera_runtimes=(self.camera_runtime,), upload_func=upload, upload_content_func=upload_content,
+            )
+        self.assertFalse(result)
+        self.assertEqual([self.camera_runtime.source_path], [call.args[0] for call in upload.call_args_list])
+        upload_content.assert_not_called()
+
+    def test_optional_camera_checksum_mismatch_blocks_all_uploads(self) -> None:
+        self.camera_runtime.source_path.write_bytes(b"corrupt camera!")
+        upload = mock.Mock()
+        upload_content = mock.Mock()
+        with mock.patch("Scripts.build.backend_fetch_latest_version", return_value="1.2.3.3"):
+            result = publish_primary_release(
+                "1.2.3.4", self.installer, self.changelog, self.settings,
+                runtime_directory=self.runtime, aip_path=self.aip,
+                camera_runtimes=(self.camera_runtime,), upload_func=upload, upload_content_func=upload_content,
+            )
+        self.assertFalse(result)
+        upload.assert_not_called()
+        upload_content.assert_not_called()
 
     def test_changelog_failure_does_not_publish_latest_release(self) -> None:
         uploaded_content = mock.Mock(return_value=True)
