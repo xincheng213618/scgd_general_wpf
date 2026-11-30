@@ -1,6 +1,7 @@
 #include <windows.h>
 #include <objbase.h>
 #include <propsys.h>
+#include <strsafe.h>
 
 #include <new>
 #include <string>
@@ -116,7 +117,6 @@ namespace
         if (FAILED(initResult) && initResult != RPC_E_CHANGED_MODE) return initResult;
         const HRESULT result = install ? PSRegisterPropertySchema(path) : PSUnregisterPropertySchema(path);
         if (SUCCEEDED(initResult)) CoUninitialize();
-        if (result == INPLACE_S_TRUNCATED) return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
         return result;
     }
 
@@ -125,8 +125,9 @@ namespace
         return revision > Revision || (install && revision == Revision);
     }
 
-    HRESULT UpdateSchemaRegistration(bool install) noexcept
+    HRESULT UpdateSchemaRegistration(bool install, const wchar_t*& step) noexcept
     {
+        step = L"read completion receipt";
         DWORD revision{};
         HRESULT result = ReadReceipt(revision);
         if (FAILED(result)) return result;
@@ -134,6 +135,7 @@ namespace
 
         try
         {
+            step = L"resolve component directory";
             std::wstring modulePath(32768, L'\0');
             const DWORD length = GetModuleFileNameW(reinterpret_cast<HMODULE>(&__ImageBase), modulePath.data(),
                 static_cast<DWORD>(modulePath.size()));
@@ -145,20 +147,23 @@ namespace
             if (separator == std::wstring::npos) return HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME);
             const std::wstring directory = modulePath.substr(0, separator + 1);
 
+            step = L"acquire component lock";
             InstallationLock lock;
             result = lock.Acquire((directory + LockFile).c_str());
-            if (install && (result == HRESULT_FROM_WIN32(ERROR_SHARING_VIOLATION)
-                || result == HRESULT_FROM_WIN32(ERROR_LOCK_VIOLATION))) return S_OK;
             if (FAILED(result)) return result;
 
+            step = L"read locked completion receipt";
             result = ReadReceipt(revision);
             if (FAILED(result)) return result;
             if (AlreadyProcessed(revision, install)) return S_OK;
 
             // MSI writes the machine association before SelfRegModules. Without it the service can complete setup later.
-            if (install && !HasInstallerAssociation(modulePath.c_str())) return S_OK;
+            step = L"verify the MSI association";
+            if (install && !HasInstallerAssociation(modulePath.c_str())) return HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
+            step = install ? L"register Windows property schema" : L"unregister Windows property schema";
             result = ApplySchema((directory + SchemaFile).c_str(), install);
             if (result != S_OK) return result;
+            step = install ? L"write completion receipt" : L"clear completion receipt";
             if (install) return WriteReceipt();
             return revision == Revision ? ClearReceipt() : S_OK;
         }
@@ -166,16 +171,42 @@ namespace
         {
             return E_OUTOFMEMORY;
         }
+        catch (...)
+        {
+            return E_UNEXPECTED;
+        }
+    }
+
+    void ReportOptionalFailure(const wchar_t* operation, const wchar_t* step, HRESULT result) noexcept
+    {
+        wchar_t message[256]{};
+        StringCchPrintfW(message, ARRAYSIZE(message), L"ColorVision CVRAW %ls could not %ls (HRESULT 0x%08lX).",
+            operation, step, static_cast<unsigned long>(result));
+        OutputDebugStringW(message);
+
+        // Source lookup falls back to the Application log so MSI can report this without a custom event provider.
+        if (HANDLE source = RegisterEventSourceW(nullptr, L"ColorVision"); source != nullptr)
+        {
+            const wchar_t* strings[]{message};
+            ReportEventW(source, EVENTLOG_WARNING_TYPE, 0, 0, nullptr, ARRAYSIZE(strings), 0, strings, nullptr);
+            DeregisterEventSource(source);
+        }
     }
 }
 
 // The installer owns the COM and extension associations. Both setup routes use the same revision receipt.
 STDAPI DllRegisterServer()
 {
-    return UpdateSchemaRegistration(true);
+    const wchar_t* step{};
+    const HRESULT result = UpdateSchemaRegistration(true, step);
+    if (result != S_OK) ReportOptionalFailure(L"setup", step, result);
+    return S_OK; // ServiceHost retries without a receipt; the optional extension never blocks the main installer.
 }
 
 STDAPI DllUnregisterServer()
 {
-    return UpdateSchemaRegistration(false);
+    const wchar_t* step{};
+    const HRESULT result = UpdateSchemaRegistration(false, step);
+    if (result != S_OK) ReportOptionalFailure(L"uninstall", step, result);
+    return S_OK;
 }

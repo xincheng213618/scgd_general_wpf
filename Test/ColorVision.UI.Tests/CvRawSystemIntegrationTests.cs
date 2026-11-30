@@ -32,4 +32,20 @@ public sealed class CvRawSystemIntegrationTests
         Assert.Equal(1u, receipt);
         Assert.False(CvRawSystemIntegration.ApplyRevision(receipt, () => throw new InvalidOperationException(), Commit));
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PartialRegistrationRequiresEveryCvRawPropertyToBeVisible(bool propertiesAvailable)
+    {
+        Assert.Equal(propertiesAvailable, CvRawSystemIntegration.IsSchemaRegistrationComplete(0x000401A0, () => propertiesAvailable));
+    }
+
+    [Fact]
+    public void SchemaVerificationDoesNotTreatHardErrorsAsPartialResults()
+    {
+        Assert.True(CvRawSystemIntegration.IsSchemaRegistrationComplete(0, () => throw new InvalidOperationException()));
+        Assert.False(CvRawSystemIntegration.IsSchemaRegistrationComplete(unchecked((int)0x80070005),
+            () => throw new InvalidOperationException()));
+    }
 }

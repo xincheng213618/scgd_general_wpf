@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
+using System.Xml.Linq;
 using Microsoft.Win32;
 
 namespace ColorVisionServiceHost;
@@ -18,6 +19,7 @@ internal static class CvRawSystemIntegration
     private const string UpdateReceiptKey = @"SOFTWARE\ColorVision\SystemIntegrationUpdates";
     private const string UpdateReceiptName = "CvRawPropertyHandler";
     private const int ComponentRevision = 1;
+    private const int PartialSchemaRegistration = 0x000401A0;
     private const string Clsid = "{6A30D11B-E95E-49D3-B47E-C871350A7A49}";
     private const string Description = "ColorVision CVRaw Property Handler";
     private const string ProviderKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\PropertySystem\PropertyHandlers\.cvraw";
@@ -97,10 +99,12 @@ internal static class CvRawSystemIntegration
     private static bool ApplyComponent(RegistryKey machine, string componentDirectory, Stream handlerAsset, Stream schemaAsset)
     {
         using var apartment = new ComApartment();
+        (string Name, uint Id)[] expectedProperties = ReadExpectedProperties(schemaAsset);
         using var handler = new ComponentFile(Path.Combine(componentDirectory, HandlerFile), handlerAsset);
         using var schema = new ComponentFile(Path.Combine(componentDirectory, SchemaFile), schemaAsset);
-        bool hadSchema = HasSchemaProperty("ColorVision.CvRaw.ChannelCount", 2);
-        bool refreshSchema = schema.Changed || !HasSchemaProperty("ColorVision.CvRaw.CalibrationTemplate", 14) || !hadSchema;
+        bool SchemaIsVisible() => expectedProperties.All(property => HasSchemaProperty(property.Name, property.Id));
+        bool hadSchema = expectedProperties.Any(property => HasSchemaProperty(property.Name, property.Id));
+        bool refreshSchema = schema.Changed || !SchemaIsVisible();
         bool removedSchema = false;
         bool attemptedRegistration = false;
         try
@@ -115,7 +119,20 @@ internal static class CvRawSystemIntegration
             if (refreshSchema)
             {
                 attemptedRegistration = true;
-                CheckSchemaResult(PSRegisterPropertySchema(schema.Path), "register the CVRAW schema");
+                int result = PSRegisterPropertySchema(schema.Path);
+                if (!IsSchemaRegistrationComplete(result, SchemaIsVisible))
+                {
+                    if (result == PartialSchemaRegistration && !removedSchema)
+                    {
+                        // Windows can report a partial result for other registered schemas. Keep our files in place
+                        // so a later service start can check the properties after the system cache has refreshed.
+                        handler.Commit();
+                        schema.Commit();
+                        ServiceHostLog.Write("CVRAW schema registration returned 0x000401A0. Some CVRAW properties are still unavailable; no completion receipt was written.");
+                        return false;
+                    }
+                    CheckSchemaResult(result, "register the CVRAW schema");
+                }
             }
             handler.Commit();
             schema.Commit();
@@ -151,6 +168,20 @@ internal static class CvRawSystemIntegration
         SetText(machine, ApprovedKey, Clsid, Description);
         SetText(machine, ProviderKey, "", Clsid);
         return true;
+    }
+
+    internal static bool IsSchemaRegistrationComplete(int result, Func<bool> propertiesAvailable)
+        => result == 0 || (result == PartialSchemaRegistration && propertiesAvailable());
+
+    private static (string Name, uint Id)[] ReadExpectedProperties(Stream schemaAsset)
+    {
+        XNamespace ns = "http://schemas.microsoft.com/windows/2006/propertydescription";
+        (string Name, uint Id)[] properties = XDocument.Load(schemaAsset).Descendants(ns + "propertyDescription")
+            .Select(property => ((string)property.Attribute("name")!, (uint)property.Attribute("propID")!)).ToArray();
+        schemaAsset.Position = 0;
+        if (properties.Length == 0)
+            throw new InvalidDataException("The embedded CVRAW schema does not define properties.");
+        return properties;
     }
 
     private static uint ReadAppliedRevision(RegistryKey machine)
