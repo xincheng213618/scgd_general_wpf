@@ -7409,4 +7409,43 @@ Field: </value></data>
   <data name="重置坐标范围" xml:space="preserve"><value>Reset Axes</value></data>
   <data name="找不到当前批次所属的结果数据库连接。" xml:space="preserve"><value>Could not find the result database connection for the current batch.</value></data>
   <data name="找不到所选批次，请检查批次 ID。" xml:space="preserve"><value>The selected batch was not found. Check the batch ID.</value></data>
+  <data name="CreateDeviceTypeAlgorithm" xml:space="preserve">
+    <value>Algorithm</value>
+  </data>
+  <data name="CreateDeviceNoTypes" xml:space="preserve">
+    <value>No device types are available to create.</value>
+  </data>
+  <data name="CreateDeviceSourceChanged" xml:space="preserve">
+    <value>The device configuration source changed. Reopen the Create Device window.</value>
+  </data>
+  <data name="CreateDeviceSaveFailed" xml:space="preserve">
+    <value>The device configuration could not be saved. Try again.</value>
+  </data>
+  <data name="CreateDeviceSavedRefresh" xml:space="preserve">
+    <value>The device was saved. Refresh the device list from the original configuration source.</value>
+  </data>
+  <data name="CreateDeviceAccessDenied" xml:space="preserve">
+    <value>You do not have permission to create a device.</value>
+  </data>
+  <data name="CreateDeviceNext" xml:space="preserve">
+    <value>Next</value>
+  </data>
+  <data name="CreateDeviceBack" xml:space="preserve">
+    <value>Back</value>
+  </data>
+  <data name="CreateDeviceInvalidSetting" xml:space="preserve">
+    <value>Correct the highlighted settings.</value>
+  </data>
+  <data name="CreateDevicePhysicalUnavailable" xml:space="preserve">
+    <value>The selected physical camera changed or is already linked to a device of this type. Select a camera again.</value>
+  </data>
+  <data name="CreateDevicePhysicalLinkFailed" xml:space="preserve">
+    <value>The device was created. Open Device configuration and save the link again to update the license association.</value>
+  </data>
+  <data name="CreateDeviceLicenseLoadFailed" xml:space="preserve">
+    <value>Could not load licenses. Reopen the Create Device window.</value>
+  </data>
+  <data name="CreateDeviceLicenseUnavailable" xml:space="preserve">
+    <value>The selected license is no longer available. Reopen the Create Device window.</value>
+  </data>
 </root>

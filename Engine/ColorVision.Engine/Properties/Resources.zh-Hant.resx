@@ -8359,4 +8359,43 @@
   <data name="重置坐标范围" xml:space="preserve"><value>重置座標範圍</value></data>
   <data name="找不到当前批次所属的结果数据库连接。" xml:space="preserve"><value>找不到目前批次所屬的結果資料庫連線。</value></data>
   <data name="找不到所选批次，请检查批次 ID。" xml:space="preserve"><value>找不到選取的批次，請檢查批次 ID。</value></data>
+  <data name="CreateDeviceTypeAlgorithm" xml:space="preserve">
+    <value>演算法</value>
+  </data>
+  <data name="CreateDeviceNoTypes" xml:space="preserve">
+    <value>沒有可新增的裝置類型。</value>
+  </data>
+  <data name="CreateDeviceSourceChanged" xml:space="preserve">
+    <value>裝置設定來源已變更，請重新開啟新增裝置視窗。</value>
+  </data>
+  <data name="CreateDeviceSaveFailed" xml:space="preserve">
+    <value>裝置設定儲存失敗，請重試。</value>
+  </data>
+  <data name="CreateDeviceSavedRefresh" xml:space="preserve">
+    <value>裝置已儲存，請從原設定來源重新整理裝置清單。</value>
+  </data>
+  <data name="CreateDeviceAccessDenied" xml:space="preserve">
+    <value>目前權限不足，無法新增裝置。</value>
+  </data>
+  <data name="CreateDeviceNext" xml:space="preserve">
+    <value>下一步</value>
+  </data>
+  <data name="CreateDeviceBack" xml:space="preserve">
+    <value>上一步</value>
+  </data>
+  <data name="CreateDeviceInvalidSetting" xml:space="preserve">
+    <value>請修正標記的設定項目。</value>
+  </data>
+  <data name="CreateDevicePhysicalUnavailable" xml:space="preserve">
+    <value>所選實體相機已變更或已被同類型裝置連結，請重新選擇。</value>
+  </data>
+  <data name="CreateDevicePhysicalLinkFailed" xml:space="preserve">
+    <value>裝置已新增，但授權連結未更新，請在裝置設定中重新儲存連結。</value>
+  </data>
+  <data name="CreateDeviceLicenseLoadFailed" xml:space="preserve">
+    <value>讀取授權失敗，請重新開啟建立裝置視窗。</value>
+  </data>
+  <data name="CreateDeviceLicenseUnavailable" xml:space="preserve">
+    <value>所選授權已失效，請重新開啟建立裝置視窗。</value>
+  </data>
 </root>

@@ -1,52 +1,138 @@
-using ColorVision.Common.MVVM;
+using ColorVision.Database;
 using ColorVision.Engine;
 using ColorVision.Engine.Services;
-using ColorVision.Engine.Services.Terminal;
+using ColorVision.Engine.Services.PhyCameras.Licenses;
 using ColorVision.Engine.Services.Types;
-using System.Collections.ObjectModel;
+using ColorVision.Themes;
+using ColorVision.UI.Authorizations;
 using System.Globalization;
-using System.Runtime.CompilerServices;
+using System.IO;
+using System.Text;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
+using System.Windows.Threading;
 
 namespace ColorVision.UI.Tests;
 
 [Collection(AssemblyDiscoveryCollection.CollectionName)]
 public sealed class WindowServiceListTests
 {
-    [Theory]
-    [InlineData(0, 1)]
-    [InlineData(1, 1)]
-    [InlineData(2, 2)]
-    [InlineData(-1, 1)]
-    [InlineData(3, 1)]
-    public void LegacyTypeViewBecomesServicesAndDevicePreferenceSurvives(int saved, int expected)
+    [Fact]
+    public async Task CreationWizardOpensSelectedTypeOnClickAndKeepsTheNameAndLicenseDraft()
     {
-        var config = new WindowServiceConfig { ShowType2 = saved };
-        config.NormalizeListMode();
-        Assert.Equal(expected, config.ShowType2);
-        config.ToggleListMode();
-        Assert.Equal(expected == 1 ? 2 : 1, config.ShowType2);
-        config.ToggleListMode();
-        Assert.Equal(expected, config.ShowType2);
-        Assert.Equal(2, new WindowServiceConfig().ShowType2);
+        const string latestLicense = "OFFLINE-CAMERA-1";
+        const string alternateLicense = "OFFLINE-CAMERA-2";
+        const string expiredLicense = "EXPIRED-LICENSE";
+        var previousResources = SysResourceDao.Instance;
+        var directory = Directory.CreateTempSubdirectory("cv-create-wizard-");
+        var store = new LocalTemplateStore(Path.Combine(directory.FullName, "devices.db"));
+        var localResources = new SysResourceDao(store, () => false);
+        try
+        {
+            var licenses = new PhyLicenseDao(store, () => false);
+            licenses.Save(CameraLicense(latestLicense, "2200000000"), local: true);
+            licenses.Save(CameraLicense(alternateLicense, "2100000000"), local: true);
+            licenses.Save(CameraLicense(expiredLicense, "1000"), local: true);
+            SysResourceDao.Instance = localResources;
+            var manager = WpfTestHost.Invoke(() => new ServiceManager(Dispatcher.CurrentDispatcher));
+            var snapshot = new ServiceManager.ServiceHierarchySnapshot(
+                [DictionaryEntry(ServiceTypes.None, "Unsupported"), DictionaryEntry(ServiceTypes.Algorithm, "Algorithm"),
+                    DictionaryEntry(ServiceTypes.Camera, "Camera")],
+                new ServiceManager.ServiceResourceSnapshot([], [], [], []), 0, LocalResourceDao: localResources);
+            Assert.True(await WpfTestHost.Invoke(() => manager.ReloadServicesAsync(() => snapshot, () => true))
+                .WaitAsync(TimeSpan.FromSeconds(8)));
+
+            WpfTestHost.Invoke(() =>
+            {
+                var previousAuthorization = Authorization.Instance;
+                var theme = ThemeManager.ResourceDictionaryWhite.Concat(ThemeManager.ResourceDictionaryBase)
+                    .Select(uri => new ResourceDictionary { Source = new Uri(uri, UriKind.RelativeOrAbsolute) }).ToArray();
+                CreateDeviceWindow? window = null;
+                try
+                {
+                    Authorization.Instance = new Authorization { PermissionMode = PermissionMode.Administrator };
+                    foreach (var dictionary in theme) Application.Current.Resources.MergedDictionaries.Add(dictionary);
+                    window = new CreateDeviceWindow(manager);
+                    var types = Assert.IsAssignableFrom<ListBox>(window.FindName("DeviceTypesList"));
+                    var typePage = Assert.IsAssignableFrom<FrameworkElement>(window.FindName("DeviceTypePage"));
+                    var configPage = Assert.IsAssignableFrom<FrameworkElement>(window.FindName("DeviceConfigurationPage"));
+                    var next = Assert.IsAssignableFrom<Button>(window.FindName("NextButton"));
+                    var back = Assert.IsAssignableFrom<Button>(window.FindName("BackButton"));
+                    var create = Assert.IsAssignableFrom<Button>(window.FindName("CreateButton"));
+                    var name = Assert.IsAssignableFrom<TextBox>(window.FindName("DeviceNameBox"));
+                    var settings = Assert.IsAssignableFrom<Panel>(window.FindName("ConfigurationFields"));
+                    Assert.Null(window.FindName("DeviceCodeBox"));
+                    Assert.Equal(2, types.Items.Count);
+                    var cameraChoice = types.SelectedItem;
+                    Assert.NotNull(cameraChoice);
+                    Assert.Equal(Visibility.Visible, typePage.Visibility);
+                    Assert.Equal(Visibility.Collapsed, configPage.Visibility);
+                    Assert.True(next.IsEnabled);
+
+                    ClickTypeCard(types, cameraChoice);
+                    Assert.Equal(Visibility.Collapsed, typePage.Visibility);
+                    Assert.Equal(Visibility.Visible, configPage.Visibility);
+                    Assert.Equal("Camera", name.Text);
+                    Assert.NotEmpty(settings.Children);
+                    Assert.False(name.IsReadOnly);
+                    Assert.True(create.IsEnabled);
+
+                    name.Text = "Camera Left";
+                    back.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Assert.Equal(Visibility.Visible, typePage.Visibility);
+                    Assert.Equal(Visibility.Collapsed, configPage.Visibility);
+                    Assert.Same(cameraChoice, types.SelectedItem);
+
+                    ClickTypeCard(types, cameraChoice);
+                    Assert.Equal("Camera Left", name.Text);
+
+                    back.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    var algorithmChoice = Assert.Single(types.Items.Cast<object>(), choice => !ReferenceEquals(choice, cameraChoice));
+                    ClickTypeCard(types, algorithmChoice);
+                    Assert.Equal("Algorithm", name.Text);
+                    Assert.Same(algorithmChoice, types.SelectedItem);
+
+                    var algorithmField = FindAlgorithmSerialEditor(settings);
+                    Assert.False(algorithmField.IsEditable);
+                    Assert.Equal(2, algorithmField.Items.Count);
+                    Assert.Equal(latestLicense, algorithmField.SelectedValue);
+                    algorithmField.SetCurrentValue(ComboBox.SelectedValueProperty, alternateLicense);
+                    Assert.Equal(alternateLicense, algorithmField.SelectedValue);
+                    back.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    ClickTypeCard(types, algorithmChoice);
+                    Assert.Equal(alternateLicense, FindAlgorithmSerialEditor(settings).SelectedValue);
+                }
+                finally
+                {
+                    window?.Close();
+                    foreach (var dictionary in theme) Application.Current.Resources.MergedDictionaries.Remove(dictionary);
+                    Authorization.Instance = previousAuthorization;
+                }
+            });
+            Assert.Empty(localResources.GetLocal());
+        }
+        finally
+        {
+            SysResourceDao.Instance = previousResources;
+            foreach (var file in directory.EnumerateFiles()) file.Delete();
+            directory.Delete();
+        }
     }
 
     [Fact]
     public void NewDeviceNamesUseTheTypeAndFirstAvailableNumericSuffix()
     {
-        Assert.Equal("Camera", CreateTerminal.SuggestDeviceName(ServiceTypes.Camera, ["DEV.Camera.Default"]));
-        Assert.Equal("Camera1", CreateTerminal.SuggestDeviceName(ServiceTypes.Camera, ["camera", "Camera2"]));
-        Assert.Equal("Camera2", CreateTerminal.SuggestDeviceName(ServiceTypes.Camera, ["Camera", "Camera1"]));
-        Assert.Equal("SMU", CreateTerminal.SuggestDeviceName(ServiceTypes.SMU, []));
+        Assert.Equal("Camera", CreateDeviceWindow.SuggestDeviceName(ServiceTypes.Camera, ["DEV.Camera.Default"]));
+        Assert.Equal("Camera1", CreateDeviceWindow.SuggestDeviceName(ServiceTypes.Camera, ["camera", "Camera2"]));
+        Assert.Equal("Camera2", CreateDeviceWindow.SuggestDeviceName(ServiceTypes.Camera, ["Camera", "Camera1"]));
+        Assert.Equal("SMU", CreateDeviceWindow.SuggestDeviceName(ServiceTypes.SMU, []));
     }
 
     [Theory]
-    [InlineData("zh-Hans", "滤色轮", "算法服务", "在客户服务配置添加设备", "新建服务配置并添加设备")]
-    [InlineData("en-US", "Filter wheel", "Algorithm service", "Add device to 客户服务配置", "Create service configuration and add device")]
-    [InlineData("zh-Hant", "濾色輪", "演算法服務", "在客户服务配置新增設備", "新增服務設定並新增設備")]
-    public void CreationKeepsExistingServicesAndEmptyTypesWithoutRenamingDatabaseData(string culture, string filterName, string algorithmName, string addDeviceName, string createName)
+    [InlineData("zh-Hans", "滤色轮", "算法")]
+    [InlineData("en-US", "Filter wheel", "Algorithm")]
+    [InlineData("zh-Hant", "濾色輪", "演算法")]
+    public void DeviceTypeLabelsAreLocalizedAndKeepDictionaryData(string culture, string filterName, string algorithmName)
     {
         WpfTestHost.Invoke(() =>
         {
@@ -55,36 +141,13 @@ public sealed class WindowServiceListTests
             {
                 CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(culture);
                 var filter = MakeType(ServiceTypes.FilterWheel, "数据库原始类型名称");
-                var emptyAlgorithm = MakeType(ServiceTypes.Algorithm, "自定义算法类型");
-                var unsupported = MakeType(ServiceTypes.None, "不支持的类型");
-                // No MQTT subscriptions or database constructors are needed for menu projection.
-                var terminal = (TerminalService)RuntimeHelpers.GetUninitializedObject(typeof(TerminalService));
-                terminal.SysResourceModel = new SysResourceModel { Name = "客户服务配置", Code = "SVR.FilterWheel.Custom", Type = (int)ServiceTypes.FilterWheel };
-                int existingInvocations = 0;
-                terminal.OpenCreateWindowCommand = new RelayCommand(_ => existingInvocations++);
-                filter.VisualChildren.Add(terminal);
-                TypeService? requested = null;
-
-                var menu = WindowService.BuildCreateDeviceMenu([filter, emptyAlgorithm, unsupported], type => requested = type);
-                var groups = menu.Items.OfType<MenuItem>().ToArray();
-                Assert.Equal(2, groups.Length);
-                Assert.Equal(filterName, groups[0].Header);
-                Assert.Equal(algorithmName, groups[1].Header);
-                var existing = Assert.IsType<MenuItem>(groups[0].Items[0]);
-                Assert.Equal(addDeviceName, existing.Header);
-                Assert.Same(terminal.OpenCreateWindowCommand, existing.Command);
-                existing.Command.Execute(null);
-                Assert.Equal(1, existingInvocations);
-                Assert.IsType<Separator>(groups[0].Items[1]);
-                var create = Assert.IsType<MenuItem>(Assert.Single(groups[1].Items.Cast<object>()));
-                Assert.Equal(createName, create.Header);
-                create.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-                Assert.Same(emptyAlgorithm, requested);
+                var algorithm = MakeType(ServiceTypes.Algorithm, "自定义算法类型");
+                Assert.Equal(filterName, CreateDeviceWindow.GetDeviceTypeName(filter));
+                Assert.Equal(algorithmName, CreateDeviceWindow.GetDeviceTypeName(algorithm));
                 Assert.Equal("数据库原始类型名称", filter.Name);
                 Assert.Equal("数据库原始类型名称", filter.SysDictionaryModel.Name);
-                Assert.Equal("客户服务配置", terminal.Name);
-                Assert.Equal("SVR.FilterWheel.Custom", terminal.Code);
-                Assert.Equal((int)ServiceTypes.FilterWheel, terminal.SysResourceModel.Type);
+                Assert.Equal((int)ServiceTypes.FilterWheel, filter.SysDictionaryModel.Value);
+                Assert.Equal("自定义算法类型", algorithm.Name);
             }
             finally { CultureInfo.CurrentUICulture = previousCulture; }
         });
@@ -93,7 +156,32 @@ public sealed class WindowServiceListTests
     private static TypeService MakeType(ServiceTypes type, string name) => new()
     {
         Name = name,
-        SysDictionaryModel = new SysDictionaryModel { Name = name, Value = (int)type },
-        VisualChildren = new ObservableCollection<ServiceObjectBase>()
+        SysDictionaryModel = DictionaryEntry(type, name)
+    };
+
+    private static SysDictionaryModel DictionaryEntry(ServiceTypes type, string name) => new() { Name = name, Value = (int)type };
+
+    private static ComboBox FindAlgorithmSerialEditor(Panel settings) =>
+        Assert.Single(settings.Children.OfType<DockPanel>().SelectMany(row => row.Children.OfType<ComboBox>()));
+
+    private static void ClickTypeCard(ListBox types, object choice)
+    {
+        var size = new Size(460, 240);
+        types.Measure(size);
+        types.Arrange(new Rect(size));
+        types.UpdateLayout();
+        var item = Assert.IsAssignableFrom<ListBoxItem>(types.ItemContainerGenerator.ContainerFromItem(choice));
+        item.ApplyTemplate();
+        var button = Assert.IsAssignableFrom<Button>(item.Template.FindName("TypeCardButton", item));
+        Assert.True(button.IsEnabled);
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    }
+
+    private static LicenseModel CameraLicense(string serial, string expires) => new()
+    {
+        MacAddress = serial,
+        LiceType = 0,
+        Model = "OFFLINE-TEST",
+        LicenseValue = Convert.ToBase64String(Encoding.UTF8.GetBytes($$"""{"device_mode":"OFFLINE-TEST","expiry_date":"{{expires}}"}"""))
     };
 }

@@ -72,28 +72,24 @@ namespace ColorVision.Engine.Services.PhyCameras.Licenses
         public PhyLicenseDao(LocalTemplateStore? store = null, Func<bool>? isConnected = null) : base(StoreKind, store, isConnected) { }
         public static PhyLicenseDao Instance { get; set; } = new PhyLicenseDao();
 
-        internal static LicenseModel? FindUsableCameraLicense(IEnumerable<LicenseModel> licenses, DateTimeOffset now)
-        {
-            LicenseModel? best = null;
-            DateTimeOffset bestExpiry = DateTimeOffset.MinValue;
-            foreach (LicenseModel license in licenses)
-            {
-                if (!TryGetUsableCameraLicenseExpiry(license, now, out DateTimeOffset expiry)) continue;
-                if (best == null || expiry > bestExpiry
-                    || (expiry == bestExpiry && StringComparer.OrdinalIgnoreCase.Compare(license.MacAddress, best.MacAddress) < 0))
-                {
-                    best = license;
-                    bestExpiry = expiry;
-                }
-            }
-            return best;
-        }
+        internal static LicenseModel? FindUsableCameraLicense(IEnumerable<LicenseModel> licenses, DateTimeOffset now) =>
+            OrderUsableCameraLicenses(licenses, now).FirstOrDefault().License;
 
-        private static bool TryGetUsableCameraLicenseExpiry(LicenseModel license, DateTimeOffset now, out DateTimeOffset expiry)
+        internal static IOrderedEnumerable<(LicenseModel License, DateTimeOffset Expiry, string Model)> OrderUsableCameraLicenses(
+            IEnumerable<LicenseModel> licenses, DateTimeOffset now) =>
+            licenses.Select(license => (License: license,
+                    Usable: TryGetUsableCameraLicense(license, now, out var expiry, out var model), Expiry: expiry, Model: model))
+                .Where(item => item.Usable).Select(item => (item.License, item.Expiry, item.Model))
+                .OrderByDescending(item => item.Expiry)
+                .ThenBy(item => item.License.MacAddress, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(item => item.License.MacAddress, StringComparer.Ordinal);
+
+        internal static bool TryGetUsableCameraLicense(LicenseModel license, DateTimeOffset now, out DateTimeOffset expiry, out string model)
         {
             expiry = default;
+            model = string.Empty;
             return license.LiceType == 0 && !string.IsNullOrWhiteSpace(license.MacAddress)
-                && TryGetPayloadExpiry(license, out expiry) && expiry > now;
+                && TryGetPayloadExpiry(license, out expiry, out model) && expiry > now;
         }
 
         internal static bool AreBoundLicensesExpired(ISqlSugarClient db, string serialNumber, DateTimeOffset now)
@@ -101,12 +97,13 @@ namespace ColorVision.Engine.Services.PhyCameras.Licenses
             // The service looks up licenses by SN. Conflicting historical rows cannot establish which license it rejected.
             var matches = db.Queryable<LicenseModel>().Where(license => license.MacAddress == serialNumber)
                 .Select(license => new LicenseModel { LicenseValue = license.LicenseValue }).ToList();
-            return matches.Count > 0 && matches.All(license => TryGetPayloadExpiry(license, out var expiry) && expiry <= now);
+            return matches.Count > 0 && matches.All(license => TryGetPayloadExpiry(license, out var expiry, out _) && expiry <= now);
         }
 
-        private static bool TryGetPayloadExpiry(LicenseModel license, out DateTimeOffset expiry)
+        private static bool TryGetPayloadExpiry(LicenseModel license, out DateTimeOffset expiry, out string model)
         {
             expiry = default;
+            model = string.Empty;
             if (string.IsNullOrWhiteSpace(license.LicenseValue)) return false;
             try
             {
@@ -116,6 +113,7 @@ namespace ColorVision.Engine.Services.PhyCameras.Licenses
                 if (string.IsNullOrWhiteSpace(payload.DeviceMode)
                     || !long.TryParse(payload.ExpiryDate, NumberStyles.Integer, CultureInfo.InvariantCulture, out long seconds)) return false;
                 expiry = DateTimeOffset.FromUnixTimeSeconds(seconds);
+                model = payload.DeviceMode;
                 return true;
             }
             catch (Exception ex) when (ex is FormatException or JsonException or ArgumentOutOfRangeException)

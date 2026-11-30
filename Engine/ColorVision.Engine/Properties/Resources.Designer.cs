@@ -3443,6 +3443,123 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 当前权限不足，无法创建设备。 的本地化字符串。
+        /// </summary>
+        public static string CreateDeviceAccessDenied {
+            get {
+                return ResourceManager.GetString("CreateDeviceAccessDenied", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 上一步 的本地化字符串。
+        /// </summary>
+        public static string CreateDeviceBack {
+            get {
+                return ResourceManager.GetString("CreateDeviceBack", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 请修正标记的配置项。 的本地化字符串。
+        /// </summary>
+        public static string CreateDeviceInvalidSetting {
+            get {
+                return ResourceManager.GetString("CreateDeviceInvalidSetting", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 读取许可证失败，请重新打开创建设备窗口。 的本地化字符串。
+        /// </summary>
+        public static string CreateDeviceLicenseLoadFailed {
+            get {
+                return ResourceManager.GetString("CreateDeviceLicenseLoadFailed", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 所选许可证已失效，请重新打开创建设备窗口。 的本地化字符串。
+        /// </summary>
+        public static string CreateDeviceLicenseUnavailable {
+            get {
+                return ResourceManager.GetString("CreateDeviceLicenseUnavailable", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 下一步 的本地化字符串。
+        /// </summary>
+        public static string CreateDeviceNext {
+            get {
+                return ResourceManager.GetString("CreateDeviceNext", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 没有可创建的设备类型。 的本地化字符串。
+        /// </summary>
+        public static string CreateDeviceNoTypes {
+            get {
+                return ResourceManager.GetString("CreateDeviceNoTypes", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 设备已创建，但许可证关联未更新，请在设备配置中重新保存关联。 的本地化字符串。
+        /// </summary>
+        public static string CreateDevicePhysicalLinkFailed {
+            get {
+                return ResourceManager.GetString("CreateDevicePhysicalLinkFailed", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 所选物理相机已变更或已被同类型设备关联，请重新选择。 的本地化字符串。
+        /// </summary>
+        public static string CreateDevicePhysicalUnavailable {
+            get {
+                return ResourceManager.GetString("CreateDevicePhysicalUnavailable", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 设备已保存，请从原配置库刷新设备列表。 的本地化字符串。
+        /// </summary>
+        public static string CreateDeviceSavedRefresh {
+            get {
+                return ResourceManager.GetString("CreateDeviceSavedRefresh", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 设备配置保存失败，请重试。 的本地化字符串。
+        /// </summary>
+        public static string CreateDeviceSaveFailed {
+            get {
+                return ResourceManager.GetString("CreateDeviceSaveFailed", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 设备配置来源已变更，请重新打开创建设备窗口。 的本地化字符串。
+        /// </summary>
+        public static string CreateDeviceSourceChanged {
+            get {
+                return ResourceManager.GetString("CreateDeviceSourceChanged", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 算法 的本地化字符串。
+        /// </summary>
+        public static string CreateDeviceTypeAlgorithm {
+            get {
+                return ResourceManager.GetString("CreateDeviceTypeAlgorithm", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 创建目录失败：{0} 的本地化字符串。
         /// </summary>
         public static string CreateDirectoryFailed {

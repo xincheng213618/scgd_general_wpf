@@ -124,6 +124,15 @@ namespace ColorVision.Engine.Services
             return id == 0 ? 0 : checked(-id - 1);
         }
 
+        protected bool TryInsertLocalDocuments(Func<IReadOnlyList<T>, Func<T, int>, bool> insert, Func<bool> isCurrent)
+        {
+            return LocalStore.TryInsertDocuments(kind, typeof(T).Name, 1, (documents, save) =>
+            {
+                int SaveNew(T model) => checked(-save(JsonConvert.SerializeObject(model, JsonSettings)) - 1);
+                return insert(documents.Select(Decode).ToList(), SaveNew);
+            }, isCurrent);
+        }
+
         public int DeleteById(int id)
         {
             if (IsLocalId(id)) { LocalStore.Delete(kind, checked(-id - 1)); return 1; }

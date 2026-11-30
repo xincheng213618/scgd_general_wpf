@@ -1,3 +1,4 @@
+using ColorVision.Database;
 using ColorVision.Engine;
 using ColorVision.Engine.Properties;
 using ColorVision.Engine.Services;
@@ -5,6 +6,7 @@ using ColorVision.Engine.Services.Devices;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.Devices.Spectrum.Local;
 using ColorVision.Engine.Services.PhyCameras.Calibration.Editing;
+using ColorVision.Engine.Services.Terminal;
 using ColorVision.Engine.Services.Types;
 using ColorVision.Themes;
 using ColorVision.UI.Authorizations;
@@ -18,27 +20,60 @@ namespace ColorVision.UI.Tests;
 public sealed class EngineAuthorizationBoundaryTests
 {
     [Fact]
-    public void ServiceCreationCommandWaitsForItsModelBeforeEvaluatingTheResourcePolicy()
+    public void FirstDeviceChecksBothPermissionsWhileLaterDevicesUseTheExistingParentScope()
     {
-        WpfTestHost.Invoke(() =>
+        const string deviceAction = "device.create";
+        const string serviceAction = "service.create";
+        const string typeScope = "service-type:42";
+        const string parentScope = "SVR.Camera.Default";
+        var directory = Directory.CreateTempSubdirectory("cv-device-create-auth-");
+        var previous = AccessControl.Policy;
+        bool allowService = false;
+        bool allowDevice = true;
+        var policy = new RecordingPolicy(request => request.ActionId switch
         {
-            IAccessPolicy previous = AccessControl.Policy;
-            var policy = new RecordingPolicy(request => new(request.ResourceId == "service-type:42", "resource_policy"));
-            try
-            {
-                AccessControl.Policy = policy;
-                var type = new TypeService();
-                Assert.False(type.OpenCreateWindowCommand.CanExecute(null));
-                Assert.Empty(policy.Requests);
-
-                type.SysDictionaryModel = new SysDictionaryModel { Id = 42, Value = (int)ServiceTypes.Camera };
-                Assert.True(type.OpenCreateWindowCommand.CanExecute(null));
-                AccessRequest request = Assert.Single(policy.Requests);
-                Assert.Equal("service.create", request.ActionId);
-                Assert.Equal("service-type:42", request.ResourceId);
-            }
-            finally { AccessControl.Policy = previous; }
+            serviceAction => allowService && request.ResourceId == typeScope,
+            deviceAction => allowDevice && request.ResourceId == parentScope,
+            _ => false
         });
+        try
+        {
+            AccessControl.Policy = policy;
+            var resources = new SysResourceDao(new LocalTemplateStore(Path.Combine(directory.FullName, "devices.db")), () => false);
+            var factory = new DeviceServiceFactory<DeviceServiceConfig>(ServiceTypes.Camera,
+                _ => throw new InvalidOperationException("Persistence must not activate a device."));
+
+            Assert.Equal(TerminalDeviceCreation.Status.AccessDenied, TerminalDeviceCreation.Persist(resources,
+                null, typeScope, factory, "Camera A", () => true, out _));
+            Assert.Empty(resources.GetLocal());
+
+            allowService = true;
+            allowDevice = false;
+            Assert.Equal(TerminalDeviceCreation.Status.AccessDenied, TerminalDeviceCreation.Persist(resources,
+                null, typeScope, factory, "Camera A", () => true, out _));
+            Assert.Empty(resources.GetLocal());
+
+            allowDevice = true;
+            policy.Requests.Clear();
+            Assert.Equal(TerminalDeviceCreation.Status.Saved, TerminalDeviceCreation.Persist(resources,
+                null, typeScope, factory, "Camera A", () => true, out _));
+            Assert.Equal([(serviceAction, typeScope), (deviceAction, parentScope)],
+                policy.Requests.Select(request => (request.ActionId, request.ResourceId)).Distinct().ToArray());
+
+            allowService = false;
+            policy.Requests.Clear();
+            Assert.Equal(TerminalDeviceCreation.Status.Saved, TerminalDeviceCreation.Persist(resources,
+                null, typeScope, factory, "Camera B", () => true, out _));
+            Assert.Equal([(deviceAction, parentScope)],
+                policy.Requests.Select(request => (request.ActionId, request.ResourceId)).Distinct().ToArray());
+            Assert.Equal(2, resources.GetAllByPid(Assert.Single(resources.GetLocal(), row => row.Pid == null).Id).Count);
+        }
+        finally
+        {
+            AccessControl.Policy = previous;
+            foreach (var file in directory.EnumerateFiles()) file.Delete();
+            directory.Delete();
+        }
     }
 
     [Fact]
@@ -182,10 +217,14 @@ public sealed class EngineAuthorizationBoundaryTests
         public override void Save() => Saves++;
     }
 
-    private sealed class RecordingPolicy(Func<AccessRequest, AccessDecision>? evaluate = null) : IAccessPolicy
+    private sealed class RecordingPolicy(Func<AccessRequest, bool>? allowed = null) : IAccessPolicy
     {
         internal List<AccessRequest> Requests { get; } = [];
-        public AccessDecision Evaluate(AccessRequest request) { Requests.Add(request); return evaluate?.Invoke(request) ?? new(false, "resource_denied"); }
+        public AccessDecision Evaluate(AccessRequest request)
+        {
+            Requests.Add(request);
+            return new(allowed?.Invoke(request) == true, "resource_policy");
+        }
     }
 
     private sealed class MemoryConfiguration : IConfigService

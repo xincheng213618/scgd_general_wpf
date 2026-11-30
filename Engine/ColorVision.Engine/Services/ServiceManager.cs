@@ -36,6 +36,7 @@ namespace ColorVision.Engine.Services
         private readonly Action<ServiceManager>? _applyPendingRcUpdates;
         private long _reloadGeneration;
         private MySqlConnectedEndpoint? _directoryEndpoint;
+        private SysResourceDao? _directoryLocalResources;
         private volatile bool _hasLoadedDirectory;
         private readonly Dictionary<IDisPlayControl, DeviceService> _copilotDisplayDevices = new();
         private IDisposable? _copilotAgentExtensionRegistration;
@@ -75,6 +76,10 @@ namespace ColorVision.Engine.Services
 
         public event EventHandler ServiceChanged;
         internal bool HasLoadedDirectory => _hasLoadedDirectory;
+
+        internal bool OwnsConfigurationSource(SysResourceDao resourceDao, MySqlConnectedEndpoint? endpoint) =>
+            _hasLoadedDirectory && (endpoint == null ? ReferenceEquals(_directoryLocalResources, resourceDao)
+                : ReferenceEquals(_directoryEndpoint, endpoint));
 
         public ServiceManager() : this(Application.Current.Dispatcher, static manager => MqttRCService.GetInstance().ApplyPendingServiceUpdates(manager))
         {
@@ -400,6 +405,7 @@ namespace ColorVision.Engine.Services
             }
             long childResourceBuildMs = phaseStopwatch.ElapsedMilliseconds;
             _directoryEndpoint = snapshot.Endpoint;
+            _directoryLocalResources = snapshot.LocalResourceDao;
             _hasLoadedDirectory = true;
             try
             {

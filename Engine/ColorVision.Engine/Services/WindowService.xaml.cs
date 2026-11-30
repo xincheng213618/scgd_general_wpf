@@ -1,8 +1,6 @@
-﻿using ColorVision.Common.MVVM;
-using ColorVision.Engine.Services.PhyCameras;
+﻿using ColorVision.Engine.Services.PhyCameras;
 using ColorVision.Engine.Services.PhySpectrums;
 using ColorVision.Engine.Services.Devices.Spectrum;
-using ColorVision.Engine.Services.Devices;
 using ColorVision.Engine.Services.Terminal;
 using ColorVision.Themes;
 using ColorVision.UI;
@@ -21,7 +19,7 @@ namespace ColorVision.Engine.Services
     public class ExportWindowService : MenuItemBase
     {
         public override string OwnerGuid => MenuItemConstants.Tool;
-        public override string Header => Properties.Resources.MenuService;
+        public override string Header => Properties.Resources.WindowServiceTitle;
         public override int Order => 1;
 
         public override void Execute()
@@ -29,28 +27,6 @@ namespace ColorVision.Engine.Services
             new WindowService() { Owner = Application.Current.GetActiveWindow(), WindowStartupLocation = WindowStartupLocation.CenterOwner }.ShowDialog();
         }
     }
-    public class WindowServiceConfig : ViewModelBase, IConfig
-    {
-        public static WindowServiceConfig Instance => ConfigService.Instance.GetRequiredService<WindowServiceConfig>();
-        /// <summary>
-        /// 获取用于编辑属性的命令
-        /// </summary>
-        [Browsable(false)]
-        public RelayCommand EditCommand { get; set; }
-        public WindowServiceConfig()
-        {
-            EditCommand = new RelayCommand(a => new PropertyEditorWindow(this) { Owner = Application.Current.GetActiveWindow(), WindowStartupLocation = WindowStartupLocation.CenterOwner }.ShowDialog());
-        }
-
-        // Preserve the persisted service/device values; the former type view now opens services.
-        public int ShowType2 { get; set; } = 2;
-
-        internal void NormalizeListMode() => ShowType2 = ShowType2 == 2 ? 2 : 1;
-
-        internal void ToggleListMode() => ShowType2 = ShowType2 == 2 ? 1 : 2;
-
-    }
-
     /// <summary>
     /// WindowService.xaml 的交互逻辑
     /// </summary>
@@ -64,14 +40,12 @@ namespace ColorVision.Engine.Services
             InitializeComponent();
             this.ApplyCaption();
         }
-        public WindowServiceConfig WindowServiceConfig { get; set; }
 
         private void Window_Initialized(object sender, EventArgs e)
         {
-            WindowServiceConfig = WindowServiceConfig.Instance;
-            this.DataContext = this;
-            ApplyServiceListMode();
-            _initialConfiguration = CaptureConfiguration(ServiceManager.GetInstance().TypeServices);
+            var services = ServiceManager.GetInstance();
+            DevicesList.ItemsSource = services.DeviceServices;
+            _initialConfiguration = CaptureConfiguration(services.TypeServices);
             ConfigurationSourceSelector.SelectedValue = WorkstationConfigurationSettings.Instance.Source;
             ConfigurationSourceSelector.IsEnabled = AccessControl.Evaluate("device.configure", PermissionMode.Administrator).Allowed;
             ConfigurationSourceSelector.SelectionChanged += ConfigurationSourceChanged;
@@ -79,6 +53,12 @@ namespace ColorVision.Engine.Services
                 ? EngineLocalization.Get("WorkstationSourceLocal") : "MySQL";
             ActiveConfigurationSource.Text = string.Format(System.Globalization.CultureInfo.CurrentCulture,
                 EngineLocalization.Get("WorkstationSourceActive"), active);
+        }
+
+        private void Window_Loaded(object sender, RoutedEventArgs e)
+        {
+            if (DevicesList.SelectedIndex == -1 && DevicesList.HasItems)
+                DevicesList.SelectedIndex = 0;
         }
 
         private void ConfigurationSourceChanged(object sender, SelectionChangedEventArgs e)
@@ -94,39 +74,32 @@ namespace ColorVision.Engine.Services
                 return;
 
             ConfigurationSourceSelector.SelectedValue = settings.Source;
-            MessageBox.Show(this, error, Properties.Resources.MenuService, MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(this, error, Title, MessageBoxButton.OK, MessageBoxImage.Error);
         }
 
-        private void TreeView1_SelectedItemChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
+        private void DevicesList_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
+            var device = DevicesList.SelectedItem as DeviceService;
             StackPanelShow.Children.Clear();
-            DetailHeader.DataContext = TreeView1.SelectedItem;
-            DetailHeader.Visibility = TreeView1.SelectedItem is DeviceService or TerminalService ? Visibility.Visible : Visibility.Collapsed;
-            DetailSubtitle.Text = TreeView1.SelectedItem switch
-            {
-                DeviceService device => device.Code,
-                TerminalService terminal => terminal.Code,
-                _ => string.Empty
-            };
+            DetailHeader.DataContext = device;
+            DetailHeader.Visibility = device == null ? Visibility.Collapsed : Visibility.Visible;
+            DetailSubtitle.Text = device?.Code ?? string.Empty;
             DetailSubtitle.Visibility = string.IsNullOrEmpty(DetailSubtitle.Text) ? Visibility.Collapsed : Visibility.Visible;
-            if (TreeView1.SelectedItem is DeviceService baseObject)
+            if (device != null)
             {
-                StackPanelShow.Children.Add(baseObject.GetDeviceInfo());
-                PublishCopilotDeviceContext(baseObject);
+                StackPanelShow.Children.Add(device.GetDeviceInfo());
+                PublishCopilotDeviceContext(device);
             }
             else
             {
                 ClearCopilotDeviceContext();
             }
-
-            if (TreeView1.SelectedItem is TerminalServiceBase baseService)
-                StackPanelShow.Children.Add(baseService.GenDeviceControl());
         }
 
         protected override void OnActivated(EventArgs e)
         {
             base.OnActivated(e);
-            if (TreeView1.SelectedItem is DeviceService device)
+            if (DevicesList.SelectedItem is DeviceService device)
                 PublishCopilotDeviceContext(device);
             else
                 ClearCopilotDeviceContext();
@@ -204,34 +177,8 @@ namespace ColorVision.Engine.Services
             catch (Exception exception)
             {
                 e.Cancel = true;
-                MessageBox.Show(this, exception.Message, Properties.Resources.MenuService, MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show(this, exception.Message, Title, MessageBoxButton.OK, MessageBoxImage.Error);
             }
-        }
-
-        private void ButtonToggleList_Click(object sender, RoutedEventArgs e)
-        {
-            WindowServiceConfig.Instance.ToggleListMode();
-            ApplyServiceListMode();
-        }
-
-        private void ApplyServiceListMode()
-        {
-            WindowServiceConfig.Instance.NormalizeListMode();
-            StackPanelShow.Children.Clear();
-
-            switch (WindowServiceConfig.Instance.ShowType2)
-            {
-                case 1:
-                    TreeView1.ItemsSource = ServiceManager.GetInstance().TerminalServices;
-                    ListModeText.Text = Properties.Resources.ServiceConfigurations;
-                    break;
-                default:
-                    TreeView1.ItemsSource = ServiceManager.GetInstance().DeviceServices;
-                    ListModeText.Text = Properties.Resources.Device;
-                    break;
-            }
-
-            ServicesHelper.SelectAndFocusFirstNode(TreeView1);
         }
 
         private void ButtonPhyCameraManager_Click(object sender, RoutedEventArgs e)
@@ -241,61 +188,16 @@ namespace ColorVision.Engine.Services
 
         private void ButtonCreateDevice_Click(object sender, RoutedEventArgs e)
         {
-            var button = (Button)sender;
-            button.ContextMenu.PlacementTarget = button;
-            button.ContextMenu.IsOpen = true;
-        }
+            var dialog = new CreateDeviceWindow(ServiceManager.GetInstance()) { Owner = this };
+            if (dialog.ShowDialog() != true || dialog.CreatedDevice is not { } device || !DevicesList.Items.Contains(device)) return;
 
-        private void CreateDeviceMenu_Opened(object sender, RoutedEventArgs e)
-        {
-            var menu = (ContextMenu)sender;
-            menu.Items.Clear();
-            PopulateCreateDeviceMenu(menu, ServiceManager.GetInstance().TypeServices, CreateServiceAndDevice);
-        }
-
-        private void CreateServiceAndDevice(Types.TypeService type)
-        {
-            if (!AccessControl.Evaluate("service.create", PermissionMode.Administrator, type.CreationResourceId).Allowed) return;
-            var dialog = new Types.CreateType(type) { Owner = this, WindowStartupLocation = WindowStartupLocation.CenterOwner };
-            dialog.ShowDialog();
-            if (dialog.CreatedTerminal is TerminalService terminal && terminal.OpenCreateWindowCommand.CanExecute(null))
-                terminal.OpenCreateWindowCommand.Execute(null);
-        }
-
-        internal static ContextMenu BuildCreateDeviceMenu(IEnumerable<Types.TypeService> types, Action<Types.TypeService> createService)
-        {
-            var menu = new ContextMenu();
-            PopulateCreateDeviceMenu(menu, types, createService);
-            return menu;
-        }
-
-        private static void PopulateCreateDeviceMenu(ContextMenu menu, IEnumerable<Types.TypeService> types, Action<Types.TypeService> createService)
-        {
-            foreach (var type in types)
-            {
-                if (!DeviceServiceFactoryRegistry.TryGetFactory(type.ServiceTypes, out _))
-                    continue;
-                var typeItem = new MenuItem
-                {
-                    Header = Properties.Resources.ResourceManager.GetString($"ServiceType_{type.ServiceTypes}", Properties.Resources.Culture) ?? type.Name
-                };
-                foreach (var terminal in type.VisualChildren.OfType<TerminalService>())
-                {
-                    var item = new MenuItem { Header = EngineLocalization.Format($"在{terminal.Name}添加设备"), Command = terminal.OpenCreateWindowCommand };
-                    typeItem.Items.Add(item);
-                }
-                if (typeItem.Items.Count > 0) typeItem.Items.Add(new Separator());
-                var createTerminal = new MenuItem { Header = Properties.Resources.CreateServiceAndDevice,
-                    IsEnabled = AccessControl.Evaluate("service.create", PermissionMode.Administrator, type.CreationResourceId).Allowed };
-                createTerminal.Click += (_, _) => createService(type);
-                typeItem.Items.Add(createTerminal);
-                menu.Items.Add(typeItem);
-            }
+            DevicesList.SelectedItem = device;
+            DevicesList.ScrollIntoView(device);
         }
 
         private void ButtonPhySpectrumManager_Click(object sender, RoutedEventArgs e)
         {
-            var device = TreeView1.SelectedItem as DeviceSpectrum;
+            var device = DevicesList.SelectedItem as DeviceSpectrum;
             int port = device != null && int.TryParse(device.Config.ComPort, out int parsed) ? parsed : 0;
             new PhySpectrumManagerWindow(device?.Config.SN, port) { Owner = this, WindowStartupLocation = WindowStartupLocation.CenterOwner }.ShowDialog();
         }

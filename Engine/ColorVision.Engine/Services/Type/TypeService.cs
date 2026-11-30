@@ -1,6 +1,4 @@
-﻿using ColorVision.Common.MVVM;
-using ColorVision.Engine.Services.Terminal;
-using ColorVision.UI.Authorizations;
+﻿using ColorVision.Engine.Services.Terminal;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Windows;
@@ -65,30 +63,7 @@ namespace ColorVision.Engine.Services.Types
         public SysDictionaryModel SysDictionaryModel { get; set; }
         protected override string? AuthorizationResourceId => CreationResourceId;
         internal string? CreationResourceId => SysDictionaryModel == null ? null : "service-type:" + SysDictionaryModel.Id;
-        private bool CanCreate => SysDictionaryModel != null && AccessControl.Evaluate("service.create", PermissionMode.Administrator, CreationResourceId).Allowed;
-
         public ServiceTypes ServiceTypes { get =>  (ServiceTypes)SysDictionaryModel.Value; }
-
-        public RelayCommand OpenCreateWindowCommand { get; set; }
-
-        public RelayCommand CreateCommand { get; set; }
-        public TypeService() : base()
-        {
-            OpenCreateWindowCommand = new RelayCommand(a =>
-            {
-                if (!CanCreate) return;
-                if (MessageBox.Show(Properties.Resources.AvoidCreationUnlessNecessary, "ColorVision", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
-                {
-                    CreateType createType = new CreateType(this);
-                    createType.Owner = Application.Current.GetActiveWindow();
-                    createType.WindowStartupLocation = WindowStartupLocation.CenterOwner;
-                    createType.ShowDialog();
-                }
-            }, _ => CanCreate);
-
-            ContextMenu = new ContextMenu();
-            ContextMenu.Items.Add(new MenuItem() { Header = Properties.Resources.Create ,Command = OpenCreateWindowCommand });
-        }
 
         public override void Delete()
         {

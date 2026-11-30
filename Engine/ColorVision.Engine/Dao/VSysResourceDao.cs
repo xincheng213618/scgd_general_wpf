@@ -3,8 +3,6 @@ using ColorVision.Database;
 using SqlSugar;
 using System.Collections.Generic;
 using ColorVision.Engine.Services;
-using ColorVision.Engine.Services.Devices;
-using ColorVision.Engine.Services.Types;
 using System;
 using System.Linq;
 using Newtonsoft.Json;
@@ -34,25 +32,8 @@ namespace ColorVision.Engine
                 includeDirectChildren ? row => row.Pid == id : null, isCurrent);
         }
 
-        internal int TryInsertChildResource(SysResourceModel parent, SysResourceModel child, Func<bool> isCurrent)
-        {
-            int parentId = parent.Id;
-            string? parentCode = parent.Code;
-            int type = parent.Type;
-            int tenantId = parent.TenantId;
-            int? grandparentId = parent.Pid;
-            string? childCode = child.Code;
-            if (!IsLocalId(parentId) || parent.IsDelete || child.Id != 0 || child.Pid != parentId
-                || child.Type != type || child.TenantId != tenantId || child.IsDelete || string.IsNullOrWhiteSpace(childCode)) return 0;
-
-            return TryInsertLocalChild(parentId, child,
-                row => row.Id == parentId && row.Type == type && row.TenantId == tenantId && row.Pid == grandparentId
-                    && !row.IsDelete && string.Equals(row.Code, parentCode, StringComparison.Ordinal),
-                row => row.Pid != null && row.TenantId == tenantId && row.IsEnable && !row.IsDelete
-                    && string.Equals(row.Code, childCode, StringComparison.Ordinal)
-                    && DeviceServiceFactoryRegistry.TryGetFactory((ServiceTypes)row.Type, out _),
-                isCurrent);
-        }
+        internal bool TryInsertLocalResources(Func<IReadOnlyList<SysResourceModel>, Func<SysResourceModel, int>, bool> insert,
+            Func<bool> isCurrent) => TryInsertLocalDocuments(insert, isCurrent);
 
         public List<SysResourceModel> GetGroupResourceItems(int groupId)
         {

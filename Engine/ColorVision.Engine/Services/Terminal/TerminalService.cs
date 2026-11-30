@@ -58,7 +58,6 @@ namespace ColorVision.Engine.Services.Terminal
 
         public RelayCommand RefreshCommand { get; set; }
         public RelayCommand EditCommand { get; set; }
-        public RelayCommand OpenCreateWindowCommand { get; set; }
         public TerminalService(SysResourceModel sysResourceModel) : this(sysResourceModel, transport: null) { }
 
         internal TerminalService(SysResourceModel sysResourceModel, MQTTServiceTerminalBase? transport)
@@ -106,19 +105,9 @@ namespace ColorVision.Engine.Services.Terminal
                 window.ShowDialog();
             }, a => ServiceAuthorization.Can("service.configure", SysResourceModel));
 
-            OpenCreateWindowCommand = new RelayCommand(a =>
-            {
-                if (!ServiceAuthorization.Can("device.create", SysResourceModel)) return;
-                CreateTerminal createTerminal = new(this);
-                createTerminal.Owner = Application.Current.GetActiveWindow();
-                createTerminal.WindowStartupLocation = WindowStartupLocation.CenterOwner;
-                createTerminal.ShowDialog();
-            }, a => ServiceAuthorization.Can("device.create", SysResourceModel));
-
             MQTTServiceTerminalBase = transport ?? new MQTTServiceTerminalBase<TerminalServiceConfig>(Config);
 
             ContextMenu = new ContextMenu();
-            ContextMenu.Items.Add(new MenuItem() { Header = Properties.Resources.Create, Command = OpenCreateWindowCommand });
             ContextMenu.Items.Add(new MenuItem() { Header = Properties.Resources.MenuEdit, Command = EditCommand });
             ContextMenu.Items.Add(new MenuItem() { Header = EngineLocalization.Get("重新加载终端设备"), Command = RefreshCommand });
             ContextMenu.Items.Add(new MenuItem() { Header = Properties.Resources.MenuDelete, Command = DeleteCommand });

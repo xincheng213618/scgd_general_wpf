@@ -1,0 +1,155 @@
+<Window x:Class="ColorVision.Engine.Services.CreateDeviceWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:engine="clr-namespace:ColorVision.Engine"
+        xmlns:properties="clr-namespace:ColorVision.Engine.Properties"
+        Title="{x:Static properties:Resources.CreateDevice}"
+        Width="620" Height="400" MinWidth="520" MinHeight="350" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13" UseLayoutRounding="True"
+        Background="{DynamicResource GlobalBackground}" Foreground="{DynamicResource GlobalTextBrush}"
+        FocusManager.FocusedElement="{Binding ElementName=DeviceTypesList}">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/ColorVision.Engine;component/Services/PhyCameras/PhyCameraConsoleStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+            <ControlTemplate x:Key="DeviceTypeCardTemplate" TargetType="Button">
+                <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                        BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}" CornerRadius="6">
+                    <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                      VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+                </Border>
+            </ControlTemplate>
+            <Style x:Key="DeviceTypeItem" TargetType="ListBoxItem">
+                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                <Setter Property="VerticalContentAlignment" Value="Center"/>
+                <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}"/>
+                <Setter Property="Background" Value="{DynamicResource ButtonBackground}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrush}"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="Padding" Value="12,6,32,6"/>
+                <Setter Property="Margin" Value="0,0,8,8"/>
+                <Setter Property="MinHeight" Value="36"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="IsEnabled" Value="{Binding CanCreate}"/>
+                <Setter Property="AutomationProperties.Name" Value="{Binding DisplayName}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ListBoxItem">
+                            <Grid x:Name="Tile">
+                                <Button x:Name="TypeCardButton" Template="{StaticResource DeviceTypeCardTemplate}"
+                                        Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                        BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}"
+                                        Foreground="{TemplateBinding Foreground}" FontWeight="{TemplateBinding FontWeight}"
+                                        HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                        VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+                                        Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                        Focusable="False" IsTabStop="False" Click="DeviceTypeCard_Click"
+                                        AutomationProperties.Name="{Binding DisplayName}"/>
+                                <TextBlock x:Name="SelectedMark" Text="&#xE73E;" Opacity="0" Margin="0,0,12,0"
+                                           HorizontalAlignment="Right" VerticalAlignment="Center" IsHitTestVisible="False"
+                                           FontFamily="Segoe MDL2 Assets" Foreground="{DynamicResource PrimaryBrush}"/>
+                            </Grid>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter Property="BorderBrush" Value="{DynamicResource CV.Border.WorkspaceSelection}"/>
+                                </Trigger>
+                                <Trigger Property="IsSelected" Value="True">
+                                    <Setter Property="Background" Value="{DynamicResource CV.Tag.Background}"/>
+                                    <Setter Property="BorderBrush" Value="{DynamicResource PrimaryBrush}"/>
+                                    <Setter Property="FontWeight" Value="SemiBold"/>
+                                    <Setter TargetName="SelectedMark" Property="Opacity" Value="1"/>
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter TargetName="Tile" Property="Opacity" Value="0.48"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <Style x:Key="DeviceFieldLabel" TargetType="TextBlock">
+                <Setter Property="Foreground" Value="{DynamicResource CV.Text.Secondary}"/>
+                <Setter Property="FontWeight" Value="Medium"/>
+                <Setter Property="Margin" Value="0,0,0,6"/>
+            </Style>
+
+            <Style x:Key="DeviceField" TargetType="TextBox" BasedOn="{StaticResource TextBox.Small}">
+                <Setter Property="MinHeight" Value="34"/>
+                <Setter Property="Padding" Value="10,4"/>
+                <Setter Property="VerticalContentAlignment" Value="Center"/>
+            </Style>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <Grid Margin="24,18,24,16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <Grid x:Name="DeviceTypePage">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+            <TextBlock Text="{x:Static properties:Resources.DeviceType}" Foreground="{DynamicResource GlobalTextBrush}"
+                       Margin="0,0,0,12" FontSize="17" FontWeight="SemiBold"/>
+            <ListBox x:Name="DeviceTypesList" Grid.Row="1" Margin="0,0,-8,0" Padding="0" BorderThickness="0" Background="Transparent"
+                     VerticalAlignment="Top" KeyboardNavigation.TabNavigation="Once"
+                     ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     ItemContainerStyle="{StaticResource DeviceTypeItem}" SelectionChanged="DeviceTypesList_SelectionChanged"
+                     AutomationProperties.Name="{x:Static properties:Resources.DeviceType}">
+                <ListBox.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <UniformGrid Columns="2"/>
+                    </ItemsPanelTemplate>
+                </ListBox.ItemsPanel>
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding DisplayName}" TextWrapping="Wrap"/>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </Grid>
+
+        <ScrollViewer x:Name="DeviceConfigurationPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled" Focusable="False">
+            <StackPanel Margin="0,0,0,2">
+                <TextBlock x:Name="SelectedTypeText" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                <StackPanel Margin="0,14,0,0">
+                    <TextBlock x:Name="DeviceNameLabel" Text="{x:Static properties:Resources.DeviceName}" Style="{StaticResource DeviceFieldLabel}"/>
+                    <TextBox x:Name="DeviceNameBox" Style="{StaticResource DeviceField}"
+                             AutomationProperties.LabeledBy="{Binding ElementName=DeviceNameLabel}"/>
+                </StackPanel>
+                <StackPanel x:Name="DeviceSettings" Margin="0,20,0,0">
+                    <TextBlock Text="{x:Static properties:Resources.Configuration}" Style="{StaticResource SectionTitleStyle}"/>
+                    <Border Padding="12,10,12,4" CornerRadius="8" BorderThickness="1"
+                            Background="{DynamicResource CV.Surface.Control}" BorderBrush="{DynamicResource CV.Border.Control}">
+                        <StackPanel x:Name="ConfigurationFields"/>
+                    </Border>
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+
+        <TextBlock x:Name="StatusText" Grid.Row="1" Visibility="Collapsed" Margin="0,10,0,0" TextWrapping="Wrap"
+                   AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource CV.Status.Error}"/>
+
+        <Border Grid.Row="2" Margin="0,12,0,0" Padding="0,12,0,0" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource CV.Border.Control}">
+            <Grid>
+                <Button x:Name="BackButton" Content="{engine:EngineLang CreateDeviceBack}" Style="{StaticResource ToolbarButtonStyle}"
+                        HorizontalAlignment="Left" Margin="0" MinWidth="84" Visibility="Collapsed" Click="BackButton_Click"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Content="{x:Static properties:Resources.Cancel}" Style="{StaticResource ToolbarButtonStyle}"
+                            Margin="0,0,8,0" MinWidth="84" IsCancel="True"/>
+                    <Button x:Name="NextButton" Content="{engine:EngineLang CreateDeviceNext}" Style="{StaticResource PrimaryToolbarButtonStyle}"
+                            Margin="0" MinWidth="106" IsDefault="True" IsEnabled="False" Click="NextButton_Click"/>
+                    <Button x:Name="CreateButton" Content="{x:Static properties:Resources.CreateDevice}" Style="{StaticResource PrimaryToolbarButtonStyle}"
+                            Margin="0" MinWidth="106" Visibility="Collapsed" Click="CreateButton_Click"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

@@ -4680,4 +4680,43 @@
   <data name="重置坐标范围" xml:space="preserve"><value>重置坐标范围</value></data>
   <data name="找不到当前批次所属的结果数据库连接。" xml:space="preserve"><value>找不到当前批次所属的结果数据库连接。</value></data>
   <data name="找不到所选批次，请检查批次 ID。" xml:space="preserve"><value>找不到所选批次，请检查批次 ID。</value></data>
+  <data name="CreateDeviceTypeAlgorithm" xml:space="preserve">
+    <value>算法</value>
+  </data>
+  <data name="CreateDeviceNoTypes" xml:space="preserve">
+    <value>没有可创建的设备类型。</value>
+  </data>
+  <data name="CreateDeviceSourceChanged" xml:space="preserve">
+    <value>设备配置来源已变更，请重新打开创建设备窗口。</value>
+  </data>
+  <data name="CreateDeviceSaveFailed" xml:space="preserve">
+    <value>设备配置保存失败，请重试。</value>
+  </data>
+  <data name="CreateDeviceSavedRefresh" xml:space="preserve">
+    <value>设备已保存，请从原配置库刷新设备列表。</value>
+  </data>
+  <data name="CreateDeviceAccessDenied" xml:space="preserve">
+    <value>当前权限不足，无法创建设备。</value>
+  </data>
+  <data name="CreateDeviceNext" xml:space="preserve">
+    <value>下一步</value>
+  </data>
+  <data name="CreateDeviceBack" xml:space="preserve">
+    <value>上一步</value>
+  </data>
+  <data name="CreateDeviceInvalidSetting" xml:space="preserve">
+    <value>请修正标记的配置项。</value>
+  </data>
+  <data name="CreateDevicePhysicalUnavailable" xml:space="preserve">
+    <value>所选物理相机已变更或已被同类型设备关联，请重新选择。</value>
+  </data>
+  <data name="CreateDevicePhysicalLinkFailed" xml:space="preserve">
+    <value>设备已创建，但许可证关联未更新，请在设备配置中重新保存关联。</value>
+  </data>
+  <data name="CreateDeviceLicenseLoadFailed" xml:space="preserve">
+    <value>读取许可证失败，请重新打开创建设备窗口。</value>
+  </data>
+  <data name="CreateDeviceLicenseUnavailable" xml:space="preserve">
+    <value>所选许可证已失效，请重新打开创建设备窗口。</value>
+  </data>
 </root>

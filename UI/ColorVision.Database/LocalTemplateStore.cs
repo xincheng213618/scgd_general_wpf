@@ -185,6 +185,19 @@ namespace ColorVision.Database
             return id;
         }
 
+        /// <summary>Reads and inserts documents of the same kind under one write transaction.</summary>
+        public bool TryInsertDocuments(string kind, string name, int schemaVersion,
+            Func<IReadOnlyList<LocalTemplateDocument>, Func<string, int>, bool> insert, Func<bool> isCurrent)
+        {
+            if (!isCurrent()) return false;
+            using var connection = Open();
+            using var transaction = connection.BeginTransaction(deferred: false);
+            int SaveNew(string payload) => Save(connection, transaction, kind, null, name, schemaVersion, payload);
+            if (!insert(List(connection, kind, transaction), SaveNew) || !isCurrent()) return false;
+            transaction.Commit();
+            return true;
+        }
+
         public void Delete(string kind, int id)
         {
             using var connection = Open();
