@@ -11,13 +11,13 @@ public sealed class STNodeVisualTheme
 	public STNodeVisualTheme(bool isDark)
 	{
 		IsDark = isDark;
-		Canvas = ColorTranslator.FromHtml(isDark ? "#202328" : "#FAFBFC");
-		Surface = ColorTranslator.FromHtml(isDark ? "#383A3E" : "#FFFFFF");
-		GridMajor = ColorTranslator.FromHtml(isDark ? "#2D3239" : "#E9EDF2");
-		GridMinor = ColorTranslator.FromHtml(isDark ? "#262B32" : "#F1F4F7");
-		Text = ColorTranslator.FromHtml(isDark ? "#ECEEF2" : "#202936");
-		SecondaryText = ColorTranslator.FromHtml(isDark ? "#B4BBC6" : "#626E7F");
-		Border = ColorTranslator.FromHtml(isDark ? "#484C52" : "#C8D0DB");
+		Canvas = ColorTranslator.FromHtml(isDark ? "#141414" : "#FAFBFC");
+		Surface = ColorTranslator.FromHtml(isDark ? "#2D2D2D" : "#FFFFFF");
+		GridMajor = ColorTranslator.FromHtml(isDark ? "#252525" : "#E9EDF2");
+		GridMinor = ColorTranslator.FromHtml(isDark ? "#1C1C1C" : "#F1F4F7");
+		Text = ColorTranslator.FromHtml(isDark ? "#F1F1F1" : "#202936");
+		SecondaryText = ColorTranslator.FromHtml(isDark ? "#BBBBBB" : "#626E7F");
+		Border = ColorTranslator.FromHtml(isDark ? "#3D3D3D" : "#C8D0DB");
 		Accent = ColorTranslator.FromHtml(isDark ? "#559BE0" : "#2878BF");
 		Success = ColorTranslator.FromHtml(isDark ? "#47A36D" : "#328355");
 		Error = ColorTranslator.FromHtml(isDark ? "#D45C5C" : "#C44949");

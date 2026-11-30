@@ -44,11 +44,14 @@ public sealed class ThemeAppearanceSettingsTests
                 restored.Theme = Theme.Light;
                 restored.Apply();
                 Assert.Equal("#8347CD", restored.AccentColor);
+                manager.AppsTheme = Theme.Dark;
                 restored.ResetAppearanceCommand.Execute(null);
                 Assert.Equal(Theme.UseSystem, restored.Theme);
                 Assert.Null(restored.LightAppearance.Accent);
                 Assert.Null(restored.DarkAppearance.Background);
                 Assert.Equal(ThemePreset.Default, restored.LightAppearance.Preset);
+                Assert.Equal(ThemePreset.Default, restored.DarkAppearance.Preset);
+                Assert.Equal("#141414", restored.BackgroundColor);
             }
             finally { Application.Current.Resources = resources; ThemeManager.Current = previous; }
         });

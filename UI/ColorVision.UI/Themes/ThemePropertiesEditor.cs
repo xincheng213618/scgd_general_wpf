@@ -126,14 +126,14 @@ namespace ColorVision.Themes
         {
             var half = new Border
             {
-                Background = CreateBrush(isDark ? "#2E2E2E" : "#E7E7E7"),
+                Background = CreateBrush(isDark ? "#191919" : "#E7E7E7"),
                 Padding = new Thickness(isDark ? 3 : 7, 12, isDark ? 7 : 3, 6)
             };
 
             var surface = new Border
             {
-                Background = CreateBrush(isDark ? "#3B3B3B" : "#FAFAFA"),
-                BorderBrush = CreateBrush(isDark ? "#555555" : "#D0D0D0"),
+                Background = CreateBrush(isDark ? "#242424" : "#FAFAFA"),
+                BorderBrush = CreateBrush(isDark ? "#383838" : "#D0D0D0"),
                 BorderThickness = new Thickness(isDark ? 0 : 1, 1, isDark ? 1 : 0, 1),
                 CornerRadius = new CornerRadius(isDark ? 0 : 5, isDark ? 5 : 0, isDark ? 5 : 0, isDark ? 0 : 5),
                 Padding = new Thickness(5)
@@ -150,10 +150,10 @@ namespace ColorVision.Themes
 
         private static Grid CreateApplicationPreview(bool isDark)
         {
-            string page = isDark ? "#303030" : "#F1F1F1";
-            string shell = isDark ? "#252525" : "#FFFFFF";
-            string sidebar = isDark ? "#353535" : "#E6E6E6";
-            string border = isDark ? "#5B5B5B" : "#D2D2D2";
+            string page = isDark ? "#191919" : "#F1F1F1";
+            string shell = isDark ? "#141414" : "#FFFFFF";
+            string sidebar = isDark ? "#242424" : "#E6E6E6";
+            string border = isDark ? "#383838" : "#D2D2D2";
             string line = isDark ? "#777777" : "#D0D0D0";
 
             var preview = new Grid
@@ -180,7 +180,7 @@ namespace ColorVision.Themes
 
             var header = new Border
             {
-                Background = CreateBrush(isDark ? "#2A2A2A" : "#F8F8F8"),
+                Background = CreateBrush(isDark ? "#202020" : "#F8F8F8"),
                 BorderBrush = CreateBrush(border),
                 BorderThickness = new Thickness(0, 0, 0, 1)
             };
@@ -199,7 +199,7 @@ namespace ColorVision.Themes
             {
                 Margin = new Thickness(4),
                 Padding = new Thickness(5),
-                Background = CreateBrush(isDark ? "#303030" : "#FFFFFF"),
+                Background = CreateBrush(isDark ? "#191919" : "#FFFFFF"),
                 BorderBrush = CreateBrush(border),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(4)

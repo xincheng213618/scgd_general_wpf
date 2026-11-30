@@ -93,6 +93,35 @@ public partial class ThemeResourceTests
     }
 
     [Fact]
+    public void DarkCodexUsesTheDefaultWorkspacePaletteAndHonorsExplicitOverrides()
+    {
+        Run((app, manager) =>
+        {
+            manager.ApplyTheme(app, Theme.Dark);
+            Color chrome = ((SolidColorBrush)app.Resources["CV.Surface.WorkspaceChrome"]).Color;
+            Color window = ((SolidColorBrush)app.Resources["CV.Surface.Window"]).Color;
+            Color selection = (Color)app.Resources["CV.Color.Docking.Accent"];
+            Assert.Equal(Color.FromRgb(chrome.R, chrome.R, chrome.R), chrome);
+            Assert.Equal(Color.FromRgb(window.R, window.R, window.R), window);
+            Assert.True(chrome.R > window.R);
+            var codex = new ThemeAppearance { Preset = ThemePreset.Codex };
+            manager.ApplyAppearance(app, Theme.Dark, new(), codex, null);
+
+            Assert.Equal(chrome, ((SolidColorBrush)app.Resources["CV.Surface.WorkspaceChrome"]).Color);
+            Assert.Equal(window, ((SolidColorBrush)app.Resources["CV.Surface.Window"]).Color);
+            Assert.Equal(selection, app.Resources["CV.Color.Docking.Accent"]);
+            Assert.Equal(Color.FromRgb(33, 33, 33), ((SolidColorBrush)app.Resources["GlobalBackground"]).Color);
+            Assert.Equal(Color.FromRgb(56, 56, 56), ((SolidColorBrush)app.Resources["BorderBrush"]).Color);
+
+            codex.Accent = "#6788FF";
+            codex.Background = "#342321";
+            manager.ApplyAppearance(app, Theme.Dark, new(), codex, null);
+            Assert.Equal(Color.FromRgb(103, 136, 255), app.Resources["CV.Color.Docking.Accent"]);
+            Assert.Equal(Color.FromRgb(52, 35, 33), app.Resources["CV.Color.Docking.Surface"]);
+        });
+    }
+
+    [Fact]
     public void SystemFollowingUsesItsOwnProfileAndFailedLoadPreservesLastAppearance()
     {
         Run((app, manager) =>
