@@ -4362,6 +4362,19 @@ static void verifyRawColorMatrixReplay()
     std::vector<float> xyz(pixels * 3 + 2, sentinel);
     std::vector<float> expected(pixels);
     std::vector<float> plane(pixels + 2, sentinel);
+    const auto verifyPair = [&](const auto* input, const MRawColorTransformV1& matrix) {
+        constexpr auto bytes = pixels * 3 * sizeof(*input);
+        constexpr int bits = static_cast<int>(sizeof(*input) * 8);
+        std::vector<float> x(pixels + 2, sentinel);
+        std::vector<float> z(pixels + 3, sentinel);
+        if (M_TransformRawColorXZV1(pixels, 1, bits, input, bytes, &matrix, x.data() + 1, z.data() + 2, pixels) != M_POI_OK
+            || x.front() != sentinel || x.back() != sentinel
+            || z.front() != sentinel || z[1] != sentinel || z.back() != sentinel
+            || std::memcmp(x.data() + 1, xyz.data() + 1, pixels * sizeof(float)) != 0
+            || std::memcmp(z.data() + 2, xyz.data() + 1 + 2 * pixels, pixels * sizeof(float)) != 0) {
+            throw std::runtime_error("Paired RAW X/Z replay differs from the scalar planes or changed padding");
+        }
+    };
     const auto verify = [&] {
         if (M_TransformRawColorV1(pixels, 1, 16, bgr, rawBytes, &transform, -1, xyz.data() + 1, pixels * 3) != M_POI_OK
             || xyz.front() != sentinel || xyz.back() != sentinel) {
@@ -4376,6 +4389,7 @@ static void verifyRawColorMatrixReplay()
                 throw std::runtime_error("Packed RAW color replay differs from the scalar plane result");
             }
         }
+        verifyPair(bgr, transform);
     };
     verify();
     // Finite factors that can overflow double products retain the scalar result.
@@ -4406,6 +4420,7 @@ static void verifyRawColorMatrixReplay()
         }
     }
     if (raw24 != raw24Input) throw std::runtime_error("BGR24 replay modified the input RAW");
+    verifyPair(bgr24, transform);
 
     const auto verifyPlanar = [&](const auto* packed) {
         using Sample = std::remove_cv_t<std::remove_pointer_t<decltype(packed)>>;
@@ -4436,6 +4451,7 @@ static void verifyRawColorMatrixReplay()
                 throw std::runtime_error("Planar RAW color replay differs from the packed scalar result");
             }
         }
+        verifyPair(planar, planarTransform);
         if (input != original) throw std::runtime_error("Planar color replay modified the input RAW");
     };
     verifyPlanar(bgr);
@@ -4498,6 +4514,12 @@ static void runRawColorApiCoverage()
     if (M_TransformRawColorV1(2, 1, 16, raw.data(), sizeof(raw), &transform, 1, y.data(), y.size()) != M_POI_OK
         || y != std::array<float, 2>{ 4, 10 })
         throw std::runtime_error("RAW transform selected channel mismatch");
+    const auto originalXyz = xyz;
+    if (M_TransformRawColorXZV1(2, 1, 16, raw.data(), sizeof(raw) - 1, &transform, xyz.data(), xyz.data() + 4, 2) != M_POI_INVALID_ARGUMENT
+        || M_TransformRawColorXZV1(2, 1, 16, raw.data(), sizeof(raw), &transform, xyz.data(), xyz.data() + 4, 1) != M_POI_INVALID_ARGUMENT
+        || M_TransformRawColorXZV1(2, 1, 16, raw.data(), sizeof(raw), &transform, xyz.data(), xyz.data() + 1, 2) != M_POI_INVALID_ARGUMENT
+        || xyz != originalXyz)
+        throw std::runtime_error("Invalid paired RAW X/Z replay buffers changed the output");
     if (M_TransformRawColorV1(2, 1, 16, raw.data(), sizeof(raw) - 1, &transform, -1, xyz.data(), xyz.size()) != M_POI_INVALID_ARGUMENT
         || M_TransformRawColorV1(2, 1, 16, raw.data(), sizeof(raw), &transform, -1, xyz.data(), xyz.size() - 1) != M_POI_INVALID_ARGUMENT
         || M_TransformRawColorV1(2, 1, 16, raw.data(), sizeof(raw), &transform, 3, y.data(), y.size()) != M_POI_INVALID_ARGUMENT)

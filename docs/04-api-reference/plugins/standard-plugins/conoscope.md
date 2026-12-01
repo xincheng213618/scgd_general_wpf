@@ -72,7 +72,11 @@ Flow 路径用返回结果的 `SerialNumber` 查询本次批次，找不到时�
 - `ApplyPreprocess` 通过 `ref` 更新 Mat，并在 `finally` 保留已替换通道；中途异常不等于整个处理已回滚。`Reload` 是同步重读 XYZ并按配置执行非正值 clamp，不是 `OpenAsync` 的分阶段过程。
 - `DataVersion` 随数据变化递增；ImageCenter 色差参考随数据版本失效，避免曲线/导出逐点重复扫描同一参考 ROI。
 
-CVCIE 读取指定的内嵌测量通道。三通道 32 位浮点文件复用 FileIO 头部解析，并将校验后的平面直接读入自有 Mat。其他支持的布局继续由 `CVFileUtil.ReadCIEFileChannel` 读取。CVRAW 通过 Engine 的 `CalibratedRawFileReader` 读取原始像素，以文件尾部 `colorvision.calibration.color` 快照调用原生校正逐通道还原 32 位浮点 XYZ；不依赖当前模板，不从预览 RGB 反算，不改写或另存源文件。支持直接输出的宿主将校正结果写入自有 Mat。旧宿主继续读取浮点字节平面并复制到 Mat。一次加载共用同一像素和校正快照，完成或取消后释放，防止 Y 与 X/Z 来自不同版本。原生单通道计算前后检查取消；进行中的一次原生调用结束后才能响应取消。曝光信息来自校正快照。缺失、损坏、布局不匹配、不可重放或仅单通道亮度的校正拒绝用于 Conoscope；预处理和非正值 clamp 仍由 Document 按配置执行。底层格式与读取限制归 [FileIO](../../engine-components/ColorVision.FileIO.md)，此处不另维护二进制协议。
+CVCIE 读取指定的内嵌测量通道。三通道 32 位浮点文件复用 FileIO 头部解析，并将校验后的平面直接读入自有 Mat。其他支持的布局继续由 `CVFileUtil.ReadCIEFileChannel` 读取。
+
+CVRAW 通过 Engine 的 `CalibratedRawFileReader` 读取原始像素，以文件尾部 `colorvision.calibration.color` 快照调用原生校正还原 32 位浮点 XYZ。校正与曝光均来自文件快照，加载过程保留源文件。一次加载共用同一像素和校正快照，完成或取消后释放，防止 Y 与 X/Z 来自不同版本。缺失、损坏、布局不匹配、不可重放或仅单通道亮度的校正拒绝用于 Conoscope。底层格式与读取限制见 [FileIO](../../engine-components/ColorVision.FileIO.md)。
+
+分阶段加载先计算 Y。支持 `TryReadXzMats` 和 `M_TransformRawColorXZV1` 时，Document 随后用一次原生调用将 X/Z 写入两张自有 Mat，再按配置执行非正值 clamp 和预处理。缺少成对接口时继续依次读取 X、处理 X、读取 Z。支持直接输出的宿主将校正结果写入自有 Mat，更旧的宿主读取浮点字节平面并复制到 Mat。原生调用前后检查取消，进行中的 X/Z 调用结束后响应取消。
 
 支持轻量检查的宿主先验证 CVRAW 文件头、校正快照和像素长度，正式加载时才映射文件或复制缓存像素。旧宿主继续使用原有的打开检查。
 

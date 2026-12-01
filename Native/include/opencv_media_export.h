@@ -539,6 +539,11 @@ extern "C" COLORVISIONCORE_API int __cdecl M_TransformRawColorV1(
     std::int32_t width, std::int32_t height, std::int32_t bpp,
     const void* raw, std::uint64_t rawBytes, const MRawColorTransformV1* transform,
     std::int32_t channel, float* output, std::uint64_t outputFloats);
+// Replays X and Z into disjoint Float32 buffers of at least width * height samples each.
+extern "C" COLORVISIONCORE_API int __cdecl M_TransformRawColorXZV1(
+    int width, int height, int bpp, const void* raw, std::uint64_t rawBytes,
+    const MRawColorTransformV1* transform, float* x, float* z, std::uint64_t planeFloats);
+
 extern "C" COLORVISIONCORE_API int __cdecl M_CalculateRawPoiBatchV1(
     std::int32_t width, std::int32_t height, std::int32_t bpp,
     const void* raw, std::uint64_t rawBytes, const MRawColorTransformV1* transform,

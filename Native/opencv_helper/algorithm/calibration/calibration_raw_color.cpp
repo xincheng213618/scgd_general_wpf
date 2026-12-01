@@ -92,7 +92,6 @@ void transformScaled(int width, int height, const Source* raw, double factor, fl
     });
 }
 
-#if defined(_M_X64) && !defined(_M_ARM64EC)
 bool disjoint(
     const void* first, std::size_t firstBytes, const void* second, std::size_t secondBytes) noexcept
 {
@@ -101,7 +100,6 @@ bool disjoint(
     if (firstBytes > UINTPTR_MAX - a || secondBytes > UINTPTR_MAX - b) return false;
     return a <= b ? b - a >= firstBytes : a - b >= secondBytes;
 }
-#endif
 
 template<bool Interleaved, bool OneColor, class Source>
 void transformColor(int width, int height, const Source* raw, const double* coefficients, int channel, float* output)
@@ -284,6 +282,79 @@ template<class Source> bool transformTyped(int width, int height, const void* ra
         else transformColor<false, false>(width, height, input, t.coefficients, channel, output);
     }
     return true;
+}
+
+template<bool Interleaved, class Source>
+bool tryTransformMatrixXZ(int width, int height, const Source* raw, const double* m, float* x, float* z)
+{
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    const auto pixels = static_cast<std::size_t>(width) * height;
+    const auto safeFactor = [](double factor) { return std::abs(factor) <= color::BgrMatrixFactorLimit; };
+    if (pixels < 256 || !color::defaultMatrixControls()
+        || !cv::checkHardwareSupport(CV_CPU_AVX2) || !cv::checkHardwareSupport(CV_CPU_SSSE3)
+        || !std::all_of(m, m + 3, safeFactor) || !std::all_of(m + 6, m + 9, safeFactor)) return false;
+    constexpr std::size_t lineBytes = 64, linePixels = lineBytes / sizeof(float);
+    const auto xAddress = reinterpret_cast<std::uintptr_t>(x);
+    const auto zAddress = reinterpret_cast<std::uintptr_t>(z);
+    const bool stream = pixels >= 8'000'000 && xAddress % alignof(float) == 0 && xAddress % lineBytes == zAddress % lineBytes;
+    std::atomic<bool> incompatibleWorker{false};
+    transformRows(width, height, [&](std::size_t first, std::size_t last) {
+        if (!color::defaultMatrixControls()) {
+            incompatibleWorker.store(true, std::memory_order_relaxed);
+            return;
+        }
+        const auto scalar = [&](std::size_t count) {
+            for (const auto end = first + count; first < end; ++first) {
+                double red, green, blue;
+                if constexpr (Interleaved) {
+                    const Source* bgr = raw + first * 3;
+                    red = bgr[2]; green = bgr[1]; blue = bgr[0];
+                }
+                else {
+                    red = raw[first]; green = raw[pixels + first]; blue = raw[pixels * 2 + first];
+                }
+                x[first] = color::matrixPlane(m, red, green, blue);
+                z[first] = color::matrixPlane(m + 6, red, green, blue);
+            }
+        };
+        const auto vectors = [&]<bool Streaming>(std::size_t count) {
+            if constexpr (Interleaved)
+                color::matrixBgrBlocks<Streaming, false, true>(raw + first * 3, x + first, nullptr, z + first, count, m);
+            else
+                color::matrixPlanarBlocks<Streaming, false, true>(raw + first, x + first, nullptr, z + first, count, m, pixels);
+            first += count;
+        };
+        if (stream) {
+            const auto address = reinterpret_cast<std::uintptr_t>(x + first);
+            const auto prefix = (lineBytes - address % lineBytes) % lineBytes / sizeof(float);
+            if (last - first >= prefix + linePixels) {
+                scalar(prefix);
+                vectors.template operator()<true>((last - first) / linePixels * linePixels);
+                scalar(last - first);
+                return;
+            }
+        }
+        const auto count = (last - first) / 4 * 4;
+        if (count != 0) vectors.template operator()<false>(count);
+        scalar(last - first);
+    });
+    return !incompatibleWorker.load(std::memory_order_relaxed);
+#else
+    return false;
+#endif
+}
+
+template<class Source> bool transformXZTyped(int width, int height, const void* raw, const MRawColorTransformV1& t,
+    float* x, float* z)
+{
+    const auto* input = static_cast<const Source*>(raw);
+    if (t.kind == 0) {
+        const bool shared = t.interleavedBgr
+            ? tryTransformMatrixXZ<true>(width, height, input, t.coefficients, x, z)
+            : tryTransformMatrixXZ<false>(width, height, input, t.coefficients, x, z);
+        if (shared) return true;
+    }
+    return transformTyped<Source>(width, height, raw, t, 0, x) && transformTyped<Source>(width, height, raw, t, 2, z);
 }
 
 struct Sum {
@@ -604,6 +675,24 @@ extern "C" COLORVISIONCORE_API int __cdecl M_TransformRawColorV1(int width, int 
         if (a > UINTPTR_MAX - rawLength || b > UINTPTR_MAX - outputLength || (a < b + outputLength && b < a + rawLength)) return false;
         return bpp == 8 ? transformTyped<std::uint8_t>(width, height, raw, *t, channel, output)
             : transformTyped<std::uint16_t>(width, height, raw, *t, channel, output);
+    });
+}
+
+extern "C" COLORVISIONCORE_API int __cdecl M_TransformRawColorXZV1(int width, int height, int bpp,
+    const void* raw, std::uint64_t rawBytes, const MRawColorTransformV1* t, float* x, float* z, std::uint64_t planeFloats)
+{
+    return guard(__func__, [&] {
+        if (!valid(width, height, bpp, raw, rawBytes, t) || t->channels != 3 || x == nullptr || z == nullptr) return false;
+        const auto required = static_cast<std::uint64_t>(width) * height;
+        if (required > (std::numeric_limits<std::size_t>::max)() / sizeof(float) || planeFloats < required) return false;
+        const auto planeBytes = static_cast<std::size_t>(required) * sizeof(float);
+        // valid() already bounds the three-channel RAW byte count to size_t.
+        const auto rawLength = static_cast<std::size_t>(required) * 3 * (bpp / 8);
+        if (!disjoint(raw, rawLength, x, planeBytes) || !disjoint(raw, rawLength, z, planeBytes)
+            || !disjoint(x, planeBytes, z, planeBytes)
+            || !disjoint(t, sizeof(*t), x, planeBytes) || !disjoint(t, sizeof(*t), z, planeBytes)) return false;
+        return bpp == 8 ? transformXZTyped<std::uint8_t>(width, height, raw, *t, x, z)
+            : transformXZTyped<std::uint16_t>(width, height, raw, *t, x, z);
     });
 }
 

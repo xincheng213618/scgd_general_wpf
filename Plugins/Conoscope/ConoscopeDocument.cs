@@ -55,6 +55,9 @@ namespace Conoscope
         private static readonly Func<CalibratedRawFileReader, int, CancellationToken, (Mat Pixels, float[] Exposure)>? readRawChannelMat =
             typeof(CalibratedRawFileReader).GetMethod(nameof(CalibratedRawFileReader.ReadChannelMat), [typeof(int), typeof(CancellationToken)])
                 ?.CreateDelegate<Func<CalibratedRawFileReader, int, CancellationToken, (Mat Pixels, float[] Exposure)>>();
+        private static readonly Func<CalibratedRawFileReader, CancellationToken, (Mat X, Mat Z)?>? tryReadRawXzMats =
+            typeof(CalibratedRawFileReader).GetMethod(nameof(CalibratedRawFileReader.TryReadXzMats), [typeof(CancellationToken)])
+                ?.CreateDelegate<Func<CalibratedRawFileReader, CancellationToken, (Mat X, Mat Z)?>>();
 
         private readonly ILog log;
         private readonly object loadSync = new();
@@ -398,11 +401,13 @@ namespace Conoscope
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                x = ReadChannelMat(fileName, 0, rawSource, out _, cancellationToken);
+                if (rawSource != null && tryReadRawXzMats?.Invoke(rawSource, cancellationToken) is { } pair)
+                    (x, z) = pair;
+                x ??= ReadChannelMat(fileName, 0, rawSource, out _, cancellationToken);
                 ClampIfEnabled(x, options);
                 cancellationToken.ThrowIfCancellationRequested();
 
-                z = ReadChannelMat(fileName, 2, rawSource, out _, cancellationToken);
+                z ??= ReadChannelMat(fileName, 2, rawSource, out _, cancellationToken);
                 ClampIfEnabled(z, options);
                 cancellationToken.ThrowIfCancellationRequested();
 

@@ -55,7 +55,7 @@ inline bool defaultMatrixControls() noexcept
     return (_mm_getcsr() & controlBits) == defaultControls;
 }
 
-template<bool Streaming, bool SinglePlane = false, typename Source>
+template<bool Streaming, bool SinglePlane = false, bool SkipY = false, typename Source>
 __declspec(noinline) void matrixBgrBlocks(
     const Source* source, float* outX, float* outY, float* outZ, std::size_t pixels,
     const double* factor)
@@ -74,10 +74,12 @@ __declspec(noinline) void matrixBgrBlocks(
     const auto xg = _mm256_set1_pd(factor[1]);
     const auto xb = _mm256_set1_pd(factor[2]);
     __m256d yr{}, yg{}, yb{}, zr{}, zg{}, zb{};
-    if constexpr (!SinglePlane) {
+    if constexpr (!SinglePlane && !SkipY) {
         yr = _mm256_set1_pd(factor[3]);
         yg = _mm256_set1_pd(factor[4]);
         yb = _mm256_set1_pd(factor[5]);
+    }
+    if constexpr (!SinglePlane) {
         zr = _mm256_set1_pd(factor[6]);
         zg = _mm256_set1_pd(factor[7]);
         zb = _mm256_set1_pd(factor[8]);
@@ -117,15 +119,17 @@ __declspec(noinline) void matrixBgrBlocks(
             return _mm256_cvtpd_ps(_mm256_add_pd(redGreen, _mm256_mul_pd(b, blue)));
         };
         store(outX + index, dotProduct(xr, xg, xb));
-        if constexpr (!SinglePlane) {
+        if constexpr (!SinglePlane && !SkipY) {
             store(outY + index, dotProduct(yr, yg, yb));
+        }
+        if constexpr (!SinglePlane) {
             store(outZ + index, dotProduct(zr, zg, zb));
         }
     }
     if constexpr (Streaming) _mm_sfence();
     _mm256_zeroupper();
 }
-template<bool Streaming, bool SinglePlane = false, typename Source>
+template<bool Streaming, bool SinglePlane = false, bool SkipY = false, typename Source>
 __declspec(noinline) void matrixPlanarBlocks(
     const Source* source, float* outX, float* outY, float* outZ, std::size_t pixels,
     const double* factor, std::size_t planeSamples)
@@ -134,10 +138,12 @@ __declspec(noinline) void matrixPlanarBlocks(
     const auto xg = _mm256_set1_pd(factor[1]);
     const auto xb = _mm256_set1_pd(factor[2]);
     __m256d yr{}, yg{}, yb{}, zr{}, zg{}, zb{};
-    if constexpr (!SinglePlane) {
+    if constexpr (!SinglePlane && !SkipY) {
         yr = _mm256_set1_pd(factor[3]);
         yg = _mm256_set1_pd(factor[4]);
         yb = _mm256_set1_pd(factor[5]);
+    }
+    if constexpr (!SinglePlane) {
         zr = _mm256_set1_pd(factor[6]);
         zg = _mm256_set1_pd(factor[7]);
         zb = _mm256_set1_pd(factor[8]);
@@ -167,8 +173,10 @@ __declspec(noinline) void matrixPlanarBlocks(
             return _mm256_cvtpd_ps(_mm256_add_pd(redGreen, _mm256_mul_pd(b, blue)));
         };
         store(outX + index, dotProduct(xr, xg, xb));
-        if constexpr (!SinglePlane) {
+        if constexpr (!SinglePlane && !SkipY) {
             store(outY + index, dotProduct(yr, yg, yb));
+        }
+        if constexpr (!SinglePlane) {
             store(outZ + index, dotProduct(zr, zg, zb));
         }
     }

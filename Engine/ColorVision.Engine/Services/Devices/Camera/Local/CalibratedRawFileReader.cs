@@ -9,12 +9,13 @@ using System.Threading;
 namespace ColorVision.Engine.Services.Devices.Camera.Local;
 
 /// <summary>
-/// Replays the saved color calibration one float channel at a time, without copying
+/// Replays float channels from the saved color calibration without copying
 /// the disk RAW payload. Cache hits take an owned pixel snapshot so releasing the
 /// shared cache never waits for this document to close.
 /// </summary>
 public sealed class CalibratedRawFileReader : IDisposable
 {
+    private static int nativeXzUnavailable;
     private readonly Stream stream;
     private readonly string filePath;
     private readonly byte[]? cachedPixels;
@@ -114,17 +115,50 @@ public sealed class CalibratedRawFileReader : IDisposable
             Mat? plane = new(Height, Width, MatType.CV_32FC1);
             try
             {
-                nint output = plane.Data;
-                if (output == 0 || plane.Step() != (long)Width * sizeof(float))
-                    throw new InvalidOperationException("RAW 色度通道需要连续的 Float32 缓冲。");
-
-                TransformChannel(channel, output, cancellationToken);
+                TransformChannel(channel, ContiguousPlaneData(plane), cancellationToken);
                 (Mat Pixels, float[] Exposure) result = (plane, (float[])snapshot.Exposure.Clone());
                 plane = null;
                 return result;
             }
             finally { plane?.Dispose(); }
         }
+    }
+
+    /// <summary>
+    /// Replays X and Z into two owned Float32 Mats, or returns null if the native helper lacks paired replay.
+    /// The caller disposes both Mats. Cancellation is checked before and after the native call.
+    /// </summary>
+    public (Mat X, Mat Z)? TryReadXzMats(CancellationToken cancellationToken = default)
+    {
+        lock (sync)
+        {
+            ValidateChannelRequest(2, cancellationToken);
+            if (Volatile.Read(ref nativeXzUnavailable) != 0) return null;
+            Mat? x = null, z = null;
+            try
+            {
+                x = new Mat(Height, Width, MatType.CV_32FC1);
+                z = new Mat(Height, Width, MatType.CV_32FC1);
+                if (!TryTransformXz(ContiguousPlaneData(x), ContiguousPlaneData(z), cancellationToken)) return null;
+                (Mat X, Mat Z) result = (x, z);
+                x = null;
+                z = null;
+                return result;
+            }
+            finally
+            {
+                x?.Dispose();
+                z?.Dispose();
+            }
+        }
+    }
+
+    private nint ContiguousPlaneData(Mat plane)
+    {
+        nint output = plane.Data;
+        if (output == 0 || plane.Step() != (long)Width * sizeof(float))
+            throw new InvalidOperationException("RAW 色度通道需要连续的 Float32 缓冲。");
+        return output;
     }
 
     private void ValidateChannelRequest(int channel, CancellationToken cancellationToken)
@@ -142,14 +176,43 @@ public sealed class CalibratedRawFileReader : IDisposable
             view?.SafeMemoryMappedViewHandle.AcquirePointer(ref raw);
             try
             {
-                int status = OpenCVMediaHelper.M_TransformRawColorV1(Width, Height, snapshot.RawBpp,
-                    (nint)(view == null ? raw : raw + view.PointerOffset + payloadStart), (ulong)payloadBytes,
-                    in transform, channel, output, (ulong)Width * (ulong)Height);
-                if (status != OpenCVCalibration.PoiOk) throw new InvalidOperationException($"RAW 色度计算失败：{status}。");
+                CheckStatus(OpenCVMediaHelper.M_TransformRawColorV1(Width, Height, snapshot.RawBpp, RawPayload(raw),
+                    (ulong)payloadBytes, in transform, channel, output, (ulong)Width * (ulong)Height));
             }
             finally { view?.SafeMemoryMappedViewHandle.ReleasePointer(); }
         }
         cancellationToken.ThrowIfCancellationRequested();
+    }
+
+    private unsafe bool TryTransformXz(nint x, nint z, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        bool available = true;
+        fixed (byte* cached = cachedPixels)
+        {
+            byte* raw = cached;
+            view?.SafeMemoryMappedViewHandle.AcquirePointer(ref raw);
+            try
+            {
+                CheckStatus(OpenCVMediaHelper.M_TransformRawColorXZV1(Width, Height, snapshot.RawBpp, RawPayload(raw),
+                    (ulong)payloadBytes, in transform, x, z, (ulong)Width * (ulong)Height));
+            }
+            catch (EntryPointNotFoundException)
+            {
+                Volatile.Write(ref nativeXzUnavailable, 1);
+                available = false;
+            }
+            finally { view?.SafeMemoryMappedViewHandle.ReleasePointer(); }
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+        return available;
+    }
+
+    private unsafe nint RawPayload(byte* raw) => (nint)(view == null ? raw : raw + view.PointerOffset + payloadStart);
+
+    private static void CheckStatus(int status)
+    {
+        if (status != OpenCVCalibration.PoiOk) throw new InvalidOperationException($"RAW 色度计算失败：{status}。");
     }
 
     public void Dispose()

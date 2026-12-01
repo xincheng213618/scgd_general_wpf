@@ -88,7 +88,7 @@ public sealed class CalibratedRawDocumentTests
     }
 
     [Fact]
-    public void RawChannelMatKeepsItsPixelsAndExposureAfterReaderDisposal()
+    public void RawChannelMatsKeepOwnedPixelsAfterReaderDisposal()
     {
         string path = TemporaryFile("cvraw");
         try
@@ -98,20 +98,29 @@ public sealed class CalibratedRawDocumentTests
             CVFileReadCache.Release();
             using var reader = new CalibratedRawFileReader(path);
             Assert.Throws<OperationCanceledException>(() => reader.ReadChannelMat(1, new CancellationToken(canceled: true)));
+            Assert.Throws<OperationCanceledException>(() => reader.TryReadXzMats(new CancellationToken(canceled: true)));
             Assert.Throws<ArgumentOutOfRangeException>(() => reader.ReadChannelMat(3));
-            using CVCIEFile baseline = reader.ReadChannel(1);
+            using CVCIEFile baselineX = reader.ReadChannel(0), baselineY = reader.ReadChannel(1), baselineZ = reader.ReadChannel(2);
+            var pair = reader.TryReadXzMats();
+            using Mat? x = pair?.X;
+            using Mat? z = pair?.Z;
             var (pixels, exposure) = reader.ReadChannelMat(1);
             using (pixels)
             {
                 reader.Dispose();
                 using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None)) { }
                 Assert.Throws<ObjectDisposedException>(() => reader.ReadChannelMat(1));
-                Assert.Equal((baseline.Cols, baseline.Rows, MatType.CV_32FC1), (pixels.Cols, pixels.Rows, pixels.Type()));
-                byte[] actual = new byte[baseline.Data.Length];
-                Marshal.Copy(pixels.Data, actual, 0, actual.Length);
-                Assert.Equal(baseline.Data, actual);
-                Assert.Equal(baseline.Exp, exposure);
-                Assert.NotSame(baseline.Exp, exposure);
+                Assert.Throws<ObjectDisposedException>(() => reader.TryReadXzMats());
+                foreach (var (plane, baseline) in new[] { (x, baselineX), (pixels, baselineY), (z, baselineZ) })
+                {
+                    if (plane == null) continue;
+                    Assert.Equal((baseline.Cols, baseline.Rows, MatType.CV_32FC1), (plane.Cols, plane.Rows, plane.Type()));
+                    byte[] actual = new byte[baseline.Data.Length];
+                    Marshal.Copy(plane.Data, actual, 0, actual.Length);
+                    Assert.Equal(baseline.Data, actual);
+                }
+                Assert.Equal(baselineY.Exp, exposure);
+                Assert.NotSame(baselineY.Exp, exposure);
             }
         }
         finally { File.Delete(path); }
