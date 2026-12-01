@@ -4,6 +4,8 @@ using System;
 using System.Buffers;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -232,12 +234,11 @@ public sealed partial class DisplayMetrologyProvider
         for (int start = 0; start < width; start += block)
         {
             int end = Math.Min(start + block, width);
-            for (int row = 0; row < rows; row++)
+            for (int x = start; x < end; x++)
             {
-                int sourceStart = offset + row;
-                int destinationStart = row * width;
-                for (int x = start; x < end; x++)
-                    destination[destinationStart + x] = source[sourceStart + x * stride];
+                int sourceStart = offset + x * stride;
+                for (int row = 0; row < rows; row++)
+                    destination[row * width + x] = source[sourceStart + row];
             }
         }
     }
@@ -253,18 +254,49 @@ public sealed partial class DisplayMetrologyProvider
         if (direction == 0) direction = Math.Sign(contrast);
         if (Math.Sign(contrast) != direction) return "mixed_edge_polarity";
         double sum = 0, weighted = 0, variation = 0;
-        double previous = Pixel(1), current = Pixel(2);
-        for (int x = 2, nextIndex = start + 3 * step; x < width - 2; x++, nextIndex += step)
+        double limit = Math.Abs(contrast) * 1.5;
+        double scale = direction / 2;
+        int end = width - 2;
+        int i = 2;
+        if (step == 1 && Vector256.IsHardwareAccelerated)
+        {
+            ref float first = ref samples[start];
+            int lanes = Vector256<float>.Count;
+            // A dense opening block uses the scalar scan without testing every block.
+            if (HasZeroCentralDifferences(ref first, i))
+            {
+                for (i += lanes; i <= end - lanes; i += lanes)
+                {
+                    if (HasZeroCentralDifferences(ref first, i)) continue;
+                    int stop = i + lanes;
+                    for (int column = i; column < stop; column++)
+                    {
+                        double gradient = scale * ((double)Unsafe.Add(ref first, column + 1) - Unsafe.Add(ref first, column - 1));
+                        variation += Math.Abs(gradient);
+                        sum += gradient;
+                        weighted += column * gradient;
+                    }
+                    if (variation > limit) return "multiple_or_noisy_edges";
+                }
+            }
+        }
+        double previous = Pixel(i - 1), current = Pixel(i);
+        for (int nextIndex = start + (i + 1) * step; i < end; i++, nextIndex += step)
         {
             double next = samples[nextIndex];
-            double gradient = direction * (next - previous) / 2;
+            double gradient = scale * (next - previous);
             variation += Math.Abs(gradient);
-            sum += gradient; weighted += x * gradient;
+            sum += gradient; weighted += i * gradient;
             previous = current;
             current = next;
         }
-        if (sum < minimumContrast || variation > Math.Abs(contrast) * 1.5) return "multiple_or_noisy_edges";
+        if (sum < minimumContrast || variation > limit) return "multiple_or_noisy_edges";
         center = weighted / sum;
         return center < 15 || center > width - 16 ? "insufficient_edge_support" : null;
     }
+    // Equal neighbours in a finite decoded row contribute zero to all three sums.
+    private static bool HasZeroCentralDifferences(ref float row, int column)
+        => Vector256.EqualsAll(Vector256.LoadUnsafe(ref row, (nuint)(column - 1)),
+            Vector256.LoadUnsafe(ref row, (nuint)(column + 1)));
+
 }
