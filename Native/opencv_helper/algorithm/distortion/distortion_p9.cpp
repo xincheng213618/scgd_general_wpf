@@ -5,6 +5,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <limits>
 #include <numeric>
 
 namespace cvcore {
@@ -145,21 +148,114 @@ cv::Mat trimLabelMask(const cv::Mat& mask)
     return labelPixels <= pixels - pixels / 8 ? mask(cv::Rect(0, 0, width, height)) : mask;
 }
 
-std::vector<DistortionP9Point> findCandidates(const cv::Mat& image, const DistortionP9Config& config)
+bool collectRunCandidates(const cv::Mat& mask, const DistortionP9Config& config, std::vector<DistortionP9Point>& candidates)
 {
-    cv::Mat mask = makePointMask(image, config);
-    if (mask.empty()) {
-        return {};
+    constexpr std::size_t runLimit = 64 * 1024;
+    if (mask.total() < 1024 * 1024 || mask.total() > static_cast<std::size_t>(std::numeric_limits<int>::max())) return false;
+
+    struct Run {
+        int start;
+        int end;
+        int row;
+        std::size_t parent;
+    };
+    std::vector<Run> runs;
+    runs.reserve(std::min(runLimit, static_cast<std::size_t>(mask.rows)));
+    const auto rootOf = [&](std::size_t index) {
+        while (runs[index].parent != index) {
+            runs[index].parent = runs[runs[index].parent].parent;
+            index = runs[index].parent;
+        }
+        return index;
+    };
+    std::size_t previousBegin = 0;
+    for (int row = 0; row < mask.rows; ++row) {
+        const std::size_t currentBegin = runs.size();
+        std::size_t previous = previousBegin;
+        // Thresholding and morphology produce a binary mask with values 0 and 255.
+        const auto* samples = mask.ptr<uchar>(row);
+        const auto* end = samples + mask.cols;
+        for (auto* cursor = samples; cursor < end;) {
+            const auto* first = static_cast<const uchar*>(std::memchr(cursor, 255, end - cursor));
+            if (first == nullptr) break;
+            const auto* hole = static_cast<const uchar*>(std::memchr(first, 0, end - first));
+            cursor = hole != nullptr ? hole : end;
+            const int left = static_cast<int>(first - samples);
+            const int right = static_cast<int>(cursor - samples);
+            // The ends are exclusive, so equality covers diagonal contact on adjacent rows.
+            while (previous < currentBegin && runs[previous].end < left) ++previous;
+            if (runs.size() == runLimit) return false;
+            std::size_t parent = runs.size();
+            for (std::size_t neighbor = previous;
+                neighbor < currentBegin && runs[neighbor].start <= right; ++neighbor) {
+                const auto root = rootOf(neighbor);
+                if (root < parent) {
+                    if (parent < runs.size()) runs[parent].parent = root;
+                    parent = root;
+                }
+                else if (root > parent) {
+                    runs[root].parent = parent;
+                }
+            }
+            runs.push_back({left, right, row, parent});
+        }
+        previousBegin = currentBegin;
     }
 
-    const cv::Mat labelMask = trimLabelMask(mask);
-    if (labelMask.empty()) return {};
+    struct Support {
+        int left = std::numeric_limits<int>::max();
+        int right = 0;
+        int top = std::numeric_limits<int>::max();
+        int bottom = 0;
+        int area = 0;
+        std::uint64_t sumX = 0;
+        std::uint64_t sumY = 0;
+        std::uint64_t firstBlock = std::numeric_limits<std::uint64_t>::max();
+    };
+    const std::uint64_t blocksPerRow = (static_cast<std::uint64_t>(mask.cols) + 1) / 2;
+    std::vector<Support> components(runs.size());
+    for (std::size_t i = 0; i < runs.size(); ++i) {
+        const auto& run = runs[i];
+        auto& component = components[rootOf(i)];
+        const int count = run.end - run.start;
+        component.left = std::min(component.left, run.start);
+        component.right = std::max(component.right, run.end);
+        component.top = std::min(component.top, run.row);
+        component.bottom = std::max(component.bottom, run.row + 1);
+        component.area += count;
+        component.sumX += static_cast<std::uint64_t>(count) * (static_cast<std::uint64_t>(run.start) + run.end - 1) / 2;
+        component.sumY += static_cast<std::uint64_t>(count) * run.row;
+        component.firstBlock = std::min(component.firstBlock, blocksPerRow * (run.row / 2) + run.start / 2);
+    }
 
-    cv::Mat labels;
-    cv::Mat stats;
-    cv::Mat centroids;
+    std::vector<const Support*> ordered;
+    for (const auto& component : components) {
+        if (component.area == 0) continue;
+        const cv::Rect rect(component.left, component.top, component.right - component.left, component.bottom - component.top);
+        if (isCandidateRect(rect, component.area, config)) ordered.push_back(&component);
+    }
+    // Match the first occupied 2x2 block order of OpenCV's 8-connected labels.
+    std::sort(ordered.begin(), ordered.end(), [](const Support* a, const Support* b) {
+        return a->firstBlock < b->firstBlock;
+    });
+    candidates.reserve(ordered.size());
+    for (const auto* component : ordered) {
+        DistortionP9Point point;
+        point.id = static_cast<int>(candidates.size());
+        point.boundingRect = cv::Rect(component->left, component->top,
+            component->right - component->left, component->bottom - component->top);
+        point.area = component->area;
+        point.center = cv::Point2d(static_cast<double>(component->sumX) / component->area,
+            static_cast<double>(component->sumY) / component->area);
+        candidates.push_back(std::move(point));
+    }
+    return true;
+}
+
+std::vector<DistortionP9Point> collectLabelCandidates(const cv::Mat& labelMask, const DistortionP9Config& config)
+{
+    cv::Mat labels, stats, centroids;
     const int labelCount = cv::connectedComponentsWithStats(labelMask, labels, stats, centroids, 8, CV_32S);
-
     std::vector<DistortionP9Point> candidates;
     candidates.reserve(static_cast<size_t>(std::max(0, labelCount - 1)));
     for (int label = 1; label < labelCount; ++label) {
@@ -180,7 +276,18 @@ std::vector<DistortionP9Point> findCandidates(const cv::Mat& image, const Distor
         point.center = cv::Point2d(centroids.at<double>(label, 0), centroids.at<double>(label, 1));
         candidates.push_back(std::move(point));
     }
+    return candidates;
+}
 
+std::vector<DistortionP9Point> findCandidates(const cv::Mat& image, const DistortionP9Config& config)
+{
+    const cv::Mat mask = makePointMask(image, config);
+    if (mask.empty()) return {};
+
+    const cv::Mat labelMask = trimLabelMask(mask);
+    if (labelMask.empty()) return {};
+    std::vector<DistortionP9Point> candidates;
+    if (!collectRunCandidates(labelMask, config, candidates)) candidates = collectLabelCandidates(labelMask, config);
     if (config.maxCandidates > 0 && static_cast<int>(candidates.size()) > config.maxCandidates) {
         std::sort(candidates.begin(), candidates.end(), [](const auto& a, const auto& b) {
             return a.area > b.area;

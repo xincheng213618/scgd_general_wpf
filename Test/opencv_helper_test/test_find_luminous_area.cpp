@@ -1971,8 +1971,11 @@ bool smokeDistortionP9KeepsForegroundLabelOrder()
             cv::circle(image, cv::Point(x + 7, y + 2), 32, cv::Scalar(53000), -1);
         }
     }
-    cv::circle(image, cv::Point(820, 233), 17, cv::Scalar(53000), -1);
-    cv::circle(image, cv::Point(915, 287), 17, cv::Scalar(53000), -1);
+    // Equal-area components enter the same 2-row label block in reverse pixel-row order.
+    image(cv::Rect(803, 234, 34, 34)).setTo(cv::Scalar(53000));
+    image(cv::Rect(898, 233, 34, 34)).setTo(cv::Scalar(53000));
+    // The large ROI keeps this speck in the label mask, but the size filter rejects it.
+    image.at<ushort>(1178, 1490) = 53000;
     const cv::Mat original = storage.clone();
     const HImage input = createHImageFromMat(image);
     const auto detect = [](const HImage& source, const RoiRect& roi, const char* config) {
