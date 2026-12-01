@@ -188,26 +188,31 @@ public sealed partial class DisplayMetrologyProvider
 
     private static unsafe Mat BuildDustAnalysisMask(Mat signal, DustDetectionParameters p, CancellationToken token, out double threshold)
     {
-        using Mat blurred = new();
-        Cv2.GaussianBlur(signal, blurred, new Size(0, 0), 3, borderType: BorderTypes.Reflect101);
-        int height = blurred.Rows, width = blurred.Cols;
-        const int sampleStep = 8;
-        var samples = new float[((height + sampleStep - 1) / sampleStep) * ((width + sampleStep - 1) / sampleStep)];
-        int sampleIndex = 0;
-        for (int y = 0; y < height; y += sampleStep)
+        int height = signal.Rows, width = signal.Cols;
+        Point[][] contours;
+        using (Mat foreground = new())
         {
-            token.ThrowIfCancellationRequested();
-            var row = new ReadOnlySpan<float>((void*)blurred.Ptr(y), width);
-            for (int x = 0; x < width; x += sampleStep) samples[sampleIndex++] = row[x];
+            using (Mat blurred = new())
+            {
+                Cv2.GaussianBlur(signal, blurred, new Size(0, 0), 3, borderType: BorderTypes.Reflect101);
+                const int sampleStep = 8;
+                var samples = new float[((height + sampleStep - 1) / sampleStep) * ((width + sampleStep - 1) / sampleStep)];
+                int sampleIndex = 0;
+                for (int y = 0; y < height; y += sampleStep)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var row = new ReadOnlySpan<float>((void*)blurred.Ptr(y), width);
+                    for (int x = 0; x < width; x += sampleStep) samples[sampleIndex++] = row[x];
+                }
+                Array.Sort(samples);
+                double reference = samples[(int)((samples.Length - 1) * 0.95)];
+                if (reference < 1e-6) throw new MeasurementException("no_illuminated_region", "图像没有足够的成像信号。");
+                threshold = reference * p.ForegroundPercent / 100;
+                // Threshold on a float Mat rounds its threshold to float and uses a strict comparison.
+                Cv2.Compare(blurred, (float)threshold, foreground, CmpTypes.GT);
+            }
+            Cv2.FindContours(foreground, out contours, out _, RetrievalModes.External, ContourApproximationModes.ApproxSimple);
         }
-        Array.Sort(samples);
-        double reference = samples[(int)((samples.Length - 1) * 0.95)];
-        if (reference < 1e-6) throw new MeasurementException("no_illuminated_region", "图像没有足够的成像信号。");
-        threshold = reference * p.ForegroundPercent / 100;
-        using Mat foreground = new();
-        Cv2.Threshold(blurred, foreground, threshold, 255, ThresholdTypes.Binary);
-        foreground.ConvertTo(foreground, MatType.CV_8UC1);
-        Cv2.FindContours(foreground, out Point[][] contours, out _, RetrievalModes.External, ContourApproximationModes.ApproxSimple);
         if (contours.Length == 0) throw new MeasurementException("no_illuminated_region", "未找到成像区域。");
         Point[] largest = contours.MaxBy(c => Cv2.ContourArea(c))!;
         Rect bounds = Cv2.BoundingRect(largest);
