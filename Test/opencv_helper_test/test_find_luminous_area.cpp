@@ -1230,6 +1230,37 @@ bool smokeCalArtculationLaplacianMatchesFullFrameReduction()
     return true;
 }
 
+bool smokeCalArtculationTenengradMatchesFullFrameReduction()
+{
+    cv::RNG random(184325);
+    for (int type : {CV_8UC1, CV_8UC3, CV_16UC1, CV_16UC3}) {
+        const double upper = CV_MAT_DEPTH(type) == CV_8U ? 256.0 : 65536.0;
+        cv::Mat storage(781, 1117, type);
+        random.fill(storage, cv::RNG::UNIFORM, cv::Scalar::all(0), cv::Scalar::all(upper));
+        cv::Mat image = storage(cv::Rect(9, 4, 1093, 763));
+        const cv::Mat original = image.clone();
+        const HImage input = createHImageFromMat(image);
+        const cv::Mat view(image.rows, image.cols, type, image.data, image.step);
+        for (const auto& roi : {RoiRect{0, 0, image.cols, image.rows}, RoiRect{-17, 27, 1031, 701}}) {
+            const cv::Rect bounds = cv::Rect(roi.x, roi.y, roi.width, roi.height)
+                & cv::Rect(0, 0, view.cols, view.rows);
+            cv::Mat gray = view(bounds);
+            if (gray.channels() == 3) {
+                cv::Mat converted;
+                cv::cvtColor(gray, converted, cv::COLOR_BGR2GRAY);
+                gray = std::move(converted);
+            }
+            cv::Mat horizontal, vertical, magnitude;
+            cv::Sobel(gray, horizontal, CV_32F, 1, 0, 3);
+            cv::Sobel(gray, vertical, CV_32F, 0, 1, 3);
+            cv::magnitude(horizontal, vertical, magnitude);
+            if (M_CalArtculation(input, Tenengrad, roi) != cv::mean(magnitude)[0]) return false;
+        }
+        if (cv::norm(image, original, cv::NORM_INF) != 0.0) return false;
+    }
+    return true;
+}
+
 bool smokeCalArtculationSquaredGradientMatchesOpenCv()
 {
     cv::RNG random(794823);
@@ -3968,6 +3999,7 @@ int main(int argc, char* argv[])
             && smokeDrawPoiImageInvalidArgsClearOutput()
             && smokeDrawPoiImageWritesOwnedPackedOutput()
             && smokeCalArtculationLaplacianMatchesFullFrameReduction()
+            && smokeCalArtculationTenengradMatchesFullFrameReduction()
             && smokeCalArtculationSquaredGradientMatchesOpenCv()
             && smokeRemoveMoireMatchesSeparateWorkBuffers();
         std::cout << "Image helper focused tests: " << (passed ? "PASS" : "FAIL") << std::endl;
@@ -4089,6 +4121,11 @@ int main(int argc, char* argv[])
 
     if (!smokeCalArtculationLaplacianMatchesFullFrameReduction()) {
         std::cerr << "M_CalArtculation Laplacian reduction test failed" << std::endl;
+        return 1;
+    }
+
+    if (!smokeCalArtculationTenengradMatchesFullFrameReduction()) {
+        std::cerr << "M_CalArtculation Tenengrad reduction test failed" << std::endl;
         return 1;
     }
 

@@ -865,6 +865,33 @@ __declspec(noinline) void FillSquaredFocusGradient(
 }
 #endif
 
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+constexpr int kTenengradBandRows = 64;
+
+double MeanTenengradInBands(const cv::Mat& gray)
+{
+    // Retain the full magnitude plane for the original cv::mean reduction.
+    // Row views let Sobel read the same halo and original image border.
+    // Full bands also keep the x64 magnitude kernel's vector tails aligned.
+    cv::Mat magnitude(gray.size(), CV_32F);
+    const int bandCount = (gray.rows - 1) / kTenengradBandRows + 1;
+    cv::parallel_for_(cv::Range(0, bandCount), [&](const cv::Range& bands) {
+        cv::Mat horizontal;
+        cv::Mat vertical;
+        for (int band = bands.start; band < bands.end; ++band) {
+            const int top = band * kTenengradBandRows;
+            const int bottom = top + (std::min)(gray.rows - top, kTenengradBandRows);
+            const auto inputs = gray.rowRange(top, bottom);
+            cv::Sobel(inputs, horizontal, CV_32F, 1, 0, 3);
+            cv::Sobel(inputs, vertical, CV_32F, 0, 1, 3);
+            auto outputs = magnitude.rowRange(top, bottom);
+            cv::magnitude(horizontal, vertical, outputs);
+        }
+    }, (std::min)(8, cv::getNumThreads()));
+    return cv::mean(magnitude)[0];
+}
+#endif
+
 bool TryReduceFocusGradient(const cv::Mat& gray, double& horizontalMean, double& verticalMean)
 {
 #if defined(_M_X64) && !defined(_M_ARM64EC)
@@ -949,6 +976,13 @@ COLORVISIONCORE_API double M_CalArtculation(HImage img, FocusAlgorithm type, Roi
 			if (gray_mat.rows < 2 || gray_mat.cols < 2) {
 				return 0.0;
 			}
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+			if ((gray_mat.depth() == CV_8U || gray_mat.depth() == CV_16U)
+				&& gray_mat.total() >= 512 * 1024 && gray_mat.rows > kTenengradBandRows) {
+				value = MeanTenengradInBands(gray_mat);
+				break;
+			}
+#endif
 			cv::Sobel(gray_mat, grad_x, CV_32F, 1, 0, 3);
 			cv::Sobel(gray_mat, grad_y, CV_32F, 0, 1, 3);
 			cv::magnitude(grad_x, grad_y, gradient_mat);
