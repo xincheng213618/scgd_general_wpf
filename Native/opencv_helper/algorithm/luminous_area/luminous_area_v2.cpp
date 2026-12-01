@@ -406,7 +406,7 @@ std::array<cv::Point2f, 4> RobustBoxFromContour(const std::vector<cv::Point>& co
     });
 }
 
-cv::Point CropBinarySupport(cv::Mat& binary, const cv::Mat& kernel)
+cv::Rect FindBinarySupport(const cv::Mat& binary, const cv::Mat& kernel)
 {
     cv::Rect bounds = cv::boundingRect(binary);
     if (bounds.empty()) {
@@ -420,10 +420,7 @@ cv::Point CropBinarySupport(cv::Mat& binary, const cv::Mat& kernel)
     bounds.width += padding * 2;
     bounds.height += padding * 2;
     bounds &= cv::Rect(0, 0, binary.cols, binary.rows);
-    if (bounds.size() != binary.size()) {
-        binary = binary(bounds);
-    }
-    return bounds.tl();
+    return bounds;
 }
 
 std::vector<CoarseCandidate> FindCoarseCandidates(
@@ -438,11 +435,16 @@ std::vector<CoarseCandidate> FindCoarseCandidates(
     {
         cv::Mat blurred;
         cv::Mat kernel;
+        cv::Mat lowestMask;
+        cv::Rect support;
+        std::once_flag supportReady;
+        double lowestThreshold = 0.0;
     };
     struct Observation
     {
         int sigmaIndex;
         double threshold;
+        bool useLowestMask;
     };
     static constexpr std::array<double, 3> sigmas{ 0.8, 1.6, 3.0 };
     std::array<Scale, sigmas.size()> scales;
@@ -468,8 +470,9 @@ std::vector<CoarseCandidate> FindCoarseCandidates(
             thresholds.end());
         const int radius = std::max(1, cvRound(sigma * 1.5));
         scale.kernel = cv::getStructuringElement(cv::MORPH_ELLIPSE, cv::Size(radius * 2 + 1, radius * 2 + 1));
-        for (double threshold : thresholds) {
-            tasks.push_back({ sigmaIndex, threshold });
+        scale.lowestThreshold = thresholds.front() * 255.0;
+        for (std::size_t index = 0; index < thresholds.size(); ++index) {
+            tasks.push_back({sigmaIndex, thresholds[index], index == 0});
         }
     }
 
@@ -508,14 +511,33 @@ std::vector<CoarseCandidate> FindCoarseCandidates(
 
     std::vector<std::vector<CoarseCandidate>> observations(tasks.size());
     const auto evaluate = [&](int taskIndex) {
-        const int sigmaIndex = tasks[taskIndex].sigmaIndex;
-        const double threshold = tasks[taskIndex].threshold;
-        const cv::Mat& blurred = scales[sigmaIndex].blurred;
-        const cv::Mat& kernel = scales[sigmaIndex].kernel;
+        const Observation& task = tasks[taskIndex];
+        const int sigmaIndex = task.sigmaIndex;
+        Scale& scale = scales[sigmaIndex];
+        const cv::Mat& kernel = scale.kernel;
         auto& candidates = observations[taskIndex];
+        std::call_once(scale.supportReady, [&] {
+            cv::Mat lowestMask;
+            cv::threshold(scale.blurred, lowestMask, scale.lowestThreshold, 255, cv::THRESH_BINARY);
+            // Higher thresholds cannot add foreground outside the lowest mask.
+            // Its padded support also contains the tighter padded crops.
+            scale.support = FindBinarySupport(lowestMask, kernel);
+            if (!scale.support.empty()) scale.lowestMask = lowestMask(scale.support);
+        });
+        if (scale.support.empty()) return;
+
         cv::Mat binary;
-        cv::threshold(blurred, binary, threshold * 255.0, 255, cv::THRESH_BINARY);
-        const cv::Point binaryOffset = CropBinarySupport(binary, kernel);
+        cv::Point binaryOffset = scale.support.tl();
+        if (task.useLowestMask) {
+            binary = scale.lowestMask;
+        }
+        else {
+            cv::threshold(scale.blurred(scale.support), binary, task.threshold * 255.0, 255, cv::THRESH_BINARY);
+            const cv::Rect bounds = FindBinarySupport(binary, kernel);
+            if (bounds.empty()) return;
+            binary = binary(bounds);
+            binaryOffset += bounds.tl();
+        }
         // Treat the cropped view as an independent image at the morphology border.
         constexpr int borderType = cv::BORDER_CONSTANT | cv::BORDER_ISOLATED;
         cv::morphologyEx(binary, binary, cv::MORPH_OPEN, kernel, cv::Point(-1, -1), 1, borderType);
