@@ -67,6 +67,17 @@ void transformScaled(int width, int height, const Source* raw, double factor, fl
     });
 }
 
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+bool disjoint(
+    const void* first, std::size_t firstBytes, const void* second, std::size_t secondBytes) noexcept
+{
+    const auto a = reinterpret_cast<std::uintptr_t>(first);
+    const auto b = reinterpret_cast<std::uintptr_t>(second);
+    if (firstBytes > UINTPTR_MAX - a || secondBytes > UINTPTR_MAX - b) return false;
+    return a <= b ? b - a >= firstBytes : a - b >= secondBytes;
+}
+#endif
+
 template<bool Interleaved, bool OneColor, class Source>
 void transformColor(int width, int height, const Source* raw, const double* coefficients, int channel, float* output)
 {
@@ -99,7 +110,30 @@ void transformColor(int width, int height, const Source* raw, const double* coef
     float* const outY = output + pixels;
     float* const outZ = outY + pixels;
     const double* m = coefficients;
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    constexpr bool isBgr48Matrix = Interleaved && !OneColor && std::is_same_v<Source, std::uint16_t>;
+    bool useVectors = false;
+    if constexpr (isBgr48Matrix) {
+        constexpr std::size_t minimumPixels = 256;
+        useVectors = pixels >= minimumPixels
+            && disjoint(output, pixels * 3 * sizeof(float), m, 9 * sizeof(double))
+            && cv::checkHardwareSupport(CV_CPU_AVX2) && cv::checkHardwareSupport(CV_CPU_SSSE3)
+            && std::all_of(m, m + 9, [](double factor) { return std::abs(factor) <= color::Bgr48MatrixFactorLimit; });
+    }
+#endif
     transformRows(width, height, [=](std::size_t first, std::size_t last) {
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+        if constexpr (isBgr48Matrix) {
+            const auto vectorPixels = (last - first) / 4 * 4;
+            constexpr unsigned maskedExceptions = 0x1f80U;
+            // Retain the original processing order when the caller unmasks FP traps.
+            if (useVectors && vectorPixels != 0 && (_mm_getcsr() & maskedExceptions) == maskedExceptions) {
+                // Replay consumers use these samples immediately, so retain the output in cache.
+                color::matrixBgr48Blocks<false>(raw + first * 3, output + first, outY + first, outZ + first, vectorPixels, m);
+                first += vectorPixels;
+            }
+        }
+#endif
         for (auto i = first; i < last; ++i) {
             const auto [red, green, blue] = rgbAt(i);
             output[i] = firstPlane(m, red, green, blue);
@@ -193,15 +227,6 @@ bool rawColorValuesAreFinite(const Sample* samples, std::size_t pixels, const MR
 }
 
 #if defined(_M_X64) && !defined(_M_ARM64EC)
-bool disjoint(
-    const void* first, std::size_t firstBytes, const void* second, std::size_t secondBytes) noexcept
-{
-    const auto a = reinterpret_cast<std::uintptr_t>(first);
-    const auto b = reinterpret_cast<std::uintptr_t>(second);
-    if (firstBytes > UINTPTR_MAX - a || secondBytes > UINTPTR_MAX - b) return false;
-    return a <= b ? b - a >= firstBytes : a - b >= secondBytes;
-}
-
 bool canParallelizeRawPoi(
     int width, int height, const void* raw, const MRawColorTransformV1& transform,
     const MPoiRequestV1* requests, std::uint32_t count, const MPoiOptionsV2* options, MPoiResultV1* results)

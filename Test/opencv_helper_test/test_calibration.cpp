@@ -3789,6 +3789,45 @@ static void verifyLargeRawPoiBatch()
         throw std::runtime_error("Invalid RAW POI options wrote results");
 }
 
+static void verifyPackedRawColorReplay()
+{
+    constexpr int pixels = 1027;
+    // The four-pixel kernel must leave a three-pixel scalar tail and accept
+    // buffers and plane starts without vector alignment.
+    std::vector<std::uint16_t> raw(pixels * 3 + 1);
+    auto* const bgr = raw.data() + 1;
+    for (int index = 0; index < pixels * 3; ++index) {
+        bgr[index] = static_cast<std::uint16_t>(index * 17041 + 123);
+    }
+
+    MRawColorTransformV1 transform{};
+    transform.structSize = sizeof(transform);
+    transform.channels = 3;
+    transform.interleavedBgr = 1;
+    constexpr std::array<double, 9> factors{ 0.69, -0.34, 0.11, 0.37, 0.72, -0.16, -0.11, 0.12, 1.20 };
+    std::copy(factors.begin(), factors.end(), transform.coefficients);
+    constexpr auto rawBytes = pixels * 3 * sizeof(std::uint16_t);
+    constexpr float sentinel = -1.0f;
+    std::vector<float> xyz(pixels * 3 + 2, sentinel);
+    std::vector<float> plane(pixels);
+    const auto verify = [&] {
+        if (M_TransformRawColorV1(pixels, 1, 16, bgr, rawBytes, &transform, -1, xyz.data() + 1, pixels * 3) != M_POI_OK
+            || xyz.front() != sentinel || xyz.back() != sentinel) {
+            throw std::runtime_error("Packed RAW color replay failed or changed padding");
+        }
+        for (int channel = 0; channel < 3; ++channel) {
+            if (M_TransformRawColorV1(pixels, 1, 16, bgr, rawBytes, &transform, channel, plane.data(), plane.size()) != M_POI_OK
+                || std::memcmp(xyz.data() + 1 + channel * pixels, plane.data(), pixels * sizeof(float)) != 0) {
+                throw std::runtime_error("Packed RAW color replay differs from the scalar plane result");
+            }
+        }
+    };
+    verify();
+    // Finite factors that can overflow double products retain the scalar result.
+    transform.coefficients[0] = (std::numeric_limits<double>::max)();
+    verify();
+}
+
 static void runRawColorApiCoverage()
 {
     static_assert(sizeof(MRawColorTransformV1) == 96);
@@ -3861,6 +3900,7 @@ bool RunCalibrationApiSmokeTests()
         runAngleShiftTilingCoverage();
         runPoiV2SyntheticCoverage();
         runRawColorApiCoverage();
+        verifyPackedRawColorReplay();
         verifyRawCircularPoiMatchesRuns();
         verifyLargeRawPoiBatch();
         std::array<wchar_t, 32768> baselinePath{};
