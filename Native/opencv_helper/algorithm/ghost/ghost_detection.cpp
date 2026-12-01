@@ -321,40 +321,11 @@ void applyMorphology(cv::Mat& mask, int openKernel, int closeKernel)
     }
 }
 
-double automaticOtsuThreshold(const cv::Mat& gray32, const cv::Mat& validMask)
+using OtsuHistogram = std::array<std::uint64_t, 256>;
+constexpr std::uint64_t MaximumExactOtsuPixels = (std::uint64_t{1} << 53) / 255;
+
+double otsuThreshold(const OtsuHistogram& histogram, std::uint64_t total, double weightedSum)
 {
-    constexpr std::uint64_t maxExactPixels = (std::uint64_t{1} << 53) / 255;
-    std::array<std::uint64_t, 256> histogram;
-    std::uint64_t total = 0;
-    double weightedSum = 0.0;
-    if (gray32.total() <= maxExactPixels) {
-        histogram = makeHistogram<256>(gray32, validMask);
-        // Every addition is exact, including the former pixel-order sum.
-        for (int bin = 0; bin < 256; ++bin) {
-            const auto count = histogram[static_cast<std::size_t>(bin)];
-            total += count;
-            weightedSum += static_cast<double>(count) * bin;
-        }
-    }
-    else {
-        histogram.fill(0);
-        for (int y = 0; y < gray32.rows; ++y) {
-            const float* grayRow = gray32.ptr<float>(y);
-            const uchar* maskRow = validMask.empty() ? nullptr : validMask.ptr<uchar>(y);
-            for (int x = 0; x < gray32.cols; ++x) {
-                if (maskRow != nullptr && maskRow[x] == 0) {
-                    continue;
-                }
-
-                const double value = std::max(0.0, std::min(1.0, static_cast<double>(grayRow[x])));
-                const int bin = std::max(0, std::min(255, cvRound(value * 255.0)));
-                histogram[static_cast<size_t>(bin)]++;
-                total++;
-                weightedSum += static_cast<double>(bin);
-            }
-        }
-    }
-
     if (total == 0) {
         return 1.0;
     }
@@ -387,6 +358,45 @@ double automaticOtsuThreshold(const cv::Mat& gray32, const cv::Mat& validMask)
     }
 
     return static_cast<double>(bestThreshold) / 255.0;
+}
+
+double otsuThreshold(const OtsuHistogram& histogram)
+{
+    std::uint64_t total = 0;
+    double weightedSum = 0.0;
+    // All integer contributions and intermediate sums fit exactly in double.
+    for (int bin = 0; bin < 256; ++bin) {
+        const auto count = histogram[static_cast<std::size_t>(bin)];
+        total += count;
+        weightedSum += static_cast<double>(count) * bin;
+    }
+    return otsuThreshold(histogram, total, weightedSum);
+}
+
+double automaticOtsuThreshold(const cv::Mat& gray32, const cv::Mat& validMask)
+{
+    if (gray32.total() <= MaximumExactOtsuPixels) {
+        return otsuThreshold(makeHistogram<256>(gray32, validMask));
+    }
+    OtsuHistogram histogram{};
+    std::uint64_t total = 0;
+    double weightedSum = 0.0;
+    for (int y = 0; y < gray32.rows; ++y) {
+        const float* grayRow = gray32.ptr<float>(y);
+        const uchar* maskRow = validMask.empty() ? nullptr : validMask.ptr<uchar>(y);
+        for (int x = 0; x < gray32.cols; ++x) {
+            if (maskRow != nullptr && maskRow[x] == 0) {
+                continue;
+            }
+
+            const double value = std::max(0.0, std::min(1.0, static_cast<double>(grayRow[x])));
+            const int bin = std::max(0, std::min(255, cvRound(value * 255.0)));
+            histogram[static_cast<size_t>(bin)]++;
+            total++;
+            weightedSum += static_cast<double>(bin);
+        }
+    }
+    return otsuThreshold(histogram, total, weightedSum);
 }
 
 cv::Mat thresholdMask(const cv::Mat& gray32, double threshold, int openKernel, int closeKernel)
@@ -521,20 +531,42 @@ std::vector<BrightSource> makeBrightSources(const std::vector<Component>& compon
     return sources;
 }
 
-cv::Mat makeSourceExclusionMask(const cv::Mat& labels, const std::vector<Component>& sources, int padding)
+struct GhostValidity
 {
-    cv::Mat exclusion = cv::Mat::zeros(labels.size(), CV_8U);
+    cv::Mat valid;
+    cv::Mat excluded;
+    cv::Rect excludedBounds;
+};
+
+GhostValidity makeValidGhostMask(const cv::Mat& labels, const std::vector<Component>& sources,
+    int padding, bool retainExcluded)
+{
+    const cv::Size roiSize = labels.size();
+    const cv::Rect full(0, 0, roiSize.width, roiSize.height);
+
+    cv::Rect sourceBounds;
+    for (const auto& source : sources) sourceBounds |= source.boundingRectInRoi;
+    const int x = sourceBounds.x - std::min(sourceBounds.x, padding);
+    const int y = sourceBounds.y - std::min(sourceBounds.y, padding);
+    const auto end = sourceBounds.br();
+    const int right = end.x + std::min(roiSize.width - end.x, padding);
+    const int bottom = end.y + std::min(roiSize.height - end.y, padding);
+    cv::Rect exclusionBounds(x, y, right - x, bottom - y);
+    const auto fullPixels = labels.total();
+    const auto exclusionPixels = static_cast<std::size_t>(exclusionBounds.width) * exclusionBounds.height;
+    if (!retainExcluded || exclusionPixels > fullPixels / 2) exclusionBounds = full;
+
+    // The dilation radius cannot reach beyond these expanded source bounds.
+    cv::Mat exclusion = cv::Mat::zeros(exclusionBounds.size(), CV_8U);
     for (const Component& source : sources) {
         const cv::Rect& rect = source.boundingRectInRoi;
         const cv::Mat labelRoi = labels(rect);
-        cv::Mat exclusionRoi = exclusion(rect);
+        cv::Mat exclusionRoi = exclusion(rect - exclusionBounds.tl());
         for (int row = 0; row < rect.height; ++row) {
             const int* labelRow = labelRoi.ptr<int>(row);
             uchar* exclusionRow = exclusionRoi.ptr<uchar>(row);
             for (int col = 0; col < rect.width; ++col) {
-                if (labelRow[col] == source.label) {
-                    exclusionRow[col] = 255;
-                }
+                if (labelRow[col] == source.label) exclusionRow[col] = 255;
             }
         }
     }
@@ -544,7 +576,14 @@ cv::Mat makeSourceExclusionMask(const cv::Mat& labels, const std::vector<Compone
         const cv::Mat kernel = cv::getStructuringElement(cv::MORPH_ELLIPSE, cv::Size(kernelSize, kernelSize));
         cv::dilate(exclusion, exclusion, kernel);
     }
-    return exclusion;
+    if (exclusionBounds == full) {
+        cv::bitwise_not(exclusion, exclusion);
+        return {std::move(exclusion), {}, {}};
+    }
+    cv::Mat valid(roiSize, CV_8U, cv::Scalar(255));
+    cv::Mat output = valid(exclusionBounds);
+    cv::bitwise_not(exclusion, output);
+    return {std::move(valid), std::move(exclusion), exclusionBounds};
 }
 
 std::string gradeForSeverity(double severity, const GhostDetectionConfig& config)
@@ -867,9 +906,19 @@ GhostDetectionResult detectGhosts(const cv::Mat& image, const GhostDetectionConf
         grayRoi.release();
         result.backgroundModelUsed = config.backgroundKernel > 1;
         result.analyzedScaleLevels = static_cast<int>(scaleResponses.size());
-        result.brightThresholdUsed = config.brightThresholdMode == ThresholdMode::Fixed
-            ? config.brightThreshold
-            : automaticOtsuThreshold(analysisGray, {});
+        const bool reuseHistogram = config.brightThresholdMode == ThresholdMode::Automatic
+            && config.ghostThresholdMode == ThresholdMode::Automatic
+            && analysisGray.total() >= 1024 * 1024 && analysisGray.total() <= MaximumExactOtsuPixels;
+        OtsuHistogram histogram{};
+        if (reuseHistogram) {
+            histogram = makeHistogram<256>(analysisGray, {});
+            result.brightThresholdUsed = otsuThreshold(histogram);
+        }
+        else {
+            result.brightThresholdUsed = config.brightThresholdMode == ThresholdMode::Fixed
+                ? config.brightThreshold
+                : automaticOtsuThreshold(analysisGray, {});
+        }
         cv::Mat brightMask = thresholdMask(analysisGray, result.brightThresholdUsed, config.brightOpenKernel, config.brightCloseKernel);
 
         const ComponentLimits brightLimits = {
@@ -895,13 +944,22 @@ GhostDetectionResult detectGhosts(const cv::Mat& image, const GhostDetectionConf
             [](double total, const BrightSource& source) { return total + source.meanIntensity; }) /
             static_cast<double>(result.brightSources.size());
 
-        cv::Mat validGhostMask = makeSourceExclusionMask(brightLabels, allBrightComponents, config.sourceMaskPadding);
+        auto masks = makeValidGhostMask(brightLabels, allBrightComponents, config.sourceMaskPadding, reuseHistogram);
         brightLabels.release();
-        cv::bitwise_not(validGhostMask, validGhostMask);
+        cv::Mat validGhostMask = std::move(masks.valid);
         result.backgroundMeanIntensity = cv::mean(analysisGray, validGhostMask)[0];
-        result.ghostThresholdUsed = config.ghostThresholdMode == ThresholdMode::Fixed
-            ? config.ghostThreshold
-            : automaticOtsuThreshold(analysisGray, validGhostMask);
+        if (!masks.excluded.empty()) {
+            // The ghost threshold uses the same response with source pixels omitted.
+            const auto excluded = makeHistogram<256>(analysisGray(masks.excludedBounds), masks.excluded);
+            for (std::size_t bin = 0; bin < histogram.size(); ++bin) histogram[bin] -= excluded[bin];
+            result.ghostThresholdUsed = otsuThreshold(histogram);
+            masks.excluded.release();
+        }
+        else {
+            result.ghostThresholdUsed = config.ghostThresholdMode == ThresholdMode::Fixed
+                ? config.ghostThreshold
+                : automaticOtsuThreshold(analysisGray, validGhostMask);
+        }
 
         cv::Mat ghostMask;
         std::vector<cv::Mat> scaleMasks;

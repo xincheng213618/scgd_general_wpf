@@ -1172,8 +1172,8 @@ bool smokeFreeResultAcceptsNull()
 
 bool smokeGhostAutomaticHistogramsMatchAcrossThreads()
 {
-    const RoiRect roi{23, 31, 851, 683};
-    cv::Mat image(737, 907, CV_16UC1, cv::Scalar(65535));
+    const RoiRect roi{23, 31, 1201, 947};
+    cv::Mat image(1001, 1283, CV_16UC1, cv::Scalar(65535));
     cv::Mat chart = image(cv::Rect(roi.x, roi.y, roi.width, roi.height));
     for (int y = 0; y < chart.rows; ++y) {
         auto* row = chart.ptr<std::uint16_t>(y);
@@ -1184,29 +1184,37 @@ bool smokeGhostAutomaticHistogramsMatchAcrossThreads()
     cv::circle(chart, {150, 192}, 22, cv::Scalar(62000), cv::FILLED);
     cv::circle(chart, {450, 286}, 10, cv::Scalar(20200), cv::FILLED);
     cv::circle(chart, {605, 471}, 9, cv::Scalar(15400), cv::FILLED);
-    const auto config = json{
+    const json config{
         {"normalizeExposure", true}, {"exposureHighPercentile", 0.999},
         {"brightMinArea", 600}, {"brightMaxArea", 2000},
         {"ghostMinArea", 25}, {"ghostMaxArea", 1200}, {"sourceMaskPadding", 3}
-    }.dump();
+    };
     struct RestoreThreadCount {
         int previous = cv::getNumThreads();
         ~RestoreThreadCount() { cv::setNumThreads(previous); }
     } restoreThreadCount;
-    const auto run = [&](int threads) {
+    const auto run = [&](int threads, const json& options) {
         cv::setNumThreads(threads);
         char* result = nullptr;
-        const int code = M_DetectGhosts(createHImageFromMat(image), roi, config.c_str(), &result);
+        const auto text = options.dump();
+        const int code = M_DetectGhosts(createHImageFromMat(image), roi, text.c_str(), &result);
         const std::string output = code > 0 && result != nullptr ? result : "";
         FreeResult(result);
         return output;
     };
-    const auto serial = run(1);
-    const auto parallel = run(8);
+    const auto serial = run(1, config);
+    const auto parallel = run(8, config);
     const auto output = json::parse(serial, nullptr, false);
-    const bool passed = serial == parallel && output.is_object() && output.value("success", false)
+    bool passed = serial == parallel && output.is_object() && output.value("success", false)
         && output.value("exposureNormalized", false) && output.at("brightSources").size() == 1
         && output.at("candidates").size() == 1;
+    if (passed) {
+        // Fix only the bright threshold to exercise the full masked histogram.
+        auto reference = config;
+        reference["brightThresholdMode"] = "fixed";
+        reference["brightThreshold"] = output.at("brightThresholdUsed");
+        passed = serial == run(8, reference);
+    }
     std::cout << "P2 Ghost automatic histograms: " << (passed ? "PASS" : "FAIL") << std::endl;
     return passed;
 }
