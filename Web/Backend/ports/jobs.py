@@ -14,6 +14,8 @@ class JobRepository(Protocol):
 
     def set_enabled(self, job_id: str, enabled: bool, updated_at: str) -> bool: ...
 
+    def schedule_earlier(self, job_id: str, deadline: str) -> None: ...
+
     def start_run(self, job_id: str, started_at: str) -> int | None: ...
 
     def complete_run(
@@ -27,6 +29,7 @@ class JobRepository(Protocol):
         summary: str,
         error: str,
         now_epoch_seconds: float,
+        retry_interval_seconds: int | None = None,
     ) -> None: ...
 
     def list_enabled(self) -> list[dict[str, Any]]: ...

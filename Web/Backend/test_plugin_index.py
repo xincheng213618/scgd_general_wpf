@@ -2,12 +2,15 @@
 
 import base64
 import copy
+import hashlib
 import io
 import json
 import os
+import sqlite3
 import tempfile
 import unittest
 import zipfile
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
@@ -141,6 +144,49 @@ class PluginIndexTests(unittest.TestCase):
         self.assertEqual(row["is_deleted"], 1)
         db.close()
 
+    def test_offline_plugin_root_preserves_registered_plugins_and_packages(self):
+        from services.plugin_index import get_plugin_index_state, refresh_all_plugin_index
+
+        self._create_plugin("ExistingPlugin", "1.0.0")
+        refresh_all_plugin_index(self.cache, self.storage)
+        previous = get_plugin_index_state(self.cache)
+
+        result = refresh_all_plugin_index(self.cache, self.root / "unavailable-storage")
+
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(result["deleted_count"], 0)
+        self.assertTrue(result["errors"])
+        state = get_plugin_index_state(self.cache)
+        self.assertEqual(state["signature"], previous["signature"])
+        self.assertEqual(state["item_count"], 1)
+        with closing(self.cache.get_read_db()) as db:
+            self.assertEqual(db.execute("SELECT is_deleted FROM plugin_index WHERE plugin_id = 'ExistingPlugin'").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT is_deleted FROM package_index WHERE plugin_id = 'ExistingPlugin'").fetchone()[0], 0)
+
+    def test_refresh_rechecks_root_before_marking_missing_plugins_deleted(self):
+        from services.plugin_index import get_plugin_catalog_from_index, refresh_all_plugin_index
+
+        self._create_plugin("ExistingPlugin", "1.0.0")
+        refresh_all_plugin_index(self.cache, self.storage)
+        plugins = self.storage / "Plugins"
+        original_stat = Path.stat
+
+        def stat_after_census(path, *args, **kwargs):
+            if path == plugins:
+                raise OSError("Plugin root disconnected after census")
+            return original_stat(path, *args, **kwargs)
+
+        with (
+            patch("services.plugin_index.os.scandir") as census,
+            patch.object(Path, "stat", stat_after_census),
+        ):
+            census.return_value.__enter__.return_value = iter(())
+            result = refresh_all_plugin_index(self.cache, self.storage)
+
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(result["deleted_count"], 0)
+        self.assertEqual([plugin["id"] for plugin in get_plugin_catalog_from_index(self.cache, {})], ["ExistingPlugin"])
+
     def test_refresh_single_plugin_writes_index(self):
         self._create_plugin("SinglePlugin", "1.0.0")
 
@@ -173,6 +219,22 @@ class PluginIndexTests(unittest.TestCase):
         self.assertEqual(row["is_deleted"], 1)
         self.assertFalse(is_plugin_index_populated(self.cache))
 
+    def test_retention_preserves_different_bytes_with_same_name_and_size(self):
+        from plugin_marketplace import reconcile_plugin_package_history
+
+        plugin_dir = self._create_plugin("RetentionPlugin", "2.0.0")
+        history = self.storage / "History" / "Plugins" / "RetentionPlugin"
+        history.mkdir(parents=True)
+        filename = "RetentionPlugin-1.0.0.cvxp"
+        (history / filename).write_bytes(b"old")
+        (plugin_dir / filename).write_bytes(b"new")
+
+        moved = reconcile_plugin_package_history(self.storage, "RetentionPlugin", keep_latest=1)
+
+        self.assertEqual(len(moved), 1)
+        self.assertEqual((history / filename).read_bytes(), b"old")
+        self.assertEqual((self.storage / moved[0]["to"]).read_bytes(), b"new")
+
     # -------------------------------------------------------------------
     # API reads from index
     # -------------------------------------------------------------------
@@ -180,27 +242,89 @@ class PluginIndexTests(unittest.TestCase):
     def test_api_plugins_reads_from_plugin_index(self):
         self._create_plugin("IndexPlugin", "1.0.0")
 
-        from services.plugin_index import refresh_all_plugin_index
+        from services.plugin_index import get_plugin_catalog_from_index, refresh_all_plugin_index
         refresh_all_plugin_index(self.cache, self.storage)
 
         # Now the index is populated. API should read from it.
-        # Patch disk scanning to prove it reads from index
-        with patch("plugin_marketplace.scan_plugin_summaries", side_effect=AssertionError("should not scan disk")):
+        with (
+            patch("plugin_marketplace.scan_plugin_summaries", side_effect=AssertionError("should not scan disk")),
+            patch("marketplace_services.get_plugin_catalog_from_index", wraps=get_plugin_catalog_from_index) as catalog_read,
+        ):
             response = self.client.get("/api/plugins")
 
+        self.assertEqual(catalog_read.call_count, 1)
+        self.assertTrue(catalog_read.call_args.kwargs["summary_only"])
         self.assertEqual(response.status_code, 200)
         items = response.get_json()["items"]
         indexed = next(item for item in items if item["pluginId"] == "IndexPlugin")
         self.assertEqual(indexed["latestVersion"], "1.0.0")
 
-    def test_api_plugins_falls_back_to_disk_scan_when_index_empty(self):
-        self._create_plugin("FallbackPlugin", "1.0.0")
+    def test_uninitialized_or_partial_catalog_is_retryable_without_disk_scan(self):
+        from services.plugin_index import refresh_plugin_index
 
-        # Index is empty, should fallback to disk scan
-        response = self.client.get("/api/plugins")
-        self.assertEqual(response.status_code, 200)
-        items = response.get_json()["items"]
-        self.assertTrue(any(item["pluginId"] == "FallbackPlugin" for item in items))
+        plugin = self._create_plugin("UninitializedPlugin", "1.0.0")
+        paths = ("/api/plugins", "/api/plugins/categories", f"/api/plugins/{plugin.name}")
+        with patch("plugin_marketplace.scan_plugin_summaries", side_effect=AssertionError("GET scanned storage")):
+            initial = [self.client.get(path) for path in paths]
+        refresh_plugin_index(self.cache, self.storage, plugin.name)
+        with patch("plugin_marketplace.get_plugin_detail", side_effect=AssertionError("GET opened storage")):
+            partial = [self.client.get(path) for path in paths]
+        for response in initial + partial:
+            self.assertEqual(response.status_code, 503)
+            self.assertEqual(response.headers["Retry-After"], "5")
+            self.assertEqual(response.headers["Cache-Control"], "no-store")
+
+    def test_complete_empty_catalog_has_empty_list_and_missing_plugin_until_refresh(self):
+        from services.plugin_index import refresh_all_plugin_index
+
+        self.assertEqual(refresh_all_plugin_index(self.cache, self.storage)["status"], "ready")
+        plugin = self._create_plugin("ManuallyCopiedPlugin", "1.0.0")
+        with patch("plugin_marketplace.plugin_catalog_signature", side_effect=AssertionError("GET accessed storage")):
+            empty = self.client.get("/api/plugins")
+            missing = self.client.get(f"/api/plugins/{plugin.name}")
+        self.assertEqual(empty.status_code, 200)
+        self.assertEqual(empty.json["items"], [])
+        self.assertEqual(empty.json["totalCount"], 0)
+        self.assertEqual(missing.status_code, 404)
+        self.assertEqual(refresh_all_plugin_index(self.cache, self.storage)["indexed_count"], 1)
+        self.assertEqual(self.client.get(f"/api/plugins/{plugin.name}").status_code, 200)
+
+    def test_catalog_read_failure_is_retryable_without_disk_scan(self):
+        from services.plugin_index import refresh_all_plugin_index
+
+        plugin = self._create_plugin("UnavailablePlugin", "1.0.0")
+        refresh_all_plugin_index(self.cache, self.storage)
+        with patch.object(marketplace_app._cache, "get_read_db", side_effect=sqlite3.OperationalError("offline")):
+            for path in ("/api/plugins", "/api/plugins/categories", f"/api/plugins/{plugin.name}"):
+                with self.subTest(path=path):
+                    response = self.client.get(path)
+                    self.assertEqual(response.status_code, 503, response.data)
+                    self.assertEqual(response.headers["Cache-Control"], "no-store")
+
+    def test_indexed_catalog_summary_uses_read_only_db_and_preserves_full_catalog_documents(self):
+        from services.plugin_index import get_plugin_catalog_from_index, refresh_plugin_index
+
+        plugin = self._create_plugin("IndexPlugin", "1.0.0")
+        (plugin / "README.md").write_text("README fixture", encoding="utf-8")
+        (plugin / "CHANGELOG.md").write_text("CHANGELOG fixture", encoding="utf-8")
+        refresh_plugin_index(self.cache, self.storage, plugin.name)
+
+        with patch.object(self.cache, "get_db", side_effect=AssertionError("expected read-only SQLite")):
+            summaries = get_plugin_catalog_from_index(self.cache, {plugin.name: 7}, summary_only=True)
+            full = get_plugin_catalog_from_index(self.cache, {plugin.name: 7})
+
+        self.assertEqual(len(summaries), 1)
+        self.assertEqual(len(full), 1)
+        summary = summaries[0]
+        self.assertEqual(summary, {name: full[0][name] for name in summary})
+        self.assertEqual(summary["id"], plugin.name)
+        self.assertEqual(summary["version"], "1.0.0")
+        self.assertEqual(summary["total_downloads"], 7)
+        self.assertNotIn("readme", summary)
+        self.assertNotIn("changelog", summary)
+        self.assertNotIn("source_manifest_path", summary)
+        self.assertEqual(full[0]["readme"], "README fixture")
+        self.assertEqual(full[0]["changelog"], "CHANGELOG fixture")
 
     # -------------------------------------------------------------------
     # Issue 1: Detail API compatibility after index refresh
@@ -266,6 +390,61 @@ class PluginIndexTests(unittest.TestCase):
             [item["version"] for item in response.get_json()["archivedVersions"]],
             ["1.1.7.80", "1.1.7.79", "1.1.7.8"],
         )
+
+    def test_plugin_detail_preserves_old_package_host_requirement_after_publish(self):
+        plugin_id = "PluginHostCompatibility"
+        plugin_dir = self._create_plugin(plugin_id, "2.0.0")
+        (plugin_dir / "manifest.json").write_text(
+            json.dumps({"id": plugin_id, "requires": "1.4.18.1"}), encoding="utf-8",
+        )
+        history_dir = self.storage / "History" / "Plugins" / plugin_id
+        history_dir.mkdir(parents=True)
+        old_package = history_dir / f"{plugin_id}-1.0.0.cvxp"
+        with zipfile.ZipFile(old_package, "w") as archive:
+            archive.writestr(
+                f"{plugin_id}/manifest.json",
+                json.dumps({"id": plugin_id, "RequiresVersion": "1.4.17.116"}),
+            )
+        # Older bundles without a readable manifest still use the site metadata.
+        (history_dir / f"{plugin_id}-0.9.0.cvxp").write_bytes(b"old-package")
+
+        from services.plugin_index import refresh_all_plugin_index
+        refresh_all_plugin_index(self.cache, self.storage)
+
+        url = f"/api/plugins/{plugin_id}"
+        with (
+            patch("plugin_marketplace.get_plugin_detail", side_effect=AssertionError("Indexed detail used discovery")),
+            patch("plugin_marketplace.get_plugin_package_requirements", side_effect=AssertionError("Indexed detail opened a package")),
+        ):
+            response = self.client.get(f"{url}?view=update")
+            self.assertEqual(response.status_code, 200)
+            update = response.get_json()
+            first_full = self.client.get(url)
+            self.assertEqual(first_full.status_code, 200)
+            detail = first_full.get_json()
+            compact = self.client.get(f"{url}?view=compact")
+            self.assertEqual(compact.status_code, 200)
+            self.assertEqual(compact.get_json()["archivedVersions"], detail["archivedVersions"])
+
+        for payload in (update, detail):
+            self.assertEqual(payload["requiresVersion"], "1.4.18.1")
+            self.assertEqual(payload["versions"][0]["requiresVersion"], "1.4.18.1")
+            self.assertEqual(
+                [(item["version"], item["requiresVersion"]) for item in payload["archivedVersions"]],
+                [("1.0.0", "1.4.17.116"), ("0.9.0", "1.4.18.1")],
+            )
+
+        with closing(self.cache.get_db()) as db, db:
+            db.execute("DELETE FROM plugin_package_requirements")
+        with patch("plugin_marketplace.get_plugin_package_requirements", side_effect=AssertionError("Pending requirements used disk")):
+            pending = self.client.get(f"{url}?view=update")
+        self.assertEqual(pending.status_code, 503)
+        self.assertEqual(pending.headers["Retry-After"], "5")
+        self.assertEqual(pending.headers["Cache-Control"], "no-store")
+
+        from services.plugin_package_requirements import backfill_package_requirements
+        self.assertGreater(backfill_package_requirements(self.cache, self.storage), 0)
+        self.assertEqual(self.client.get(f"{url}?view=update").get_json()["archivedVersions"], update["archivedVersions"])
 
     # -------------------------------------------------------------------
     # Issue 2: fileHash present in detail after index refresh
@@ -341,8 +520,8 @@ class PluginIndexTests(unittest.TestCase):
 
     def test_changed_package_hash_failure_clears_stale_hash_and_reports_pending(self):
         plugin_dir = self._create_plugin("FailedHash", "1.0.0")
-        from services.plugin_index import refresh_plugin_index
-        refresh_plugin_index(self.cache, self.storage, "FailedHash")
+        from services.plugin_index import refresh_all_plugin_index, refresh_plugin_index
+        refresh_all_plugin_index(self.cache, self.storage)
         package = plugin_dir / "FailedHash-1.0.0.cvxp"
         package.write_bytes(b"changed-package-that-cannot-be-hashed")
 
@@ -396,26 +575,48 @@ class PluginIndexTests(unittest.TestCase):
         self.assertEqual(updated["file_hash"], original["file_hash"])
         self.assertEqual(updated["file_signature"], original["file_signature"])
 
-    def test_startup_check_backfills_active_packages_missing_hash(self):
+    def test_startup_check_backfills_active_packages_missing_file_metadata(self):
         self._create_plugin("StartupHash", "1.0.0")
-        from services.plugin_index import refresh_plugin_index
+        from services.plugin_index import refresh_all_plugin_index
         from services.scheduler import _run_startup_check
-        refresh_plugin_index(self.cache, self.storage, "StartupHash")
-        db = self.cache.get_db()
-        db.execute("UPDATE package_index SET file_hash = '' WHERE plugin_id = 'StartupHash'")
-        db.commit()
-        db.close()
+        refresh_all_plugin_index(self.cache, self.storage)
+        updates = (
+            "UPDATE package_index SET file_hash = '' WHERE plugin_id = 'StartupHash'",
+            "UPDATE package_index SET file_signature = NULL WHERE plugin_id = 'StartupHash'",
+        )
+        for update in updates:
+            with self.subTest(update=update):
+                with closing(self.cache.get_db()) as db, db:
+                    db.execute(update)
+                with patch("services.artifact_index.startup_check_all_indexes", return_value="artifacts ready"):
+                    summary = _run_startup_check(self.cache, self.storage, self.cache.get_db)
+                with closing(self.cache.get_read_db()) as db:
+                    row = db.execute(
+                        "SELECT file_hash, file_signature FROM package_index "
+                        "WHERE plugin_id = 'StartupHash' AND is_deleted = 0"
+                    ).fetchone()
+                self.assertIn("hashes backfilled", summary)
+                self.assertTrue(row["file_hash"])
+                self.assertTrue(row["file_signature"])
 
-        with patch("services.artifact_index.startup_check_all_indexes", return_value="artifacts ready"):
-            summary = _run_startup_check(self.cache, self.storage, lambda: self.cache.get_db())
+    def test_startup_uses_existing_plugin_index_to_backfill_missing_icons(self):
+        from services.plugin_index import refresh_all_plugin_index
+        from services.scheduler import _CatalogCheck, _run_startup_check
 
-        db = self.cache.get_db()
-        row = db.execute(
-            "SELECT file_hash FROM package_index WHERE plugin_id = 'StartupHash' AND is_deleted = 0"
-        ).fetchone()
-        db.close()
-        self.assertIn("hashes backfilled", summary)
-        self.assertTrue(row["file_hash"])
+        self._create_plugin("StartupIcon", "1.0.0")
+        refresh_all_plugin_index(self.cache, self.storage)
+        with (
+            patch("services.artifact_index.startup_check_all_indexes", return_value="artifacts ready"),
+            patch("services.scheduler._check_spectrum_tool_snapshot", return_value=_CatalogCheck("Spectrum ready")),
+            patch("services.plugin_index.refresh_all_plugin_index", side_effect=AssertionError("should not rescan plugins")),
+            patch("services.plugin_icon_snapshot.backfill_plugin_icons", return_value=1) as backfill,
+        ):
+            summary = _run_startup_check(self.cache, self.storage, lambda: self.fail("unexpected download count scan"))
+
+        backfill.assert_called_once_with(self.cache, self.storage)
+        self.assertIn("plugins: already populated", summary)
+        self.assertIn("plugin icons: 1 backfilled", summary)
+        self.assertIn("artifacts ready", summary)
 
     # -------------------------------------------------------------------
     # Issue 3: index_state.signature written after refresh
@@ -440,13 +641,16 @@ class PluginIndexTests(unittest.TestCase):
         from services.scheduler import _run_plugin_index_check
         refresh_all_plugin_index(self.cache, self.storage)
 
-        # First check - signatures should match, no refresh needed
-        result1 = _run_plugin_index_check(self.cache, self.storage, lambda: self.cache.get_db())
-        self.assertIn("No changes detected", result1)
+        with (
+            patch("services.plugin_index.refresh_all_plugin_index", side_effect=AssertionError("should not rescan plugins")),
+            patch("services.plugin_icon_snapshot.backfill_plugin_icons", side_effect=(1, 0)) as backfill,
+        ):
+            result1 = _run_plugin_index_check(self.cache, self.storage, lambda: self.cache.get_db())
+            result2 = _run_plugin_index_check(self.cache, self.storage, lambda: self.cache.get_db())
 
-        # Second check - still no changes
-        result2 = _run_plugin_index_check(self.cache, self.storage, lambda: self.cache.get_db())
-        self.assertIn("No changes detected", result2)
+        self.assertEqual(result1.summary, "No changes detected; plugin icons: 1 backfilled")
+        self.assertEqual(result2.summary, "No changes detected")
+        self.assertEqual(backfill.call_count, 2)
 
     def test_plugin_summary_signature_is_stat_only_and_covers_summary_inputs(self):
         plugin_dir = self._create_plugin("SignatureOnly", "1.0.0")
@@ -456,16 +660,144 @@ class PluginIndexTests(unittest.TestCase):
         history_dir.mkdir(parents=True)
         (history_dir / "SignatureOnly-0.9.0.cvxp").write_bytes(b"history")
 
-        from plugin_marketplace import plugin_catalog_signature, plugin_summary_signature
+        from plugin_marketplace import plugin_summary_signature, read_plugin_catalog_signature, scan_plugin_catalog
         with patch("plugin_marketplace._compute_file_hash", side_effect=AssertionError("signature must not hash")) as compute_hash:
             summary_signature = plugin_summary_signature(self.storage, "SignatureOnly")
-            catalog_signature = plugin_catalog_signature(self.storage)
+            with patch("plugin_marketplace.os.scandir", wraps=os.scandir) as scan_directory:
+                inventory = scan_plugin_catalog(self.storage)
 
         compute_hash.assert_not_called()
         self.assertIn("README.md:", summary_signature)
         self.assertIn("CHANGELOG.md:", summary_signature)
         self.assertIn("history:SignatureOnly-0.9.0.cvxp:", summary_signature)
-        self.assertIn(summary_signature, catalog_signature)
+        self.assertEqual(inventory.signatures["SignatureOnly"], summary_signature)
+        self.assertEqual(read_plugin_catalog_signature(inventory.signature), {
+            "SignatureOnly": hashlib.sha256(summary_signature.encode()).hexdigest(),
+        })
+        self.assertEqual([call.args[0] for call in scan_directory.call_args_list], [self.storage / "Plugins", plugin_dir, history_dir])
+
+    def test_inaccessible_history_is_not_interpreted_as_a_missing_archive(self):
+        from services.plugin_index import get_plugin_index_state, refresh_all_plugin_index
+        from services.scheduler import _run_plugin_index_check
+
+        self._create_plugin("HistoryPlugin", "1.0.0")
+        history = self.storage / "History" / "Plugins" / "HistoryPlugin"
+        history.mkdir(parents=True)
+        (history / "HistoryPlugin-0.9.0.cvxp").write_bytes(b"prior archive")
+        refresh_all_plugin_index(self.cache, self.storage)
+        previous = get_plugin_index_state(self.cache)["signature"]
+        scandir = os.scandir
+
+        def deny_history(path):
+            if path == history:
+                raise PermissionError("Archive storage unavailable")
+            return scandir(path)
+
+        with patch("plugin_marketplace.os.scandir", side_effect=deny_history):
+            with self.assertRaisesRegex(PermissionError, "Archive storage unavailable"):
+                _run_plugin_index_check(self.cache, self.storage, self.cache.get_db)
+        self.assertEqual(get_plugin_index_state(self.cache)["signature"], previous)
+        with closing(self.cache.get_read_db()) as db:
+            row = db.execute("SELECT is_deleted FROM package_index WHERE version = '0.9.0'").fetchone()
+            self.assertEqual(row["is_deleted"], 0)
+
+    def test_changed_patrol_reuses_initial_inventory_and_reads_only_affected_plugin(self):
+        from plugin_marketplace import scan_plugin_catalog
+        from services.plugin_index import get_plugin_index_state, refresh_all_plugin_index, refresh_plugin_index
+        from services.scheduler import _run_plugin_index_check
+
+        changed = self._create_plugin("ChangedPlugin", "1.0.0")
+        self._create_plugin("UnchangedPlugin", "1.0.0")
+        refresh_all_plugin_index(self.cache, self.storage)
+        (changed / "README.md").write_text("updated documentation", encoding="utf-8")
+
+        with (
+            patch("plugin_marketplace.scan_plugin_catalog", wraps=scan_plugin_catalog) as initial_scan,
+            patch("services.plugin_index.scan_plugin_catalog", wraps=scan_plugin_catalog) as post_scan,
+            patch("services.plugin_index.refresh_plugin_index", wraps=refresh_plugin_index) as refresh,
+        ):
+            result = _run_plugin_index_check(self.cache, self.storage, self.cache.get_db)
+
+        initial_scan.assert_called_once_with(self.storage)
+        post_scan.assert_called_once_with(self.storage)
+        self.assertEqual([call.args[2] for call in refresh.call_args_list], ["ChangedPlugin"])
+        self.assertIn("1 indexed", result.summary)
+        self.assertEqual(get_plugin_index_state(self.cache)["item_count"], 2)
+
+    def test_patrol_revisits_plugin_when_late_file_signature_matches_changed_files(self):
+        from services import plugin_index
+        from services.scheduler import _run_plugin_index_check
+
+        changed = self._create_plugin("RacedPlugin", "1.0.0")
+        self._create_plugin("UnchangedPlugin", "1.0.0")
+        readme = changed / "README.md"
+        readme.write_text("first version", encoding="utf-8")
+        plugin_index.refresh_all_plugin_index(self.cache, self.storage)
+        self._rewrite_with_new_stat(readme, "second version")
+        build_summary = plugin_index.build_plugin_summary_from_disk
+
+        def read_then_mutate(storage, plugin_id, **kwargs):
+            summary = build_summary(storage, plugin_id, **kwargs)
+            self.assertEqual(plugin_id, "RacedPlugin")
+            self._rewrite_with_new_stat(readme, "third version")
+            return summary
+
+        with patch("services.plugin_index.build_plugin_summary_from_disk", side_effect=read_then_mutate):
+            result = _run_plugin_index_check(self.cache, self.storage, self.cache.get_db)
+        self.assertIn("changes queued for next check", result.summary.lower())
+
+        with patch("services.plugin_index.build_plugin_summary_from_disk", wraps=build_summary) as refresh:
+            result = _run_plugin_index_check(self.cache, self.storage, self.cache.get_db)
+        self.assertEqual([call.args[1] for call in refresh.call_args_list], ["RacedPlugin"])
+        self.assertIn("1 indexed", result.summary)
+        with closing(self.cache.get_read_db()) as db:
+            self.assertEqual(db.execute("SELECT readme FROM plugin_index WHERE plugin_id = 'RacedPlugin'").fetchone()[0], "third version")
+
+    def test_patrol_does_not_delete_plugin_created_after_post_inventory(self):
+        from plugin_marketplace import scan_plugin_catalog
+        from services.plugin_index import refresh_all_plugin_index
+
+        plugin_dir = self._create_plugin("RelaunchedPlugin", "1.0.0")
+        refresh_all_plugin_index(self.cache, self.storage)
+        for path in plugin_dir.iterdir():
+            path.unlink()
+        plugin_dir.rmdir()
+        inventory = scan_plugin_catalog(self.storage)
+
+        def scan_then_create(storage):
+            result = scan_plugin_catalog(storage)
+            self._create_plugin("RelaunchedPlugin", "2.0.0")
+            return result
+
+        with patch("services.plugin_index.scan_plugin_catalog", side_effect=scan_then_create):
+            result = refresh_all_plugin_index(self.cache, self.storage, patrol_inventory=inventory)
+        self.assertEqual(result["deleted_count"], 0)
+        with closing(self.cache.get_read_db()) as db:
+            self.assertEqual(db.execute("SELECT is_deleted FROM plugin_index WHERE plugin_id = 'RelaunchedPlugin'").fetchone()[0], 0)
+
+    def test_first_patrol_after_legacy_aggregate_runs_full_refresh(self):
+        from services.plugin_index import refresh_all_plugin_index, refresh_plugin_index
+        from services.scheduler import _run_plugin_index_check
+
+        self._create_plugin("ExistingPlugin", "1.0.0")
+        refresh_all_plugin_index(self.cache, self.storage)
+        self.cache.index_states.update("plugins", status="ready", signature="legacy signature", item_count=1)
+        with patch("services.plugin_index.refresh_plugin_index", wraps=refresh_plugin_index) as refresh:
+            self.assertIn("1 indexed", _run_plugin_index_check(self.cache, self.storage, self.cache.get_db).summary)
+            self.assertEqual(_run_plugin_index_check(self.cache, self.storage, self.cache.get_db).summary, "No changes detected")
+        refresh.assert_called_once()
+
+    def test_per_plugin_refresh_hides_previous_row_while_first_release_is_pending(self):
+        from services.plugin_index import refresh_all_plugin_index, refresh_plugin_index
+
+        plugin_dir = self._create_plugin("FirstPendingPlugin", "1.0.0")
+        refresh_all_plugin_index(self.cache, self.storage)
+        (plugin_dir / "LATEST_RELEASE").unlink()
+        with patch("storage_uploads.is_plugin_first_release_pending", return_value=True):
+            self.assertIsNone(refresh_plugin_index(self.cache, self.storage, "FirstPendingPlugin"))
+        self.assertTrue(plugin_dir.is_dir())
+        with closing(self.cache.get_read_db()) as db:
+            self.assertEqual(db.execute("SELECT is_deleted FROM plugin_index WHERE plugin_id = 'FirstPendingPlugin'").fetchone()[0], 1)
 
     def test_periodic_check_refreshes_readme_and_changelog_edits(self):
         plugin_dir = self._create_plugin("DocsPlugin", "1.0.0")
@@ -482,13 +814,13 @@ class PluginIndexTests(unittest.TestCase):
         readme_result = _run_plugin_index_check(
             self.cache, self.storage, lambda: self.cache.get_db()
         )
-        self.assertIn("Refreshed", readme_result)
+        self.assertIn("Refreshed", readme_result.summary)
 
         self._rewrite_with_new_stat(changelog_path, "new changelog content")
         changelog_result = _run_plugin_index_check(
             self.cache, self.storage, lambda: self.cache.get_db()
         )
-        self.assertIn("Refreshed", changelog_result)
+        self.assertIn("Refreshed", changelog_result.summary)
 
         db = self.cache.get_db()
         row = db.execute(
@@ -525,7 +857,7 @@ class PluginIndexTests(unittest.TestCase):
         result = _run_plugin_index_check(
             self.cache, self.storage, lambda: self.cache.get_db()
         )
-        self.assertIn("Refreshed", result)
+        self.assertIn("Refreshed", result.summary)
 
         db = self.cache.get_db()
         row = db.execute(
@@ -580,12 +912,12 @@ class PluginIndexTests(unittest.TestCase):
         retry_result = _run_plugin_index_check(
             self.cache, self.storage, lambda: self.cache.get_db()
         )
-        self.assertIn("Refreshed", retry_result)
+        self.assertIn("Refreshed", retry_result.summary)
         self.assertIn(
             "No changes detected",
             _run_plugin_index_check(
                 self.cache, self.storage, lambda: self.cache.get_db()
-            ),
+            ).summary,
         )
 
         db = self.cache.get_db()
@@ -903,6 +1235,101 @@ class PluginIndexTests(unittest.TestCase):
         )
         self.assertEqual(second.status_code, 304)
 
+    def test_indexed_icon_get_head_and_validators_do_not_read_artifact_storage(self):
+        from services.plugin_index import refresh_plugin_index
+
+        plugin_dir = self._create_plugin("IconPlugin")
+        (plugin_dir / "PackageIcon.png").write_bytes(b"cached icon bytes")
+        refresh_plugin_index(self.cache, self.storage, "IconPlugin")
+        url = "/plugins/IconPlugin/icon?indexed=1"
+        with (
+            patch.object(Path, "stat", side_effect=AssertionError("artifact stat")),
+            patch.object(Path, "iterdir", side_effect=AssertionError("artifact scan")),
+            patch.object(Path, "read_bytes", side_effect=AssertionError("artifact read")),
+            patch.object(marketplace_app._cache, "get_db", side_effect=AssertionError("SQLite writer opened")),
+        ):
+            first = self.client.get(url)
+            self.assertEqual(first.data, b"cached icon bytes")
+            head = self.client.head(url)
+            self.assertEqual((head.status_code, head.content_length, head.data), (200, len(first.data), b""))
+            etag = first.headers["ETag"]
+            for validators in ({"If-None-Match": f'"old", W/{etag}'}, {"If-Modified-Since": first.headers["Last-Modified"]}):
+                cached = self.client.get(url, headers=validators)
+                self.assertEqual((cached.status_code, cached.data, cached.headers["ETag"]), (304, b"", etag))
+                self.assertEqual(cached.headers["Cache-Control"], "public, max-age=3600")
+            changed = self.client.get(url, headers={
+                "If-None-Match": '"old"', "If-Modified-Since": first.headers["Last-Modified"],
+            })
+            self.assertEqual((changed.status_code, changed.data), (200, first.data))
+            missing = self.client.get("/plugins/NoIndex/icon?indexed=1")
+            self.assertEqual((missing.status_code, missing.headers["Cache-Control"]), (404, "no-store"))
+
+    def test_existing_index_backfills_icon_from_published_cvxp_with_loose_manifest(self):
+        from services.plugin_icon_snapshot import backfill_plugin_icons
+        from services.plugin_index import refresh_all_plugin_index
+
+        plugin_dir = self._create_plugin("IconPlugin")
+        for version, icon in [("1.0.0", b"published"), ("2.0.0", b"staged")]:
+            with zipfile.ZipFile(plugin_dir / f"IconPlugin-{version}.cvxp", "w") as package:
+                package.writestr("folder/PackageIcon.png", icon)
+        refresh_all_plugin_index(self.cache, self.storage)
+        with closing(self.cache.get_db()) as db, db:
+            db.execute("DELETE FROM plugin_icon_snapshot")
+            db.execute("UPDATE plugin_index SET has_icon = 0")
+        self.assertEqual(self.client.get("/plugins/IconPlugin/icon?indexed=1").status_code, 404)
+        self.assertEqual(backfill_plugin_icons(self.cache, self.storage), 1)
+        self.assertEqual(self.client.get("/plugins/IconPlugin/icon?indexed=1").data, b"published")
+        self.assertIsNotNone(self.client.get("/api/plugins?Keyword=IconPlugin").json["items"][0]["iconUrl"])
+        with patch("services.plugin_icon_snapshot.capture_plugin_icon", side_effect=AssertionError("already verified")):
+            self.assertEqual(backfill_plugin_icons(self.cache, self.storage), 0)
+
+    def test_failed_replacement_preserves_icon_and_backfill_retries_new_signature(self):
+        from services.plugin_icon_snapshot import backfill_plugin_icons
+        from services.plugin_index import refresh_plugin_index
+
+        plugin_dir = self._create_plugin("IconPlugin")
+        icon = plugin_dir / "PackageIcon.png"
+        icon.write_bytes(b"old")
+        refresh_plugin_index(self.cache, self.storage, "IconPlugin")
+        self._rewrite_with_new_stat(icon, b"new icon")
+        with patch("services.plugin_icon_snapshot.capture_plugin_icon", return_value=None):
+            refresh_plugin_index(self.cache, self.storage, "IconPlugin")
+        self.assertEqual(self.client.get("/plugins/IconPlugin/icon?indexed=1").data, b"old")
+        self.assertEqual(backfill_plugin_icons(self.cache, self.storage), 1)
+        self.assertEqual(self.client.get("/plugins/IconPlugin/icon?indexed=1").data, b"new icon")
+
+    def test_icon_capture_rejects_file_replaced_after_open_even_if_size_matches(self):
+        from services.plugin_icon_snapshot import capture_plugin_icon
+
+        plugin_dir = self._create_plugin("IconPlugin")
+        icon = plugin_dir / "PackageIcon.png"
+        replacement = plugin_dir / "replacement.png"
+        icon.write_bytes(b"old")
+        replacement.write_bytes(b"new")
+        original = icon.stat()
+        os.utime(replacement, ns=(original.st_atime_ns, original.st_mtime_ns))
+        replacement_meta = replacement.stat()
+        stat_path = Path.stat
+        icon_stats = iter((original, replacement_meta))
+
+        def observed_stat(path, *args, **kwargs):
+            return next(icon_stats) if path == icon else stat_path(path, *args, **kwargs)
+
+        with patch.object(Path, "stat", observed_stat):
+            self.assertIsNone(capture_plugin_icon(self.storage, "IconPlugin", "1.0.0", []))
+
+    def test_icon_snapshot_limit_preserves_legacy_url(self):
+        from services.plugin_index import refresh_plugin_index
+
+        plugin_dir = self._create_plugin("IconPlugin")
+        icon = b"larger than a four byte cap"
+        with zipfile.ZipFile(plugin_dir / "IconPlugin-1.0.0.cvxp", "w", zipfile.ZIP_DEFLATED) as package:
+            package.writestr("PackageIcon.png", icon)
+        with patch("services.plugin_icon_snapshot.MAX_SNAPSHOT_BYTES", 4):
+            refresh_plugin_index(self.cache, self.storage, "IconPlugin")
+        self.assertEqual(self.client.get("/plugins/IconPlugin/icon?indexed=1").status_code, 404)
+        self.assertEqual(self.client.get("/plugins/IconPlugin/icon").data, icon)
+
     # -------------------------------------------------------------------
     # DB schema: new tables exist
     # -------------------------------------------------------------------
@@ -945,6 +1372,8 @@ class PluginIndexTests(unittest.TestCase):
     # -------------------------------------------------------------------
 
     def test_publish_writes_audit_log(self):
+        from services.plugin_index import refresh_all_plugin_index
+        refresh_all_plugin_index(self.cache, self.storage)
         response = self.client.post(
             "/api/packages/publish",
             headers=self._auth_headers(),

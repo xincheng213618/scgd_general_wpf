@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Callable
 
 from flask import abort, jsonify, request
 
@@ -13,6 +13,8 @@ from services.marketplace_api import (
     MarketplaceQueryError,
     PublishPackageCommand,
 )
+from services.plugin_index import PluginCatalogUnavailable
+from services.plugin_publication_recovery import PluginPublicationRecoveryError
 from services.public_storage import is_public_storage_path
 from services.request_context import RequestContext
 from storage_paths import normalize_relative_path
@@ -24,7 +26,7 @@ class MarketplaceApiRouteContext:
     """Small HTTP adapter bundle; use-case dependencies live in services."""
 
     services: MarketplaceApiServices
-    require_upload_auth: Any
+    authorize_upload: Callable[[str], None]
     request_context_factory: Callable[[], RequestContext]
 
 
@@ -49,6 +51,11 @@ def _parse_int_arg(*names: str, default: int, minimum=None, maximum=None) -> int
 
 
 def register_marketplace_api_routes(app, ctx: MarketplaceApiRouteContext) -> None:
+    @app.errorhandler(PluginCatalogUnavailable)
+    @app.errorhandler(PluginPublicationRecoveryError)
+    def handle_plugin_catalog_unavailable(exc: RuntimeError):
+        return {"error": str(exc)}, 503, {"Cache-Control": "no-store", "Retry-After": "5"}
+
     def _plain_version_response(version: str):
         response = app.response_class(version, 200, {"Content-Type": "text/plain; charset=utf-8"})
         response.headers["Cache-Control"] = "public, max-age=30"
@@ -142,7 +149,6 @@ def register_marketplace_api_routes(app, ctx: MarketplaceApiRouteContext) -> Non
             )
         info = ctx.services.catalog.detail(
             plugin_id,
-            ctx.request_context_factory(),
             view=view,
             archive_page=archive_page,
             archive_page_size=archive_page_size,
@@ -195,9 +201,9 @@ def register_marketplace_api_routes(app, ctx: MarketplaceApiRouteContext) -> Non
         )
 
     @app.route("/api/packages/publish", methods=["POST"])
-    @ctx.require_upload_auth
     def api_publish_package():
         """Publish a new plugin version from multipart form data."""
+        ctx.authorize_upload("plugin:publish")
         plugin_id = request.form.get("PluginId", request.form.get("plugin_id", "")).strip()
         version = request.form.get("Version", request.form.get("version", "")).strip()
         command = PublishPackageCommand(
@@ -221,15 +227,21 @@ def register_marketplace_api_routes(app, ctx: MarketplaceApiRouteContext) -> Non
             )
         except PackageValidationError as exc:
             return jsonify({"error": str(exc)}), 400
+        except UploadWorkflowError as exc:
+            retryable = exc.status_code == 503
+            headers = {"Cache-Control": "no-store", "Retry-After": "5"} if retryable else {}
+            return jsonify({"error": exc.message, "retryable": retryable}), exc.status_code, headers
         return jsonify(result), 201
 
     @app.route("/D%3A/ColorVision/Plugins/<path:filepath>")
     @app.route("/D:/ColorVision/Plugins/<path:filepath>")
     def legacy_plugin_files(filepath):
         """Serve the historical encoded-drive plugin URL contract."""
-        storage = ctx.services.storage.root
-        full_path = ctx.services.storage.legacy_plugin_path(filepath)
-        if not ctx.services.storage.is_within(full_path, storage / "Plugins"):
+        normalized = normalize_relative_path(filepath)
+        ctx.services.packages.ensure_download_ready(normalized.partition("/")[0])
+        plugin_root = ctx.services.storage.root.resolve() / "Plugins"
+        full_path = (plugin_root / normalized).resolve()
+        if not full_path.is_relative_to(plugin_root):
             abort(403)
         if not full_path.exists():
             abort(404)
@@ -240,8 +252,8 @@ def register_marketplace_api_routes(app, ctx: MarketplaceApiRouteContext) -> Non
                 request_method=request.method,
                 event=ArtifactDownloadEvent(
                     artifact_type="plugin",
-                    artifact_id=filepath,
-                    relative_path=f"Plugins/{filepath}",
+                    artifact_id=normalized,
+                    relative_path=f"Plugins/{normalized}",
                 ),
                 as_attachment=False,
             )
@@ -254,9 +266,21 @@ def register_marketplace_api_routes(app, ctx: MarketplaceApiRouteContext) -> Non
         normalized = normalize_relative_path(filepath)
         if not is_public_storage_path(normalized):
             abort(404)
-        storage = ctx.services.storage.root
-        full_path = ctx.services.storage.legacy_path(normalized)
-        if not ctx.services.storage.is_within(full_path, storage):
+        root_name, _, subpath = normalized.partition("/")
+        if root_name.casefold() == "plugins":
+            return legacy_plugin_files(subpath)
+        if root_name.casefold() == "history":
+            directory, _, tail = subpath.partition("/")
+            if directory.casefold() == "plugins":
+                ctx.services.packages.ensure_download_ready(tail.partition("/")[0])
+        storage = ctx.services.storage.root.resolve()
+        candidate, legacy_update = ctx.services.storage.legacy_path(normalized)
+        full_path = candidate.resolve()
+        try:
+            resolved_path = full_path.relative_to(storage).as_posix()
+        except ValueError:
+            abort(403)
+        if not is_public_storage_path(resolved_path) and not (legacy_update and full_path == candidate):
             abort(403)
         if not full_path.exists():
             abort(404)
@@ -275,14 +299,14 @@ def register_marketplace_api_routes(app, ctx: MarketplaceApiRouteContext) -> Non
         abort(404)
 
     @app.route("/upload/<path:filepath>", methods=["PUT"])
-    @ctx.require_upload_auth
     def legacy_upload(filepath):
         """Store uploads sent by the repository publishing client."""
         try:
             ctx.services.packages.legacy_upload(
                 filepath,
                 request.stream,
-                ctx.request_context_factory(),
+                ctx.authorize_upload,
+                ctx.request_context_factory,
             )
         except UploadTooLargeError as exc:
             return exc.message, exc.status_code

@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 from db_cache import CacheManager
 
@@ -78,6 +80,101 @@ class JobRepositoryTests(unittest.TestCase):
         self.assertEqual(job["config"], '{"custom":true}')
         self.assertEqual(job["created_at"], "2026-08-10T00:00:00+00:00")
         self.assertEqual(job["updated_at"], "2026-08-10T12:00:00+00:00")
+
+    def test_daily_default_adopts_a_legacy_deadline_and_survives_old_registration(self):
+        created = "2026-08-10T00:00:00+00:00"
+        finished = "2026-08-10T04:00:02+00:00"
+        restarted = "2026-08-10T08:00:00+00:00"
+        legacy = {
+            **self.defaults[0], "id": "plugin_index_check", "interval_seconds": 300,
+        }
+        tool = {**legacy, "id": "tool_index_check", "interval_seconds": 600}
+        default_config = '{"default_interval_seconds":86400}'
+        updated = [
+            {**job, "legacy_default_interval_seconds": job["interval_seconds"],
+             "interval_seconds": 86400, "config": default_config}
+            for job in (legacy, tool)
+        ]
+        self.jobs.ensure_defaults([legacy], created)
+        run_id = self.jobs.start_run(legacy["id"], created)
+        self.jobs.complete_run(
+            run_id, legacy["id"], status="success", finished_at=finished,
+            duration_ms=2000, summary="No changes detected", error="",
+            now_epoch_seconds=datetime.fromisoformat(finished).timestamp() + 0.25,
+        )
+
+        self.jobs.ensure_defaults(updated, restarted)
+        adopted = self.jobs.get(legacy["id"])
+        fresh = self.jobs.get(tool["id"])
+        self.assertEqual(adopted["interval_seconds"], 86400)
+        self.assertEqual(adopted["config"], default_config)
+        self.assertEqual(adopted["next_run_at"], "2026-08-11T04:00:02+00:00")
+        self.assertEqual(adopted["updated_at"], finished)
+        self.assertEqual(adopted["created_at"], created)
+        self.assertEqual(fresh["interval_seconds"], 86400)
+        self.assertEqual(fresh["config"], default_config)
+        self.assertEqual(fresh["next_run_at"], restarted)
+
+        later = "2026-08-10T09:00:00+00:00"
+        self.jobs.ensure_defaults(updated, later)
+        self.jobs.ensure_defaults([legacy, tool], later)
+        self.assertEqual(self.jobs.get(legacy["id"]), adopted)
+        self.assertEqual(self.jobs.get(tool["id"]), fresh)
+
+    def test_daily_default_preserves_disabled_custom_and_unrelated_definitions(self):
+        created = "2026-08-10T00:00:00+00:00"
+        legacy = {**self.defaults[0], "interval_seconds": 300}
+        disabled = {**legacy, "id": "disabled"}
+        custom_interval = {**legacy, "id": "custom_interval", "interval_seconds": 900}
+        custom_config = {**legacy, "id": "custom_config", "config": '{"custom":true}'}
+        unrelated = {**legacy, "id": "unrelated"}
+        latched = [disabled, custom_interval, custom_config, unrelated]
+        self.jobs.ensure_defaults(latched, created)
+        self.jobs.set_enabled(disabled["id"], False, created)
+        updated = [
+            {**job, "legacy_default_interval_seconds": 300, "interval_seconds": 86400,
+             "config": '{"default_interval_seconds":86400}'}
+            for job in (disabled, custom_interval, custom_config)
+        ]
+        original = [self.jobs.get(job["id"]) for job in latched]
+
+        self.jobs.ensure_defaults(updated, "2026-08-11T00:00:00+00:00")
+
+        self.assertEqual([self.jobs.get(job["id"]) for job in latched], original)
+
+    def test_daily_default_keeps_deadlines_for_unfinished_failed_or_special_schedules(self):
+        finished = "2026-08-10T04:00:00+00:00"
+        cadence = "2026-08-10T04:10:00+00:00"
+        cases = {
+            "dirty": ("success", "Refreshed; changes queued for next check", cadence),
+            "deferred": ("success", "tools: No changes detected; Spectrum: kept previous snapshot", cadence),
+            "running": ("running", "", cadence),
+            "error": ("error", "Storage unavailable", cadence),
+            "custom": ("success", "No changes detected", "2026-08-10T07:00:00+00:00"),
+            "unstarted": (None, "", finished),
+        }
+        legacy = [{**self.defaults[0], "id": job_id, "interval_seconds": 600} for job_id in cases]
+        self.jobs.ensure_defaults(legacy, finished)
+        with closing(self.cache.get_db()) as db, db:
+            for job_id, (status, summary, deadline) in cases.items():
+                db.execute("UPDATE scheduled_jobs SET next_run_at = ? WHERE id = ?", (deadline, job_id))
+                if status is not None:
+                    db.execute(
+                        "INSERT INTO job_runs (job_id, status, started_at, finished_at, summary) VALUES (?, ?, ?, ?, ?)",
+                        (job_id, status, finished, None if status == "running" else finished, summary),
+                    )
+
+        self.jobs.ensure_defaults([
+            {**job, "interval_seconds": 86400, "legacy_default_interval_seconds": 600,
+             "config": '{"default_interval_seconds":86400}'}
+            for job in legacy
+        ], "2026-08-10T06:00:00+00:00")
+
+        for job_id, (_, _, deadline) in cases.items():
+            with self.subTest(job_id=job_id):
+                job = self.jobs.get(job_id)
+                self.assertEqual(job["interval_seconds"], 86400)
+                self.assertEqual(job["next_run_at"], deadline)
 
     def test_list_attaches_only_latest_run(self):
         first = self.jobs.start_run("a-first", "2026-08-10T01:00:00+00:00")
@@ -173,6 +270,45 @@ class JobRepositoryTests(unittest.TestCase):
             )
         )
 
+    def test_schedule_earlier_only_changes_valid_later_deadlines_for_enabled_recurring_jobs(self):
+        created = "2026-08-10T00:00:00+00:00"
+        deadline = "2026-08-10T04:00:00.150000+00:00"
+        later = "2026-08-10T04:00:00.150010+00:00"
+        cases = {
+            "later": (4321, later),
+            "earlier": (300, "2026-08-10T04:00:00.149999+00:00"),
+            "same_time": (300, "2026-08-10T06:00:00.150000+02:00"),
+            "unset": (300, None),
+            "invalid": (300, "2026-08-32T00:00:00+00:00"),
+            "sqlite_only": (300, "4000000"),
+            "disabled": (300, later),
+            "nonrecurring": (0, later),
+            "no_interval": (None, later),
+            "invalid_interval": ("unknown", later),
+        }
+        self.jobs.ensure_defaults([
+            {**self.defaults[0], "id": job_id, "interval_seconds": interval, "config": '{"custom":true}'}
+            for job_id, (interval, _) in cases.items()
+        ], created)
+        self.jobs.set_enabled("disabled", False, created)
+        with closing(self.cache.get_db()) as db, db:
+            db.executemany(
+                "UPDATE scheduled_jobs SET next_run_at = ?, updated_at = ? WHERE id = ?",
+                [(next_run_at, created, job_id) for job_id, (_, next_run_at) in cases.items()],
+            )
+        original = {job_id: self.jobs.get(job_id) for job_id in cases}
+
+        self.jobs.schedule_earlier("later", "2026-02-30T00:00:00+00:00")
+        self.assertEqual(self.jobs.get("later"), original["later"])
+        for job_id in cases:
+            self.jobs.schedule_earlier(job_id, deadline)
+        self.jobs.schedule_earlier("later", later)
+        self.jobs.schedule_earlier("unknown_job", deadline)
+
+        original["later"]["next_run_at"] = deadline
+        self.assertEqual({job_id: self.jobs.get(job_id) for job_id in cases}, original)
+        self.assertIsNone(self.jobs.get("unknown_job"))
+
     def test_complete_run_updates_history_and_next_run_in_one_transaction(self):
         run_id = self.jobs.start_run("z-last", "2026-08-10T04:00:00+00:00")
         self.jobs.complete_run(
@@ -195,6 +331,42 @@ class JobRepositoryTests(unittest.TestCase):
             job["next_run_at"],
             datetime.fromtimestamp(60, tz=timezone.utc).isoformat(),
         )
+
+    def test_retry_deadline_does_not_replace_the_daily_interval_or_lengthen_a_custom_interval(self):
+        time = "2026-08-10T04:00:00+00:00"
+        start = datetime.fromisoformat(time).timestamp()
+        daily = {**self.defaults[0], "id": "daily", "interval_seconds": 86400}
+        unscheduled = {**daily, "id": "unscheduled", "interval_seconds": None}
+        self.jobs.ensure_defaults([daily, unscheduled], time)
+
+        for retry_seconds, status, expected_deadline in (
+            (3600, "error", "2026-08-10T05:00:00+00:00"),
+            (None, "success", "2026-08-11T04:00:00+00:00"),
+        ):
+            run_id = self.jobs.start_run("daily", time)
+            self.jobs.complete_run(
+                run_id, "daily", status=status, finished_at=time, duration_ms=0,
+                summary=status, error="", now_epoch_seconds=start, retry_interval_seconds=retry_seconds,
+            )
+            job = self.jobs.get("daily")
+            self.assertEqual(job["next_run_at"], expected_deadline)
+            self.assertEqual(job["interval_seconds"], 86400)
+
+        for job_id, retry, expected_deadline in (
+            ("z-last", 3600, "2026-08-10T04:01:00+00:00"),
+            ("z-last", 0, "2026-08-10T04:01:00+00:00"),
+            ("a-first", 3600, "2026-08-10T00:00:00+00:00"),
+            ("unscheduled", 3600, time),
+            ("missing", 3600, None),
+        ):
+            with self.subTest(job_id=job_id, retry=retry):
+                run_id = self.jobs.start_run(job_id, time)
+                self.jobs.complete_run(
+                    run_id, job_id, status="error", finished_at=time, duration_ms=0,
+                    summary="retry", error="failed", now_epoch_seconds=start, retry_interval_seconds=retry,
+                )
+                job = self.jobs.get(job_id) or {}
+                self.assertEqual(job.get("next_run_at"), expected_deadline)
 
     def test_prune_history_keeps_latest_and_running_runs(self):
         db = self.cache.get_db()
@@ -279,6 +451,26 @@ class JobRepositoryTests(unittest.TestCase):
         self.assertEqual(result["status"], "skipped")
         self.assertIsNone(result["run_id"])
         self.assertEqual(result["error"], "Job is already running")
+
+    def test_tool_inventory_failure_is_recorded_and_keeps_committed_catalog(self):
+        from services.artifact_index import get_tool_index_snapshot, refresh_tool_index
+        from services.scheduler import ensure_default_jobs, run_job_now
+
+        storage = Path(self._temp.name) / "artifacts"
+        tools = storage / "Tool"
+        tools.mkdir(parents=True)
+        (tools / "Utility.exe").write_bytes(b"existing tool")
+        self.assertFalse(refresh_tool_index(self.cache, storage)["errors"])
+        snapshot = get_tool_index_snapshot(self.cache, storage)
+        ensure_default_jobs(self.cache)
+
+        with patch("services.artifact_index._read_tool_inventory", side_effect=OSError("artifact storage unavailable")):
+            result = run_job_now(self.cache, storage, dict, self.cache.get_db, "tool_index_check", scheduled=True)
+
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(result["error"], "artifact storage unavailable")
+        self.assertEqual(self.cache.index_states.get("tools")["status"], "error")
+        self.assertEqual(get_tool_index_snapshot(self.cache, storage), snapshot)
 
 
 if __name__ == "__main__":

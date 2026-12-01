@@ -38,12 +38,14 @@ def _load_releases(cache: CacheManager, storage: Path) -> list[dict[str, Any]]:
 
 
 def _load_updates(cache: CacheManager, storage: Path) -> list[dict[str, Any]]:
-    from services.artifact_index import get_updates_from_index, _scan_update_packages
+    from services.artifact_index import get_updates_from_index
+    from services.update_catalog import scan_update_catalog
 
     indexed = get_updates_from_index(cache)
     if indexed is not None:
         return indexed
-    return _scan_update_packages(storage)
+    packages, _ = scan_update_catalog(storage)
+    return packages
 
 
 def _load_plugins(cache: CacheManager, storage: Path) -> list[dict[str, Any]]:

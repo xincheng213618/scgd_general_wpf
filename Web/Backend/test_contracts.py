@@ -16,6 +16,7 @@ import base64
 import copy
 import io
 import json
+import sqlite3
 import tempfile
 import time
 import unittest
@@ -25,6 +26,7 @@ from unittest import mock
 
 import app as marketplace_app
 from routes.admin_api import ENDPOINT_SCOPES
+from services.artifact_index import refresh_release_index
 from services.permission_service import ALL_PERMISSION_CODES
 
 
@@ -64,6 +66,12 @@ class ContractTestBase(unittest.TestCase):
         marketplace_app.app.secret_key = self._orig_secret
         marketplace_app.app.config["TESTING"] = self._orig_testing
         self.temp_dir.cleanup()
+
+    def _refresh_plugin_catalog(self):
+        from services.plugin_index import refresh_all_plugin_index
+        result = refresh_all_plugin_index(marketplace_app._cache, self.storage)
+        self.assertEqual(result["status"], "ready", result)
+        self.assertEqual(result["errors"], [])
 
     def basic_auth(self, user="admin", pw="secret"):
         token = base64.b64encode(f"{user}:{pw}".encode()).decode()
@@ -149,7 +157,10 @@ class PublicPageContracts(ContractTestBase):
         self.assert_spa_shell(resp)
 
     def test_updates_page_returns_200(self):
+        from services.artifact_index import refresh_update_index
+
         self.create_update("1.0.0.1")
+        refresh_update_index(marketplace_app._cache, self.storage)
         resp = self.client.get("/updates")
         self.assert_spa_shell(resp)
         data_resp = self.client.get("/api/site/updates")
@@ -246,12 +257,40 @@ class PublicPageContracts(ContractTestBase):
         ) as legacy_admin_download:
             self.assertEqual(legacy_admin_download.status_code, 404)
 
+    def test_legacy_plugin_download_aliases_have_one_handler_and_serve_the_pointer(self):
+        self.create_plugin("LegacyPlugin", "1.2.3")
+        aliases = ("/D%3A/ColorVision", "/D:/ColorVision")
+        for prefix in aliases:
+            for suffix, endpoint in (
+                ("/Plugins/<path:filepath>", "legacy_plugin_files"),
+                ("/<path:filepath>", "legacy_files"),
+            ):
+                rules = [
+                    rule.endpoint for rule in marketplace_app.app.url_map.iter_rules()
+                    if rule.rule == prefix + suffix and "GET" in rule.methods
+                ]
+                self.assertEqual(rules, [endpoint])
+            for plugin_root in ("Plugins", "plugins"):
+                path = f"{prefix}/{plugin_root}/LegacyPlugin/LATEST_RELEASE"
+                with self.subTest(path=path), self.client.get(path, environ_overrides={"PATH_INFO": path}) as response:
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(response.get_data(), b"1.2.3")
+
+        with self.client.get(
+            "/D%3A/ColorVision/Plugins/LegacyPlugin/LegacyPlugin-1.2.3.cvxp",
+            headers={"Range": "bytes=0-1"},
+        ) as response:
+            self.assertEqual(response.status_code, 206)
+            self.assertEqual(response.headers["Content-Range"], "bytes 0-1/3")
+            self.assertEqual(response.get_data(), b"pk")
+
     def test_plugin_detail_page_returns_200(self):
         self.create_plugin("MyPlugin", "2.0.0")
         resp = self.client.get("/plugins/MyPlugin")
         self.assert_spa_shell(resp)
 
     def test_plugin_detail_page_404_for_missing(self):
+        self._refresh_plugin_catalog()
         resp = self.client.get("/api/plugins/NoSuchPlugin")
         self.assertEqual(resp.status_code, 404)
 
@@ -298,6 +337,7 @@ class PublicApiContracts(ContractTestBase):
 
     def test_api_plugins_returns_json_with_items(self):
         self.create_plugin()
+        self._refresh_plugin_catalog()
         resp = self.client.get("/api/plugins")
         self.assertEqual(resp.status_code, 200)
         data = resp.get_json()
@@ -307,6 +347,7 @@ class PublicApiContracts(ContractTestBase):
     def test_api_plugins_supports_pagination(self):
         for i in range(5):
             self.create_plugin(f"P{i}", "1.0.0")
+        self._refresh_plugin_catalog()
         resp = self.client.get("/api/plugins?Page=1&PageSize=2")
         self.assertEqual(resp.status_code, 200)
         data = resp.get_json()
@@ -316,6 +357,7 @@ class PublicApiContracts(ContractTestBase):
         plugin_dir = self.create_plugin("DetailPlugin", "3.0.0")
         (plugin_dir / "README.md").write_text("## 安装说明\n\n| 项目 | 说明 |\n| --- | --- |\n| A | B |", encoding="utf-8")
         (plugin_dir / "CHANGELOG.md").write_text("## 3.0.0\n\n- 支持 Markdown", encoding="utf-8")
+        self._refresh_plugin_catalog()
         resp = self.client.get("/api/plugins/DetailPlugin")
         self.assertEqual(resp.status_code, 200)
         data = resp.get_json()
@@ -335,19 +377,25 @@ class PublicApiContracts(ContractTestBase):
 
     def test_api_latest_version_returns_text(self):
         (self.storage / "LATEST_RELEASE").write_text("1.2.3.4", encoding="utf-8")
+        from services.app_publication import initialize_app_publication
+        initialize_app_publication(marketplace_app._cache, self.storage)
         resp = self.client.get("/api/app/latest-version")
         self.assertEqual(resp.status_code, 200)
         data = resp.get_json()
         self.assertEqual(data["version"], "1.2.3.4")
 
     def test_api_changelog_returns_plain_text(self):
+        from services.changelog_publication import refresh_changelog_catalog
+
         (self.storage / "CHANGELOG.md").write_text("## 1.0.0\n- notes", encoding="utf-8")
+        refresh_changelog_catalog(marketplace_app._cache, self.storage)
         resp = self.client.get("/api/app/changelog")
         self.assertEqual(resp.status_code, 200)
         self.assertTrue(resp.content_type.startswith("text/plain"))
         self.assertIn("notes", resp.get_data(as_text=True))
 
     def test_api_home_includes_public_docs_summary_when_indexed(self):
+        refresh_release_index(marketplace_app._cache, self.storage)
         with tempfile.TemporaryDirectory() as td:
             source = Path(td) / "docs"
             source.mkdir(parents=True)
@@ -370,9 +418,13 @@ class PublicApiContracts(ContractTestBase):
         self.assertTrue(all(item["href"].startswith("/scgd_general_wpf/") for item in data["docs"]["featured"]))
 
     def test_compact_site_contracts_are_bounded_and_legacy_remains_available(self):
+        from services.changelog_publication import refresh_changelog_catalog
+
         self.create_release("1.2.0.1")
         self.create_release("1.1.0.1", suffix=".zip", in_history=True)
         (self.storage / "CHANGELOG.md").write_text("## [1.2.0.1]\n- notes", encoding="utf-8")
+        refresh_release_index(marketplace_app._cache, self.storage)
+        refresh_changelog_catalog(marketplace_app._cache, self.storage)
 
         legacy_home = self.client.get("/api/site/home").get_json()
         legacy_releases = self.client.get("/api/site/releases").get_json()
@@ -417,6 +469,7 @@ class PublicApiContracts(ContractTestBase):
         self.assertIn("totalDownloads", data)
 
     def test_api_categories_returns_list(self):
+        self._refresh_plugin_catalog()
         resp = self.client.get("/api/plugins/categories")
         self.assertEqual(resp.status_code, 200)
         self.assertIsInstance(resp.get_json(), list)
@@ -435,6 +488,8 @@ class CVWSApiContracts(ContractTestBase):
         cvws_dir.mkdir(parents=True, exist_ok=True)
         (cvws_dir / "LATEST_RELEASE").write_text("1.0.0.0", encoding="utf-8")
         (cvws_dir / "CVWindowsService[1.0.0.0]-0.zip").write_bytes(b"cvws")
+        from services.artifact_index import refresh_tool_index
+        self.assertFalse(refresh_tool_index(marketplace_app._cache, self.storage)["errors"])
 
     def test_latest_version_returns_version(self):
         resp = self.client.get("/api/tool/cvwindowsservice/latest-version")
@@ -474,6 +529,7 @@ class UploadContracts(ContractTestBase):
         self.assertEqual(resp.status_code, 401)
 
     def test_publish_with_basic_auth_returns_201(self):
+        self._refresh_plugin_catalog()
         resp = self.client.post(
             "/api/packages/publish",
             headers=self.basic_auth(),
@@ -492,6 +548,7 @@ class UploadContracts(ContractTestBase):
         self.assertEqual(data["version"], "1.0.0")
 
     def test_publish_updates_plugin_index(self):
+        self._refresh_plugin_catalog()
         self.client.post(
             "/api/packages/publish",
             headers=self.basic_auth(),
@@ -525,6 +582,64 @@ class UploadContracts(ContractTestBase):
         )
         self.assertEqual(resp.status_code, 201)
 
+    def test_legacy_put_checks_the_scope_for_each_destination(self):
+        self._refresh_plugin_catalog()
+
+        def bearer(scope):
+            issued = self.create_admin_key(scopes=scope)
+            return {"Authorization": f"Bearer {issued['key']}"}
+
+        plugin_headers = bearer("plugin:publish")
+        release_headers = bearer("release:publish")
+        for relative_path, permitted, denied, scope in (
+            ("Plugins/LegacyScope/LegacyScope-1.0.0.cvxp", plugin_headers, release_headers, "plugin:publish"),
+            ("Plugins/LegacyScope/LATEST_RELEASE", plugin_headers, release_headers, "plugin:publish"),
+            ("ColorVision-1.2.0.2.exe", release_headers, plugin_headers, "release:publish"),
+            ("Update/ColorVision-Update-[1.0.0.6].cvx", release_headers, plugin_headers, "release:publish"),
+            ("Tool/PluginKit/shared-files/1.2.0.2/net10.0-x64.json", release_headers, plugin_headers, "release:publish"),
+        ):
+            with self.subTest(relative_path=relative_path):
+                url = f"/upload/ColorVision/{relative_path}"
+                target = self.storage / relative_path
+                with mock.patch("services.storage_events.on_storage_change") as on_storage_change:
+                    response = self.client.put(url, data=b"fixture", headers=denied)
+                    self.assertEqual(response.status_code, 403)
+                    self.assertEqual(response.get_json()["required"], [scope])
+                    self.assertFalse(target.exists())
+                    on_storage_change.assert_not_called()
+                response = self.client.put(url, data=b"1.0.0", headers=permitted)
+                self.assertEqual(response.status_code, 201)
+                self.assertEqual(target.read_bytes(), b"1.0.0")
+
+    def test_legacy_put_custom_folder_requires_full_publish_authority(self):
+        relative_path = "CustomBuilds/ColorVision-1.2.0.2.exe"
+        url = f"/upload/{relative_path}"
+        target = self.storage / relative_path
+        for scope in ("plugin:publish", "release:publish"):
+            with self.subTest(scope=scope):
+                issued = self.create_admin_key(scopes=scope)
+                response = self.client.put(
+                    url,
+                    data=b"fixture",
+                    headers={"Authorization": f"Bearer {issued['key']}"},
+                )
+                self.assertEqual(response.status_code, 403)
+                self.assertEqual(response.get_json()["required"], ["admin:*"])
+                self.assertFalse(target.exists())
+
+        response = self.client.put(url, data=b"installer", headers=self.basic_auth())
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(target.read_bytes(), b"installer")
+
+        admin_key = self.create_admin_key()
+        response = self.client.put(
+            url,
+            data=b"updated installer",
+            headers={"Authorization": f"Bearer {admin_key['key']}"},
+        )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(target.read_bytes(), b"updated installer")
+
     def test_legacy_put_release_refreshes_index(self):
         resp = self.client.put(
             "/upload/ColorVision/ColorVision-1.2.0.1.exe",
@@ -537,6 +652,188 @@ class UploadContracts(ContractTestBase):
         releases = get_releases_from_index(marketplace_app._cache)
         self.assertIsNotNone(releases)
         self.assertTrue(any(r["version"] == "1.2.0.1" for r in releases))
+
+    def test_installer_upload_reports_retryable_failure_until_exact_version_is_indexed(self):
+        args = {"data": b"installer", "headers": self.basic_auth()}
+        upload_path = "/upload/ColorVision/ColorVision-2.1.2.3.exe"
+        with mock.patch(
+            "services.marketplace_api.publish_release_catalog_file", side_effect=sqlite3.OperationalError("locked"),
+        ) as publish:
+            response = self.client.put(upload_path, **args)
+        self.assertEqual(response.status_code, 503)
+        publish.assert_called_once_with(
+            marketplace_app._cache, self.storage, "ColorVision-2.1.2.3.exe", len(b"installer"), keep_latest=5,
+        )
+        response = self.client.put(upload_path, **args)
+        self.assertEqual(response.status_code, 201)
+        with self.client.head("/api/app/releases/2.1.2.3/download") as download:
+            self.assertEqual(download.status_code, 200)
+            self.assertEqual(download.content_length, len(b"installer"))
+
+    def test_installer_upload_does_not_acknowledge_a_different_indexed_file_of_the_same_size(self):
+        path = "ColorVision-2.1.2.3.exe"
+        archive = f"History/2.1/2.1.2/{path}"
+        headers = self.basic_auth()
+        self.assertEqual(self.client.put(f"/upload/{archive}", data=b"older", headers=headers).status_code, 201)
+
+        with mock.patch("services.marketplace_api.find_app_installer_path", return_value=archive):
+            response = self.client.put(f"/upload/{path}", data=b"newer", headers=headers)
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual((self.storage / path).read_bytes(), b"newer")
+        self.assertEqual((self.storage / archive).read_bytes(), b"older")
+
+    def test_legacy_put_registers_release_formats_without_rescanning(self):
+        from services.artifact_index import get_releases_from_index
+        from services.release_catalog import publish_release_catalog_file
+
+        installer = "ColorVision-2.1.2.3.exe"
+        headers = self.basic_auth()
+        self.assertEqual(self.client.put(f"/upload/{installer}", data=b"installer", headers=headers).status_code, 201)
+        marketplace_app.CONFIG["app_release_keep_count"] = 1
+        zip_path = "ColorVision-2.1.2.4.zip"
+        apk_path = "ColorVision-Android-2.0.0.1.apk"
+        history = "History/2.1/2.1.2/ColorVision-2.1.2.2-20260418114222.rar"
+        accidental = self.storage / "ColorVision-9.0.0.0.exe"
+        accidental.write_bytes(b"unregistered")
+        with (
+            mock.patch("pathlib.Path.iterdir", side_effect=AssertionError("release upload enumerated a directory")),
+            mock.patch("pathlib.Path.glob", side_effect=AssertionError("release upload enumerated archive candidates")),
+            mock.patch("services.marketplace_api.publish_release_catalog_file", wraps=publish_release_catalog_file) as publish,
+        ):
+            for path in (zip_path, apk_path, history, "CHANGELOG.md"):
+                with self.subTest(path=path):
+                    response = self.client.put(f"/upload/{path}", data=b"artifact", headers=headers)
+                    self.assertEqual(response.status_code, 201)
+
+        self.assertEqual([call.args[2] for call in publish.call_args_list], [zip_path, apk_path, history])
+        archive = f"History/2.1/2.1.2/{installer}"
+        releases = {row["relative_path"]: row for row in get_releases_from_index(marketplace_app._cache)}
+        self.assertEqual(set(releases), {archive, zip_path, apk_path, history})
+        self.assertEqual(releases[archive]["source"], "archive")
+        self.assertEqual(accidental.read_bytes(), b"unregistered")
+        with self.client.get("/api/app/releases/2.1.2.3/download", headers={"Range": "bytes=0-0"}) as download:
+            self.assertEqual(download.status_code, 206)
+            self.assertEqual(download.get_data(), b"i")
+
+    def test_release_catalog_preserves_history_scope_and_blocks_hardlink_destinations(self):
+        from services.artifact_index import get_releases_from_index
+
+        release_key = self.create_admin_key(scopes="release:publish")
+        archive = "History/2.1/2.1.2/ColorVision-2.1.2.2.exe"
+        rejected = self.client.put(
+            f"/upload/{archive}", data=b"installer", headers={"Authorization": f"Bearer {release_key['key']}"},
+        )
+        self.assertEqual(rejected.status_code, 403)
+        self.assertEqual(rejected.get_json()["required"], ["admin:*"])
+        self.assertFalse((self.storage / archive).exists())
+
+        target = self.storage / "ColorVision-2.1.2.3.exe"
+        original = self.storage / "private.bin"
+        original.write_bytes(b"original")
+        target.hardlink_to(original)
+        rejected = self.client.put(f"/upload/{target.name}", data=b"installer", headers=self.basic_auth())
+        self.assertEqual(rejected.status_code, 403)
+        self.assertEqual(original.read_bytes(), b"original")
+        self.assertEqual(target.read_bytes(), b"original")
+
+        plugin_history = "History/Plugins/DemoPlugin/ColorVision-2.1.2.2.exe"
+        with mock.patch("services.marketplace_api.publish_release_catalog_file") as publish:
+            unrelated = self.client.put(f"/upload/{plugin_history}", data=b"artifact", headers=self.basic_auth())
+        self.assertEqual(unrelated.status_code, 201)
+        publish.assert_not_called()
+        self.assertFalse(get_releases_from_index(marketplace_app._cache))
+
+    def test_release_retention_preserves_same_size_archives_with_different_contents(self):
+        from services.artifact_index import get_releases_from_index
+
+        original = "ColorVision-2.1.2.2.exe"
+        existing = f"History/2.1/2.1.2/{original}"
+        candidate = "ColorVision-2.1.2.3.exe"
+        marketplace_app.CONFIG["app_release_keep_count"] = 1
+        headers = self.basic_auth()
+        for path, data in ((original, b"archive A"), (existing, b"archive B"), (candidate, b"latest")):
+            with self.subTest(path=path):
+                self.assertEqual(self.client.put(f"/upload/{path}", data=data, headers=headers).status_code, 201)
+
+        self.assertFalse((self.storage / original).exists())
+        self.assertEqual((self.storage / existing).read_bytes(), b"archive B")
+        releases = get_releases_from_index(marketplace_app._cache)
+        archives = [row for row in releases if row["source"] == "archive"]
+        self.assertEqual(len(archives), 2)
+        self.assertEqual({(self.storage / row["relative_path"]).read_bytes() for row in archives}, {b"archive A", b"archive B"})
+
+    def test_canonical_application_upload_requires_the_configured_replica(self):
+        from services.app_download_replicas import find_app_download_replica
+
+        replica_root = self.root / "download-replicas"
+        replica_root.mkdir()
+        marketplace_app.CONFIG["app_download_replica_path"] = str(replica_root)
+        payload = b"new release bytes"
+        for path in ("ColorVision-2.1.2.3.exe", "Update/ColorVision-Update-[2.1.2.3].cvx"):
+            with self.subTest(path=path):
+                target = self.storage / path
+                url = f"/upload/ColorVision/{path}"
+                with mock.patch(
+                    "services.marketplace_api.register_app_download_replica",
+                    side_effect=OSError("Replica storage offline"),
+                ) as register:
+                    failed = self.client.put(url, data=payload, headers=self.basic_auth())
+                register.assert_called_once_with(
+                    marketplace_app._cache, self.storage, marketplace_app.CONFIG, path, target, len(payload),
+                )
+                self.assertEqual(failed.status_code, 503)
+                self.assertEqual(target.read_bytes(), payload)
+
+                succeeded = self.client.put(url, data=payload, headers=self.basic_auth())
+                self.assertEqual(succeeded.status_code, 201)
+                replica = find_app_download_replica(marketplace_app._cache, self.storage, marketplace_app.CONFIG, path)
+                self.assertIsNotNone(replica)
+                self.assertEqual(replica.path.read_bytes(), payload)
+
+        archive = "History/1.0/1.0.0/ColorVision-1.0.0.1.exe"
+        with mock.patch("services.marketplace_api.register_app_download_replica") as register:
+            response = self.client.put(f"/upload/{archive}", data=payload, headers=self.basic_auth())
+        self.assertEqual(response.status_code, 201)
+        register.assert_not_called()
+
+    def test_latest_version_waits_for_a_legacy_installer_replica_when_enabled(self):
+        from services.app_download_replicas import find_app_download_replica
+
+        relative_path = "ColorVision-2.1.2.3.exe"
+        payload = b"installer"
+        uploaded = self.client.put(f"/upload/{relative_path}", data=payload, headers=self.basic_auth())
+        self.assertEqual(uploaded.status_code, 201)
+
+        marker = self.storage / "LATEST_RELEASE"
+        marker.write_bytes(b"2.1.2.2")
+        replica_root = self.root / "download-replicas"
+        replica_root.mkdir()
+        marketplace_app.CONFIG["app_download_replica_path"] = str(replica_root)
+        with mock.patch(
+            "services.marketplace_api.register_app_download_replica", side_effect=OSError("offline"),
+        ):
+            failed = self.client.put("/upload/LATEST_RELEASE", data=b"2.1.2.3", headers=self.basic_auth())
+            self.assertEqual(failed.status_code, 503)
+            self.assertEqual(marker.read_bytes(), b"2.1.2.2")
+
+        published = self.client.put("/upload/LATEST_RELEASE", data=b"2.1.2.3", headers=self.basic_auth())
+        self.assertEqual(published.status_code, 201)
+        self.assertEqual(marker.read_bytes(), b"2.1.2.3")
+        replica = find_app_download_replica(marketplace_app._cache, self.storage, marketplace_app.CONFIG, relative_path)
+        self.assertIsNotNone(replica)
+        self.assertEqual(replica.path.read_bytes(), payload)
+
+        with mock.patch("services.marketplace_api.register_app_download_replica") as register:
+            unchanged = self.client.put("/upload/LATEST_RELEASE", data=b"2.1.2.3", headers=self.basic_auth())
+        self.assertEqual(unchanged.status_code, 201)
+        register.assert_not_called()
+
+        (self.storage / relative_path).write_bytes(b"updated installer")
+        published = self.client.put("/upload/LATEST_RELEASE", data=b"2.1.2.3", headers=self.basic_auth())
+        self.assertEqual(published.status_code, 201)
+        replica = find_app_download_replica(marketplace_app._cache, self.storage, marketplace_app.CONFIG, relative_path)
+        self.assertIsNotNone(replica)
+        self.assertEqual(replica.path.read_bytes(), b"updated installer")
 
     def test_legacy_put_update_refreshes_index(self):
         resp = self.client.put(
@@ -551,11 +848,45 @@ class UploadContracts(ContractTestBase):
         self.assertIsNotNone(updates)
         self.assertTrue(any(u["version"] == "1.0.0.5" for u in updates))
 
-    def test_latest_version_cache_refreshes_on_legacy_put(self):
+    def test_legacy_put_registers_only_direct_update_files_without_rescanning(self):
+        from services.update_catalog import publish_update_catalog_file
+
+        payload = b"staged update file"
+        headers = self.basic_auth()
+        first = self.client.put("/upload/Update/notes.txt", data=b"notes", headers=headers)
+        self.assertEqual(first.status_code, 201)
+
+        direct = "Update/ColorVision-Update-[1.0.0.5].cvx"
+        with (
+            mock.patch("pathlib.Path.iterdir", side_effect=AssertionError("upload scanned storage")),
+            mock.patch("services.marketplace_api.publish_update_catalog_file", wraps=publish_update_catalog_file) as publish,
+            mock.patch("services.storage_events.on_storage_change") as broad_refresh,
+        ):
+            for path in (direct, "Update/.hidden", "Update/subfolder/notes.txt"):
+                with self.subTest(path=path):
+                    response = self.client.put(f"/upload/{path}", data=payload, headers=headers)
+                    self.assertEqual(response.status_code, 201)
+        publish.assert_called_once_with(marketplace_app._cache, self.storage, direct, len(payload))
+        broad_refresh.assert_not_called()
+
+    def test_legacy_put_direct_other_update_file_requires_catalog_acknowledgment(self):
+        path = "Update/notes.txt"
+        with mock.patch("services.marketplace_api.publish_update_catalog_file", side_effect=sqlite3.OperationalError("locked")):
+            response = self.client.put(f"/upload/{path}", data=b"notes", headers=self.basic_auth())
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual((self.storage / path).read_bytes(), b"notes")
+
+    def test_latest_version_commits_after_installer_upload_and_range_check(self):
+        from services.app_publication import initialize_app_publication
+
         latest_path = self.storage / "LATEST_RELEASE"
         latest_path.write_text("1.2.3.4", encoding="utf-8")
+        initialize_app_publication(marketplace_app._cache, self.storage)
 
-        first = self.client.get("/api/app/latest-version")
+        with mock.patch("pathlib.Path.read_text", side_effect=AssertionError("latest-version read a file")), \
+             mock.patch("pathlib.Path.stat", side_effect=AssertionError("latest-version probed a file")), \
+             mock.patch("pathlib.Path.iterdir", side_effect=AssertionError("latest-version listed a directory")):
+            first = self.client.get("/api/app/latest-version")
         self.assertEqual(first.status_code, 200)
         self.assertEqual(first.get_json()["version"], "1.2.3.4")
 
@@ -563,6 +894,28 @@ class UploadContracts(ContractTestBase):
         cached = self.client.get("/api/app/latest-version")
         self.assertEqual(cached.status_code, 200)
         self.assertEqual(cached.get_json()["version"], "1.2.3.4")
+
+        archive = self.client.put(
+            "/upload/ColorVision/ColorVision-2.0.0.0.exe",
+            data=b"installer",
+            headers=self.basic_auth(),
+            content_type="application/octet-stream",
+        )
+        self.assertEqual(archive.status_code, 201)
+
+        rejected = self.client.put(
+            "/upload/ColorVision/LATEST_RELEASE",
+            data=b"2.0.0.1",
+            headers=self.basic_auth(),
+            content_type="application/octet-stream",
+        )
+        self.assertEqual(rejected.status_code, 409)
+        self.assertEqual(latest_path.read_text(encoding="utf-8"), "9.9.9.9")
+
+        with self.client.get("/api/app/releases/2.0.0.0/download", headers={"Range": "bytes=0-0"}) as download:
+            self.assertEqual(download.status_code, 206)
+            self.assertEqual(download.get_data(), b"i")
+        self.assertEqual(self.client.get("/api/app/latest-version").get_json()["version"], "1.2.3.4")
 
         resp = self.client.put(
             "/upload/ColorVision/LATEST_RELEASE",
@@ -575,6 +928,12 @@ class UploadContracts(ContractTestBase):
         refreshed = self.client.get("/api/app/latest-version")
         self.assertEqual(refreshed.status_code, 200)
         self.assertEqual(refreshed.get_json()["version"], "2.0.0.0")
+        etag = refreshed.headers["ETag"]
+        for candidate in (etag, f"W/{etag}", f'"another", W/{etag}', "*"):
+            with self.subTest(candidate=candidate):
+                conditional = self.client.get("/api/app/latest-version", headers={"If-None-Match": candidate})
+                self.assertEqual(conditional.status_code, 304)
+                self.assertEqual(conditional.headers["ETag"], etag)
 
     def test_legacy_put_tool_refreshes_index(self):
         resp = self.client.put(
@@ -588,6 +947,118 @@ class UploadContracts(ContractTestBase):
         tools = get_tools_from_index(marketplace_app._cache)
         self.assertIsNotNone(tools)
         self.assertTrue(any(t["name"] == "NewTool.zip" for t in tools))
+
+    def test_legacy_put_publishes_the_exact_download_assistant_before_acknowledging(self):
+        from services.artifact_index import get_tool_index_snapshot
+        from services.setup_download import SETUP_RELATIVE_PATH, get_indexed_download_assistant
+
+        path = f"/upload/ColorVision/{SETUP_RELATIVE_PATH}"
+        payload = b"signed download assistant"
+        with mock.patch("services.storage_events.on_storage_change") as broad_refresh:
+            response = self.client.put(path, data=payload, headers=self.basic_auth())
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual((self.storage / SETUP_RELATIVE_PATH).read_bytes(), payload)
+        broad_refresh.assert_not_called()
+        tools, directory_exists = get_tool_index_snapshot(marketplace_app._cache, self.storage)
+        self.assertTrue(directory_exists)
+        self.assertTrue(any(item["relative_path"] == "Tool/ColorVisionSetup" for item in tools))
+
+        db = marketplace_app._cache.get_read_db()
+        try:
+            self.assertEqual(get_indexed_download_assistant(db, self.storage), {
+                "relative_path": SETUP_RELATIVE_PATH,
+                "size": len(payload),
+            })
+        finally:
+            db.close()
+
+    def test_legacy_put_download_assistant_can_retry_same_path_when_tool_catalog_is_busy(self):
+        from services.artifact_index import _REFRESH_LOCKS, get_tool_index_snapshot, refresh_tool_index
+        from services.setup_download import SETUP_RELATIVE_PATH, get_indexed_download_assistant
+
+        cache = marketplace_app._cache
+        self.assertFalse(refresh_tool_index(cache, self.storage)["errors"])
+        previous = get_tool_index_snapshot(cache, self.storage)
+        path = f"/upload/ColorVision/{SETUP_RELATIVE_PATH}"
+        payload = b"same fixed path assistant bytes"
+        busy_lock = mock.Mock()
+        busy_lock.acquire.return_value = False
+        with mock.patch.dict(_REFRESH_LOCKS, {"tools": busy_lock}):
+            response = self.client.put(path, data=payload, headers=self.basic_auth())
+        self.assertEqual(response.status_code, 503)
+        busy_lock.acquire.assert_called_once_with(timeout=5)
+        self.assertEqual((self.storage / SETUP_RELATIVE_PATH).read_bytes(), payload)
+        self.assertEqual(get_tool_index_snapshot(cache, self.storage), previous)
+
+        db = cache.get_read_db()
+        try:
+            self.assertEqual(get_indexed_download_assistant(db, self.storage)["size"], len(payload))
+        finally:
+            db.close()
+        self.assertEqual(self.client.put(path, data=payload, headers=self.basic_auth()).status_code, 201)
+        tools, _ = get_tool_index_snapshot(cache, self.storage)
+        assistant_dir = next(item for item in tools if item["relative_path"] == "Tool/ColorVisionSetup")
+        self.assertEqual(assistant_dir["file_count"], 1)
+
+    def test_legacy_put_download_assistant_preserves_previous_file_on_rejected_publication(self):
+        from services.setup_download import DownloadAssistantInvalid, SETUP_RELATIVE_PATH
+
+        path = f"/upload/ColorVision/{SETUP_RELATIVE_PATH}"
+        previous = b"previous assistant"
+        response = self.client.put(path, data=previous, headers=self.basic_auth())
+        self.assertEqual(response.status_code, 201)
+
+        target = self.storage / SETUP_RELATIVE_PATH
+        modified = target.stat().st_mtime_ns
+        for error, status in ((DownloadAssistantInvalid("invalid"), 409), (sqlite3.OperationalError("locked"), 503)):
+            with self.subTest(status=status), mock.patch(
+                "services.marketplace_api.record_download_assistant", side_effect=error,
+            ):
+                response = self.client.put(path, data=b"new assistant", headers=self.basic_auth())
+                self.assertEqual(response.status_code, status)
+                self.assertEqual(target.read_bytes(), previous)
+                self.assertEqual(target.stat().st_mtime_ns, modified)
+                self.assertEqual(set(target.parent.iterdir()), {target})
+
+        response = self.client.put(path, data=b"", headers=self.basic_auth())
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(target.read_bytes(), previous)
+
+    def test_legacy_put_download_assistant_rejects_aliases_without_overwriting_bytes(self):
+        from services.setup_download import SETUP_RELATIVE_PATH
+
+        target = self.storage / SETUP_RELATIVE_PATH
+        target.parent.mkdir(parents=True)
+        target.write_bytes(b"old assistant")
+        alias = target.with_name("alias.exe")
+        alias.hardlink_to(target)
+
+        for path, status in (
+            (SETUP_RELATIVE_PATH.lower(), 403),
+            (alias.relative_to(self.storage).as_posix(), 403),
+            (SETUP_RELATIVE_PATH, 409),
+        ):
+            with self.subTest(path=path), mock.patch("services.marketplace_api.record_download_assistant") as record:
+                response = self.client.put(f"/upload/{path}", data=b"new assistant", headers=self.basic_auth())
+                self.assertEqual(response.status_code, status)
+                self.assertEqual(target.read_bytes(), b"old assistant")
+                self.assertEqual(alias.read_bytes(), b"old assistant")
+                record.assert_not_called()
+
+    def test_download_assistant_staging_is_private(self):
+        from storage_uploads import _ASSISTANT_UPLOAD_STAGING
+
+        staging = self.storage / _ASSISTANT_UPLOAD_STAGING
+        staging.mkdir()
+        candidate = staging / "candidate.exe"
+        candidate.write_bytes(b"uncommitted")
+        name = candidate.relative_to(self.storage).as_posix()
+
+        self.assertEqual(self.client.get(f"/download/{name}").status_code, 404)
+        self.assertEqual(self.client.get(f"/api/site/browse/{_ASSISTANT_UPLOAD_STAGING}").status_code, 404)
+        response = self.client.put(f"/upload/{name}", data=b"overwrite", headers=self.basic_auth())
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(candidate.read_bytes(), b"uncommitted")
 
 
 # ===================================================================
@@ -3635,6 +4106,7 @@ class IndexIntegrationContracts(ContractTestBase):
     """Contract tests verifying index updates on write operations."""
 
     def test_publish_then_list_shows_new_plugin(self):
+        self._refresh_plugin_catalog()
         self.client.post(
             "/api/packages/publish",
             headers=self.basic_auth(),

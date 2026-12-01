@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from typing import Any, Protocol
 
 
@@ -21,7 +22,7 @@ class IndexStateRepository(Protocol):
         error: str = "",
     ) -> None: ...
 
-    def get(self, scope: str) -> dict[str, Any] | None: ...
+    def get(self, scope: str, *, connection: sqlite3.Connection | None = None) -> dict[str, Any] | None: ...
 
     def get_many(self, scopes: tuple[str, ...]) -> dict[str, dict[str, Any]]: ...
 

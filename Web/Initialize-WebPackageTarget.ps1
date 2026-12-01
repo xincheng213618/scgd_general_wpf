@@ -38,15 +38,6 @@ function Get-WebPortOwner {
     if ($owners.Count -eq 1) { return [int]$owners[0] }
 }
 
-function Wait-WebPortClosed {
-    $timeout = [Diagnostics.Stopwatch]::StartNew()
-    do {
-        if (-not (Get-WebPortOwner)) { return }
-        Start-Sleep -Milliseconds 250
-    } while ($timeout.Elapsed.TotalSeconds -lt 15)
-    throw "Port $port did not close."
-}
-
 function Write-NewJson([string]$Path, [object]$Value) {
     $file = [IO.File]::Open($Path, [IO.FileMode]::CreateNew)
     try {
@@ -86,64 +77,19 @@ if ($ActivateZip) {
         -not (Test-Path -LiteralPath (Join-Path $stagedDependencies '.colorvision-python-runtime') -PathType Leaf)) {
         throw 'Verify and stage the first package before production activation.'
     }
-    $legacyAction = @($legacyTask.Actions)
-    if ($legacyAction.Count -ne 1 -or $legacyAction[0].Execute.Trim('"') -ine $pythonExe -or
-        $legacyAction[0].WorkingDirectory -ine $legacyData -or
-        $legacyAction[0].Arguments -notmatch '^(?:"[^"]*app\.py"|[^"]*app\.py)\s+--port\s+9998\s*$') {
-        throw 'The existing production task action did not match the expected Python launcher.'
-    }
     $target = Get-Content -LiteralPath $targetPath -Raw | ConvertFrom-Json
     $installArguments = @(
-        '-NoLogo', '-NoProfile', '-NonInteractive', '-File', $installer,
+        '-NoLogo', '-NoProfile', '-NonInteractive', '-File', $installer, '-LegacyTakeover',
         '-Root', $root, '-ZipPath', $ActivateZip, '-Sha256', $Sha256, '-TaskName', $taskName, '-TaskPath', $taskPath,
-        '-DataDir', $dataDir, '-Port', [string]$port, '-PythonExe', $pythonExe, '-HistoryPath', [string]$target.historyPath
+        '-DataDir', $dataDir, '-DocsDir', $docsDir, '-Port', [string]$port, '-PythonExe', $pythonExe, '-HistoryPath', [string]$target.historyPath
     )
-    $oldPid = Get-WebPortOwner
-    $oldProcess = if ($oldPid) { Get-CimInstance Win32_Process -Filter "ProcessId = $oldPid" }
-    if (-not $oldProcess -or $oldProcess.ExecutablePath -ine $pythonExe -or
-        $oldProcess.CommandLine -notmatch 'app\.py"?\s+--port\s+9998\s*$') {
-        throw 'The production listener could not be attributed to the legacy Web task.'
-    }
-    $ready = Invoke-RestMethod "http://127.0.0.1:$port/api/ready" -TimeoutSec 5
-    if ($ready.ready -ne $true) { throw 'The existing production service is not ready.' }
-    $actionBackup = [ordered]@{
-        execute = $legacyAction[0].Execute; arguments = $legacyAction[0].Arguments; workingDirectory = $legacyAction[0].WorkingDirectory
-    }
-    $backupName = 'legacy-action-' + [DateTime]::UtcNow.ToString('yyyyMMddHHmmssfff') + '.json'
-    Write-NewJson (Join-Path $root $backupName) $actionBackup
-    $cutover = [Diagnostics.Stopwatch]::StartNew()
-    try {
-        Stop-ScheduledTask -TaskPath $taskPath -TaskName $taskName
-        Wait-WebPortClosed
-        Set-ScheduledTask -TaskPath $taskPath -TaskName $taskName -Action (New-WebTaskAction) | Out-Null
-        $result = & (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') @installArguments
-        if ($LASTEXITCODE -ne 0) { throw "Package installer failed: $result" }
-        [pscustomobject]@{
-            oldPid = $oldPid
-            cutoverSeconds = [Math]::Round($cutover.Elapsed.TotalSeconds, 2)
-            deployment = ($result | ConvertFrom-Json)
-        }
-    } catch {
-        $failure = $_.Exception.Message
-        try {
-            Stop-ScheduledTask -TaskPath $taskPath -TaskName $taskName
-            Wait-WebPortClosed
-            $restore = New-ScheduledTaskAction -Execute $actionBackup.execute -Argument $actionBackup.arguments -WorkingDirectory $actionBackup.workingDirectory
-            Set-ScheduledTask -TaskPath $taskPath -TaskName $taskName -Action $restore | Out-Null
-            Start-ScheduledTask -TaskPath $taskPath -TaskName $taskName
-            $timeout = [Diagnostics.Stopwatch]::StartNew()
-            do {
-                $restored = $false
-                try { $restored = (Invoke-RestMethod "http://127.0.0.1:$port/api/ready" -TimeoutSec 3).ready -eq $true }
-                catch { }
-                if ($restored) { break }
-                Start-Sleep -Milliseconds 500
-            } while ($timeout.Elapsed.TotalSeconds -lt 45)
-            if (-not $restored) { throw 'The legacy service did not become ready.' }
-        } catch {
-            throw "Package activation failed ($failure). Legacy task recovery failed: $($_.Exception.Message)"
-        }
-        throw "Package activation failed; the legacy task is ready: $failure"
+    $result = & (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') @installArguments
+    if ($LASTEXITCODE -ne 0) { throw "Package installer failed: $result" }
+    $deployment = $result | ConvertFrom-Json
+    [pscustomobject]@{
+        oldPid = $deployment.old_pid
+        cutoverSeconds = [Math]::Round($deployment.timings_ms.switch / 1000, 2)
+        deployment = $deployment
     }
     return
 }

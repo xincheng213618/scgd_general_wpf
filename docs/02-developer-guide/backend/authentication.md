@@ -47,7 +47,7 @@ related: ["delivery.backend", "delivery.backend-accounts", "delivery.file-transf
 
 API key权威目录由 `GET /api/admin/api-keys/scopes` 返回：包括 `admin:*`、cache/jobs/stats、只读 `feedback:read`、plugin/release发布、`file:transfer`、`ops:relay` 和 `ops:operator` 等，附名称、分类、用途和 `default_scopes`。反馈下载电脑应只发 `feedback:read`，不需要 `admin:*`。该接口自身也要求 `api_keys:manage`。这不是公开访客的授权目录，更不是任一key能使用所有列出的能力。
 
-共用上传装饰器要求 `plugin:publish` 并启用user Session；其它上传/发布路径还应核对各自要求。Transfer、Operations Relay与Copilot设备协议的独立凭据边界各由对应主题负责，不从一个装饰器推导全站权限。
+插件 multipart 发布要求 `plugin:publish`。兼容的 `PUT /upload/<path>` 在路径解析后、写入前按目标检查权限。插件目录内的制品要求 `plugin:publish`。主程序安装包、版本指针、变更日志及 `Update/`、`Tool/`、`Spectrum/` 制品要求 `release:publish`。配置 Basic 发布账号和拥有 `admin:*` 的主体仍可使用存储根内的自定义目录。仅有专用发布权限的凭据访问这类目录时返回 403。旧的 `ColorVision/` 前缀继续可用。使用角色 Session 发布时，权限由当前角色配置决定。Transfer、Operations Relay 和 Copilot 设备协议各有独立的凭据边界。
 
 ## API key存储、有效期与使用记录
 

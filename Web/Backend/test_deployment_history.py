@@ -101,6 +101,21 @@ class DeploymentHistoryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             query_deployment_history(self.storage, offset=-1)
 
+    def test_package_release_ids_are_projected_without_a_git_commit(self):
+        release_id = "snapshot-0123456789abcdef-fedcba9876543210"
+        records = [
+            {"status": "success", "source": "zip_package", "release_id": release_id, "previous_release_id": "earlier-release"},
+            {"status": "failed", "source": "zip_package", "release_id": r"D:\private\release"},
+        ]
+        (self.storage / "web-deploy-history.jsonl").write_text(
+            "\n".join(map(json.dumps, records)), encoding="utf-8"
+        )
+        invalid, valid = query_deployment_history(self.storage, source="zip_package")["entries"]
+        self.assertIsNone(invalid["release_id"])
+        self.assertEqual(valid["release_id"], release_id)
+        self.assertEqual(valid["previous_release_id"], "earlier-release")
+        self.assertIsNone(valid["commit"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -328,6 +328,8 @@ def activation_devices(license_id: str):
 
 @admin_api.route("/cache/status", methods=["GET"])
 def cache_status():
+    from services.plugin_index import has_plugin_catalog_snapshot
+
     ctx = _get_ctx()
     status = ctx.cache.get_db_status()
     storage = ctx.storage_getter()
@@ -335,14 +337,9 @@ def cache_status():
     status["storage_path"] = str(storage)
     status["plugins_dir_exists"] = (storage / "Plugins").is_dir()
 
-    # Check if plugin catalog cache exists
-    cached = ctx.cache.get_cache_entry("plugin_catalog:v1")
-    status["plugin_catalog_cached"] = cached is not None
-    if cached:
-        try:
-            status["plugin_catalog_item_count"] = len(cached.get("value", []))
-        except Exception:
-            status["plugin_catalog_item_count"] = 0
+    status["plugin_catalog_cached"] = "plugin_index_count" in status and has_plugin_catalog_snapshot(ctx.cache, storage)
+    if status["plugin_catalog_cached"]:
+        status["plugin_catalog_item_count"] = status["plugin_index_count"]
 
     return jsonify(status)
 
@@ -1146,9 +1143,8 @@ def stats_overview():
         latest = get_latest_version_cached(storage)
         stats["latestReleaseVersion"] = latest
 
-        # Cache hit status
-        cached = ctx.cache.get_cache_entry("plugin_catalog:v1")
-        stats["pluginCatalogCached"] = cached is not None
+        from services.plugin_index import _has_plugin_catalog_snapshot
+        stats["pluginCatalogCached"] = _has_plugin_catalog_snapshot(db, storage)
 
         # DB size
         try:

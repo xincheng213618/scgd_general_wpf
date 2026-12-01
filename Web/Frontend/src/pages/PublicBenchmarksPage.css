@@ -13,17 +13,6 @@
   padding-bottom: 32px;
 }
 
-body.cv-admin-dark .pub-bench {
-  --bench-indigo: #9e98ff;
-  --bench-indigo-strong: #c0bdff;
-  --bench-track: #2b3150;
-  --bench-positive: #7aebcb;
-  --bench-positive-bg: #153b36;
-  --bench-negative: #ffa3b8;
-  --bench-negative-bg: #432a3b;
-  --bench-reference: #c3c8e9;
-}
-
 .pub-bench-hero {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(156px, 216px);

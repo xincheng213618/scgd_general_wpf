@@ -29,6 +29,7 @@ export const deploymentFailureLabels: Record<string, string> = {
 }
 
 const deploymentSourceLabels: Record<string, string> = {
+  zip_package: 'ZIP 发布包',
   origin: 'Git 远端',
   git_bundle: 'Git Bundle',
   legacy: '早期记录',
@@ -38,6 +39,8 @@ const deploymentRecoveryLabels: Record<string, string> = {
   removed_staged_frontend: '已移除未启用的前端构建目录',
   restored_previous_frontend: '已恢复部署前的前端版本',
   service_restart_attempted: '已尝试重新启动 Web 服务',
+  previous_release_verified: '已恢复并验证上一版本',
+  no_previous_package_release: '当前目标没有上一发布版本',
   recovery_failed: '自动恢复未能完整执行',
 }
 

@@ -1,17 +1,27 @@
-import { App as AntApp, ConfigProvider, theme } from 'antd'
+import { App as AntApp, ConfigProvider } from 'antd'
 import zhCN from 'antd/locale/zh_CN'
-import { Component, lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { Component, lazy, Suspense, useEffect, useState } from 'react'
 import type { ErrorInfo, ReactNode } from 'react'
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { PublicLayout } from './layouts/PublicLayout'
 import { getSession } from './services/auth'
 import { AUTHORIZATION_STATE_STALE_EVENT } from './services/request'
 import { startWebVitals, trackPageView } from './services/webExperience'
-import type { ThemeMode, UiDensity } from './types/admin'
+import type { UiDensity } from './types/admin'
 import type { AuthSession, AuthSessionUpdater } from './types/site'
 
-const themeStorageKey = 'colorvision-web-theme'
 const densityStorageKey = 'colorvision-web-density'
+
+const configTheme = {
+  token: {
+    colorPrimary: '#2563eb',
+    colorInfo: '#2563eb',
+    colorBgLayout: '#eef3f8',
+    borderRadius: 8,
+    motion: false,
+    fontFamily: '"Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif',
+  },
+}
 
 const documentTitles: Record<string, string> = {
   '/': 'ColorVision - 下载与插件中心',
@@ -139,34 +149,6 @@ class RouteErrorBoundary extends Component<{ children: ReactNode }, { failed: bo
   }
 }
 
-function useResolvedTheme(mode: ThemeMode) {
-  const [systemDark, setSystemDark] = useState(false)
-
-  useEffect(() => {
-    const media = window.matchMedia('(prefers-color-scheme: dark)')
-    const sync = () => setSystemDark(media.matches)
-    sync()
-    media.addEventListener('change', sync)
-    return () => media.removeEventListener('change', sync)
-  }, [])
-
-  return mode === 'system' ? (systemDark ? 'dark' : 'light') : mode
-}
-
-function useThemeMode() {
-  const [mode, setModeState] = useState<ThemeMode>(() => {
-    const saved = localStorage.getItem(themeStorageKey)
-    return saved === 'light' || saved === 'dark' || saved === 'system' ? saved : 'system'
-  })
-
-  const setMode = (next: ThemeMode) => {
-    localStorage.setItem(themeStorageKey, next)
-    setModeState(next)
-  }
-
-  return [mode, setMode] as const
-}
-
 function useUiDensity() {
   const [density, setDensityState] = useState<UiDensity>(() => {
     const saved = localStorage.getItem(densityStorageKey)
@@ -182,32 +164,12 @@ function useUiDensity() {
 }
 
 function App() {
-  const [mode, setMode] = useThemeMode()
   const [density, setDensity] = useUiDensity()
   const [session, setSession] = useState<AuthSession | null>(null)
-  const resolvedTheme = useResolvedTheme(mode)
-  const dark = resolvedTheme === 'dark'
 
   useEffect(() => {
-    document.documentElement.dataset.theme = resolvedTheme
     document.documentElement.dataset.density = density
-    document.body.classList.toggle('cv-admin-dark', dark)
-  }, [dark, density, resolvedTheme])
-
-  const configTheme = useMemo(
-    () => ({
-      algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm,
-      token: {
-        colorPrimary: '#2563eb',
-        colorInfo: '#2563eb',
-        colorBgLayout: dark ? '#0f1117' : '#eef3f8',
-        borderRadius: 8,
-        fontFamily:
-          '"Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif',
-      },
-    }),
-    [dark],
-  )
+  }, [density])
 
   const refreshSession: AuthSessionUpdater = async (nextSession) => {
     if (nextSession) {
@@ -267,7 +229,7 @@ function App() {
   }, [])
 
   const publicLayout = (
-    <PublicLayout mode={mode} setMode={setMode} session={session} onSessionChanged={refreshSession}>
+    <PublicLayout session={session} onSessionChanged={refreshSession}>
       <Suspense fallback={<RouteFallback />}>
         <Outlet />
       </Suspense>
@@ -276,7 +238,7 @@ function App() {
 
   const adminLayout = (
     <Suspense fallback={<RouteFallback />}>
-      <AdminLayout mode={mode} setMode={setMode} resolvedTheme={resolvedTheme} session={session} onSessionChanged={refreshSession}>
+      <AdminLayout session={session} onSessionChanged={refreshSession}>
         <Suspense fallback={<RouteFallback />}>
           <Outlet />
         </Suspense>
@@ -332,17 +294,7 @@ function App() {
               <Route path="api-keys" element={<ApiKeysPage />} />
               <Route path="audit" element={<AuditPage />} />
               <Route path="traffic" element={<TrafficPage />} />
-              <Route
-                path="settings"
-                element={(
-                  <SettingsPage
-                    mode={mode}
-                    setMode={setMode}
-                    density={density}
-                    setDensity={setDensity}
-                  />
-                )}
-              />
+              <Route path="settings" element={<SettingsPage density={density} setDensity={setDensity} />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>

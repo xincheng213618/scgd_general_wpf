@@ -6,8 +6,9 @@ import json
 import os
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import app as marketplace_app
 from db_cache import CacheManager
@@ -333,6 +334,39 @@ class ArtifactIndexTests(unittest.TestCase):
             self.assertIn("压缩归档时代", group["visible_era_summary"])
             self.assertIn("安装包时代", group["visible_era_summary"])
 
+    def test_compact_release_reuses_current_platform_candidates_and_archive_totals(self):
+        from services import artifact_index
+
+        current_windows = [self._create_release(version) for version in ("2.0.0.9", "2.0.0.10")]
+        archive_windows = self._create_release("9.0.0.1", suffix=".zip", in_history=True)
+        self._create_release("8.0.0.1", in_history=True)
+        current_android = self.storage / "ColorVision-Android-2.9.apk"
+        archived_android = self.storage / "History" / "9.0" / "9.0.0" / "ColorVision-Android-9.0.apk"
+        for path in (current_android, archived_android):
+            path.write_bytes(b"android")
+        artifact_index.refresh_release_index(self.cache, self.storage)
+
+        with patch.object(artifact_index, "_latest_release", side_effect=AssertionError("redundant latest query")):
+            unfiltered = artifact_index.get_compact_releases_from_index(self.cache)
+            filtered = artifact_index.get_compact_releases_from_index(self.cache, kind="zip")
+
+        app_info = unfiltered["app_info"]
+        self.assertEqual(app_info["latest_release"], app_info["current_releases"][0])
+        self.assertEqual(app_info["latest_release"]["filename"], current_windows[1].name)
+        self.assertEqual(app_info["latest_android_release"], app_info["current_android_releases"][0])
+        self.assertEqual(app_info["latest_android_release"]["filename"], current_android.name)
+        self.assertEqual(unfiltered["archive_visible_item_count"], 2)
+        self.assertEqual(unfiltered["archive_visible_group_count"], 2)
+        self.assertEqual(filtered["archive_visible_item_count"], 1)
+        self.assertEqual(filtered["archive_visible_group_count"], 1)
+
+        for path in (*current_windows, current_android):
+            path.unlink()
+        artifact_index.refresh_release_index(self.cache, self.storage)
+        archived_only = artifact_index.get_compact_releases_from_index(self.cache)["app_info"]
+        self.assertEqual(archived_only["latest_release"]["filename"], archive_windows.name)
+        self.assertEqual(archived_only["latest_android_release"]["filename"], archived_android.name)
+
     def test_compact_releases_bounds_5000_archived_android_rows(self):
         rows = []
         for index in range(5000):
@@ -390,11 +424,14 @@ class ArtifactIndexTests(unittest.TestCase):
         self.assertLess(len(json.dumps(payload, ensure_ascii=False).encode("utf-8")), 64 * 1024)
 
     def test_compact_routes_do_not_call_full_legacy_release_builders(self):
+        from services.changelog_publication import refresh_changelog_catalog
+
         self._create_release("2.0.0.1")
         self._create_release("1.0.0.1", in_history=True)
         (self.storage / "CHANGELOG.md").write_text("## 2.0.0.1\n- bounded", encoding="utf-8")
         from services.artifact_index import refresh_release_index
         refresh_release_index(self.cache, self.storage)
+        refresh_changelog_catalog(self.cache, self.storage)
 
         with patch.object(
             marketplace_app.SERVICES,
@@ -448,8 +485,8 @@ class ArtifactIndexTests(unittest.TestCase):
             with self.subTest(scope=scope):
                 pre_scan_signature = signature_fn(self.storage)
 
-                def scan_then_mutate(storage, _scanner=scanner, _mutate=mutate):
-                    snapshot = _scanner(storage)
+                def scan_then_mutate(*args, _scanner=scanner, _mutate=mutate):
+                    snapshot = _scanner(*args)
                     _mutate()
                     return snapshot
 
@@ -461,8 +498,14 @@ class ArtifactIndexTests(unittest.TestCase):
 
                 self.assertTrue(result["changed_during_refresh"])
                 state = artifact_index.get_index_state(self.cache, scope)
-                self.assertEqual(state["signature"], pre_scan_signature)
-                self.assertNotEqual(state["signature"], signature_fn(self.storage))
+                signature = state["signature"]
+                if scope in {"releases", "updates"}:
+                    from services import release_catalog, update_catalog
+                    catalog = release_catalog if scope == "releases" else update_catalog
+                    self.assertTrue(signature.startswith(catalog.CATALOG_SIGNATURE_PREFIX))
+                    signature = signature.removeprefix(catalog.CATALOG_SIGNATURE_PREFIX)
+                self.assertEqual(signature, pre_scan_signature)
+                self.assertNotEqual(signature, signature_fn(self.storage))
                 db = self.cache.get_db()
                 before_count = db.execute(
                     f"SELECT COUNT(*) AS cnt FROM {table} WHERE is_deleted = 0"
@@ -470,8 +513,14 @@ class ArtifactIndexTests(unittest.TestCase):
                 db.close()
                 self.assertEqual(before_count, 1)
 
-                summary = _run_artifact_index_check(self.cache, self.storage, scope)
-                self.assertIn("Refreshed", summary)
+                summary = _run_artifact_index_check(self.cache, self.storage, scope).summary
+                if scope in {"releases", "updates"}:
+                    self.assertIn("No changes detected", summary)
+                    with artifact_index.closing(self.cache.get_read_db()) as current:
+                        self.assertEqual(current.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0], 1)
+                    self.assertFalse(refresh(self.cache, self.storage)["errors"])
+                else:
+                    self.assertIn("Refreshed", summary)
                 db = self.cache.get_db()
                 after_count = db.execute(
                     f"SELECT COUNT(*) AS cnt FROM {table} WHERE is_deleted = 0"
@@ -654,7 +703,7 @@ class ArtifactIndexTests(unittest.TestCase):
         refresh_release_index(self.cache, self.storage)
 
         result = _run_artifact_index_check(self.cache, self.storage, "releases")
-        self.assertIn("No changes detected", result)
+        self.assertIn("No changes detected", result.summary)
 
     def test_update_index_check_no_change_skips_refresh(self):
         self._create_update("1.0.0.1")
@@ -664,7 +713,7 @@ class ArtifactIndexTests(unittest.TestCase):
         refresh_update_index(self.cache, self.storage)
 
         result = _run_artifact_index_check(self.cache, self.storage, "updates")
-        self.assertIn("No changes detected", result)
+        self.assertIn("No changes detected", result.summary)
 
     def test_tool_index_check_no_change_skips_refresh(self):
         self._create_tool("Tool.exe")
@@ -674,20 +723,67 @@ class ArtifactIndexTests(unittest.TestCase):
         refresh_tool_index(self.cache, self.storage)
 
         result = _run_artifact_index_check(self.cache, self.storage, "tools")
-        self.assertIn("No changes detected", result)
+        self.assertIn("No changes detected", result.summary)
 
-    def test_release_index_check_detects_changes(self):
-        self._create_release("1.0.0.1")
+    def test_tool_refresh_reuses_inventory_and_verifies_changes_once(self):
+        from services.artifact_index import get_tool_index_snapshot, refresh_tool_index
+
+        tool_dir = self.storage / "Tool"
+        toolkit = self._create_tool("Toolkit", is_dir=True)
+        self._create_tool("Tool-1.exe")
+        self._create_tool(".hidden")
+
+        with patch("services.artifact_index.os.scandir", wraps=os.scandir) as scans:
+            first = refresh_tool_index(self.cache, self.storage)
+            self.assertFalse(first["errors"])
+            self.assertEqual([call.args[0] for call in scans.call_args_list], [tool_dir, toolkit, tool_dir])
+
+            scans.reset_mock()
+            unchanged = refresh_tool_index(self.cache, self.storage, only_if_changed=True)
+            self.assertTrue(unchanged.get("unchanged"), (first, unchanged))
+            self.assertEqual(unchanged["indexed_count"], 2)
+            scans.assert_called_once_with(tool_dir)
+
+            scans.reset_mock()
+            self._create_tool("Tool-2.exe", payload=b"new tool")
+            changed = refresh_tool_index(self.cache, self.storage, only_if_changed=True)
+            self.assertFalse(changed["errors"])
+            self.assertFalse(changed["changed_during_refresh"])
+            self.assertEqual(changed["indexed_count"], 3)
+            self.assertEqual([call.args[0] for call in scans.call_args_list], [tool_dir, toolkit, tool_dir])
+
+        items, exists = get_tool_index_snapshot(self.cache, self.storage)
+        self.assertTrue(exists)
+        self.assertEqual({row["name"] for row in items}, {"Toolkit", "Tool-1.exe", "Tool-2.exe"})
+        self.assertEqual(next(row for row in items if row["is_dir"])["file_count"], 1)
+
+    def test_tool_unchanged_inventory_retries_an_error_state(self):
+        from services.artifact_index import get_index_state, refresh_tool_index
+
+        self._create_tool("Tool.exe")
+        self.assertFalse(refresh_tool_index(self.cache, self.storage)["errors"])
+        self.cache.index_states.update("tools", status="error", error="earlier check failed")
+
+        result = refresh_tool_index(self.cache, self.storage, only_if_changed=True)
+
+        self.assertFalse(result["errors"])
+        self.assertFalse(result.get("unchanged"))
+        self.assertEqual(get_index_state(self.cache, "tools")["status"], "ready")
+
+    def test_release_index_check_detects_known_changes_without_importing_new_files(self):
+        known = self._create_release("1.0.0.1")
 
         from services.artifact_index import refresh_release_index
         from services.scheduler import _run_artifact_index_check
         refresh_release_index(self.cache, self.storage)
 
-        # Add a new release
+        known.unlink()
         self._create_release("2.0.0.1")
 
         result = _run_artifact_index_check(self.cache, self.storage, "releases")
-        self.assertIn("Refreshed", result)
+        self.assertIn("Verified 1 availability changes", result.summary)
+        from services.artifact_index import get_releases_from_index
+        self.assertIsNone(get_releases_from_index(self.cache))
 
     # -------------------------------------------------------------------
     # Pages read from index (not disk)
@@ -722,17 +818,93 @@ class ArtifactIndexTests(unittest.TestCase):
         self.assertEqual(versions[:2], ["1.4.10.7", "1.4.9.1"])
 
     def test_tools_site_api_reads_from_index(self):
-        self._create_tool("MyTool.exe")
-
         from services.artifact_index import refresh_tool_index
-        refresh_tool_index(self.cache, self.storage)
 
-        from unittest.mock import patch
-        with patch("storage_browser.build_storage_page_context", side_effect=AssertionError("should not scan disk")):
-            response = self.client.get("/api/site/tools")
+        tool = self._create_tool("MyTool.exe")
+        self._create_tool("Toolkit", is_dir=True)
+        self._create_tool(".hidden")
+        self.assertFalse(refresh_tool_index(self.cache, self.storage)["errors"])
+        tool.unlink()
 
-        self.assertEqual(response.status_code, 200)
-        self.assertTrue(any(item["name"] == "MyTool.exe" for item in response.get_json()["items"]))
+        spectrum = {"productId": "Spectrum", "latest": None}
+        for status in ("ready", "refreshing", "error"):
+            if status == "error":
+                self.assertTrue(refresh_tool_index(self.cache, self.root / "offline-storage")["errors"])
+            else:
+                self.cache.index_states.update("tools", status=status)
+            with (
+                self.subTest(status=status),
+                patch("services.spectrum_release.get_indexed_spectrum_tool_card", return_value=spectrum),
+                patch.object(Path, "stat", side_effect=AssertionError("GET inspected storage")),
+                patch.object(Path, "iterdir", side_effect=AssertionError("GET scanned storage")),
+                patch.object(marketplace_app._cache, "get_db", side_effect=AssertionError("GET opened SQLite for writing")),
+                self.client.get("/api/site/tools") as response,
+            ):
+                self.assertEqual(response.status_code, 200)
+                payload = response.get_json()
+                self.assertEqual(set(payload), {"items", "summary", "spectrum", "subpath", "breadcrumbs", "exists", "parent_subpath"})
+                self.assertEqual(payload["summary"], {
+                    "item_count": 2, "total_items": 2, "directory_count": 1, "dir_count": 1, "file_count": 1, "total_size": 4,
+                })
+                self.assertEqual(payload["spectrum"], spectrum)
+                self.assertTrue(payload["exists"])
+                self.assertEqual([item["relative_path"] for item in payload["items"]], ["Tool/Toolkit", "Tool/MyTool.exe"])
+                self.assertEqual(payload["items"][0]["file_count"], 1)
+
+    def test_tools_site_api_distinguishes_unbuilt_missing_and_empty_directory(self):
+        from services.artifact_index import has_tool_index_snapshot, refresh_tool_index
+
+        self.assertFalse(has_tool_index_snapshot(self.cache, self.storage))
+        with self.client.get("/api/site/tools") as response:
+            self.assertEqual(response.status_code, 503)
+            self.assertEqual(response.headers["Cache-Control"], "no-store")
+            self.assertEqual(response.headers["Retry-After"], "5")
+
+        self.cache.index_states.update("tools", status="ready", signature="empty")
+        self.assertTrue(has_tool_index_snapshot(self.cache, self.storage))
+        with self.client.get("/api/site/tools") as response:
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.get_json()["items"], [])
+
+        for exists in (False, True):
+            if exists:
+                (self.storage / "Tool").mkdir()
+            self.assertFalse(refresh_tool_index(self.cache, self.storage)["errors"])
+            self.assertTrue(has_tool_index_snapshot(self.cache, self.storage))
+            with (
+                self.subTest(exists=exists),
+                patch("services.spectrum_release.get_indexed_spectrum_tool_card", return_value={"latest": None}),
+                patch.object(Path, "iterdir", side_effect=AssertionError("GET scanned storage")),
+                self.client.get("/api/site/tools") as response,
+            ):
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.get_json()["items"], [])
+                self.assertEqual(response.get_json()["summary"]["total_items"], 0)
+                self.assertEqual(response.get_json()["exists"], exists)
+
+        replacement_storage = self.root / "replacement-storage"
+        self.assertFalse(has_tool_index_snapshot(self.cache, replacement_storage))
+        with patch.object(marketplace_app, "STORAGE", replacement_storage), self.client.get("/api/site/tools") as response:
+            self.assertEqual(response.status_code, 503)
+
+    def test_tool_snapshot_keeps_rows_and_directory_presence_from_the_same_generation(self):
+        import services.artifact_index as artifact_index
+
+        tool = self._create_tool("MyTool.exe")
+        self.assertFalse(artifact_index.refresh_tool_index(self.cache, self.storage)["errors"])
+        read_rows = artifact_index._select_tool_rows
+
+        def read_after_refresh(db, limit):
+            tool.unlink()
+            tool.parent.rmdir()
+            self.assertFalse(artifact_index.refresh_tool_index(self.cache, self.storage)["errors"])
+            return read_rows(db, limit)
+
+        with patch.object(artifact_index, "_select_tool_rows", side_effect=read_after_refresh):
+            items, exists = artifact_index.get_tool_index_snapshot(self.cache, self.storage)
+        self.assertTrue(exists)
+        self.assertEqual([item["relative_path"] for item in items], ["Tool/MyTool.exe"])
+        self.assertEqual(artifact_index.get_tool_index_snapshot(self.cache, self.storage), ([], False))
 
     # -------------------------------------------------------------------
     # Admin refresh API tests
@@ -1197,24 +1369,26 @@ class HomepageIndexTests(unittest.TestCase):
         update_dir.mkdir(parents=True, exist_ok=True)
         (update_dir / "ColorVision-Update-[1.0.0.1].cvx").write_bytes(b"update")
 
-        from services.artifact_index import refresh_update_index
+        from services.artifact_index import refresh_release_index, refresh_update_index
         refresh_update_index(self.cache, self.storage)
+        refresh_release_index(self.cache, self.storage)
 
         response = self.client.get("/api/site/home")
         self.assertEqual(response.status_code, 200)
         versions = {item["version"] for item in response.get_json()["update_packages"]}
         self.assertIn("1.0.0.1", versions)
 
-    def test_home_site_api_falls_back_to_disk_when_index_empty(self):
+    def test_home_site_api_omits_updates_until_the_initial_import(self):
+        from services.artifact_index import refresh_release_index
+
         update_dir = self.storage / "Update"
         update_dir.mkdir(parents=True, exist_ok=True)
         (update_dir / "ColorVision-Update-[2.0.0.1].cvx").write_bytes(b"update")
+        refresh_release_index(self.cache, self.storage)
 
-        # Index is empty, should fallback to disk scan
         response = self.client.get("/api/site/home")
         self.assertEqual(response.status_code, 200)
-        versions = {item["version"] for item in response.get_json()["update_packages"]}
-        self.assertIn("2.0.0.1", versions)
+        self.assertEqual(response.get_json()["update_packages"], [])
 
 
 class UploadIndexRefreshTests(unittest.TestCase):
@@ -1302,6 +1476,49 @@ class UploadIndexRefreshTests(unittest.TestCase):
         tools = get_tools_from_index(self.cache)
         self.assertIsNotNone(tools)
         self.assertTrue(any(t["name"] == "SomeTool.zip" for t in tools))
+
+    def test_put_tool_retries_the_same_bytes_after_busy_or_failed_index(self):
+        from services.artifact_index import _REFRESH_LOCKS
+
+        headers = self._auth_headers()
+        self.assertEqual(self.client.put("/upload/Tool/Existing.zip", data=b"existing", headers=headers).status_code, 201)
+        target = self.storage / "Tool" / "SomeTool.zip"
+        url = "/upload/ColorVision/Tool/SomeTool.zip"
+        payload = b"tool-payload"
+
+        def upload():
+            return self.client.put(url, data=payload, headers=headers, content_type="application/octet-stream")
+
+        def visible_tools():
+            with self.client.get("/api/site/tools") as response:
+                self.assertEqual(response.status_code, 200)
+                return {item["relative_path"] for item in response.get_json()["items"]}
+
+        busy_lock = Mock()
+        busy_lock.acquire.return_value = False
+        with patch.dict(_REFRESH_LOCKS, {"tools": busy_lock}):
+            self.assertEqual(upload().status_code, 503)
+        busy_lock.acquire.assert_called_once_with(timeout=5)
+        self.assertEqual(target.read_bytes(), payload)
+        self.assertEqual(visible_tools(), {"Tool/Existing.zip"})
+
+        with closing(self.cache.get_db()) as db, db:
+            db.execute("""
+                CREATE TRIGGER reject_tool_upload BEFORE INSERT ON tool_index
+                WHEN NEW.relative_path = 'Tool/SomeTool.zip'
+                BEGIN SELECT RAISE(ABORT, 'test fixture index failure'); END
+            """)
+        try:
+            self.assertEqual(upload().status_code, 503)
+            self.assertEqual(target.read_bytes(), payload)
+            self.assertEqual(visible_tools(), {"Tool/Existing.zip"})
+        finally:
+            with closing(self.cache.get_db()) as db, db:
+                db.execute("DROP TRIGGER reject_tool_upload")
+
+        self.assertEqual(upload().status_code, 201)
+        self.assertEqual(target.read_bytes(), payload)
+        self.assertEqual(visible_tools(), {"Tool/Existing.zip", "Tool/SomeTool.zip"})
 
     def test_put_plugin_package_does_not_crash(self):
         """Plugin uploads should still work (plugin_index handled separately)."""

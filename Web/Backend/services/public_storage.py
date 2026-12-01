@@ -20,6 +20,10 @@ _APP_RELEASE_RE = re.compile(
 )
 
 
+def is_public_storage_root_file(filename: str) -> bool:
+    return filename.casefold() in _PUBLIC_ROOT_FILES or _APP_RELEASE_RE.fullmatch(filename) is not None
+
+
 def is_public_storage_path(relative_path: str) -> bool:
     """Return whether an already-normalized storage path is publicly visible."""
     parts = PurePosixPath((relative_path or "").replace("\\", "/")).parts
@@ -29,4 +33,4 @@ def is_public_storage_path(relative_path: str) -> bool:
         return True
     if len(parts) != 1:
         return False
-    return parts[0].casefold() in _PUBLIC_ROOT_FILES or _APP_RELEASE_RE.fullmatch(parts[0]) is not None
+    return is_public_storage_root_file(parts[0])

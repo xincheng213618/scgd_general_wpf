@@ -2,9 +2,9 @@
 knowledge_id: "delivery.cvwindowsservice"
 knowledge_type: "topic"
 status: "current"
-summary: "CVWindowsService 服务包的发布、LATEST_RELEASE、缓存与按版本选包；文件名通过不证明ZIP有效，发布不等于本机安装。"
-aliases: ["CVWindowsService服务包发布", "服务包最新版本", "CVWS", "CVWS_PACKAGE_RE", "CVWS_RELEASES_CACHE_KEY", "choose_target_filename", "save_cvws_package", "update_cvws_latest_release", "build_cvws_page_context", "CvwsPublishPanel", "getCvwsContext", "publishCvwsPackage"]
-code_paths: ["Web/Backend/routes/cvws_api.py", "Web/Backend/cvwindowsservice_publish.py", "Web/Backend/services/storage_events.py", "Web/Backend/storage_paths.py", "Web/Backend/routes/artifact_delivery.py", "Web/Backend/app_setup.py", "Web/Backend/config_loader.py", "Web/Frontend/src/pages/PublishPage.tsx", "Web/Frontend/src/services/site.ts", "Web/Frontend/src/types/site.ts", "Web/Frontend/src/utils/permissions.ts"]
+summary: "CVWindowsService 服务包发布同步提交 SQLite 目录，元数据从索引查询，按版本下载定位一个制品。"
+aliases: ["CVWindowsService服务包发布", "服务包最新版本", "CVWS", "CVWS_PACKAGE_RE", "cvws_catalog_state", "cvws_package_index", "choose_target_filename", "CvwsPublishPanel", "getCvwsContext", "publishCvwsPackage"]
+code_paths: ["Web/Backend/routes/cvws_api.py", "Web/Backend/cvwindowsservice_publish.py", "Web/Backend/services/cvws_catalog.py", "Web/Backend/services/storage_events.py", "Web/Backend/storage_paths.py", "Web/Backend/routes/artifact_delivery.py", "Web/Backend/app_setup.py", "Web/Backend/config_loader.py", "Web/Frontend/src/pages/PublishPage.tsx", "Web/Frontend/src/services/site.ts", "Web/Frontend/src/types/site.ts", "Web/Frontend/src/utils/permissions.ts"]
 related: ["delivery.backend", "delivery.backend-public-data", "delivery.backend-auth", "delivery.artifact-delivery", "plugins.windows-service"]
 ---
 
@@ -14,32 +14,32 @@ related: ["delivery.backend", "delivery.backend-public-data", "delivery.backend-
 
 这里的发布 API 会公开文件并可能改变 `LATEST_RELEASE`；文档验证不授权上传、修改存储或安装服务。Backend 的配置/数据库不随 `--storage` 隔离，前提见 [Backend 组成](./README.md)。
 
-## 四种读取不是同一个最新包
+## 元数据查询与下载选包
 
-以下三个元数据 GET 及专门下载路由没有发布权限检查；`/admin/publish` 的页面权限不把这些读取变成私有 API。元数据读取可能写 SQLite 缓存，不是零写入探针。
+以下四个入口公开访问。元数据 GET 只读 SQLite，目录尚未建立或数据库暂不可读时返回 503 和 `Retry-After: 5`。已确认的空目录返回空列表。
 
 | 入口 | 数据来源与选择规则 |
 | --- | --- |
-| `GET /api/tool/cvwindowsservice/releases` | 读取 `LATEST_RELEASE` 文本，另扫描包；返回 `latestVersion/packages/count`，没有分页 |
-| `GET /api/tool/cvwindowsservice/latest-version` | 复用同一缓存/扫描函数，只投影 `version`；latest 文本为空返回404，不自动选择最高包 |
-| `GET /api/tool/cvwindowsservice/context` | 绕过上述 releases 缓存，直接读指针并扫描，返回 `latest_version/packages/package_count/tool_dir_display` 等页面字段 |
-| `GET /api/tool/cvwindowsservice/download/<version>` | 不读 latest 指针和 releases 缓存；重新枚举同版本包，选择数字 suffix 最大者 |
+| `GET /api/tool/cvwindowsservice/releases` | 返回已提交的 `latestVersion/packages/count`，没有分页 |
+| `GET /api/tool/cvwindowsservice/latest-version` | 只查已提交的 latest 文本。文本为空时返回 404 |
+| `GET /api/tool/cvwindowsservice/context` | 从同一索引返回 `latest_version/packages/package_count/tool_dir_display` 等页面字段 |
+| `GET /api/tool/cvwindowsservice/download/<version>` | 从 SQLite 选择同版本最大数字 suffix，解析并打开选中的一个文件 |
 
-扫描仅枚举该目录的直接文件，名称须匹配 `CVWindowsService[x.y.z.w][-数字后缀].zip` 或历史 `.rar`，匹配不区分大小写；版本必须四段数字。条目包含文件名、名称中的版本与 suffix、实际 stat 大小/修改时间和通用 `/download/Tool/CVWindowsService/<filename>` URL，不包含内容 hash、签名、包内版本或结构验证。单文件 stat 抛出 `OSError` 会跳过该项，因此 count 是成功构造的条目数，不是所有目录文件数。
+巡检枚举直接子项，登记符合 `CVWindowsService[x.y.z.w][-数字后缀].zip` 或历史 `.rar` 的常规文件，匹配不区分大小写。条目含文件名、版本、suffix、大小、修改时间和精确下载 URL。制品扫描失败时保留上次提交的快照。
 
 列表只按版本的四段数字倒序，同版本不再按 suffix 或修改时间排序，平局保持目录枚举顺序。`LATEST_RELEASE` 则是去首尾空白的 UTF-8 文本，没有版本格式、对应包存在性或单调递增检查；它可能指向旧版、缺失包或非版本文本。不能用列表第一项证明指针有效，也不能把 count 当成去重版本数。
 
-专门下载先用通用 `is_safe_version` 检查数字/点形式，未通过返回400；这个检查允许非四段版本，但扫描只识别四段，因此形式通过仍可404。匹配版本是原始字符串相等，不把前导零归一化。无 suffix 按0，`-0522` 按522；`.rar` 与 `.zip` 一起比较，不优先 ZIP、较新 mtime 或“最后一次上传”，相同 suffix 取先枚举到的文件。目录或版本不存在为404。
+专门下载先用 `is_safe_version` 检查数字和点的形式，未通过返回 400。版本按字符串精确匹配。无 suffix 按 0，`-0522` 按 522，ZIP 与 RAR 一起比较，相同 suffix 保留索引中的扫描顺序。版本未登记或文件已移除时返回 404。
 
-包列表的 downloadUrl 指向精确文件名；专门按版本 URL 则可能在新增更大 suffix 后下载另一份内容，二者不能互换为不可变制品标识。专门路径直接使用枚举出的文件，没有调用通用下载的 `resolve_storage_file` 做 resolve 后的存储边界检查；`is_file()` 也不排除符号链接。不能把通用下载的路径防护推定为所有 CVWS 路径都具备，应保护实际制品目录的写入者与链接来源。
+列表的 `downloadUrl` 指向精确文件名。按版本 URL 在新增更大 suffix 后可以选择另一份内容。下载选包后经过通用的 `resolve_storage_file` 检查制品根边界。
 
 选定文件后走 [HTTP制品交付](./artifact-delivery.md)，支持其条件响应/Range 规则；本路由没有传 `on_completed`，构造 `ArtifactDownloadEvent` 不会自行增加插件完成下载统计，更不证明客户端收到或安装成功。
 
-## releases 缓存不等于工具索引
+## 发布提交和存储巡检
 
-`_get_cvwindowsservice_releases_payload` 使用键 `cvws_releases:v1`、TTL 180秒，签名为 latest 去空白文本加目录 `int(st_mtime)`。每次先读取 latest，再检查缓存；命中值只要求是字典，不再扫描包。签名没有包大小、包 mtime_ns 或内容 hash：同名原地覆盖不改变目录时间，或同秒目录变化，都可能暂时保留旧元数据。`context` 可比缓存列表新，按版本下载又直接读磁盘；这不是同一时刻的快照。
+服务包列表和版本指针登记在 `cvws_catalog_state` 与 `cvws_package_index`。ZIP 首次部署和启动准备缺失的索引，工具巡检定期核对指针和包元数据。磁盘目录指纹相同也会检查服务包，因同名覆盖和指针原地更新可能不改变目录时间。ZIP 安装器升级自旧版时会协调旧进程停止后的最终快照。
 
-`/api/site/tools` 的 tool_index/回退及首页工具预览由 [公共站点主题](./public-data.md)负责，不消费这份 releases 缓存。发布显式失效 `cvws_releases:`、`home_tool_preview:`、`storage_overview:`，随后调用 `on_storage_change(..., "Tool/CVWindowsService")` 刷新 tool_index；刷新器异常可打印后吞掉，不能把发布201当成所有工具索引已同步的证明。
+`/api/site/tools` 读取工具目录。发布与巡检共用刷新锁，服务包目录和工具目录在同一 SQLite 事务提交。专门发布提交失败时移除本次新增包、恢复原指针，并返回可重试的 503。恢复失败返回 500，由维护者核对文件状态。兼容 `PUT /upload/Tool/CVWindowsService/…` 也在登记后返回成功。 [公共站点读模型](./public-data.md)
 
 ## 发布权限、字段与内容验证边界
 
@@ -49,13 +49,13 @@ related: ["delivery.backend", "delivery.backend-public-data", "delivery.backend-
 
 - `version` 先 strip；非空时使用四段数字校验。为空才从官方 ZIP 名推断，不猜任意 `service-1.2.3.4.zip` 中的数字；非官方 ZIP 可以显式提供版本后上传。
 - `set_latest` 省略时默认 `"true"`；只 lower、不 strip，`1/true/yes/on` 为真，其余为假。因此省略不等于取消设置；`" true "` 也不等于真。
-- 官方文件名与显式 `version` 没有一致性检查。若未冲突，上传 `CVWindowsService[1.0.0.0].zip` 配 `version=2.0.0.0` 可以保留1.0文件名、返回result.version=2.0并把指针写成2.0；后续扫描仍解析为1.0，按2.0下载可404。这是当前缺口，不是推荐的发布方式。
+- 官方文件名与显式 `version` 必须一致，冲突时返回 400。
 
 ## 文件名冲突与部分成功
 
-`choose_target_filename` 优先保留未占用的官方原名，即使同版本已有更高 suffix。仅当原名冲突或原名非官方，才按请求 version 枚举现有 ZIP/RAR：无同版本文件用标准名，有则取最大数字 suffix+1。例如已有 `-0522`，生成的是 `-523`，不是第二个日期序列。顺序调用会避开已发现的文件；名称检查与 `file_storage.save` 之间没有锁、排他创建或原子占位，因此不是并发绝不覆盖保证，也没有请求幂等键。
+`choose_target_filename` 优先保留未占用的官方原名，即使同版本已有更高 suffix。原名冲突或为非官方名称时，枚举同版本 ZIP 和 RAR，按最大数字 suffix 加一。专门发布持工具刷新锁并以排他方式创建包，使用原子替换更新版本指针。
 
-执行次序是创建目录/选择名 → 直接保存最终文件 → 可选直接覆盖 `LATEST_RELEASE` → 失效缓存/刷新工具索引 → 重读 latest/生成 releases 响应。保存 `OSError` 被转成500，但已经创建的目录或部分文件不自动清理；后续 latest/cache/响应读取失败也没有整链回滚。没有临时包原子替换、跨文件事务或跨发布请求锁，重试可能生成另一份后缀包。
+写入制品与版本指针后构造目录快照，提交 SQLite，再由该快照生成 201 响应。响应丢失后重传可能生成另一份后缀包。
 
 成功201包含 `message/latestVersion/result/releases`，其中 `result.isLatest` 只是本次 `set_latest` 布尔值：未要求写指针但版本恰等于现指针仍可为false；并发发布后指针也可已改变。它不是“该文件是此版本下载胜者”“全站已刷新”或“所有客户端可用”的证明。这里也没有发行版本只能升不能降的门禁。
 
@@ -69,6 +69,6 @@ React `PublishPage.tsx::CvwsPublishPanel` 在 `getAdminPublishCapabilities().pub
 
 ## 验证与诊断
 
-部署前分别检查省略 `set_latest` 与显式传 `false`，核对并发占名、版本冲突、缓存失效及发布失败后的恢复。真实服务安装须独立验收。
+部署前分别检查省略 `set_latest` 与显式传 `false`，核对占名、版本冲突、目录可读及发布失败后的恢复。真实服务安装须独立验收。
 
-排查先分清：latest文本、扫描列表、按版本选中的文件、工具索引、客户端缓存、实际安装状态。获得目标存储与发布授权后才考虑重传/改指针；重新发布不是无副作用的验证方法。
+排查时核对已提交版本、包列表、按版本选择的文件以及实际安装状态。获得目标存储与发布授权后再考虑重传或修改指针。

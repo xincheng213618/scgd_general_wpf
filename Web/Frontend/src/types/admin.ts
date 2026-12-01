@@ -1,4 +1,3 @@
-export type ThemeMode = 'system' | 'light' | 'dark'
 export type UiDensity = 'middle' | 'small'
 
 export interface ActivationLicense {
@@ -574,6 +573,8 @@ export interface DeploymentHistoryEntry {
   timestamp?: string | null
   status: string
   source?: string | null
+  release_id?: string | null
+  previous_release_id?: string | null
   commit?: string | null
   previous_commit?: string | null
   backup_name?: string | null
@@ -615,11 +616,6 @@ export interface PublishDraftFormValues {
   name: string
   kind: string
   note?: string
-}
-
-export interface ThemeSettingsFormValues {
-  themeMode: ThemeMode
-  density: UiDensity
 }
 
 export type FeedbackStatus = 'new' | 'in_progress' | 'resolved'

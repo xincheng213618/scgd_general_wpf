@@ -7,10 +7,13 @@ management for CVWindowsService tool packages.
 
 from __future__ import annotations
 
+import os
 import re
+import tempfile
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 # Official CVWindowsService filename pattern.
 # Matches: CVWindowsService[4.0.6.522]-0522.zip, CVWindowsService[1.8.0.1107].zip
@@ -31,6 +34,10 @@ _VERSION_RE = re.compile(r"^\d+\.\d+\.\d+\.\d+$")
 
 class CVWSError(Exception):
     """Raised for CVWindowsService upload validation errors."""
+
+
+class CVWSRollbackError(CVWSError):
+    """The failed publication could not be rolled back safely."""
 
 
 @dataclass
@@ -145,6 +152,81 @@ def update_cvws_latest_release(
     """Write version to Tool/CVWindowsService/LATEST_RELEASE."""
     latest_path = target_dir / "LATEST_RELEASE"
     latest_path.write_text(version, encoding="utf-8")
+
+
+def _replace_latest(path: Path, content: bytes) -> os.stat_result:
+    staged = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".cvws-latest-", delete=False) as stream:
+            staged = Path(stream.name)
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+            identity = os.fstat(stream.fileno())
+        os.replace(staged, path)
+        staged = None
+        return identity
+    finally:
+        if staged is not None:
+            staged.unlink(missing_ok=True)
+
+
+def _require_unchanged_file(path: Path, expected: os.stat_result) -> None:
+    current = path.lstat()
+    if (not os.path.samestat(current, expected)
+            or (current.st_size, current.st_mtime_ns) != (expected.st_size, expected.st_mtime_ns)):
+        raise OSError(f"CVWindowsService publication file changed: {path.name}")
+
+
+@contextmanager
+def publish_cvws_package(
+    file_storage: Any,
+    storage: Path,
+    version: str,
+    *,
+    set_latest: bool,
+    original_filename: str | None = None,
+) -> Iterator[CVWSUploadResult]:
+    """Publish a new package and restore its files if the required catalog update fails."""
+    from storage_uploads import _validate_managed_upload_path
+
+    target_dir = storage / "Tool" / "CVWindowsService"
+    latest_path = target_dir / "LATEST_RELEASE"
+    _validate_managed_upload_path(storage, target_dir.relative_to(storage), "Forbidden service package directory", directory=True)
+    _validate_managed_upload_path(storage, latest_path.relative_to(storage), "Forbidden service release marker")
+    try:
+        previous_marker = latest_path.read_bytes()
+    except FileNotFoundError:
+        previous_marker = None
+    current_version = previous_marker.decode("utf-8").strip() if previous_marker is not None else ""
+    target_dir.mkdir(parents=True, exist_ok=True)
+    filename = choose_target_filename(version, target_dir, original_filename=original_filename)
+    saved_path = target_dir / filename
+    package_identity = marker_identity = None
+    try:
+        with saved_path.open("xb", buffering=0) as target:
+            try:
+                file_storage.save(target)
+                os.fsync(target.fileno())
+            finally:
+                package_identity = os.fstat(target.fileno())
+        if set_latest:
+            marker_identity = _replace_latest(latest_path, version.encode("utf-8"))
+        yield CVWSUploadResult(filename, saved_path, version, version if set_latest else current_version)
+    except Exception:
+        try:
+            if marker_identity is not None:
+                _require_unchanged_file(latest_path, marker_identity)
+                if previous_marker is None:
+                    latest_path.unlink()
+                else:
+                    _replace_latest(latest_path, previous_marker)
+            if package_identity is not None:
+                _require_unchanged_file(saved_path, package_identity)
+                saved_path.unlink()
+        except OSError as exc:
+            raise CVWSRollbackError("Could not restore previous service package publication") from exc
+        raise
 
 
 def build_cvws_page_context(

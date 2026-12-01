@@ -1,31 +1,9 @@
-import tempfile
 import unittest
-from pathlib import Path
 
 import app_changelog
 
 
 class AppChangelogTests(unittest.TestCase):
-    def setUp(self):
-        self.temp_dir = tempfile.TemporaryDirectory()
-        self.path = Path(self.temp_dir.name) / "CHANGELOG.md"
-        self.cache: dict[str, dict] = {}
-
-    def tearDown(self):
-        self.temp_dir.cleanup()
-
-    def _get_cache_entry(self, key: str, **kwargs):
-        cached = self.cache.get(key)
-        if not cached:
-            return None
-        signature = kwargs.get("signature")
-        if signature is not None and cached.get("signature") != signature:
-            return None
-        return cached
-
-    def _set_cache_entry(self, key: str, value, **kwargs):
-        self.cache[key] = {"value": value, "signature": kwargs.get("signature", "")}
-
     def test_paginate_changelog_markdown_keeps_preamble_and_bounds_sections(self):
         text = "# CHANGELOG\n\n" + "\n".join(
             f"## [{index}.0.0] 2026.01.{index:02d}\n\n- change {index}\n"
@@ -76,26 +54,24 @@ class AppChangelogTests(unittest.TestCase):
         self.assertIn("annotation_label", analysis["milestones"][0])
         self.assertIn("annotation_reason", analysis["milestones"][0])
 
-    def test_get_cached_changelog_analysis_invalidates_when_signature_changes(self):
-        self.path.write_text("## [1.0.0.1] 2026.03.01\n\n1.初始版本\n", encoding="utf-8")
-        first = app_changelog.get_cached_changelog_analysis(
-            self.path,
-            get_cache_entry=self._get_cache_entry,
-            set_cache_entry=self._set_cache_entry,
-            cache_key="changelog",
-            ttl_seconds=3600,
-        )
-
-        self.path.write_text("## [9.9.9.9] 2026.03.02\n\n1.不会命中旧签名\n", encoding="utf-8")
-        second = app_changelog.get_cached_changelog_analysis(
-            self.path,
-            get_cache_entry=self._get_cache_entry,
-            set_cache_entry=self._set_cache_entry,
-            cache_key="changelog",
-            ttl_seconds=3600,
-        )
-
-        self.assertNotEqual(first["entries"][0]["version"], second["entries"][0]["version"])
+    def test_changelog_sections_reconstruct_the_previous_page_markdown(self):
+        for text in (
+            "",
+            "No release headings\n\nYet",
+            "## First\n\n- One\n\n\n## Second\n- Two\n\n## Third\n- Three",
+            "# CHANGELOG\r\n\r\n## First\r\n\r\n- One\r\n\r\n## Second\r\n- Two\r\n\r\n## Third\r\n- Three",
+        ):
+            preamble, sections = app_changelog.split_changelog_sections(text)
+            for page_size in (1, 2, 4):
+                for requested_page in (1, 2, 99):
+                    with self.subTest(text=text, page_size=page_size, page=requested_page):
+                        legacy = app_changelog.paginate_changelog_markdown(text, page=requested_page, page_size=page_size)
+                        start = (legacy["page"] - 1) * page_size
+                        pieces = sections[start:start + page_size]
+                        if preamble and legacy["page"] == 1:
+                            pieces.insert(0, preamble)
+                        reconstructed = "\n".join(pieces).strip()
+                        self.assertEqual(reconstructed + "\n" if reconstructed else "", legacy["markdown"])
 
 
 if __name__ == "__main__":

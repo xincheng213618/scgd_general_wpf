@@ -47,8 +47,9 @@ python .\app.py
 The complete CLI reference, including `--storage`, `--port`, `--debug`, index
 refresh, archive reconciliation, pruning, jobs and key creation, is maintained
 in [Backend startup and CLI](../../docs/02-developer-guide/backend/README.md#命令行参数).
-`GET /api/health` reports liveness; `GET /api/ready` checks basic dependencies
-and may create storage directories. Neither proves a full release is usable.
+`GET /api/health` reports liveness. `GET /api/ready?scope=public` reads the committed
+catalogs in SQLite. `GET /api/ready` checks upload dependencies and may create
+storage directories. Verify actual downloads separately when validating a release.
 
 ## Maintenance prerequisites
 

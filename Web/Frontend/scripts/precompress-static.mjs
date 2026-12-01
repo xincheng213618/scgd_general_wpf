@@ -7,6 +7,7 @@ import {
 } from 'node:zlib'
 import { readdirSync, readFileSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { extname, join, relative, resolve } from 'node:path'
+import { prepareRouteEntrypoints } from './prepare-route-entrypoints.mjs'
 
 const dist = resolve(process.argv[2] || 'dist')
 const compressibleExtensions = new Set(['.css', '.html', '.js', '.json', '.svg'])
@@ -40,6 +41,7 @@ let gzipVariantBytes = 0
 let brotliVariantBytes = 0
 let variantCount = 0
 
+prepareRouteEntrypoints(dist)
 for (const sourcePath of filesUnder(dist)) {
   if (!compressibleExtensions.has(extname(sourcePath))) {
     continue

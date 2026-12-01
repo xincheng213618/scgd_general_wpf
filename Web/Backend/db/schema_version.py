@@ -15,6 +15,17 @@ from typing import Any
 CURRENT_SCHEMA_VERSION = 31
 
 
+def read_schema_version(db: sqlite3.Connection) -> int | None:
+    """Read the recorded schema version without creating the metadata table."""
+    try:
+        row = db.execute("SELECT value FROM schema_version WHERE key = 'version'").fetchone()
+    except sqlite3.OperationalError as exc:
+        if str(exc) == "no such table: schema_version":
+            return None
+        raise
+    return row[0] if row is not None else None
+
+
 def ensure_schema_version(db: sqlite3.Connection) -> int:
     """Ensure schema_version table exists and run pending migrations.
 
@@ -28,8 +39,7 @@ def ensure_schema_version(db: sqlite3.Connection) -> int:
     """)
     db.commit()
 
-    row = db.execute("SELECT value FROM schema_version WHERE key = 'version'").fetchone()
-    current = row["value"] if row else 0
+    current = read_schema_version(db) or 0
 
     if current < CURRENT_SCHEMA_VERSION:
         _run_migrations(db, current)

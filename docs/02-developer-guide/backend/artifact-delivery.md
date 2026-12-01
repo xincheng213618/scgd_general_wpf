@@ -4,7 +4,7 @@ knowledge_type: "topic"
 status: "current"
 summary: "Backend HTTP制品交付的Range、完成事件、下载计数、Cache-Control/ETag、HEAD副作用与JSON gzip边界；服务端迭代完成不证明客户端落盘。"
 aliases: ["HTTP制品下载", "下载完成计数", "Range", "Content-Range", "HEAD下载", "ETag", "Cache-Control", "no-store", "gzip", "Accept-Encoding", "ArtifactDeliverySpec", "ArtifactDeliveryService", "ArtifactDownloadEvent", "deliver_artifact", "_CompletionTrackingIterator", "_completed_representation_bytes", "record_download", "repair_update_storage_layout", "register_response_compression"]
-code_paths: ["Web/Backend/services/artifact_delivery.py", "Web/Backend/routes/artifact_delivery.py", "Web/Backend/marketplace_api_routes.py", "Web/Backend/services/marketplace_api.py", "Web/Backend/marketplace_services.py", "Web/Backend/download_stats.py", "Web/Backend/routes/pages.py", "Web/Backend/update_retention.py", "Web/Backend/services/http_security.py", "Web/Backend/services/http_compression.py", "Web/Backend/app.py", "Web/Backend/app_setup.py", "Web/Backend/services/access_analytics.py"]
+code_paths: ["Web/Backend/services/artifact_delivery.py", "Web/Backend/services/app_package_lookup.py", "Web/Backend/services/app_download_replicas.py", "Web/Backend/routes/artifact_delivery.py", "Web/Backend/marketplace_api_routes.py", "Web/Backend/services/marketplace_api.py", "Web/Backend/marketplace_services.py", "Web/Backend/download_stats.py", "Web/Backend/routes/pages.py", "Web/Backend/update_retention.py", "Web/Backend/services/http_security.py", "Web/Backend/services/http_compression.py", "Web/Backend/app.py", "Web/Backend/app_setup.py", "Web/Backend/services/access_analytics.py"]
 related: ["delivery.backend", "delivery.file-transfer", "delivery.plugin-catalog", "delivery.web-pages"]
 ---
 
@@ -35,6 +35,8 @@ related: ["delivery.backend", "delivery.file-transfer", "delivery.plugin-catalog
 
 通用 `/download/<path:relative_path>` 等调用只使用交付响应、没有该插件完成回调；通过通用路径下载同一插件文件，不会自动更新插件下载数。下载统计与[插件目录](./plugin-catalog.md)中的总数读取相连，但不是全部文件响应的统一计数器。
 
+历史 `/D%3A/ColorVision/…` 和 `/D:/ColorVision/…` 下载地址共享同一套路由。插件地址继续提供 `LATEST_RELEASE` 和包文件，解析后的文件必须位于存储的 `Plugins/` 内。其他历史地址只交付已公开的制品路径。
+
 完成回调发生异常时，迭代器记录提示但不重试；`download_stats.record_download` 自身还会吞掉数据库异常。因此内容已经输出不保证统计成功持久化，统计也不与文件发送形成事务。
 
 `app_setup.py` 的请求日志/访问记录与 `services/access_analytics.py` 是另一条统计链：在响应钩子阶段使用声明的响应长度等元数据，不等待这里的制品完成迭代。长期访问报表不能直接当作插件完成下载记录使用。
@@ -55,13 +57,17 @@ related: ["delivery.backend", "delivery.file-transfer", "delivery.plugin-catalog
 
 文档路径 `/scgd_general_wpf` 及其子路径另允许inline script，以兼容VitePress生成的启动脚本；其它路径没有这个脚本例外。该选择按请求路径，不是按文件是否实际来自VitePress判断。响应头约束不等于内容已经安全审计，也不能替代路由权限或包签名验证。
 
-## HEAD 不计下载，但不承诺无本地修改
+## HEAD 与指定版本下载的查找流程
 
-HEAD 不触发本页的下载完成事件，客户端也不接收响应体；它仍可能执行 GET 路由中的准备逻辑。
+HEAD 不触发下载完成事件，也不向客户端发送响应体。它仍会执行 GET 路由中的查找和校验。
 
-`routes/pages.py::api_app_incremental_download` 在定位目标包之前无条件调用 `repair_update_storage_layout`。因此对 `/api/app/updates/<version>/download` 发 HEAD，甚至最终目标不存在而返回404，也可能先修复旧目录：从 `storage/ColorVision/Update` 移到 `storage/Update`、创建目标目录，并清理空的旧目录。若目标同名文件已存在且大小相同，修复代码直接删除旧副本，未比较内容 hash；大小不同则为迁移文件添加时间戳后缀。
+`/api/app/releases/<version>/download` 和 `/api/app/updates/<version>/download` 的 GET、HEAD、Range 请求从 SQLite 索引查找指定版本，再校验目标文件是否仍在存储根内并提供下载。索引首次成功前或数据库无法读取时返回 503。已建立索引的版本不存在时返回 404，后台刷新期间继续使用已提交的条目。
 
-这是已有路由副作用，不是建议用 HEAD 触发迁移，更不是“只探测不会改文件”的保证。文件中转的到期处理另见[文件中转](./file-transfer.md)，不要将不同路由的 HEAD 边界混为一个全局承诺。
+正式上传逐个登记桌面安装包和增量包，核对指定版本接口所选文件后返回 201。等待锁超时或写入失败时返回可重试的 503。发布脚本在更新 `LATEST_RELEASE` 前以 Range 校验安装包和增量包。归档移动先记录准确源和目标，再更新登记路径。旧 `storage/ColorVision/Update` 目录可经维护导入迁移。通用和历史地址可交付旧位置的对应常规文件。 [文件中转](./file-transfer.md)
+
+设置 `app_download_replica_path` 可启用桌面包快盘副本。使用服务进程可读写的专用绝对目录，目录须预先创建，且与 `storage_path` 互不包含。空值保持原交付方式。正式上传在该目录暂存并计算 SHA-256，原子提交副本和 SQLite 登记后才返回 201。复制失败时保留主存储里的包供重试，更新 `LATEST_RELEASE` 前须有当前安装包的可用副本。
+
+首页规范 Windows EXE 与桌面更新走指定版本入口。有有效副本时，只读 SQLite 和快盘上的单个文件，保留原文件名并用内容摘要作为 ETag。副本不可用则沿现有索引打开主存储文件。历史路径和通用 `/download/` 保持原行为。`app_download_replica_check` 可导入当前已发布版本，修复副本时要求匹配已登记摘要，超过 7 天的旧登记可回收。回收只处理快盘副本，实际存储介质由部署配置决定。
 
 ## gzip 只处理合格的缓冲 JSON
 
@@ -80,7 +86,7 @@ React 静态文件的 Brotli/gzip 旁文件协商、Range 表示选择和 VitePr
 ## 失败定位与验证边界
 
 - “200 但计数没增加”：先确认走插件包专用路由且有回调，再查是否完整迭代、长度/Range 是否符合、持久化是否失败；不要把状态码当作回调证据。
-- “HEAD 改了目录”：检查调用路由进入交付服务前的逻辑，增量包重点看 `repair_update_storage_layout`。交付服务不计数不等于整个请求无副作用。
+- 指定版本下载返回 503 时检查对应索引的初始化与数据库状态。返回 404 时检查索引中是否有该版本，并核对已索引文件是否仍存在。
 - “no-store/gzip 与预期不同”：核对具体路径和已有响应头；gzip 再看类型、缓冲/流式、阈值、协商与压缩收益，不从全局配置推断单个响应。
 
-部署验证需区分 GET 和 HEAD 的目录修复行为，另核对实际断连、反向代理、WSGI 关闭时机、客户端下载落盘及回调失败后的统计。
+部署验证需检查首次索引、预发布 Range 请求、实际断连、反向代理、WSGI 关闭时机、客户端下载落盘及回调失败后的统计。

@@ -1,9 +1,9 @@
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName = 'Directory')]
 param(
-    [string]$Revision = 'HEAD',
-    [string]$SourceCommit,
-    [string]$SourcePath = (Split-Path -Parent $PSScriptRoot),
-    [string]$OutputDirectory = (Join-Path (Split-Path -Parent $PSScriptRoot) '.artifacts\WebPackages'),
+    [Parameter(ParameterSetName = 'Revision', Mandatory)][string]$Revision,
+    [Parameter(ParameterSetName = 'Revision')][string]$SourceCommit,
+    [string]$SourcePath,
+    [string]$OutputDirectory,
     [string]$PythonRequirementsLock,
     [switch]$KeepStaging
 )
@@ -11,19 +11,24 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
+$repositoryRoot = Split-Path -Parent $PSScriptRoot
+if (-not $SourcePath) { $SourcePath = $repositoryRoot }
+if (-not $OutputDirectory) { $OutputDirectory = Join-Path $repositoryRoot '.artifacts\WebPackages' }
+
 $python = (Get-Command 'python.exe' -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
-$git = (Get-Command 'git.exe' -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 $npm = (Get-Command 'npm.cmd' -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 $builder = Join-Path $PSScriptRoot 'build_web_package.py'
 $arguments = @(
     $builder,
-    '--git', $git,
     '--npm', $npm,
     "--source-path=$SourcePath",
-    "--revision=$Revision",
     "--output-directory=$OutputDirectory"
 )
-if ($SourceCommit) { $arguments += "--source-commit=$SourceCommit" }
+if ($PSCmdlet.ParameterSetName -eq 'Revision') {
+    $git = (Get-Command 'git.exe' -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+    $arguments += @('--git', $git, "--revision=$Revision")
+    if ($SourceCommit) { $arguments += "--source-commit=$SourceCommit" }
+}
 if ($PythonRequirementsLock) { $arguments += "--python-requirements-lock=$PythonRequirementsLock" }
 if ($KeepStaging) { $arguments += '--keep-staging' }
 
