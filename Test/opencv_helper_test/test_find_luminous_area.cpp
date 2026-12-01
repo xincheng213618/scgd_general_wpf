@@ -1963,8 +1963,11 @@ bool smokeDistortionP9ReportsExtraCandidateWarning()
 
 bool smokeDistortionP9KeepsForegroundLabelOrder()
 {
-    cv::Mat storage(1237, 1580, CV_16UC1, cv::Scalar(321));
-    cv::Mat image = storage(cv::Rect(7, 3, 1561, 1231));
+    constexpr RoiRect largeRoi{41, 39, 2291, 1901};
+    constexpr RoiRect compactRoi{41, 39, 1000, 740};
+    const cv::Rect imageBounds(7, 3, 2341, 1961);
+    cv::Mat storage(1987, 2380, CV_16UC1, cv::Scalar(321));
+    cv::Mat image = storage(imageBounds);
     for (int y : {126, 345, 580}) {
         for (int x : {150, 414, 687}) {
             cv::circle(image, cv::Point(x, y), 35, cv::Scalar(53000), -1);
@@ -1975,9 +1978,8 @@ bool smokeDistortionP9KeepsForegroundLabelOrder()
     image(cv::Rect(803, 234, 34, 34)).setTo(cv::Scalar(53000));
     image(cv::Rect(898, 233, 34, 34)).setTo(cv::Scalar(53000));
     // The large ROI keeps this speck in the label mask, but the size filter rejects it.
-    image.at<ushort>(1178, 1490) = 53000;
+    image.at<ushort>(1908, 2301) = 53000;
     const cv::Mat original = storage.clone();
-    const HImage input = createHImageFromMat(image);
     const auto detect = [](const HImage& source, const RoiRect& roi, const char* config) {
         char* result = nullptr;
         const int length = M_CalDistortionP9(source, roi, config, &result);
@@ -1988,27 +1990,35 @@ bool smokeDistortionP9KeepsForegroundLabelOrder()
         FreeResult(result);
         return output;
     };
-    for (const auto* config : {R"({"minRectSize":10})", R"({"threshold":20000,"minRectSize":10})"}) {
-        json large = detect(input, {41, 39, 1501, 1181}, config);
-        json reference = detect(input, {41, 39, 1000, 740}, config);
-        if (!large.is_object() || !reference.is_object()
-            || !large.value("success", false) || large.value("candidateCount", 0) != 11) {
-            return false;
-        }
-        large.erase("image");
-        reference.erase("image");
-        if (large != reference) {
-            return false;
+    // The large color ROI uses bands, while the compact ROI keeps the full-frame conversion.
+    cv::Mat colorStorage;
+    cv::cvtColor(storage, colorStorage, cv::COLOR_GRAY2BGR);
+    cv::add(colorStorage, cv::Scalar(21, 73, 191), colorStorage);
+    const cv::Mat colorOriginal = colorStorage.clone();
+    const cv::Mat colorImage = colorStorage(imageBounds);
+    for (const cv::Mat& source : {image, colorImage}) {
+        const HImage input = createHImageFromMat(source);
+        for (const auto* config : {R"({"minRectSize":10})", R"({"threshold":20000,"minRectSize":10})"}) {
+            json large = detect(input, largeRoi, config);
+            json reference = detect(input, compactRoi, config);
+            if (!large.is_object() || !reference.is_object()
+                || !large.value("success", false) || large.value("candidateCount", 0) != 11) {
+                return false;
+            }
+            large.erase("image");
+            reference.erase("image");
+            if (large != reference) return false;
         }
     }
-    if (cv::norm(storage, original, cv::NORM_INF) != 0.0) return false;
+    if (cv::norm(storage, original, cv::NORM_INF) != 0.0
+        || cv::norm(colorStorage, colorOriginal, cv::NORM_INF) != 0.0) return false;
 
     // An 8-bit input still needs its own mask before applying Otsu in place.
     cv::Mat byteStorage;
     storage.convertTo(byteStorage, CV_8U, 1.0 / 256.0);
     const cv::Mat byteOriginal = byteStorage.clone();
-    const cv::Mat byteImage = byteStorage(cv::Rect(7, 3, 1561, 1231));
-    const json byteResult = detect(createHImageFromMat(byteImage), {41, 39, 1501, 1181}, R"({"minRectSize":10})");
+    const cv::Mat byteImage = byteStorage(imageBounds);
+    const json byteResult = detect(createHImageFromMat(byteImage), largeRoi, R"({"minRectSize":10})");
     return byteResult.is_object() && byteResult.value("success", false)
         && byteResult.value("candidateCount", 0) == 11
         && cv::norm(byteStorage, byteOriginal, cv::NORM_INF) == 0.0;

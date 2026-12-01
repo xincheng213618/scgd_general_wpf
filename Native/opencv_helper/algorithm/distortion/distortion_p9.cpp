@@ -9,6 +9,11 @@
 #include <cstring>
 #include <limits>
 #include <numeric>
+#include <utility>
+
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+#include <xmmintrin.h>
+#endif
 
 namespace cvcore {
 namespace distortion {
@@ -64,11 +69,93 @@ cv::Mat normalizeTo8U(const cv::Mat& gray)
     return gray8;
 }
 
+constexpr int grayBandRows = 128;
+
+template <typename Process>
+void forGrayBands(const cv::Mat& image, int bandCount, const Process& process)
+{
+    const auto convert = [&](const cv::Range& bands, std::vector<unsigned char>* completed) {
+        cv::Mat gray;
+        for (int band = bands.start; band < bands.end; ++band) {
+            const int top = band * grayBandRows;
+            const int end = top + std::min(grayBandRows, image.rows - top);
+            const cv::Range rows(top, end);
+            cv::cvtColor(image.rowRange(rows), gray, cv::COLOR_BGR2GRAY);
+            process(gray, rows, band);
+            if (completed) (*completed)[band] = 1;
+        }
+    };
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    constexpr unsigned controlMask = 0xFFC0;
+    constexpr unsigned defaultControls = 0x1F80;
+    const int stripes = std::min({bandCount, cv::getNumThreads(), 8});
+    // Preserve the grayscale conversion and threshold rounding on worker threads.
+    if (stripes > 1 && (_mm_getcsr() & controlMask) == defaultControls) {
+        std::vector<unsigned char> completed(bandCount);
+        cv::parallel_for_(cv::Range(0, bandCount), [&](const cv::Range& bands) {
+            if ((_mm_getcsr() & controlMask) == defaultControls) convert(bands, &completed);
+        }, stripes);
+        for (int band = 0; band < bandCount; ++band) {
+            // Finish bands skipped by workers under the caller's controls.
+            if (!completed[band]) convert(cv::Range(band, band + 1), nullptr);
+        }
+        return;
+    }
+#endif
+    convert(cv::Range(0, bandCount), nullptr);
+}
+
+#ifdef _MSC_VER
+#pragma float_control(precise, on, push)
+#endif
+std::pair<double, double> normalizationScale(double minimum, double maximum)
+{
+    // Match the reciprocal, scale and shift operations of OpenCV's CV_8U NORM_MINMAX.
+    const double range = maximum - minimum;
+    const double scale = 255.0 * (range > std::numeric_limits<double>::epsilon() ? 1.0 / range : 0.0);
+    return {scale, 0.0 - minimum * scale};
+}
+#ifdef _MSC_VER
+#pragma float_control(pop)
+#endif
+
+cv::Mat makeBandedPointMask(const cv::Mat& image, const DistortionP9Config& config, bool fixedThreshold)
+{
+    const int bandCount = 1 + (image.rows - 1) / grayBandRows;
+    cv::Mat mask(image.size(), CV_8U);
+    if (fixedThreshold) {
+        forGrayBands(image, bandCount, [&](const cv::Mat& gray, const cv::Range& rows, int) {
+            auto output = mask.rowRange(rows);
+            cv::compare(gray, cv::Scalar(config.threshold), output,
+                config.brightTarget ? cv::CMP_GE : cv::CMP_LE);
+        });
+        return mask;
+    }
+    std::vector<std::pair<double, double>> ranges(bandCount);
+    forGrayBands(image, bandCount, [&](const cv::Mat& gray, const cv::Range&, int band) {
+        cv::minMaxLoc(gray, &ranges[band].first, &ranges[band].second);
+    });
+    double minimum = ranges.front().first, maximum = ranges.front().second;
+    for (const auto& range : ranges) {
+        minimum = std::min(minimum, range.first);
+        maximum = std::max(maximum, range.second);
+    }
+    const auto [scale, shift] = normalizationScale(minimum, maximum);
+    forGrayBands(image, bandCount, [&](const cv::Mat& gray, const cv::Range& rows, int) {
+        auto output = mask.rowRange(rows);
+        gray.convertTo(output, CV_8U, scale, shift);
+    });
+    return mask;
+}
+
 cv::Mat makePointMask(const cv::Mat& image, const DistortionP9Config& config)
 {
     cv::Mat mask;
     const bool fixedThreshold = config.threshold >= 0.0;
-    {
+    if (image.type() == CV_16UC3 && image.total() >= 4 * 1024 * 1024) {
+        mask = makeBandedPointMask(image, config, fixedThreshold);
+    }
+    else {
         const cv::Mat gray = toGrayPreserveDepth(image);
         if (fixedThreshold) {
             cv::compare(gray, cv::Scalar(config.threshold), mask,
