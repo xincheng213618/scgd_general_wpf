@@ -183,7 +183,7 @@ namespace Conoscope.Core
             return DivideWithZeroGuard(sourceNumerator, denominator, numeratorScale);
         }
 
-        private static void CreateUvChannelMats(
+        internal static void CreateUvChannelMats(
             OpenCvSharp.Mat XMat,
             OpenCvSharp.Mat YMat,
             OpenCvSharp.Mat ZMat,

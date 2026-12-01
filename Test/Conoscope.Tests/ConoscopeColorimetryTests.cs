@@ -82,6 +82,28 @@ public class ConoscopeColorimetryTests
         Assert.True(float.IsNaN(result.At<float>(0, 2)));
     }
 
+    [Fact]
+    public void PairedReferenceChannelsMatchSeparateReferencePlanesBitForBit()
+    {
+        using Mat x = Mat.FromArray(new float[,] { { 2, -16, float.NaN, -0f, 0 }, { 1, 0, 8, float.PositiveInfinity, -4 } });
+        using Mat y = Mat.FromArray(new float[,] { { 3, 1, 1, -0f, 0 }, { 0, 2, 4, 0, 1 } });
+        using Mat z = Mat.FromArray(new float[,] { { 4, 0, 0, -0f, 0 }, { 2, 1, -2, 3, -5 } });
+        using Mat expectedU = ConoscopeColorimetry.CreateChannelMat(x, y, z, ExportChannel.CieU);
+        using Mat expectedV = ConoscopeColorimetry.CreateChannelMat(x, y, z, ExportChannel.CieV);
+        using Mat u = new(), v = new();
+
+        ConoscopeColorimetry.CreateUvChannelMats(x, y, z, u, v);
+
+        for (int row = 0; row < 2; row++)
+        for (int column = 0; column < 5; column++)
+        {
+            Assert.Equal(BitConverter.SingleToInt32Bits(expectedU.At<float>(row, column)),
+                BitConverter.SingleToInt32Bits(u.At<float>(row, column)));
+            Assert.Equal(BitConverter.SingleToInt32Bits(expectedV.At<float>(row, column)),
+                BitConverter.SingleToInt32Bits(v.At<float>(row, column)));
+        }
+    }
+
     [Theory]
     [InlineData(2, 3, 4)]
     [InlineData(1, 1, -2)]

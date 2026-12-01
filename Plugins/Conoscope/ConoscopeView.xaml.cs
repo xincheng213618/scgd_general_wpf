@@ -1699,8 +1699,9 @@ namespace Conoscope
                 return;
             }
 
-            using OpenCvSharp.Mat referenceUMat = ConoscopeColorimetry.CreateChannelMat(XMat, YMat, ZMat, ExportChannel.CieU);
-            using OpenCvSharp.Mat referenceVMat = ConoscopeColorimetry.CreateChannelMat(XMat, YMat, ZMat, ExportChannel.CieV);
+            using OpenCvSharp.Mat referenceUMat = new();
+            using OpenCvSharp.Mat referenceVMat = new();
+            ConoscopeColorimetry.CreateUvChannelMats(XMat, YMat, ZMat, referenceUMat, referenceVMat);
             GlobalReferences.SaveColorDifferenceReference(referenceUMat, referenceVMat, FileName);
 
             ApplyColorDifferenceReferenceMode(ColorDifferenceReferenceMode.ReferenceImage, refreshDisplay: true);

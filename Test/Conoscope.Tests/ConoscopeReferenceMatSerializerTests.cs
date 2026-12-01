@@ -98,4 +98,42 @@ public sealed class ConoscopeReferenceMatSerializerTests
             File.Delete(file);
         }
     }
+
+    [Fact]
+    public void ReferenceStoreOwnsRestoredPlanesAndSkipsInvalidEntries()
+    {
+        string file = Path.GetTempFileName(), invalid = Path.GetTempFileName();
+        try
+        {
+            using Mat source = Mat.FromArray(new float[,] { { 2.5f, -0f }, { 6.25f, 12.5f } });
+            ConoscopeReferenceMatSerializer.Save(file, source);
+            File.WriteAllBytes(invalid, [2, 0, 0, 0]);
+            var config = new ConoscopeConfig
+            {
+                ColorDifferenceReferenceUMatPath = file,
+                ContrastBlackReferenceYMatPath = invalid,
+                ContrastWhiteReferenceYMatPath = file,
+                ContrastWhiteReferenceDisplayName = "white reference"
+            };
+            using var store = new ConoscopeGlobalReferenceStore(config);
+
+            Mat u = Assert.IsType<Mat>(store.ColorDifferenceReferenceUMat);
+            Mat white = Assert.IsType<Mat>(store.GetContrastReferenceYMat(ContrastReferenceKind.White));
+            Assert.Null(store.ColorDifferenceReferenceVMat);
+            Assert.Null(store.GetContrastReferenceYMat(ContrastReferenceKind.Black));
+            Assert.Equal("white reference", store.GetContrastReferenceFileName(ContrastReferenceKind.White));
+            Assert.Equal(12.5f, u.At<float>(1, 1));
+            Assert.Equal(BitConverter.SingleToInt32Bits(-0f), BitConverter.SingleToInt32Bits(white.At<float>(0, 1)));
+            using (File.Open(file, FileMode.Open, FileAccess.Read, FileShare.None)) { }
+
+            store.Dispose();
+            Assert.True(u.IsDisposed);
+            Assert.True(white.IsDisposed);
+        }
+        finally
+        {
+            File.Delete(file);
+            File.Delete(invalid);
+        }
+    }
 }
