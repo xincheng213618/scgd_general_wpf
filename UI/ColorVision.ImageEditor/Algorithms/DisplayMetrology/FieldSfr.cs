@@ -2,10 +2,12 @@ using ColorVision.Algorithms;
 using OpenCvSharp;
 using System;
 using System.Buffers;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -47,8 +49,15 @@ public sealed partial class DisplayMetrologyProvider
 
     private sealed record EdgeSfr(bool Valid, string Reason, double Slope = 0, double Residual = 0, double? Mtf50 = null, double[]? Mtf = null);
 
-    private static void MeasureFieldSfr(float[] signal, int width, int height, FieldSfrParameters p, List<AlgorithmArtifact> artifacts, CancellationToken token)
+    private static void MeasureFieldSfr(AlgorithmImageBuffer image, FieldSfrParameters p, List<AlgorithmArtifact> artifacts, CancellationToken token)
     {
+        int width = image.Width, height = image.Height;
+        // Opaque integer samples require no content validation. Decode only the
+        // rows and projection samples the estimator reads.
+        var packed = image.Format == AlgorithmImageFormat.Bgr48 && (uint)p.Channel < 3 && p.DecodeExponent == 1 && !p.HorizontalEdge
+            && (long)width * height >= 512 * 1024 && BitConverter.IsLittleEndian && Avx2.IsSupported && Ssse3.IsSupported
+            ? new FieldSfrBgr48(image, p.Channel) : null;
+        float[]? signal = packed == null ? ReadSignal(image, p.Channel, p.DecodeExponent, token) : null;
         var rows = new List<IReadOnlyDictionary<string, JsonElement>>();
         var curves = new List<IReadOnlyDictionary<string, JsonElement>>();
         var shapes = new List<AlgorithmGeometry>();
@@ -66,7 +75,7 @@ public sealed partial class DisplayMetrologyProvider
                 var work = cells.ToArray();
                 var results = new EdgeSfr[work.Length];
                 Parallel.For(0, work.Length, new ParallelOptions { MaxDegreeOfParallelism = 2, CancellationToken = token },
-                    index => results[index] = SlantedEdge(signal, width, work[index].Bounds, p, token));
+                    index => results[index] = SlantedEdge(signal, width, work[index].Bounds, p, token, packed));
                 parallelResults = results;
                 cells = work;
             }
@@ -79,7 +88,7 @@ public sealed partial class DisplayMetrologyProvider
         foreach (var (index, bounds) in cells)
         {
             token.ThrowIfCancellationRequested();
-            EdgeSfr result = parallelResults?[index] ?? SlantedEdge(signal, width, bounds, p, token);
+            EdgeSfr result = parallelResults?[index] ?? SlantedEdge(signal, width, bounds, p, token, packed);
             rows.Add(Row(("cell", index), ("centerX_px", bounds.X + (bounds.Width - 1) / 2.0), ("centerY_px", bounds.Y + (bounds.Height - 1) / 2.0),
                 ("valid", result.Valid), ("reason", result.Reason), ("slope", result.Valid ? result.Slope : null),
                 ("edgeFitRms_px", result.Valid ? result.Residual : null), ("mtf50_cyclesPerPixel", result.Mtf50)));
@@ -116,7 +125,7 @@ public sealed partial class DisplayMetrologyProvider
 
     // Independent bounded slanted-edge estimator, based on ESF projection -> derivative -> windowed DFT.
     // It is not an ISO-conformance implementation. Fixed 4x sampling and +/-12 px support are explicit.
-    private static EdgeSfr SlantedEdge(float[] source, int stride, Rect bounds, FieldSfrParameters p, CancellationToken token)
+    private static EdgeSfr SlantedEdge(float[]? source, int stride, Rect bounds, FieldSfrParameters p, CancellationToken token, FieldSfrBgr48? packed)
     {
         int width = p.HorizontalEdge ? bounds.Height : bounds.Width;
         int height = p.HorizontalEdge ? bounds.Width : bounds.Height;
@@ -125,7 +134,9 @@ public sealed partial class DisplayMetrologyProvider
         int offset = bounds.Y * stride + bounds.X;
         int rowStride = p.HorizontalEdge ? 1 : stride;
         int columnStride = p.HorizontalEdge ? stride : 1;
-        double Pixel(int x, int y) => source[offset + y * rowStride + x * columnStride];
+        double Pixel(int x, int y) => packed == null
+            ? source![offset + y * rowStride + x * columnStride]
+            : packed.ReadPixel(bounds.X + x, bounds.Y + y);
         // Reorder horizontal samples in bands of at most 512 KiB.
         const int maxBandSamples = 128 * 1024;
         int bandRows = p.HorizontalEdge && width * height >= maxBandSamples ? Math.Min(32, maxBandSamples / width) : 0;
@@ -135,6 +146,7 @@ public sealed partial class DisplayMetrologyProvider
         double direction = 0;
         try
         {
+            if (packed != null) band = ArrayPool<float>.Shared.Rent(width);
             for (int y = 2; y < height - 2; y++)
             {
                 token.ThrowIfCancellationRequested();
@@ -142,18 +154,24 @@ public sealed partial class DisplayMetrologyProvider
                 if (y == 3 && bandRows >= 4) band = ArrayPool<float>.Shared.Rent(bandRows * width);
                 int start = offset + y * rowStride;
                 int step = columnStride;
-                if (band != null)
+                if (packed != null)
+                {
+                    packed.DecodeRow(bounds.X, bounds.Y + y, band.AsSpan(0, width));
+                    start = 0;
+                    step = 1;
+                }
+                else if (band != null)
                 {
                     if (y >= bandEnd)
                     {
                         bandStart = y;
                         bandEnd = Math.Min(height - 2, y + bandRows);
-                        TransposeEdgeBand(source, stride, offset + y, width, bandEnd - bandStart, band);
+                        TransposeEdgeBand(source!, stride, offset + y, width, bandEnd - bandStart, band);
                     }
                     start = (y - bandStart) * width;
                     step = 1;
                 }
-                string? failure = FindEdgeRowCenter(band ?? source, start, step, width, p.MinimumContrast, ref direction, out double center);
+                string? failure = FindEdgeRowCenter(band ?? source!, start, step, width, p.MinimumContrast, ref direction, out double center);
                 if (failure != null) return new(false, failure);
                 centers.Add((y, center));
             }
@@ -226,6 +244,26 @@ public sealed partial class DisplayMetrologyProvider
             if (mtf[i - 1] >= 0.5 && mtf[i] < 0.5)
             { crossing = (i - 1 + (mtf[i - 1] - 0.5) / (mtf[i - 1] - mtf[i])) / 128; break; }
         return new(true, crossing.HasValue ? "" : "mtf50_not_reached_below_nyquist", slope, rms, crossing, mtf);
+    }
+
+    private sealed class FieldSfrBgr48(AlgorithmImageBuffer image, int channel)
+    {
+        private readonly int _channelOffset = channel * sizeof(ushort);
+        private readonly Vector128<byte> _firstMask = SelectBgr48ChannelBytes(channel * sizeof(ushort), 0);
+        private readonly Vector128<byte> _secondMask = SelectBgr48ChannelBytes(channel * sizeof(ushort), Vector128<byte>.Count);
+        private readonly Vector128<byte> _thirdMask = SelectBgr48ChannelBytes(channel * sizeof(ushort), Vector128<byte>.Count * 2);
+
+        public void DecodeRow(int x, int y, Span<float> destination)
+        {
+            ReadOnlySpan<byte> row = image.Data.Span.Slice(y * image.Stride + x * 6, destination.Length * 6);
+            ReadLinearBgr48Row(row, destination, _channelOffset, _firstMask, _secondMask, _thirdMask);
+        }
+
+        public float ReadPixel(int x, int y)
+        {
+            int offset = y * image.Stride + x * 6 + _channelOffset;
+            return (float)(BinaryPrimitives.ReadUInt16LittleEndian(image.Data.Span.Slice(offset, sizeof(ushort))) / (double)ushort.MaxValue);
+        }
     }
 
     private static void TransposeEdgeBand(float[] source, int stride, int offset, int width, int rows, float[] destination)

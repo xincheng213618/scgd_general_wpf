@@ -69,13 +69,13 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
             else if (context.Descriptor.Id == DisplayMetrologyIds.Binocular) MeasureBinocular(context, (BinocularQualityParameters)p, artifacts, cancellationToken);
             else if (context.Descriptor.Id == DisplayMetrologyIds.Eyebox) MeasureEyebox(context, (EyeboxScanParameters)p, artifacts, cancellationToken);
             else if (context.Descriptor.Id == DisplayMetrologyIds.Dust) MeasureDust(context, (DustDetectionParameters)p, artifacts, cancellationToken);
+            else if (context.Descriptor.Id == DisplayMetrologyIds.FieldSfr) MeasureFieldSfr(first, (FieldSfrParameters)p, artifacts, cancellationToken);
             else
             {
                 float[] signal = ReadSignal(first, p.Channel, p.DecodeExponent, cancellationToken);
                 if (context.Descriptor.Id == DisplayMetrologyIds.Ghost) MeasureGhost(signal, first.Width, first.Height, (GhostMeasurementParameters)p, artifacts, cancellationToken);
                 else if (context.Descriptor.Id == DisplayMetrologyIds.RingGhost) MeasureRingGhost(signal, first, (RingGhostMeasurementParameters)p, artifacts, cancellationToken);
                 else if (context.Descriptor.Id == DisplayMetrologyIds.Defects) MeasureDefects(signal, first.Width, first.Height, (DisplayDefectParameters)p, artifacts, cancellationToken);
-                else if (context.Descriptor.Id == DisplayMetrologyIds.FieldSfr) MeasureFieldSfr(signal, first.Width, first.Height, (FieldSfrParameters)p, artifacts, cancellationToken);
                 else throw new MeasurementException("unsupported_algorithm", "不支持的显示计量算法。");
             }
             artifacts.Add(new AlgorithmStructuredDataArtifact("measurement-context", "colorvision.display.context/v1", AlgorithmJson.ToElement(new
@@ -291,36 +291,41 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
 
     private static float[] ReadLinearBgr48Signal(AlgorithmImageBuffer image, ReadOnlySpan<byte> data, int channel, CancellationToken token, float[] signal)
     {
-        const int pixelBytes = 6;
-        int lanes = Vector256<int>.Count;
-        int blockBytes = Vector128<byte>.Count;
         int channelOffset = channel * sizeof(ushort);
         Vector128<byte> firstMask = SelectBgr48ChannelBytes(channelOffset, 0);
-        Vector128<byte> secondMask = SelectBgr48ChannelBytes(channelOffset, blockBytes);
-        Vector128<byte> thirdMask = SelectBgr48ChannelBytes(channelOffset, blockBytes * 2);
-        Vector256<float> peak = Vector256.Create((float)ushort.MaxValue);
+        Vector128<byte> secondMask = SelectBgr48ChannelBytes(channelOffset, Vector128<byte>.Count);
+        Vector128<byte> thirdMask = SelectBgr48ChannelBytes(channelOffset, Vector128<byte>.Count * 2);
         for (int y = 0; y < image.Height; y++)
         {
             token.ThrowIfCancellationRequested();
-            ReadOnlySpan<byte> row = data.Slice(y * image.Stride, image.Width * pixelBytes);
-            Span<float> output = signal.AsSpan(y * image.Width, image.Width);
-            ref byte source = ref MemoryMarshal.GetReference(row);
-            ref float destination = ref MemoryMarshal.GetReference(output);
-            int x = 0;
-            for (; x <= image.Width - lanes; x += lanes)
-            {
-                int offset = x * pixelBytes;
-                // Eight packed BGR48 pixels occupy exactly three 16-byte loads.
-                Vector128<byte> first = Ssse3.Shuffle(Vector128.LoadUnsafe(ref source, (nuint)offset), firstMask);
-                Vector128<byte> second = Ssse3.Shuffle(Vector128.LoadUnsafe(ref source, (nuint)(offset + blockBytes)), secondMask);
-                Vector128<byte> third = Ssse3.Shuffle(Vector128.LoadUnsafe(ref source, (nuint)(offset + blockBytes * 2)), thirdMask);
-                Vector256<int> samples = Avx2.ConvertToVector256Int32((first | second | third).AsUInt16());
-                (Avx.ConvertToVector256Single(samples) / peak).StoreUnsafe(ref destination, (nuint)x);
-            }
-            for (; x < image.Width; x++)
-                output[x] = (float)(BinaryPrimitives.ReadUInt16LittleEndian(row.Slice(x * pixelBytes + channelOffset, sizeof(ushort))) / (double)ushort.MaxValue);
+            ReadOnlySpan<byte> row = data.Slice(y * image.Stride, image.Width * 6);
+            ReadLinearBgr48Row(row, signal.AsSpan(y * image.Width, image.Width), channelOffset, firstMask, secondMask, thirdMask);
         }
         return signal;
+    }
+
+    private static void ReadLinearBgr48Row(ReadOnlySpan<byte> row, Span<float> output, int channelOffset,
+        Vector128<byte> firstMask, Vector128<byte> secondMask, Vector128<byte> thirdMask)
+    {
+        const int pixelBytes = 6;
+        int lanes = Vector256<int>.Count;
+        int blockBytes = Vector128<byte>.Count;
+        Vector256<float> peak = Vector256.Create((float)ushort.MaxValue);
+        ref byte source = ref MemoryMarshal.GetReference(row);
+        ref float destination = ref MemoryMarshal.GetReference(output);
+        int x = 0;
+        for (; x <= output.Length - lanes; x += lanes)
+        {
+            int offset = x * pixelBytes;
+            // Eight packed BGR48 pixels occupy exactly three 16-byte loads.
+            Vector128<byte> first = Ssse3.Shuffle(Vector128.LoadUnsafe(ref source, (nuint)offset), firstMask);
+            Vector128<byte> second = Ssse3.Shuffle(Vector128.LoadUnsafe(ref source, (nuint)(offset + blockBytes)), secondMask);
+            Vector128<byte> third = Ssse3.Shuffle(Vector128.LoadUnsafe(ref source, (nuint)(offset + blockBytes * 2)), thirdMask);
+            Vector256<int> samples = Avx2.ConvertToVector256Int32((first | second | third).AsUInt16());
+            (Avx.ConvertToVector256Single(samples) / peak).StoreUnsafe(ref destination, (nuint)x);
+        }
+        for (; x < output.Length; x++)
+            output[x] = (float)(BinaryPrimitives.ReadUInt16LittleEndian(row.Slice(x * pixelBytes + channelOffset, sizeof(ushort))) / (double)ushort.MaxValue);
     }
 
     private static Vector128<byte> SelectBgr48ChannelBytes(int channelOffset, int loadOffset)

@@ -8,18 +8,20 @@ namespace ColorVision.UI.Tests;
 public sealed class FieldSfrMeasurementTests
 {
     [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(2)]
-    public async Task PackedBgr48ChannelMatchesExactGrayReference(int selectedChannel)
+    [InlineData(0, 137, 65)]
+    [InlineData(1, 137, 65)]
+    [InlineData(2, 137, 65)]
+    [InlineData(1, 1027, 513)]
+    public async Task PackedBgr48ChannelMatchesExactGrayReference(int selectedChannel, int width, int height)
     {
-        const int width = 137, height = 65, colorStride = width * 6 + 3, grayStride = width * 4;
+        int colorStride = width * 6 + 3, grayStride = width * 4;
+        double centerX = (width - 1) / 2d, centerY = (height - 1) / 2d;
         byte[] colorPixels = new byte[colorStride * height], grayPixels = new byte[grayStride * height];
         for (int y = 0; y < height; y++)
         for (int x = 0; x < width; x++)
         for (int channel = 0; channel < 3; channel++)
         {
-            double edge = Math.Clamp(0.5 + (x - 68 - (0.08 + 0.04 * channel) * (y - 32)) / 4, 0, 1);
+            double edge = Math.Clamp(0.5 + (x - centerX - (0.08 + 0.04 * channel) * (y - centerY)) / 4, 0, 1);
             ushort code = (ushort)Math.Round(1000 + channel * 1201 + (channel == 1 ? 1 - edge : edge) * 48000);
             BinaryPrimitives.WriteUInt16LittleEndian(colorPixels.AsSpan(y * colorStride + x * 6 + channel * 2), code);
             if (channel == selectedChannel)
