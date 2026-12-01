@@ -236,71 +236,97 @@ bool TouchesBorder(const std::vector<cv::Point>& contour, const cv::Size& size)
         || bounds.br().x >= size.width - 1 || bounds.br().y >= size.height - 1;
 }
 
-// A rasterized convex polygon has one filled span per row. Apply the exact
-// ellipse-kernel erosion/intersection and dilation/union to those spans.
-// Fall back when the raster is not row-convex; keep OpenCV's morphology border
-// values (255 for erosion and 0 for dilation), including clipped polygons.
-bool PolygonBandsFromSpans(const cv::Mat& mask, const cv::Mat& kernel, cv::Mat& inner, cv::Mat& outer)
+// The convex raster is eligible when each row has one span and adjacent spans
+// form an eight-connected component. The centered ellipse only expands those
+// spans, so its dilation has one span per row as well.
+#if defined(_MSC_VER)
+#pragma float_control(precise, on, push)
+#endif
+bool PolygonContrastFromSpans(const cv::Mat& gray, const cv::Mat& mask,
+    const cv::Mat& kernel, double& contrast)
 {
     std::vector<cv::Vec2i> spans(mask.rows, cv::Vec2i(-1, -1));
+    int preceding = -1;
     for (int y = 0; y < mask.rows; ++y) {
         const uchar* row = mask.ptr<uchar>(y);
-        // The polygon raster contains only 0 and 255. Search its solid spans
-        // with byte scans instead of testing every interior pixel separately.
         const auto* first = static_cast<const uchar*>(std::memchr(row, 255, mask.cols));
         if (first == nullptr) continue;
         const int left = static_cast<int>(first - row);
         int right = mask.cols - 1;
         while (row[right] == 0) --right;
         if (std::memchr(first, 0, right - left + 1) != nullptr) return false;
+        if (preceding >= 0 && (preceding != y - 1
+            || left > spans[preceding][1] + 1 || right + 1 < spans[preceding][0])) return false;
         spans[y] = {left, right};
+        preceding = y;
     }
-    const int rx = kernel.cols / 2, ry = kernel.rows / 2;
-    std::vector<cv::Vec3i> support;
+
+    const int radius = kernel.cols / 2;
+    std::vector<int> halfWidths(kernel.rows);
     for (int y = 0; y < kernel.rows; ++y) {
-        const uchar* row = kernel.ptr<uchar>(y);
-        int left = 0;
-        while (left < kernel.cols && row[left] == 0) ++left;
-        if (left == kernel.cols) continue;
-        int right = kernel.cols - 1;
-        while (row[right] == 0) --right;
-        // The caller uses an ellipse; each kernel row must contain the anchor.
-        if (left > rx || right < rx) return false;
-        for (int x = left; x <= right; ++x) if (row[x] == 0) return false;
-        support.emplace_back(y - ry, left - rx, right - rx);
+        const auto* row = kernel.ptr<uchar>(y);
+        int halfWidth = radius;
+        while (row[radius + halfWidth] == 0) --halfWidth;
+        halfWidths[y] = halfWidth;
     }
-    inner = cv::Mat::zeros(mask.size(), CV_8U);
-    outer = cv::Mat::zeros(mask.size(), CV_8U);
-    std::vector<cv::Vec2i> intervals;
-    intervals.reserve(support.size());
+
+    struct SpanMean
+    {
+        double sum = 0.0;
+        int count = 0;
+
+        void add(const float* row, int first, int last)
+        {
+            if (first > last) return;
+            for (int x = first; x <= last; ++x) sum += row[x];
+            count += last - first + 1;
+        }
+
+        double mean() const { return sum * (count ? 1.0 / count : 0.0); }
+    };
+    SpanMean inside;
+    SpanMean outside;
+    const int lastColumn = mask.cols - 1;
     for (int y = 0; y < mask.rows; ++y) {
-        int erodedLeft = 0, erodedRight = mask.cols - 1;
-        intervals.clear();
-        for (const cv::Vec3i& k : support) {
-            const int sourceY = y + k[0];
-            if (sourceY < 0 || sourceY >= mask.rows) continue;
-            const cv::Vec2i s = spans[sourceY];
-            if (s[0] < 0) { erodedRight = -1; continue; }
-            if (s[0] > 0) erodedLeft = std::max(erodedLeft, s[0] - k[1]);
-            if (s[1] < mask.cols - 1) erodedRight = std::min(erodedRight, s[1] - k[2]);
-            const int left = std::max(0, s[0] - k[2]);
-            const int right = std::min(mask.cols - 1, s[1] - k[1]);
-            if (left <= right) intervals.emplace_back(left, right);
+        int innerLeft = 0, innerRight = lastColumn;
+        int outerLeft = mask.cols, outerRight = -1;
+        const int first = std::max(0, y - radius);
+        const int last = std::min(mask.rows - 1, y + radius);
+        for (int yy = first; yy <= last; ++yy) {
+            const cv::Vec2i span = spans[yy];
+            if (span[0] < 0) {
+                innerRight = -1;
+                continue;
+            }
+            const int halfWidth = halfWidths[yy - y + radius];
+            // Outside the crop, erosion sees foreground and dilation sees background.
+            if (span[0] > 0) innerLeft = std::max(innerLeft, span[0] + halfWidth);
+            if (span[1] < lastColumn) innerRight = std::min(innerRight, span[1] - halfWidth);
+            outerLeft = std::min(outerLeft, span[0] - halfWidth);
+            outerRight = std::max(outerRight, span[1] + halfWidth);
         }
-        if (erodedLeft <= erodedRight) std::fill_n(inner.ptr<uchar>(y) + erodedLeft, erodedRight - erodedLeft + 1, uchar(255));
-        std::sort(intervals.begin(), intervals.end(), [](const cv::Vec2i& a, const cv::Vec2i& b) { return a[0] < b[0]; });
-        int left = -1, right = -1;
-        auto flush = [&] { if (left >= 0) std::fill_n(outer.ptr<uchar>(y) + left, right - left + 1, uchar(255)); };
-        for (const cv::Vec2i& span : intervals) {
-            if (left < 0) { left = span[0]; right = span[1]; }
-            else if (span[0] <= right + 1) right = std::max(right, span[1]);
-            else { flush(); left = span[0]; right = span[1]; }
+        // Keep the same row-major double accumulation and reciprocal as the masked mean.
+        const float* row = gray.ptr<float>(y);
+        inside.add(row, innerLeft, innerRight);
+        outerLeft = std::max(0, outerLeft);
+        outerRight = std::min(lastColumn, outerRight);
+        const cv::Vec2i span = spans[y];
+        if (span[0] < 0) {
+            outside.add(row, outerLeft, outerRight);
         }
-        flush();
+        else {
+            outside.add(row, outerLeft, std::min(outerRight, span[0] - 1));
+            outside.add(row, std::max(outerLeft, span[1] + 1), outerRight);
+        }
     }
+    const double insideMean = inside.mean();
+    contrast = insideMean - (outside.count ? outside.mean() : insideMean);
     return true;
 }
 
+#if defined(_MSC_VER)
+#pragma float_control(pop)
+#endif
 using RasterizedQuad = std::array<int, 2 * kSideCount>;
 
 double PolygonContrast(const cv::Mat& gray, const RasterizedQuad& quad)
@@ -328,12 +354,12 @@ double PolygonContrast(const cv::Mat& gray, const RasterizedQuad& quad)
     cv::Mat mask = cv::Mat::zeros(bounds.size(), CV_8U);
     cv::fillConvexPoly(mask, polygon.data(), static_cast<int>(polygon.size()), cv::Scalar(255));
     const cv::Mat kernel = cv::getStructuringElement(cv::MORPH_ELLIPSE, cv::Size(radius * 2 + 1, radius * 2 + 1));
+    double contrast;
+    if (PolygonContrastFromSpans(localGray, mask, kernel, contrast)) return contrast;
     cv::Mat inner;
     cv::Mat outer;
-    if (!PolygonBandsFromSpans(mask, kernel, inner, outer)) {
-        cv::erode(mask, inner, kernel);
-        cv::dilate(mask, outer, kernel);
-    }
+    cv::erode(mask, inner, kernel);
+    cv::dilate(mask, outer, kernel);
     outer.setTo(0, mask);
 
     const double inside = cv::mean(localGray, inner.empty() ? mask : inner)[0];
