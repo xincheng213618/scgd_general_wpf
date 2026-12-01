@@ -125,7 +125,8 @@ GrayConversionStatus toNormalizedGray32(const cv::Mat& input, const cv::Range& r
     cv::Mat gray;
     double minValue = std::numeric_limits<double>::infinity();
     double maxValue = -std::numeric_limits<double>::infinity();
-    if (useBandedUnsignedGray(input)) {
+    const bool ownsBandedGray = useBandedUnsignedGray(input);
+    if (ownsBandedGray) {
         const int conversion = input.channels() == 3 ? cv::COLOR_BGR2GRAY : cv::COLOR_BGRA2GRAY;
         const int rowsPerBand = std::max(1, static_cast<int>(GrayBandPixelBudget / input.cols));
         gray.create(retained.size(), input.cols, CV_32F);
@@ -189,7 +190,13 @@ GrayConversionStatus toNormalizedGray32(const cv::Mat& input, const cv::Range& r
         return GrayConversionStatus::LowDynamicRange;
     }
 
-    gray.convertTo(output, CV_32F, 1.0 / dynamicRange, -minValue / dynamicRange);
+    if (ownsBandedGray) {
+        gray.convertTo(gray, CV_32F, 1.0 / dynamicRange, -minValue / dynamicRange);
+        output = std::move(gray);
+    }
+    else {
+        gray.convertTo(output, CV_32F, 1.0 / dynamicRange, -minValue / dynamicRange);
+    }
     return GrayConversionStatus::Ok;
 }
 
@@ -204,7 +211,8 @@ bool hasUsefulNormalizedDynamicRange(const cv::Mat& image)
 bool makeFeatureImage(const cv::Mat& gray, TemplateFeatureMode mode, cv::Mat& feature)
 {
     if (mode == TemplateFeatureMode::Intensity) {
-        feature = gray.clone();
+        // Keep the crop isolated from parent pixels when later building pyramids.
+        feature = gray.isSubmatrix() || !gray.isContinuous() ? gray.clone() : gray;
         return !feature.empty();
     }
     if (mode != TemplateFeatureMode::Gradient) {
@@ -837,7 +845,7 @@ RotatedTemplateMatchingResult matchRotatedTemplate(
     if (roiClipped) {
         result.warnings.push_back("ROI extended outside the source image and was clipped to the valid image bounds.");
     }
-    const cv::Mat grayRoi = sourceGray(searchRoi - cv::Point(0, retainedRows.start));
+    cv::Mat grayRoi = sourceGray(searchRoi - cv::Point(0, retainedRows.start));
     if (!hasUsefulNormalizedDynamicRange(grayRoi)) {
         result.statusCode = "invalid_source";
         result.message = "The effective search ROI has insufficient dynamic range for normalized correlation.";
@@ -858,6 +866,8 @@ RotatedTemplateMatchingResult matchRotatedTemplate(
             result.message = "The selected source feature representation has insufficient dynamic range.";
             return result;
         }
+        grayRoi.release();
+        sourceGray.release();
         const std::vector<double> angles = makeAngles(config);
         const std::vector<double> scales = makeScales(config);
         const long long requestedCandidates = static_cast<long long>(config.maxMatches) * 8LL;
