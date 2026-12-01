@@ -23,6 +23,9 @@ namespace ColorVision.Engine.Media
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(CVRawThumbnailProvider));
         private const long ParallelResizeMinimumPixels = 8L * 1024 * 1024;
+        // The band check follows OpenCV 5.0's CPU area weights. Its opt-in IPP approximation has different weights.
+        private static readonly Lazy<bool> CanCheckFloatAreaBands = new(() => Cv2.GetVersionString() == "5.0.0"
+            && !(Environment.GetEnvironmentVariable("OPENCV_IPP")?.StartsWith("ne", StringComparison.OrdinalIgnoreCase) ?? false));
         // Bound mapped pages and native conversion buffers across every browser and direct caller.
         private static readonly SemaphoreSlim DecodeSlots = new(2, 2);
 
@@ -181,15 +184,126 @@ namespace ColorVision.Engine.Media
         private static BitmapSource ResizeToBitmap(Mat source, Size size, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            using Mat? bytes = source.Depth() == MatType.CV_32F ? MediaHelper.ConvertFloatToDisplayBytes(source, cancellationToken) : null;
-            cancellationToken.ThrowIfCancellationRequested();
             using Mat thumbnail = new();
-            ResizeArea(bytes ?? source, thumbnail, size, cancellationToken);
+            if (!TryResizeFloatArea(source, thumbnail, size, cancellationToken))
+            {
+                using Mat? bytes = source.Depth() == MatType.CV_32F ? MediaHelper.ConvertFloatToDisplayBytes(source, cancellationToken) : null;
+                cancellationToken.ThrowIfCancellationRequested();
+                ResizeArea(bytes ?? source, thumbnail, size, cancellationToken);
+            }
             cancellationToken.ThrowIfCancellationRequested();
             var bitmap = thumbnail.ToWriteableBitmap();
             bitmap.Freeze();
             cancellationToken.ThrowIfCancellationRequested();
             return bitmap;
+        }
+
+        private static bool TryResizeFloatArea(Mat source, Mat result, Size size, CancellationToken token)
+        {
+            const int bandBudget = 2 * 1024 * 1024;
+            const int chunkSamples = MediaHelper.FloatDisplayChunkSamples;
+            if (source.Type() != MatType.CV_32FC1 || !source.IsContinuous()
+                || size.Height >= source.Rows || size.Width > source.Cols || source.Total() < ParallelResizeMinimumPixels)
+                return false;
+
+            int groups = GreatestCommonDivisor(source.Rows, size.Height);
+            int workers = Math.Min(groups, Math.Min(4, Environment.ProcessorCount / 2));
+            if (workers < 2) return false;
+            int sourceRowsPerGroup = source.Rows / groups;
+            int targetRowsPerGroup = size.Height / groups;
+            int groupSamples = checked(sourceRowsPerGroup * source.Cols);
+            int scratchLimit = (int)Math.Min(bandBudget, source.Total() / (2 * workers) - 2 * chunkSamples);
+            if (groupSamples > scratchLimit || !CanCheckFloatAreaBands.Value) return false;
+            int groupsPerBand = scratchLimit / groupSamples;
+
+            double scaleY = 1 / ((double)size.Height / source.Rows);
+            for (int worker = 0; worker < workers; worker++)
+            {
+                var (first, last) = GetWorkerRange(worker);
+                for (int band = first; band < last; band += groupsPerBand)
+                {
+                    int count = Math.Min(groupsPerBand, last - band);
+                    if (!HasMatchingAreaRows(source.Rows, band * sourceRowsPerGroup, band * targetRowsPerGroup,
+                        count * sourceRowsPerGroup, count * targetRowsPerGroup, scaleY, token))
+                        return false;
+                }
+            }
+
+            using Mat samples = source.Reshape(1, 1);
+            var (scale, shift) = MediaHelper.GetFloatDisplayTransform(samples, token);
+            result.Create(size.Height, size.Width, MatType.CV_8UC1);
+            Parallel.For(0, workers, new ParallelOptions
+            {
+                MaxDegreeOfParallelism = workers,
+                CancellationToken = token,
+            }, worker =>
+            {
+                var (first, last) = GetWorkerRange(worker);
+                int scratchSize = Math.Min(groupsPerBand, last - first) * groupSamples + 2 * chunkSamples;
+                using Mat normalized = new();
+                using Mat scratch = new(1, scratchSize, MatType.CV_8UC1);
+
+                for (int band = first; band < last; band += groupsPerBand)
+                {
+                    int count = Math.Min(groupsPerBand, last - band);
+                    int start = band * groupSamples;
+                    int end = start + count * groupSamples;
+                    // Run the original whole-frame conversion chunks so SIMD boundaries stay the same.
+                    int paddedStart = start / chunkSamples * chunkSamples;
+                    MediaHelper.ConvertFloatDisplayChunks(samples, normalized, scratch.Data, paddedStart, end, scale, shift, token);
+                    using Mat bandBytes = Mat.FromPixelData(count * sourceRowsPerGroup, source.Cols, MatType.CV_8UC1,
+                        IntPtr.Add(scratch.Data, start - paddedStart));
+                    using Mat output = result.RowRange(band * targetRowsPerGroup, (band + count) * targetRowsPerGroup);
+                    Cv2.Resize(bandBytes, output, new Size(size.Width, output.Rows), 0, 0, InterpolationFlags.Area);
+                }
+            });
+            return true;
+
+            (int First, int Last) GetWorkerRange(int worker) =>
+                ((int)((long)groups * worker / workers), (int)((long)groups * (worker + 1) / workers));
+        }
+
+        private static bool HasMatchingAreaRows(int rows, int sourceTop, int targetTop, int inputRows, int outputRows,
+            double scale, CancellationToken token)
+        {
+            if (1 / ((double)outputRows / inputRows) != scale) return false;
+            for (int y = 0; y < outputRows; y++)
+            {
+                if ((y & 63) == 0) token.ThrowIfCancellationRequested();
+                AreaWeights whole = AreaWeights.ForRow(targetTop + y, rows, scale);
+                AreaWeights band = AreaWeights.ForRow(y, inputRows, scale);
+                int first = Math.Min(whole.First, band.First + sourceTop) - 1;
+                int last = Math.Max(whole.Last, band.Last + sourceTop);
+                for (int sourceRow = first; sourceRow <= last; sourceRow++)
+                {
+                    if ((sourceRow & 1023) == 0) token.ThrowIfCancellationRequested();
+                    if (whole.At(sourceRow) != band.At(sourceRow - sourceTop)) return false;
+                }
+            }
+            return true;
+        }
+
+        // Compare the CPU INTER_AREA coefficients before translating a band's row origin.
+        private readonly record struct AreaWeights(int First, int Last, float Leading, float Full, float Trailing)
+        {
+            internal static AreaWeights ForRow(int y, int sourceRows, double scale)
+            {
+                double start = y * scale;
+                double end = start + scale;
+                double width = Math.Min(scale, sourceRows - start);
+                int last = Math.Min((int)Math.Floor(end), sourceRows - 1);
+                int first = Math.Min((int)Math.Ceiling(start), last);
+                double leading = first - start;
+                double trailing = end - last;
+                return new(first, last,
+                    leading > 1e-3 ? (float)(leading / width) : 0,
+                    (float)(1 / width),
+                    trailing > 1e-3 ? (float)(Math.Min(Math.Min(trailing, 1), width) / width) : 0);
+            }
+
+            internal float At(int row) => row == First - 1 ? Leading
+                : row == Last ? Trailing
+                : row >= First && row < Last ? Full : 0;
         }
 
         private static void ResizeArea(Mat source, Mat result, Size size, CancellationToken cancellationToken)

@@ -164,42 +164,57 @@ namespace ColorVision.Engine.Media
             }
         }
 
+        internal const int FloatDisplayChunkSamples = 64 * 1024;
+
         internal static Mat ConvertFloatToDisplayBytes(Mat source, CancellationToken cancellationToken)
         {
-            const int chunkSamples = 64 * 1024;
-            const double doubleMachineEpsilon = 2.2204460492503131e-16;
             using Mat samples = source.Reshape(1, 1);
-            Cv2.MinMaxLoc(samples, out double min, out double max);
-            cancellationToken.ThrowIfCancellationRequested();
-
-            // Match OpenCV NORM_MINMAX at the input depth before the separate rounding to bytes.
-            MatType depth = source.Depth();
-            double scale = 255 * (max - min > doubleMachineEpsilon ? 1 / (max - min) : 0);
-            if (depth == MatType.CV_32F) scale = (float)scale;
-            double shift = depth == MatType.CV_32F ? 0f - (float)(min * scale) : 0d - min * scale;
+            var (scale, shift) = GetFloatDisplayTransform(samples, cancellationToken);
             Mat bytes = new(source.Rows, source.Cols, MatType.MakeType(MatType.CV_8U, source.Channels()));
             try
             {
                 // Work in bounded blocks so the source samples stay unchanged without a full float copy.
                 using Mat normalized = new();
-                int sampleCount = samples.Cols;
-                IntPtr output = bytes.Data;
-                for (int start = 0; start < sampleCount;)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    int count = Math.Min(chunkSamples, sampleCount - start);
-                    using Mat block = samples.ColRange(start, start + count);
-                    using Mat destination = Mat.FromPixelData(1, count, MatType.CV_8UC1, IntPtr.Add(output, start));
-                    block.ConvertTo(normalized, depth, scale, shift);
-                    normalized.ConvertTo(destination, MatType.CV_8U);
-                    start += count;
-                }
+                ConvertFloatDisplayChunks(samples, normalized, bytes.Data, 0, samples.Cols, scale, shift, cancellationToken);
                 return bytes;
             }
             catch
             {
                 bytes.Dispose();
                 throw;
+            }
+        }
+
+        internal static (double Scale, double Shift) GetFloatDisplayTransform(Mat samples, CancellationToken token)
+        {
+            const double doubleMachineEpsilon = 2.2204460492503131e-16;
+            Cv2.MinMaxLoc(samples, out double min, out double max);
+            token.ThrowIfCancellationRequested();
+
+            // Match OpenCV NORM_MINMAX at the input depth before the separate rounding to bytes.
+            double scale = 255 * (max - min > doubleMachineEpsilon ? 1 / (max - min) : 0);
+            if (samples.Depth() == MatType.CV_32F)
+            {
+                scale = (float)scale;
+                return (scale, 0f - (float)(min * scale));
+            }
+            return (scale, 0d - min * scale);
+        }
+
+        // The destination starts at a whole-frame chunk boundary and has room for the last complete chunk.
+        internal static void ConvertFloatDisplayChunks(Mat samples, Mat normalized, IntPtr destination,
+            int first, int end, double scale, double shift, CancellationToken token)
+        {
+            MatType depth = samples.Depth();
+            for (int start = first; start < end;)
+            {
+                token.ThrowIfCancellationRequested();
+                int count = Math.Min(FloatDisplayChunkSamples, samples.Cols - start);
+                using Mat block = samples.ColRange(start, start + count);
+                using Mat bytes = Mat.FromPixelData(1, count, MatType.CV_8UC1, IntPtr.Add(destination, start - first));
+                block.ConvertTo(normalized, depth, scale, shift);
+                normalized.ConvertTo(bytes, MatType.CV_8U);
+                start += count;
             }
         }
 

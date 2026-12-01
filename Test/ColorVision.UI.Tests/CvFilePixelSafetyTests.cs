@@ -669,16 +669,34 @@ public sealed class CvFilePixelSafetyTests
     [InlineData("varied")]
     [InlineData("constant")]
     [InlineData("nonfinite")]
+    [InlineData("banded-near-half")]
+    [InlineData("banded-integer")]
     public async Task LargeCvcieThumbnailMatchesLegacyAreaResizeWithTheUiDispatcherBlocked(string input)
     {
-        const int width = 311, height = 233, thumbWidth = 97, thumbHeight = 72;
-        const int planePixels = width * height;
-        float[] samples = new float[3 * planePixels];
+        bool banded = input is "banded-near-half" or "banded-integer";
+        var (width, height, maxSize, thumbWidth, thumbHeight) = input switch
+        {
+            "banded-near-half" => (2501, 3490, 120, 85, 120),
+            "banded-integer" => (2400, 3600, 120, 80, 120),
+            _ => (311, 233, 97, 97, 72),
+        };
+        int planePixels = width * height;
+        float[] samples = new float[(banded ? 1 : 3) * planePixels];
         for (int y = 0; y < height; y++)
         for (int x = 0; x < width; x++)
         {
-            int pattern = (x * 7919 + y * 7381 + x * y * 13) % 10007 - 5003;
-            samples[y * width + x] = pattern * 0.03125f + (y - x) * 0.0001f;
+            float value;
+            if (banded)
+            {
+                float half = 1.5f + (x * 13 + y * 7) % 251;
+                value = ((x + y) % 3) switch { 0 => half, 1 => MathF.BitIncrement(half), _ => MathF.BitDecrement(half) };
+            }
+            else
+            {
+                int pattern = (x * 7919 + y * 7381 + x * y * 13) % 10007 - 5003;
+                value = pattern * 0.03125f + (y - x) * 0.0001f;
+            }
+            samples[y * width + x] = value;
         }
         if (input == "constant") Array.Fill(samples, 12.5f, 0, planePixels);
         if (input == "nonfinite")
@@ -687,18 +705,16 @@ public sealed class CvFilePixelSafetyTests
             samples[width + 1] = float.PositiveInfinity;
             samples[planePixels - 3] = float.NegativeInfinity;
         }
-        Array.Fill(samples, 1000f, planePixels, planePixels);
-        Array.Fill(samples, -1000f, 2 * planePixels, planePixels);
-        byte[] data = new byte[samples.Length * sizeof(float)];
-        Buffer.BlockCopy(samples, 0, data, 0, data.Length);
-
-        using Mat source = Mat.FromPixelData(height, width, MatType.CV_32FC1, samples);
-        Cv2.Normalize(source, source, 0, 255, NormTypes.MinMax);
-        source.ConvertTo(source, MatType.CV_8U);
-        using Mat expected = new();
-        Cv2.Resize(source, expected, new OpenCvSharp.Size(thumbWidth, thumbHeight), 0, 0, InterpolationFlags.Area);
-        byte[] expectedPixels = new byte[thumbWidth * thumbHeight];
-        Marshal.Copy(expected.Data, expectedPixels, 0, expectedPixels.Length);
+        if (banded)
+        {
+            samples[0] = 0;
+            samples[planePixels - 1] = 255;
+        }
+        else
+        {
+            Array.Fill(samples, 1000f, planePixels, planePixels);
+            Array.Fill(samples, -1000f, 2 * planePixels, planePixels);
+        }
 
         string path = Path.Combine(Path.GetTempPath(), $"CieThumbnail_{Guid.NewGuid():N}.cvcie");
         try
@@ -706,9 +722,28 @@ public sealed class CvFilePixelSafetyTests
             using CVCIEFile file = new()
             {
                 Version = 2, Cols = width, Rows = height, Bpp = 32, Channels = 3, FileExtType = CVType.CIE,
-                Exp = [1, 1, 1], Data = data,
+                Exp = [1, 1, 1],
             };
-            Assert.True(CVFileUtil.WriteCIEFile(path, file));
+            long planeBytes = (long)planePixels * sizeof(float);
+            Assert.True(CVFileUtil.WriteCIEFile(path, file, 3 * planeBytes, stream =>
+            {
+                stream.Write(MemoryMarshal.AsBytes(samples.AsSpan()));
+                if (banded)
+                {
+                    // The other two planes only need enough bytes for validation.
+                    long end = stream.Position + 2 * planeBytes;
+                    stream.SetLength(end);
+                    stream.Position = end;
+                }
+            }));
+
+            using Mat source = Mat.FromPixelData(height, width, MatType.CV_32FC1, samples);
+            Cv2.Normalize(source, source, 0, 255, NormTypes.MinMax);
+            source.ConvertTo(source, MatType.CV_8U);
+            using Mat expected = new();
+            Cv2.Resize(source, expected, new OpenCvSharp.Size(thumbWidth, thumbHeight), 0, 0, InterpolationFlags.Area);
+            byte[] expectedPixels = new byte[thumbWidth * thumbHeight];
+            Marshal.Copy(expected.Data, expectedPixels, 0, expectedPixels.Length);
 
             var dispatcher = WpfTestHost.Invoke(() => Application.Current.Dispatcher);
             using ManualResetEventSlim release = new();
@@ -723,7 +758,7 @@ public sealed class CvFilePixelSafetyTests
             try
             {
                 await entered.Task.WaitAsync(testWait);
-                generation = new CVRawThumbnailProvider().GenerateThumbnailAsync(path, thumbWidth);
+                generation = new CVRawThumbnailProvider().GenerateThumbnailAsync(path, maxSize);
                 BitmapSource? thumbnail = await generation.WaitAsync(testWait);
 
                 Assert.NotNull(thumbnail);
