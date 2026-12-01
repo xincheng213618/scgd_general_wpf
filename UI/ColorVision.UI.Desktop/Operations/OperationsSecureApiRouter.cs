@@ -20,6 +20,7 @@ namespace ColorVision.UI.Desktop.Operations
     public sealed class OperationsSecureApiRouter
     {
         private const string ApiPrefix = "/ops/v1";
+        private const string RelayDiagnosticJobPrefix = ApiPrefix + "/jobs/relay-diagnostics/";
         private static readonly TimeSpan LiveMonitorAuditInterval = TimeSpan.FromMinutes(5);
         private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
         private readonly OperationsPairingService _pairing;
@@ -215,6 +216,9 @@ namespace ColorVision.UI.Desktop.Operations
 
             if (request.Path.Equals($"{ApiPrefix}/jobs", StringComparison.OrdinalIgnoreCase))
                 return HandleJobs(request, correlationId, authentication.Device);
+
+            if (request.Path.StartsWith(RelayDiagnosticJobPrefix, StringComparison.OrdinalIgnoreCase))
+                return HandleRelayDiagnosticJob(request, correlationId, authentication.Device);
 
             if (TryGetDiagnosticBundleJobId(request.Path, out string diagnosticBundleJobId))
                 return HandleDiagnosticBundleDownload(
@@ -674,17 +678,37 @@ namespace ColorVision.UI.Desktop.Operations
             if (_diagnosticBundles == null)
                 return _workStore.CompleteJob(job.JobId, false,
                     "diagnostic_bundle_provider_unavailable") ?? job;
-            try
+            return _diagnosticBundles.CompleteExecutingJob(job, () =>
+                _diagnosticBundles.Create(_snapshotProvider, _alerts.GetDigest(), CaptureServiceHealth()));
+        }
+
+        private OperationsApiResponse HandleRelayDiagnosticJob(
+            OperationsSecureRequest request, string correlationId, OperationsPairedDevice device)
+        {
+            if (!string.Equals(request.Method, "GET", StringComparison.OrdinalIgnoreCase))
+                return Error(405, correlationId, "method_not_allowed", "Use GET to read a relay diagnostic job.", "GET");
+            if (!HasScope(device, "ops.jobs.read"))
+                return ScopeRequired(correlationId, "ops.jobs.read");
+
+            string taskId = request.Path[RelayDiagnosticJobPrefix.Length..];
+            OperationsJob? job = _workStore.GetRelayDiagnosticBundleJobForDevice(taskId, device.DeviceId);
+            if (job == null || !OperationsRelayDiagnosticJobs.HasRequestingPairing(job, device))
+                return Error(404, correlationId, "job_not_found", "The job was not found for this device.");
+
+            string bundleState = "not_ready";
+            if (job.Status == "completed" && !string.IsNullOrWhiteSpace(job.ResultEvidenceId))
             {
-                OperationsDiagnosticBundleResult bundle = _diagnosticBundles.Create(
-                    _snapshotProvider, _alerts.GetDigest(), CaptureServiceHealth());
-                return _workStore.CompleteJob(job.JobId, true, bundle.BundleId) ?? job;
+                OperationsDiagnosticBundleLookupStatus? lookup =
+                    _diagnosticBundles?.TryRead(job.ResultEvidenceId, out _);
+                bundleState = lookup switch
+                {
+                    OperationsDiagnosticBundleLookupStatus.Available => "available",
+                    OperationsDiagnosticBundleLookupStatus.Expired => "expired",
+                    OperationsDiagnosticBundleLookupStatus.NotFound => "missing",
+                    _ => "unavailable",
+                };
             }
-            catch (Exception ex)
-            {
-                return _workStore.CompleteJob(job.JobId, false,
-                    $"diagnostic_bundle_error:{ex.GetType().Name}") ?? job;
-            }
+            return Json(200, correlationId, new { job = OperationsJobSummaryFactory.Create(job), bundleState });
         }
 
         private OperationsJob ExecuteWindowSnapshot(OperationsJob job)
@@ -717,7 +741,9 @@ namespace ColorVision.UI.Desktop.Operations
                 return ScopeRequired(correlationId, "ops.diagnostics.bundle.read");
 
             OperationsJob? job = _workStore.GetJobForDevice(jobId, device.DeviceId, allowWebRelay: false);
-            if (job == null || job.CapabilityId != "ops.diagnostics.bundle.create")
+            if (job == null || job.CapabilityId != "ops.diagnostics.bundle.create"
+                || (OperationsWorkStore.IsSignedRelayDiagnosticBundleJob(job)
+                    && !OperationsRelayDiagnosticJobs.HasRequestingPairing(job, device)))
                 return Error(404, correlationId, "diagnostic_bundle_not_found", "The diagnostic bundle was not found for this device.");
             if (job.Status != "completed" || string.IsNullOrWhiteSpace(job.ResultEvidenceId))
                 return Error(409, correlationId, "diagnostic_bundle_not_ready", "The diagnostic bundle is not ready for download.");

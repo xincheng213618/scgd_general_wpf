@@ -114,6 +114,8 @@ Backend 创建 signed 任务要求非空 JSON 对象正文，最多 16,384 字�
 
 应用重启成功路径在替换进程启动后，由 `App.xaml.cs` 调用 `OperationsApplicationRestartHandoff.CompletePending` 匹配持久化handoff及其新鲜度、完成工作记录，再由relay发送最终签名回执。失败终态也可能由旧进程上报；不能把“已有最终回执”统一解释成替换进程已经成功启动。
 
+桌面复验 `ops.diagnostics.request` 后，把任务和幂等标识绑定到待本机确认的诊断作业。`awaiting_local_consent` 携带固定的 `diagnostics-request-review-v1` 标记。本机确认后才生成脱敏 ZIP，桌面根据已保存的结果发送 `completed`、`failed` 或 `rejected`，结果回执只携带 `diagnostics-request-result-v1` 标记。回执暂未送达时，桌面会继续上报当前阶段。申请设备通过已配对的现场 HTTPS 核对原作业与文件可下载状态，中继协议传递状态回执。
+
 ## 失败证据与窗口快照
 
 `ops.diagnostics.failures.read` 的 signed 回执只接受 `completed` 或 `failed`。完成 evidence 必须符合 `failure-evidence-v1` 的精确字段集：固定 `windowDays=7`，可用性/扫描受限标志为布尔值，计数为 0–999 整数，时间带时区，并核对最新时间、计数与 `hasEvidence` 的关系。失败 evidence 精确为 `{"kind":"failure-evidence-error-v1","code":"failure_evidence_unavailable"}`。字段全集由 `FAILURE_EVIDENCE_COMPLETED_KEYS` 与 `_validate_failure_evidence_receipt` 维护；它是主机提交的有界证据摘要，不是 Backend 自行读取电脑事件日志。

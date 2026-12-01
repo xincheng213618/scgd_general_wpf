@@ -15,6 +15,7 @@ namespace ColorVision.UI.Desktop.Operations
         private readonly OperationsServerIdentity _identity;
         private readonly OperationsDeviceRegistry _registry;
         private readonly OperationsWorkStore _workStore;
+        private readonly OperationsRelayDiagnosticJobs _diagnosticJobs;
         private readonly HttpClient _httpClient;
         private readonly bool _signedDeviceRelay;
         private readonly HashSet<string> _processedTasks = new(StringComparer.Ordinal);
@@ -46,6 +47,7 @@ namespace ColorVision.UI.Desktop.Operations
             _hostId = identity.HostId;
             _registry = registry;
             _workStore = workStore;
+            _diagnosticJobs = new OperationsRelayDiagnosticJobs(workStore, SendSignedTaskReceiptAsync);
             string endpoint = (Environment.GetEnvironmentVariable("COLORVISION_OPERATIONS_RELAY_URL") ?? string.Empty).Trim().TrimEnd('/');
             string apiKey = (Environment.GetEnvironmentVariable("COLORVISION_OPERATIONS_RELAY_KEY") ?? string.Empty).Trim();
             bool legacyConfigured = Uri.TryCreate(endpoint, UriKind.Absolute, out Uri? uri)
@@ -169,6 +171,7 @@ namespace ColorVision.UI.Desktop.Operations
                             .ConfigureAwait(false);
                         await FlushSignedMqttRestartReceiptsAsync(cancellationToken).ConfigureAwait(false);
                         await FlushSignedApplicationRestartReceiptsAsync(cancellationToken).ConfigureAwait(false);
+                        await _diagnosticJobs.FlushReceiptsAsync(cancellationToken).ConfigureAwait(false);
                         await ResumeSignedApplicationRestartsAsync(cancellationToken).ConfigureAwait(false);
                         await PollSignedTasksAsync(cancellationToken).ConfigureAwait(false);
                         LastStatusMessage = "设备签名远程中继已连接。";
@@ -442,15 +445,15 @@ namespace ColorVision.UI.Desktop.Operations
                         _processedIntentOutcomes[intentKey] = status;
                     }
                 }
+                else if (verified!.CapabilityId == OperationsRelayDiagnosticJobs.RequestCapabilityId)
+                {
+                    await _diagnosticJobs.HandleAsync(verified, cancellationToken).ConfigureAwait(false);
+                    continue;
+                }
                 else
                 {
-                    string reason = verified.Payload.TryGetProperty("reason", out JsonElement reasonElement)
-                        ? reasonElement.GetString() ?? "远程诊断请求" : "远程诊断请求";
-                    OperationsJob job = _workStore.CreateJob(
-                        "ops.diagnostics.bundle.create", verified.Device.DeviceId, reason,
-                        JsonSerializer.SerializeToElement(new { }), verified.TaskId, verified.IdempotencyKey);
-                    status = "awaiting_local_consent";
-                    evidence = new { jobId = job.JobId };
+                    status = "rejected";
+                    evidence = new { error = "capability_not_supported_by_desktop_relay" };
                 }
 
                 await SendSignedTaskReceiptAsync(

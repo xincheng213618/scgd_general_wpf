@@ -24,6 +24,8 @@ namespace ColorVision.UI.Desktop.Operations
         public string? SourceTaskId { get; set; }
 
         public string? SourceIdempotencyKey { get; set; }
+        public DateTimeOffset? SourceDeviceApprovedAt { get; set; }
+        public string? RelayDiagnosticReceiptStatus { get; set; }
 
         [JsonIgnore]
         public string DisplayTitle => CapabilityId switch
@@ -41,6 +43,8 @@ namespace ColorVision.UI.Desktop.Operations
         public string LocalCoSignNotice => CapabilityId switch
         {
             "ops.window.snapshot.capture" => "只捕获 ColorVision 主窗口；可能包含当前可见的检测数据。手机明确确认后立即采集，JPEG 仅保留 5 分钟，由申请设备读取一次后删除。",
+            "ops.diagnostics.bundle.create" when OperationsWorkStore.RequiresLocalCoSign(this)
+                => "本机确认后生成脱敏 ZIP。申请手机可在现场直连时下载。",
             "ops.diagnostics.bundle.create" => "手机明确确认后生成不含图像、凭据、用户名、机器名、网络地址或原始日志的脱敏 ZIP。",
             "ops.service.restart" => "仅允许通过 ServiceHost 重启固定的 Mosquitto 服务；手机明确确认后立即执行，无需电脑端再次共签。",
             "ops.application.restart" => "只干净重启当前 ColorVision 应用，不接受路径、参数或其他进程；检测运行中会拒绝。",
@@ -121,6 +125,7 @@ namespace ColorVision.UI.Desktop.Operations
             _path = path ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
                 "ColorVision", "Operations", "work-state.json");
             _state = Load();
+            RestoreRelayDiagnosticJobs();
         }
 
         public event EventHandler? Changed;
@@ -136,6 +141,29 @@ namespace ColorVision.UI.Desktop.Operations
             lock (_syncRoot)
                 return _state.Jobs.Where(item => CanAccessJob(item, deviceId, allowWebRelay: true))
                     .OrderByDescending(item => item.CreatedAt).Select(Clone).ToList();
+        }
+
+        internal OperationsJob? GetJob(string jobId)
+        {
+            lock (_syncRoot)
+            {
+                OperationsJob? job = _state.Jobs.FirstOrDefault(item => item.JobId == jobId);
+                return job == null ? null : Clone(job);
+            }
+        }
+
+        internal OperationsJob? GetRelayDiagnosticBundleJobForDevice(string taskId, string deviceId)
+        {
+            if (!IsSafeRelayDiagnosticIdentifier(taskId) || !IsSafeRelayDiagnosticIdentifier(deviceId))
+                return null;
+            lock (_syncRoot)
+            {
+                OperationsJob? job = _state.Jobs.FirstOrDefault(item =>
+                    IsSignedRelayDiagnosticBundleJob(item) && item.SourceTaskId == taskId
+                    && item.RequestedByDeviceId == deviceId
+                    && IsSafeRelayDiagnosticIdentifier(item.SourceIdempotencyKey));
+                return job == null ? null : Clone(job);
+            }
         }
 
         public OperationsJob? GetJobForDevice(string jobId, string deviceId, bool allowWebRelay = true)
@@ -167,19 +195,8 @@ namespace ColorVision.UI.Desktop.Operations
                 && capabilityId is "ops.diagnostics.bundle.create" or "ops.window.snapshot.capture" or "ops.flow.cancel"
                 && !IsEmptyInput(input))
                 throw new InvalidOperationException("job_input_not_allowed");
-            OperationsJob job = new()
-            {
-                JobId = Guid.NewGuid().ToString("N"),
-                CapabilityId = capabilityId,
-                RequestedByDeviceId = deviceId,
-                Reason = reason,
-                Input = input.Clone(),
-                RiskLevel = capabilityId == "ops.service.restart" ? OperationsRiskLevels.Privileged : OperationsRiskLevels.ApprovalRequired,
-                CreatedAt = DateTimeOffset.UtcNow,
-                UpdatedAt = DateTimeOffset.UtcNow,
-                SourceTaskId = sourceTaskId ?? (deviceId == "web-relay" ? correlationId : null),
-                SourceIdempotencyKey = sourceIdempotencyKey,
-            };
+            OperationsJob job = NewJob(capabilityId, deviceId, reason, input,
+                sourceTaskId ?? (deviceId == "web-relay" ? correlationId : null), sourceIdempotencyKey);
             lock (_syncRoot)
             {
                 if (!string.IsNullOrWhiteSpace(job.SourceTaskId))
@@ -198,6 +215,80 @@ namespace ColorVision.UI.Desktop.Operations
             }
             Changed?.Invoke(this, EventArgs.Empty);
             return Clone(job);
+        }
+
+        internal OperationsJob GetOrCreateRelayDiagnosticBundleJob(
+            string deviceId, string reason, string taskId, string idempotencyKey,
+            DateTimeOffset deviceApprovedAt)
+        {
+            if (!IsSafeRelayDiagnosticIdentifier(deviceId) || deviceId == "web-relay"
+                || !IsSafeRelayDiagnosticIdentifier(taskId)
+                || !IsSafeRelayDiagnosticIdentifier(idempotencyKey) || reason.Length > 200)
+                throw new InvalidOperationException("invalid_relay_diagnostic_job");
+
+            OperationsJob result;
+            lock (_syncRoot)
+            {
+                OperationsJob? job = _state.Jobs.FirstOrDefault(item =>
+                    !string.IsNullOrEmpty(item.SourceIdempotencyKey)
+                    && (item.SourceTaskId == taskId
+                        || (item.RequestedByDeviceId == deviceId && item.SourceIdempotencyKey == idempotencyKey)));
+                if (job != null)
+                {
+                    if (!IsSignedRelayDiagnosticBundleJob(job) || job.RequestedByDeviceId != deviceId
+                        || job.SourceTaskId != taskId || job.SourceIdempotencyKey != idempotencyKey
+                        || (job.SourceDeviceApprovedAt.HasValue
+                            ? job.SourceDeviceApprovedAt.Value != deviceApprovedAt
+                            : deviceApprovedAt > job.CreatedAt))
+                        throw new InvalidOperationException("relay_diagnostic_job_conflict");
+                    return Clone(job);
+                }
+
+                job = _state.Jobs.FirstOrDefault(item => IsSignedRelayDiagnosticBundleJob(item)
+                    && item.RequestedByDeviceId == deviceId && item.SourceTaskId == idempotencyKey
+                    && string.IsNullOrEmpty(item.SourceIdempotencyKey));
+                if (job == null)
+                {
+                    job = NewJob("ops.diagnostics.bundle.create", deviceId, reason,
+                        JsonSerializer.SerializeToElement(new { }), taskId, idempotencyKey);
+                    _state.Jobs.Add(job);
+                    AuditNoLock(deviceId, "device", "job.create", job.JobId, "accepted", taskId);
+                }
+                else if (deviceApprovedAt > job.CreatedAt)
+                {
+                    throw new InvalidOperationException("relay_diagnostic_job_conflict");
+                }
+                job.SourceTaskId = taskId;
+                job.SourceIdempotencyKey = idempotencyKey;
+                job.SourceDeviceApprovedAt = deviceApprovedAt;
+                if (RequireRelayDiagnosticCoSign(job, DateTimeOffset.UtcNow))
+                    AuditNoLock(deviceId, "device", "job.approve", job.JobId, job.Status, taskId);
+                SaveNoLock();
+                result = Clone(job);
+            }
+            Changed?.Invoke(this, EventArgs.Empty);
+            return result;
+        }
+
+        internal bool MarkRelayDiagnosticReceiptSent(
+            string jobId, string taskId, string idempotencyKey, string status)
+        {
+            if (!IsSafeRelayDiagnosticIdentifier(taskId) || !IsSafeRelayDiagnosticIdentifier(idempotencyKey))
+                return false;
+            lock (_syncRoot)
+            {
+                OperationsJob? job = _state.Jobs.FirstOrDefault(item => item.JobId == jobId);
+                if (job == null || !IsSignedRelayDiagnosticBundleJob(job)
+                    || job.SourceTaskId != taskId || job.SourceIdempotencyKey != idempotencyKey
+                    || GetRelayDiagnosticReceiptStatus(job) != status || job.RelayDiagnosticReceiptStatus == status)
+                    return false;
+
+                job.RelayDiagnosticReceiptStatus = status;
+                AuditNoLock("operations-relay", "system", "relay.diagnostic-bundle.receipt", taskId, status, idempotencyKey);
+                SaveNoLock();
+            }
+            Changed?.Invoke(this, EventArgs.Empty);
+            return true;
         }
 
         public OperationsJob? DecideJob(string jobId, string deviceId, bool approved, string reason, string correlationId)
@@ -251,13 +342,10 @@ namespace ColorVision.UI.Desktop.Operations
             lock (_syncRoot)
             {
                 OperationsJob? job = _state.Jobs.FirstOrDefault(item => item.JobId == jobId);
-                if (job == null || job.Status is not ("executing" or "approved_local"))
+                if (job == null || job.Status is not ("executing" or "approved_local")
+                    || (IsSignedRelayDiagnosticBundleJob(job) && job.Status != "executing"))
                     return null;
-                job.Status = success ? "completed" : "failed";
-                job.ResultEvidenceId = evidenceId;
-                job.UpdatedAt = DateTimeOffset.UtcNow;
-                job.CompletedAt = job.UpdatedAt;
-                AuditNoLock("operations-broker", "system", "job.complete", jobId, job.Status, Guid.NewGuid().ToString("N"));
+                CompleteJobNoLock(job, success, evidenceId);
                 SaveNoLock();
                 result = Clone(job);
             }
@@ -286,7 +374,23 @@ namespace ColorVision.UI.Desktop.Operations
         }
 
         internal static bool RequiresLocalCoSign(OperationsJob job) =>
-            job.RequestedByDeviceId == "web-relay" || RequiresLocalCoSign(job.CapabilityId);
+            job.RequestedByDeviceId == "web-relay" || IsSignedRelayDiagnosticBundleJob(job)
+                || RequiresLocalCoSign(job.CapabilityId);
+
+        internal static bool IsSignedRelayDiagnosticBundleJob(OperationsJob job) =>
+            job.CapabilityId == "ops.diagnostics.bundle.create"
+            && !string.IsNullOrWhiteSpace(job.RequestedByDeviceId)
+            && job.RequestedByDeviceId != "web-relay"
+            && !string.IsNullOrWhiteSpace(job.SourceTaskId);
+
+        internal static string? GetRelayDiagnosticReceiptStatus(OperationsJob job) => job.Status switch
+        {
+            "awaiting_local_cosign" => "awaiting_local_consent",
+            "completed" => "completed",
+            "failed" => "failed",
+            "rejected" or "rejected_local" => "rejected",
+            _ => null,
+        };
 
         internal static bool RequiresLocalCoSign(string capabilityId) =>
             capabilityId is not ("ops.flow.cancel" or "ops.service.restart" or "ops.application.restart"
@@ -614,6 +718,85 @@ namespace ColorVision.UI.Desktop.Operations
                 _state.Audit.RemoveRange(0, _state.Audit.Count - 5000);
         }
 
+        private static OperationsJob NewJob(string capabilityId, string deviceId, string reason,
+            JsonElement input, string? sourceTaskId, string? sourceIdempotencyKey)
+        {
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            return new OperationsJob
+            {
+                JobId = Guid.NewGuid().ToString("N"),
+                CapabilityId = capabilityId,
+                RequestedByDeviceId = deviceId,
+                Reason = reason,
+                Input = input.Clone(),
+                RiskLevel = capabilityId == "ops.service.restart" ? OperationsRiskLevels.Privileged : OperationsRiskLevels.ApprovalRequired,
+                CreatedAt = now,
+                UpdatedAt = now,
+                SourceTaskId = sourceTaskId,
+                SourceIdempotencyKey = sourceIdempotencyKey,
+            };
+        }
+
+        private static bool IsSafeRelayDiagnosticIdentifier(string? value) =>
+            value is { Length: >= 1 and <= 64 }
+            && value.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_');
+
+        private static bool RequireRelayDiagnosticCoSign(OperationsJob job, DateTimeOffset verifiedAt)
+        {
+            if (job.Status is not ("awaiting_mobile_approval" or "approved_mobile"))
+                return false;
+
+            job.Status = "awaiting_local_cosign";
+            job.DecisionAt ??= verifiedAt;
+            job.DecisionByDeviceId ??= job.RequestedByDeviceId;
+            job.UpdatedAt = DateTimeOffset.UtcNow;
+            return true;
+        }
+
+        private void CompleteJobNoLock(OperationsJob job, bool success, string evidenceId)
+        {
+            job.Status = success ? "completed" : "failed";
+            job.ResultEvidenceId = evidenceId;
+            job.UpdatedAt = DateTimeOffset.UtcNow;
+            job.CompletedAt = job.UpdatedAt;
+            AuditNoLock("operations-broker", "system", "job.complete", job.JobId, job.Status,
+                Guid.NewGuid().ToString("N"));
+        }
+
+        private void RestoreRelayDiagnosticJobs()
+        {
+            OperationsJob[] relayJobs = _state.Jobs.Where(IsSignedRelayDiagnosticBundleJob).ToArray();
+            foreach (OperationsJob job in relayJobs)
+            {
+                if (string.IsNullOrEmpty(job.SourceIdempotencyKey)
+                    && IsSafeRelayDiagnosticIdentifier(job.SourceTaskId))
+                {
+                    // Older device-relay diagnostics stored the idempotency key in SourceTaskId.
+                    OperationsAuditEntry[] creationEvents = _state.Audit.Where(item =>
+                        item.ActorType == "device" && item.ActorId == job.RequestedByDeviceId
+                        && item.Action == "job.create" && item.TargetId == job.JobId
+                        && item.Outcome == "accepted" && IsSafeRelayDiagnosticIdentifier(item.CorrelationId))
+                        .Take(2).ToArray();
+                    if (creationEvents.Length == 1 && !_state.Jobs.Any(item => item != job
+                        && item.SourceTaskId == creationEvents[0].CorrelationId
+                        && !string.IsNullOrEmpty(item.SourceIdempotencyKey)))
+                    {
+                        job.SourceIdempotencyKey = job.SourceTaskId;
+                        job.SourceTaskId = creationEvents[0].CorrelationId;
+                        RequireRelayDiagnosticCoSign(job, creationEvents[0].Timestamp);
+                    }
+                }
+                else if (IsSafeRelayDiagnosticIdentifier(job.SourceTaskId)
+                    && IsSafeRelayDiagnosticIdentifier(job.SourceIdempotencyKey))
+                {
+                    RequireRelayDiagnosticCoSign(job, job.DecisionAt ?? job.CreatedAt);
+                }
+            }
+
+            foreach (OperationsJob job in relayJobs.Where(item => item.Status is "approved_local" or "executing"))
+                CompleteJobNoLock(job, false, "diagnostic_bundle_interrupted");
+        }
+
         private State Load()
         {
             try
@@ -653,6 +836,8 @@ namespace ColorVision.UI.Desktop.Operations
             ResultEvidenceId = value.ResultEvidenceId,
             SourceTaskId = value.SourceTaskId,
             SourceIdempotencyKey = value.SourceIdempotencyKey,
+            SourceDeviceApprovedAt = value.SourceDeviceApprovedAt,
+            RelayDiagnosticReceiptStatus = value.RelayDiagnosticReceiptStatus,
         };
 
         private static bool CanAccessJob(OperationsJob job, string deviceId, bool allowWebRelay) =>

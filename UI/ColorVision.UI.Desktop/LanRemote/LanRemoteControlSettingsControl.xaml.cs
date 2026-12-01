@@ -166,11 +166,33 @@ namespace ColorVision.UI.Desktop.LanRemote
             StatusTextBlock.Text = revoked ? LanRemoteText.Format("DeviceRevoked", device.DisplayName) : LanRemoteText.Get("RequestUnavailable");
         }
 
-        private void LocalCoSignJobButton_Click(object sender, RoutedEventArgs e)
+        private async void LocalCoSignJobButton_Click(object sender, RoutedEventArgs e)
         {
             if (LocalCoSignJobsListBox.SelectedItem is not OperationsJob job)
             {
                 StatusTextBlock.Text = LanRemoteText.Get("SelectJob");
+                return;
+            }
+
+            if (job.CapabilityId == OperationsRelayDiagnosticJobs.BundleCapabilityId)
+            {
+                try
+                {
+                    OperationsJob? result = await Task.Run(() =>
+                        Service.OperationsHost.ApproveLocalDiagnosticBundleJob(job.JobId));
+                    RefreshUi();
+                    StatusTextBlock.Text = LanRemoteText.Get(result?.Status switch
+                    {
+                        "completed" => "DiagnosticBundleGenerated",
+                        "failed" => "DiagnosticBundleGenerationFailed",
+                        _ => "RequestUnavailable",
+                    });
+                }
+                catch (Exception ex)
+                {
+                    RefreshUi();
+                    StatusTextBlock.Text = LanRemoteText.Format("EvidenceFailed", ex.GetType().Name);
+                }
                 return;
             }
 
@@ -184,12 +206,7 @@ namespace ColorVision.UI.Desktop.LanRemote
             string evidenceId = string.Empty;
             try
             {
-                if (job.CapabilityId == "ops.diagnostics.bundle.create")
-                {
-                    OperationsDiagnosticBundleResult bundle = Service.OperationsHost.CreateDiagnosticBundle();
-                    evidenceId = bundle.BundleId;
-                }
-                else if (job.CapabilityId == "ops.window.snapshot.capture")
+                if (job.CapabilityId == "ops.window.snapshot.capture")
                 {
                     OperationsWindowSnapshotResult snapshot = Service.OperationsHost.CreateWindowSnapshot();
                     evidenceId = OperationsWindowSnapshotService.EvidencePrefix + snapshot.SnapshotId;
@@ -202,11 +219,7 @@ namespace ColorVision.UI.Desktop.LanRemote
                 return;
             }
             OperationsJob? approvedJob = Service.OperationsHost.WorkStore.LocalCoSign(job.JobId, true, evidenceId);
-            if (approvedJob?.CapabilityId == "ops.diagnostics.bundle.create")
-            {
-                Service.OperationsHost.WorkStore.CompleteJob(job.JobId, true, evidenceId);
-            }
-            else if (approvedJob?.CapabilityId == "ops.window.snapshot.capture")
+            if (approvedJob?.CapabilityId == "ops.window.snapshot.capture")
             {
                 Service.OperationsHost.WorkStore.CompleteJob(job.JobId, true, evidenceId);
             }
