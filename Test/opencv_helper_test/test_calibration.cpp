@@ -546,6 +546,38 @@ void verifyLargeDistortion(const std::filesystem::path& directory)
     }
 }
 
+void verifyLargeFisheyeMap(const std::filesystem::path& directory)
+{
+    constexpr int width = 2503, height = 2001;
+    constexpr int centerX = 1251, centerY = 1000;
+    constexpr float focalLength = 1400.0F;
+    const auto path = directory / "large_fisheye.json";
+    writeText(path, R"({"alpha":0,"cameraMatrix":[1400,0,1251,0,1400,1000,0,0,1],"distCoeffs":[0.01,-0.003,0.0001,0.0002,0],"w":2503,"h":2001,"useFisheye":true})");
+    const Context context = createContext();
+    requireResult(M_CalibrationLoadFileW(context.get(), 11, path.c_str()), context.get(), "load large fisheye");
+    MCalibrationExecutionOptionsV1 options{};
+    options.structSize = sizeof(options);
+    options.interleavedBgr = 1;
+
+    // Reuse one full-frame map for both the direct BGR48 and Mono16 remap paths.
+    for (int channels : {3, 1}) {
+        std::vector<std::uint8_t> source(static_cast<std::size_t>(width) * height * channels * sizeof(std::uint16_t));
+        std::uint32_t generator = 1837;
+        for (std::size_t offset = 0; offset < source.size(); offset += sizeof(std::uint16_t)) {
+            generator = 1664525U * generator + 1013904223U;
+            const auto sample = static_cast<std::uint16_t>(generator >> 16);
+            std::memcpy(source.data() + offset, &sample, sizeof(sample));
+        }
+        const auto expected = referenceDistortion(source, width, height, centerX, centerY, 16, channels,
+            true, 0, 0, focalLength);
+        std::vector<std::uint8_t> actual(source.size());
+        requireResult(M_CalibrationExecuteToV1(context.get(), width, height, 16, channels,
+            source.data(), source.size(), actual.data(), actual.size(), nullptr, 0, &options),
+            context.get(), "execute large fisheye");
+        if (actual != expected) throw std::runtime_error("Large fisheye map changed fixed-point interpolation");
+    }
+}
+
 template<typename Worker>
 void runTwoWorkersConcurrently(Worker worker);
 
@@ -2690,6 +2722,7 @@ void runSyntheticCoverage()
     verifyLateDenseDsnu(directory.path);
     verifyLargeUniformityOutput(directory.path);
     verifyLargeDistortion(directory.path);
+    verifyLargeFisheyeMap(directory.path);
     verifyDistortionOpticalEdgesAtTrueRoi(directory.path);
     verifyColorShiftInterleaved(directory.path);
     verifyLargeColorDiffOutput(directory.path);

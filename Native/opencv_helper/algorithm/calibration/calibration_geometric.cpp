@@ -193,9 +193,191 @@ bool validLegacyRoi(
         && y + height < static_cast<std::uint64_t>(fullHeight);
 }
 
+struct FixedMapPixel {
+    int x;
+    int y;
+    std::uint16_t fraction;
+};
+
+struct FixedMatMaps {
+    const cv::Mat& coordinates;
+    const cv::Mat& interpolation;
+
+    bool validFor(cv::Size size) const
+    {
+        return coordinates.type() == CV_16SC2 && interpolation.type() == CV_16UC1
+            && coordinates.size() == size && interpolation.size() == size;
+    }
+
+    struct Row {
+        const cv::Vec2s* coordinates;
+        const std::uint16_t* interpolation;
+        FixedMapPixel at(int column) const noexcept
+        {
+            return {coordinates[column][0], coordinates[column][1], interpolation[column]};
+        }
+    };
+
+    Row row(int y) const
+    {
+        return {coordinates.ptr<cv::Vec2s>(y), interpolation.ptr<std::uint16_t>(y)};
+    }
+};
+
+// Each row group retains one signed 16-bit X/Y anchor. The packed word stores
+// two 11-bit offsets biased by 1024 and the original 10-bit interpolation index.
+class PackedFixedMaps {
+    static constexpr int columnsPerGroup = 256;
+    static constexpr int bias = 1024;
+    static constexpr std::uint32_t coordinateMask = 2047;
+    static_assert(cv::INTER_TAB_SIZE2 == 1024);
+
+public:
+    explicit PackedFixedMaps(cv::Size size)
+        : size_(size)
+        , groups_((size.width + columnsPerGroup - 1) / columnsPerGroup)
+        , words_(std::make_unique_for_overwrite<std::uint32_t[]>(static_cast<std::size_t>(size.width) * size.height))
+        , anchors_(static_cast<std::size_t>(groups_) * size.height)
+    {
+    }
+
+    cv::Size size() const noexcept { return size_; }
+    bool validFor(cv::Size size) const noexcept { return size_ == size; }
+
+    std::uint64_t footprintBytes() const noexcept
+    {
+        return sizeof(*this) + static_cast<std::uint64_t>(size_.width) * size_.height * sizeof(std::uint32_t)
+            + static_cast<std::uint64_t>(anchors_.capacity()) * sizeof(cv::Vec2s);
+    }
+
+    bool packBand(int first, const cv::Mat& coordinates, const cv::Mat& interpolation)
+    {
+        for (int y = 0; y < coordinates.rows; ++y) {
+            const auto row = static_cast<std::size_t>(first + y);
+            const auto* positions = coordinates.ptr<cv::Vec2s>(y);
+            const auto* fractions = interpolation.ptr<std::uint16_t>(y);
+            auto* words = words_.get() + row * size_.width;
+            auto* anchors = anchors_.data() + row * groups_;
+            for (int group = 0; group < groups_; ++group) {
+                const int start = group * columnsPerGroup;
+                const int end = (std::min)(start + columnsPerGroup, size_.width);
+                const auto origin = positions[start];
+                anchors[group] = origin;
+                int column = start;
 #if defined(_M_X64)
-bool canRemapFixedBgr16(cv::Size source, cv::Size result,
-    const cv::Mat& coordinates, const cv::Mat& interpolation)
+                const auto offsetX = _mm_set1_epi32(bias - origin[0]);
+                const auto offsetY = _mm_set1_epi32(bias - origin[1]);
+                const auto coordinateBits = _mm_set1_epi32(coordinateMask);
+                const auto fractionBits = _mm_set1_epi32(cv::INTER_TAB_SIZE2 - 1);
+                const auto zero = _mm_setzero_si128();
+                for (; column + 4 <= end; column += 4) {
+                    const auto xy = _mm_loadu_si128(reinterpret_cast<const __m128i*>(positions + column));
+                    const auto x = _mm_add_epi32(_mm_srai_epi32(_mm_slli_epi32(xy, 16), 16), offsetX);
+                    const auto y = _mm_add_epi32(_mm_srai_epi32(xy, 16), offsetY);
+                    const auto frac = _mm_unpacklo_epi16(
+                        _mm_loadl_epi64(reinterpret_cast<const __m128i*>(fractions + column)), zero);
+                    const auto invalid = _mm_or_si128(
+                        _mm_andnot_si128(coordinateBits, _mm_or_si128(x, y)),
+                        _mm_andnot_si128(fractionBits, frac));
+                    if (_mm_movemask_epi8(_mm_cmpeq_epi32(invalid, zero)) != 0xffff) return false;
+                    const auto packed = _mm_or_si128(x, _mm_or_si128(_mm_slli_epi32(y, 11), _mm_slli_epi32(frac, 22)));
+                    _mm_storeu_si128(reinterpret_cast<__m128i*>(words + column), packed);
+                }
+#endif
+                for (; column < end; ++column) {
+                    const auto x = static_cast<std::uint32_t>(positions[column][0] - origin[0] + bias);
+                    const auto y = static_cast<std::uint32_t>(positions[column][1] - origin[1] + bias);
+                    const auto fraction = fractions[column];
+                    if ((x | y) > coordinateMask || fraction >= cv::INTER_TAB_SIZE2) return false;
+                    words[column] = x | (y << 11) | (static_cast<std::uint32_t>(fraction) << 22);
+                }
+            }
+        }
+        return true;
+    }
+
+    struct Row {
+        const std::uint32_t* words;
+        const cv::Vec2s* anchors;
+        FixedMapPixel at(int column) const noexcept
+        {
+            const auto word = words[column];
+            const auto origin = anchors[column / columnsPerGroup];
+            return {origin[0] + static_cast<int>(word & coordinateMask) - bias,
+                origin[1] + static_cast<int>((word >> 11) & coordinateMask) - bias,
+                static_cast<std::uint16_t>(word >> 22)};
+        }
+    };
+
+    Row row(int y) const noexcept
+    {
+        return {words_.get() + static_cast<std::size_t>(y) * size_.width,
+            anchors_.data() + static_cast<std::size_t>(y) * groups_};
+    }
+
+    void unpackRow(int y, cv::Vec2s* coordinates, std::uint16_t* interpolation) const
+    {
+        const auto values = row(y);
+        for (int group = 0; group < groups_; ++group) {
+            int column = group * columnsPerGroup;
+            const int end = (std::min)(column + columnsPerGroup, size_.width);
+#if defined(_M_X64)
+            const auto origin = values.anchors[group];
+            const auto offsetX = _mm_set1_epi32(origin[0] - bias);
+            const auto offsetY = _mm_set1_epi32(origin[1] - bias);
+            const auto mask = _mm_set1_epi32(coordinateMask);
+            for (; column + 8 <= end; column += 8) {
+                const auto first = _mm_loadu_si128(reinterpret_cast<const __m128i*>(values.words + column));
+                const auto second = _mm_loadu_si128(reinterpret_cast<const __m128i*>(values.words + column + 4));
+                const auto x = _mm_packs_epi32(_mm_add_epi32(offsetX, _mm_and_si128(first, mask)),
+                    _mm_add_epi32(offsetX, _mm_and_si128(second, mask)));
+                const auto yValues = _mm_packs_epi32(
+                    _mm_add_epi32(offsetY, _mm_and_si128(_mm_srli_epi32(first, 11), mask)),
+                    _mm_add_epi32(offsetY, _mm_and_si128(_mm_srli_epi32(second, 11), mask)));
+                _mm_storeu_si128(reinterpret_cast<__m128i*>(coordinates + column), _mm_unpacklo_epi16(x, yValues));
+                _mm_storeu_si128(reinterpret_cast<__m128i*>(coordinates + column + 4), _mm_unpackhi_epi16(x, yValues));
+                _mm_storeu_si128(reinterpret_cast<__m128i*>(interpolation + column),
+                    _mm_packs_epi32(_mm_srli_epi32(first, 22), _mm_srli_epi32(second, 22)));
+            }
+#endif
+            for (; column < end; ++column) {
+                const auto pixel = values.at(column);
+                coordinates[column] = cv::Vec2s(static_cast<short>(pixel.x), static_cast<short>(pixel.y));
+                interpolation[column] = pixel.fraction;
+            }
+        }
+    }
+
+private:
+    cv::Size size_;
+    int groups_;
+    std::unique_ptr<std::uint32_t[]> words_;
+    std::vector<cv::Vec2s> anchors_;
+};
+
+void remapPackedBands(const cv::Mat& source, cv::Mat& destination, const PackedFixedMaps& packed)
+{
+    constexpr int bandRows = 16;
+    cv::parallel_for_(cv::Range(0, 1 + (destination.rows - 1) / bandRows), [&](const cv::Range& range) {
+        const int scratchRows = (std::min)(bandRows, destination.rows);
+        cv::Mat coordinates(scratchRows, destination.cols, CV_16SC2);
+        cv::Mat interpolation(scratchRows, destination.cols, CV_16UC1);
+        for (int band = range.start; band < range.end; ++band) {
+            const int first = band * bandRows;
+            const int rows = (std::min)(bandRows, destination.rows - first);
+            for (int y = 0; y < rows; ++y) {
+                packed.unpackRow(first + y, coordinates.ptr<cv::Vec2s>(y), interpolation.ptr<std::uint16_t>(y));
+            }
+            auto outputBand = destination.rowRange(first, first + rows);
+            cv::remap(source, outputBand, coordinates.rowRange(0, rows), interpolation.rowRange(0, rows),
+                cv::INTER_LINEAR, cv::BORDER_CONSTANT);
+        }
+    }, cv::getNumThreads());
+}
+
+#if defined(_M_X64)
+template<typename Maps>
+bool canRemapFixedBgr16(cv::Size source, cv::Size result, const Maps& maps)
 {
     // Keep the fixed-map interpolation and float rounding verified against OpenCV 5.0.0.
     static const bool supportedVersion = cv::getVersionString() == "5.0.0";
@@ -205,8 +387,7 @@ bool canRemapFixedBgr16(cv::Size source, cv::Size result,
         && source.width < maximumDimension && source.height < maximumDimension
         && result.width < maximumDimension && result.height < maximumDimension
         && static_cast<std::size_t>(result.area()) >= minimumPixels
-        && coordinates.type() == CV_16SC2 && interpolation.type() == CV_16UC1
-        && coordinates.size() == result && interpolation.size() == result;
+        && maps.validFor(result);
 }
 
 const auto& fixedRemapWeights()
@@ -235,9 +416,9 @@ struct SharedOpticalEdgePlan {
     std::shared_ptr<const std::vector<OpticalRowSpan>> outputRows;
 };
 
-template<bool flipRows, bool flipColumns, bool pairAvx2 = false, bool opticalEdges = false>
+template<bool flipRows, bool flipColumns, bool pairAvx2 = false, bool opticalEdges = false, typename Maps>
 __declspec(noinline) void remapFixedBgr16(const cv::Mat& source, cv::Mat& result,
-    const cv::Mat& coordinates, const cv::Mat& interpolation, std::span<const OpticalRowSpan> opticalRows = {})
+    const Maps& maps, std::span<const OpticalRowSpan> opticalRows = {})
 {
     const auto& weights = fixedRemapWeights();
     const auto zero = _mm_setzero_si128();
@@ -257,8 +438,7 @@ __declspec(noinline) void remapFixedBgr16(const cv::Mat& source, cv::Mat& result
     };
     cv::parallel_for_(cv::Range(0, result.rows), [&](const cv::Range& rows) {
         for (int y = rows.start; y < rows.end; ++y) {
-            const auto* positions = coordinates.ptr<cv::Vec2s>(y);
-            const auto* fractions = interpolation.ptr<std::uint16_t>(y);
+            const auto row = maps.row(y);
             auto* out = result.ptr<std::uint16_t>(flipRows ? result.rows - 1 - y : y);
             int first = 0, end = result.cols;
             if constexpr (opticalEdges) {
@@ -274,16 +454,18 @@ __declspec(noinline) void remapFixedBgr16(const cv::Mat& source, cv::Mat& result
             if constexpr (flipColumns) out += 3 * result.cols;
             for (int x = first; x < end; ++x, out += flipColumns ? 0 : 3) {
                 if constexpr (flipColumns) out -= 3;
-                const int sourceX = positions[x][0];
-                const int sourceY = positions[x][1];
-                const auto& weight = weights[fractions[x] & (cv::INTER_TAB_SIZE2 - 1)];
+                const auto pixel = row.at(x);
+                const int sourceX = pixel.x;
+                const int sourceY = pixel.y;
+                const auto& weight = weights[pixel.fraction & (cv::INTER_TAB_SIZE2 - 1)];
 #if !defined(_M_ARM64EC)
                 if constexpr (pairAvx2) {
                     if (x + 1 < end
                         && static_cast<unsigned>(sourceX) < static_cast<unsigned>(source.cols - 2)
                         && static_cast<unsigned>(sourceY) < static_cast<unsigned>(source.rows - 1)) {
-                        const int nextX = positions[x + 1][0];
-                        const int nextY = positions[x + 1][1];
+                        const auto next = row.at(x + 1);
+                        const int nextX = next.x;
+                        const int nextY = next.y;
                         if (static_cast<unsigned>(nextX) < static_cast<unsigned>(source.cols - 2)
                             && static_cast<unsigned>(nextY) < static_cast<unsigned>(source.rows - 1)) {
                             // AVX lanes are two independent copies of the established SSE interpolation.
@@ -297,7 +479,7 @@ __declspec(noinline) void remapFixedBgr16(const cv::Mat& source, cv::Mat& result
                                     _mm_loadl_epi64(reinterpret_cast<const __m128i*>(second)));
                                 return _mm256_cvtepi32_ps(_mm256_cvtepu16_epi32(joined));
                             };
-                            const auto& nextWeight = weights[fractions[x + 1] & (cv::INTER_TAB_SIZE2 - 1)];
+                            const auto& nextWeight = weights[next.fraction & (cv::INTER_TAB_SIZE2 - 1)];
                             const auto factors = _mm256_insertf128_ps(_mm256_castps128_ps256(_mm_loadu_ps(weight.val)),
                                 _mm_loadu_ps(nextWeight.val), 1);
                             const auto a = _mm256_mul_ps(loadPair(firstTop, secondTop),
@@ -370,55 +552,60 @@ __declspec(noinline) void remapFixedBgr16(const cv::Mat& source, cv::Mat& result
     });
 }
 
+template<typename Maps>
 bool tryRemapFixedBgr16(const cv::Mat& source, cv::Mat& result,
-    const cv::Mat& coordinates, const cv::Mat& interpolation, int flip,
+    const Maps& maps, int flip,
     std::span<const OpticalRowSpan> opticalRows)
 {
     if (source.type() != CV_16UC3
         || reinterpret_cast<std::uintptr_t>(source.data) % alignof(std::uint16_t) != 0
         || reinterpret_cast<std::uintptr_t>(result.data) % alignof(std::uint16_t) != 0
-        || !canRemapFixedBgr16(source.size(), result.size(), coordinates, interpolation)) {
+        || !canRemapFixedBgr16(source.size(), result.size(), maps)) {
         return false;
     }
     const bool useOpticalEdges = flip == -99 && opticalRows.size() == static_cast<std::size_t>(result.rows);
 #if !defined(_M_ARM64EC)
     if (cv::checkHardwareSupport(CV_CPU_AVX2)) {
         if (useOpticalEdges) {
-            remapFixedBgr16<false, false, true, true>(source, result, coordinates, interpolation, opticalRows);
+            remapFixedBgr16<false, false, true, true>(source, result, maps, opticalRows);
         }
         else {
             switch (flip) {
-            case 0: remapFixedBgr16<true, false, true>(source, result, coordinates, interpolation); break;
-            case 1: remapFixedBgr16<false, true, true>(source, result, coordinates, interpolation); break;
-            case -1: remapFixedBgr16<true, true, true>(source, result, coordinates, interpolation); break;
-            default: remapFixedBgr16<false, false, true>(source, result, coordinates, interpolation); break;
+            case 0: remapFixedBgr16<true, false, true>(source, result, maps); break;
+            case 1: remapFixedBgr16<false, true, true>(source, result, maps); break;
+            case -1: remapFixedBgr16<true, true, true>(source, result, maps); break;
+            default: remapFixedBgr16<false, false, true>(source, result, maps); break;
             }
         }
         return true;
     }
 #endif
     if (useOpticalEdges) {
-        remapFixedBgr16<false, false, false, true>(source, result, coordinates, interpolation, opticalRows);
+        remapFixedBgr16<false, false, false, true>(source, result, maps, opticalRows);
         return true;
     }
     switch (flip) {
-    case 0: remapFixedBgr16<true, false>(source, result, coordinates, interpolation); break;
-    case 1: remapFixedBgr16<false, true>(source, result, coordinates, interpolation); break;
-    case -1: remapFixedBgr16<true, true>(source, result, coordinates, interpolation); break;
-    default: remapFixedBgr16<false, false>(source, result, coordinates, interpolation); break;
+    case 0: remapFixedBgr16<true, false>(source, result, maps); break;
+    case 1: remapFixedBgr16<false, true>(source, result, maps); break;
+    case -1: remapFixedBgr16<true, true>(source, result, maps); break;
+    default: remapFixedBgr16<false, false>(source, result, maps); break;
     }
     return true;
 }
 #endif
 
-void buildFisheyeFixedMaps(const std::array<float, 9>& camera, const std::array<float, 5>& distortion,
-    const cv::Mat& newCamera, cv::Size size, int offsetX, int offsetY, cv::Mat& coordinates, cv::Mat& interpolation)
+bool buildFisheyeFixedMaps(const std::array<float, 9>& camera, const std::array<float, 5>& distortion,
+    const cv::Mat& newCamera, cv::Size size, int offsetX, int offsetY, cv::Mat& coordinates, cv::Mat& interpolation,
+    PackedFixedMaps* packed = nullptr)
 {
     cv::Matx33d projection;
     newCamera.convertTo(projection, CV_64F);
     const auto inverse = (projection * cv::Matx33d::eye()).inv(cv::DECOMP_SVD);
-    coordinates.create(size, CV_16SC2);
-    interpolation.create(size, CV_16UC1);
+    if (!packed) {
+        coordinates.create(size, CV_16SC2);
+        interpolation.create(size, CV_16UC1);
+    }
+    std::atomic<bool> representable = true;
 
     // Keep OpenCV's row recurrence and float rounding before fixed-point conversion.
     // A worker needs only one band of temporary float coordinates.
@@ -426,7 +613,13 @@ void buildFisheyeFixedMaps(const std::array<float, 9>& camera, const std::array<
     cv::parallel_for_(cv::Range(0, 1 + (size.height - 1) / bandRows), [&](const cv::Range& range) {
         const int scratchHeight = (std::min)(bandRows, size.height);
         cv::Mat mapX(scratchHeight, size.width, CV_32FC1), mapY(scratchHeight, size.width, CV_32FC1);
+        cv::Mat packedCoordinates, packedInterpolation;
+        if (packed) {
+            packedCoordinates.create(scratchHeight, size.width, CV_16SC2);
+            packedInterpolation.create(scratchHeight, size.width, CV_16UC1);
+        }
         for (int band = range.start; band < range.end; ++band) {
+            if (!representable.load(std::memory_order_relaxed)) return;
             const int first = band * bandRows;
             const int rows = (std::min)(bandRows, size.height - first);
             for (int index = 0; index < rows; ++index) {
@@ -465,11 +658,16 @@ void buildFisheyeFixedMaps(const std::array<float, 9>& camera, const std::array<
             auto xBand = mapX.rowRange(0, rows), yBand = mapY.rowRange(0, rows);
             if (offsetX > 0) xBand -= static_cast<float>(offsetX);
             if (offsetY > 0) yBand -= static_cast<float>(offsetY);
-            auto coordinateBand = coordinates.rowRange(first, first + rows);
-            auto interpolationBand = interpolation.rowRange(first, first + rows);
+            auto coordinateBand = packed ? packedCoordinates.rowRange(0, rows) : coordinates.rowRange(first, first + rows);
+            auto interpolationBand = packed ? packedInterpolation.rowRange(0, rows) : interpolation.rowRange(first, first + rows);
             cv::convertMaps(xBand, yBand, coordinateBand, interpolationBand, CV_16SC2);
+            if (packed && !packed->packBand(first, coordinateBand, interpolationBand)) {
+                representable.store(false, std::memory_order_relaxed);
+                return;
+            }
         }
-    });
+    }, packed ? 2.0 * cv::getNumThreads() : -1.0);
+    return representable.load(std::memory_order_relaxed);
 }
 
 class DistortionCalibration final : public CalibrationItem {
@@ -523,8 +721,9 @@ public:
             return false;
         }
         const cv::Size remapSource(static_cast<int>(sourceWidth), static_cast<int>(sourceHeight));
-        return canRemapFixedBgr16(remapSource, result,
-            useRoi ? roiCoordinates_ : coordinates_, useRoi ? roiInterpolation_ : interpolation_);
+        if (!useRoi && packed_) return canRemapFixedBgr16(remapSource, result, *packed_);
+        return canRemapFixedBgr16(remapSource, result, FixedMatMaps{
+            useRoi ? roiCoordinates_ : coordinates_, useRoi ? roiInterpolation_ : interpolation_});
     }
 #endif
 
@@ -538,11 +737,12 @@ public:
         std::uint64_t bytes = sizeof(*this)
             + static_cast<std::uint64_t>(coordinates_.total()) * coordinates_.elemSize()
             + static_cast<std::uint64_t>(interpolation_.total()) * interpolation_.elemSize();
+        if (packed_) bytes += packed_->footprintBytes();
 #if defined(_M_X64)
         if (sharedOpticalPlan_) {
             // Reserve the bounded full-frame plan and its exact source key in the asset budget.
             bytes += sizeof(SharedOpticalEdgePlan)
-                + static_cast<std::uint64_t>(coordinates_.rows) * (sizeof(NonzeroSampleSpan) + sizeof(OpticalRowSpan));
+                + static_cast<std::uint64_t>(packed_ ? packed_->size().height : coordinates_.rows) * (sizeof(NonzeroSampleSpan) + sizeof(OpticalRowSpan));
         }
 #endif
         return bytes;
@@ -611,7 +811,7 @@ public:
         }
 
         try {
-            buildMaps(width_, height_, 0, 0, false, coordinates_, interpolation_);
+            buildMaps(width_, height_, 0, 0, false, coordinates_, interpolation_, &packed_);
         }
         catch (const cv::Exception& exception) {
             error = "Unable to create distortion maps: " + std::string(exception.what());
@@ -619,8 +819,8 @@ public:
         }
 #if defined(_M_X64)
         const cv::Size frameSize(width_, height_);
-        if (coordinates_.size() == frameSize
-            && canRemapFixedBgr16(frameSize, frameSize, coordinates_, interpolation_)) {
+        if (packed_ ? canRemapFixedBgr16(frameSize, frameSize, *packed_)
+                    : canRemapFixedBgr16(frameSize, frameSize, FixedMatMaps{coordinates_, interpolation_})) {
             try {
                 sharedOpticalPlan_ = std::make_shared<SharedOpticalEdgePlan>();
             }
@@ -666,6 +866,7 @@ public:
             const bool useRoi = validLegacyRoi(options, width_, height_);
             const cv::Mat* selectedCoordinates = &coordinates_;
             const cv::Mat* selectedInterpolation = &interpolation_;
+            const auto* selectedPacked = useRoi ? nullptr : packed_.get();
             int offsetX = width_ / 2 - cameraCenterX_;
             int offsetY = height_ / 2 - cameraCenterY_;
 
@@ -700,8 +901,8 @@ public:
                     error = "RAW dimensions do not match the distortion calibration";
                     return false;
                 }
-                if (selectedCoordinates->cols != static_cast<int>(raw.width)
-                    || selectedCoordinates->rows != static_cast<int>(raw.height)) {
+                const auto size = selectedPacked ? selectedPacked->size() : selectedCoordinates->size();
+                if (size.width != static_cast<int>(raw.width) || size.height != static_cast<int>(raw.height)) {
                     error = "Distortion show size cannot be written to an in-place RAW buffer";
                     return false;
                 }
@@ -735,25 +936,29 @@ public:
             }
 
 #if defined(_M_X64)
-            std::span<const OpticalRowSpan> opticalRows;
-            if (options.rawOutputFlip == -99 && options.correctedBgrRows.rows.size() == raw.height
-                && remapSource.type() == CV_16UC3) {
-                const auto mapRoi = useRoi ? options.roi : std::array<std::uint32_t, 4>{};
-                opticalRows = opticalEdgeRows(options.correctedBgrRows, mapRoi, sourceRect,
-                    output.size(), *selectedCoordinates, *selectedInterpolation);
-            }
-            if (tryRemapFixedBgr16(remapSource, output, *selectedCoordinates, *selectedInterpolation,
-                    options.rawOutputFlip, opticalRows)) {
-                return true;
-            }
+            const auto tryFastRemap = [&](const auto& maps) {
+                std::span<const OpticalRowSpan> opticalRows;
+                if (options.rawOutputFlip == -99 && options.correctedBgrRows.rows.size() == raw.height
+                    && remapSource.type() == CV_16UC3) {
+                    const auto mapRoi = useRoi ? options.roi : std::array<std::uint32_t, 4>{};
+                    opticalRows = opticalEdgeRows(options.correctedBgrRows, mapRoi, sourceRect, output.size(), maps);
+                }
+                return tryRemapFixedBgr16(remapSource, output, maps, options.rawOutputFlip, opticalRows);
+            };
 #endif
-            cv::remap(
-                remapSource,
-                output,
-                *selectedCoordinates,
-                *selectedInterpolation,
-                cv::INTER_LINEAR,
-                cv::BORDER_CONSTANT);
+            if (selectedPacked) {
+#if defined(_M_X64)
+                if (tryFastRemap(*selectedPacked)) return true;
+#endif
+                remapPackedBands(remapSource, output, *selectedPacked);
+            }
+            else {
+#if defined(_M_X64)
+                if (tryFastRemap(FixedMatMaps{*selectedCoordinates, *selectedInterpolation})) return true;
+#endif
+                cv::remap(remapSource, output, *selectedCoordinates, *selectedInterpolation,
+                    cv::INTER_LINEAR, cv::BORDER_CONSTANT);
+            }
             // The backend can still decline after the context's preflight.
             if (options.rawOutputFlip != -99) cv::flip(output, output, options.rawOutputFlip);
             return true;
@@ -766,8 +971,9 @@ public:
 
 private:
 #if defined(_M_X64)
+    template<typename Maps>
     static std::vector<OpticalRowSpan> buildOpticalEdgeRows(
-        BgrNonzeroRows sourceRows, const cv::Rect& sourceRect, cv::Size outputSize, const cv::Mat& coordinates)
+        BgrNonzeroRows sourceRows, const cv::Rect& sourceRect, cv::Size outputSize, const Maps& maps)
     {
         std::vector<OpticalRowSpan> rows(outputSize.height);
         std::vector<OpticalRowSpan> sourceEnvelopes(static_cast<std::size_t>(sourceRect.height) + 1);
@@ -798,10 +1004,11 @@ private:
 
         cv::parallel_for_(cv::Range(0, outputSize.height), [&](const cv::Range& range) {
             for (int y = range.start; y < range.end; ++y) {
-                const auto* positions = coordinates.ptr<cv::Vec2s>(y);
+                const auto row = maps.row(y);
                 const auto mayHaveNonzeroTap = [&](int x) {
-                    const int sourceX = positions[x][0];
-                    const auto sourceY = static_cast<std::size_t>(positions[x][1] + 1);
+                    const auto pixel = row.at(x);
+                    const int sourceX = pixel.x;
+                    const auto sourceY = static_cast<std::size_t>(pixel.y + 1);
                     if (sourceY >= sourceEnvelopes.size()) return false;
                     const auto& envelope = sourceEnvelopes[sourceY];
                     return sourceX >= envelope.first && sourceX < envelope.end;
@@ -818,9 +1025,9 @@ private:
         return hasEdges ? std::move(rows) : std::vector<OpticalRowSpan>{};
     }
 
+    template<typename Maps>
     std::span<const OpticalRowSpan> opticalEdgeRows(BgrNonzeroRows sourceRows,
-        const std::array<std::uint32_t, 4>& roi, const cv::Rect& sourceRect, cv::Size outputSize,
-        const cv::Mat& coordinates, const cv::Mat& interpolation)
+        const std::array<std::uint32_t, 4>& roi, const cv::Rect& sourceRect, cv::Size outputSize, const Maps& maps)
     {
         if (opticalPlanAttempted_) {
             if (opticalPlanRows_ && opticalPlanInput_.rows.data() == sourceRows.rows.data()
@@ -832,7 +1039,7 @@ private:
             }
             return {};
         }
-        if (!canRemapFixedBgr16(sourceRect.size(), outputSize, coordinates, interpolation)) return {};
+        if (!canRemapFixedBgr16(sourceRect.size(), outputSize, maps)) return {};
         std::unique_lock<std::mutex> cacheLock;
         if (sharedOpticalPlan_ && roi == std::array<std::uint32_t, 4>{} && sourceRows.firstSample == 0) {
             // Full-frame coordinates are identical across clones. A concurrent
@@ -847,7 +1054,7 @@ private:
                 if (!plan.outputRows) {
                     std::vector<NonzeroSampleSpan> input(sourceRows.rows.begin(), sourceRows.rows.end());
                     auto output = std::make_shared<const std::vector<OpticalRowSpan>>(
-                        buildOpticalEdgeRows(sourceRows, sourceRect, outputSize, coordinates));
+                        buildOpticalEdgeRows(sourceRows, sourceRect, outputSize, maps));
                     plan.sourceRows = std::move(input);
                     plan.outputRows = std::move(output);
                     opticalPlanRows_ = plan.outputRows;
@@ -862,7 +1069,7 @@ private:
             }
             if (!opticalPlanRows_) {
                 opticalPlanRows_ = std::make_shared<const std::vector<OpticalRowSpan>>(
-                    buildOpticalEdgeRows(sourceRows, sourceRect, outputSize, coordinates));
+                    buildOpticalEdgeRows(sourceRows, sourceRect, outputSize, maps));
             }
             opticalPlanInput_ = sourceRows;
             opticalPlanRoi_ = roi;
@@ -892,6 +1099,7 @@ private:
         , distortionCoefficients_(source.distortionCoefficients_)
         , coordinates_(source.coordinates_)
         , interpolation_(source.interpolation_)
+        , packed_(source.packed_)
 #if defined(_M_X64)
         , sharedOpticalPlan_(source.sharedOpticalPlan_)
 #endif
@@ -905,7 +1113,8 @@ private:
         int roiY,
         bool roi,
         cv::Mat& coordinates,
-        cv::Mat& interpolation) const
+        cv::Mat& interpolation,
+        std::shared_ptr<const PackedFixedMaps>* packedResult = nullptr) const
     {
         cv::Mat mapX;
         cv::Mat mapY;
@@ -946,6 +1155,22 @@ private:
                 ? outputHeight / 2 - cameraCenterY_ + roiY
                 : height_ / 2 - cameraCenterY_;
             if (!newSize.empty() && cv::checkRange(camera) && cv::checkRange(distortion) && cv::checkRange(newCamera)) {
+#if defined(_M_X64)
+                constexpr int limit = (std::numeric_limits<short>::max)();
+                if (packedResult && newSize == imageSize && newSize.width < limit && newSize.height < limit
+                    && static_cast<std::size_t>(newSize.area()) >= 5'000'000) {
+                    try {
+                        auto compact = std::make_shared<PackedFixedMaps>(newSize);
+                        if (buildFisheyeFixedMaps(adjusted, distortionCoefficients_, newCamera, newSize,
+                                offsetX, offsetY, coordinates, interpolation, compact.get())) {
+                            *packedResult = std::move(compact);
+                            return;
+                        }
+                    }
+                    catch (const std::bad_alloc&) {
+                    }
+                }
+#endif
                 buildFisheyeFixedMaps(adjusted, distortionCoefficients_, newCamera, newSize,
                     offsetX, offsetY, coordinates, interpolation);
                 return;
@@ -1004,6 +1229,7 @@ private:
 
     cv::Mat coordinates_;
     cv::Mat interpolation_;
+    std::shared_ptr<const PackedFixedMaps> packed_;
     cv::Mat roiCoordinates_;
     cv::Mat roiInterpolation_;
     int roiX_ = -1;
