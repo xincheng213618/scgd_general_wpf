@@ -33,6 +33,83 @@ namespace ColorVision.Engine.Services.POI
             UsesBackgroundProbe = true;
         }
 
+        internal void CheckActive()
+        {
+            lock (sync) ThrowIfDisposed();
+        }
+
+        internal unsafe bool TryReadBitmapBgr48(ReadOnlySpan<(int X, int Y)> pixels, Span<ushort> bgr, CancellationToken token)
+        {
+            const int maximumCropBytes = 256 * 1024;
+            lock (sync)
+            {
+                ThrowIfDisposed();
+                token.ThrowIfCancellationRequested();
+                if (bitmap == null) return false;
+                if (bgr.Length != pixels.Length * 3)
+                    throw new ArgumentException("The destination must contain three words per profile pixel.", nameof(bgr));
+
+                if (pixels.IsEmpty) return true;
+                // Consecutive profile samples usually share a small footprint, even on a diagonal.
+                // Sparse jumps start another crop without increasing the scratch requirement.
+                byte[]? rented = pixels.Length == 1 ? null : ArrayPool<byte>.Shared.Rent(maximumCropBytes);
+                Span<byte> scratch = rented == null ? stackalloc byte[Rgb48PixelBytes] : rented;
+                try
+                {
+                    fixed (byte* packed = scratch)
+                    {
+                        for (int start = 0; start < pixels.Length;)
+                        {
+                            token.ThrowIfCancellationRequested();
+                            var (x, y) = pixels[start];
+                            Validate(x, y);
+                            int left = x, right = x, top = y, bottom = y;
+                            int end = start + 1;
+                            for (; end < pixels.Length; end++)
+                            {
+                                (x, y) = pixels[end];
+                                Validate(x, y);
+                                int nextLeft = Math.Min(left, x), nextRight = Math.Max(right, x);
+                                int nextTop = Math.Min(top, y), nextBottom = Math.Max(bottom, y);
+                                if ((long)(nextRight - nextLeft + 1) * (nextBottom - nextTop + 1) > maximumCropBytes / Rgb48PixelBytes)
+                                    break;
+                                left = nextLeft;
+                                right = nextRight;
+                                top = nextTop;
+                                bottom = nextBottom;
+                            }
+
+                            int width = right - left + 1, height = bottom - top + 1;
+                            int stride = width * Rgb48PixelBytes;
+                            bitmap.CopyPixels(new Int32Rect(left, top, width, height), (IntPtr)packed, stride * height, stride);
+                            for (; start < end; start++)
+                            {
+                                (x, y) = pixels[start];
+                                ushort* rgb = (ushort*)packed + ((y - top) * width + x - left) * 3;
+                                int output = start * 3;
+                                bgr[output] = rgb[2];
+                                bgr[output + 1] = rgb[1];
+                                bgr[output + 2] = rgb[0];
+                            }
+                        }
+                    }
+                }
+                finally
+                {
+                    if (rented != null) ArrayPool<byte>.Shared.Return(rented);
+                }
+
+                token.ThrowIfCancellationRequested();
+                return true;
+            }
+
+            void Validate(int x, int y)
+            {
+                if ((uint)x >= (uint)Width || (uint)y >= (uint)Height)
+                    throw new ArgumentOutOfRangeException(nameof(pixels));
+            }
+        }
+
         private byte[] GetRaw(CancellationToken cancellationToken = default)
         {
             if (raw != null) return raw;

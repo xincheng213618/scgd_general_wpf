@@ -9,6 +9,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.MemoryMappedFiles;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 
 namespace ColorVision.Engine.Media;
@@ -124,7 +125,7 @@ internal sealed class CvRawProfileSource : IBatchedImageProfileMeasurementSource
         token.ThrowIfCancellationRequested();
         checkContent();
         // Borrow for each read instead of retaining a pixel array after document retirement.
-        source.BorrowRaw(_ => 0);
+        source.CheckActive();
         _rawSource = source;
         _checkContent = checkContent;
         Width = source.Width; Height = source.Height; _bpp = source.Bpp; _channels = source.Channels;
@@ -154,6 +155,17 @@ internal sealed class CvRawProfileSource : IBatchedImageProfileMeasurementSource
         if ((uint)x >= (uint)Width || (uint)y >= (uint)Height || (uint)channel >= (uint)RawChannelCount)
             throw new ArgumentOutOfRangeException(nameof(x));
         // Validate the owner even on a cache hit. Old requests cannot keep reading retired pixels.
+        if (_rawSource?.HasDeferredBitmap == true)
+        {
+            Span<ushort> bgr = stackalloc ushort[3];
+            if (_rawSource.TryReadBitmapBgr48([(x, y)], bgr, _token))
+            {
+                double sample = ReadCore(x, y, channel, null, bgr);
+                _token.ThrowIfCancellationRequested();
+                _checkContent?.Invoke();
+                return sample;
+            }
+        }
         return _rawSource != null ? _rawSource.BorrowRaw(file => ReadCore(x, y, channel, file.Data)) : ReadCore(x, y, channel, null);
     }
 
@@ -171,7 +183,8 @@ internal sealed class CvRawProfileSource : IBatchedImageProfileMeasurementSource
             int count = Math.Min(TransformBlockPixels, pixels.Length - offset);
             ReadOnlyMemory<(int X, int Y)> block = pixels.Slice(offset, count);
             Memory<double> target = destination.Slice(offset * channelCount, count * channelCount);
-            if (_rawSource != null)
+            if (_rawSource == null) ReadPixelBlock(block.Span, target.Span, null);
+            else if (!TryReadBitmapBlock(block.Span, target.Span))
             {
                 _rawSource.BorrowRaw(file =>
                 {
@@ -179,11 +192,28 @@ internal sealed class CvRawProfileSource : IBatchedImageProfileMeasurementSource
                     return 0;
                 });
             }
-            else ReadPixelBlock(block.Span, target.Span, null);
             offset += count;
         }
         _token.ThrowIfCancellationRequested();
         _checkContent?.Invoke();
+    }
+
+    private bool TryReadBitmapBlock(ReadOnlySpan<(int X, int Y)> pixels, Span<double> destination)
+    {
+        if (!_rawSource!.HasDeferredBitmap) return false;
+        Span<ushort> bgr = stackalloc ushort[pixels.Length * 3];
+        if (!_rawSource.TryReadBitmapBgr48(pixels, bgr, _token)) return false;
+        int channelCount = RawChannelCount;
+        for (int index = 0; index < pixels.Length; index++)
+        {
+            int offset = index * 3;
+            int output = index * channelCount;
+            destination[output] = bgr[offset];
+            destination[output + 1] = bgr[offset + 1];
+            destination[output + 2] = bgr[offset + 2];
+        }
+        WriteCalibratedBlock(MemoryMarshal.AsBytes(bgr), destination, pixels.Length);
+        return true;
     }
 
     private unsafe void ReadPixelBlock(ReadOnlySpan<(int X, int Y)> pixels, Span<double> destination, byte[]? livePixels)
@@ -235,22 +265,34 @@ internal sealed class CvRawProfileSource : IBatchedImageProfileMeasurementSource
         }
         if (!calibrated) return;
 
-        // Each gathered row uses interleaved BGR (or Gray), independent of the source layout.
-        // Native conversion still produces planar float XYZ before any profile interpolation.
-        Span<float> xyz = stackalloc float[pixels.Length * _channels];
-        TransformRawSamples(packed, xyz, pixels.Length, interleavedBgr: true);
-        for (int index = 0; index < pixels.Length; index++)
-            for (int channel = 0; channel < _channels; channel++)
-                destination[index * channelCount + _channels + channel] = xyz[channel * pixels.Length + index];
+        WriteCalibratedBlock(packed, destination, pixels.Length);
     }
 
-    private double ReadCore(int x, int y, int channel, byte[]? livePixels)
+    private void WriteCalibratedBlock(ReadOnlySpan<byte> packed, Span<double> destination, int count)
+    {
+        // Each gathered row uses interleaved BGR (or Gray), independent of the source layout.
+        // Native conversion still produces planar float XYZ before any profile interpolation.
+        Span<float> xyz = stackalloc float[count * _channels];
+        TransformRawSamples(packed, xyz, count, interleavedBgr: true);
+        int channelCount = RawChannelCount;
+        for (int index = 0; index < count; index++)
+            for (int channel = 0; channel < _channels; channel++)
+                destination[index * channelCount + _channels + channel] = xyz[channel * count + index];
+    }
+
+    private double ReadCore(int x, int y, int channel, byte[]? livePixels, ReadOnlySpan<ushort> bitmapBgr = default)
     {
         long pixel = (long)y * Width + x;
-        if (channel < _channels) return ReadRaw(pixel, channel, livePixels);
+        if (channel < _channels) return bitmapBgr.IsEmpty ? ReadRaw(pixel, channel, livePixels) : bitmapBgr[channel];
         foreach (var cached in _cache)
             if (cached.Values != null && cached.Pixel == pixel) return cached.Values[channel - _channels];
-        float[] values = TransformPixel(pixel, livePixels);
+        float[] values;
+        if (bitmapBgr.IsEmpty) values = TransformPixel(pixel, livePixels);
+        else
+        {
+            values = new float[_channels];
+            TransformRawSamples(MemoryMarshal.AsBytes(bitmapBgr), values, 1, interleavedBgr: true);
+        }
         _cache[_cacheIndex++ % _cache.Length] = (pixel, values);
         return values[channel - _channels];
     }

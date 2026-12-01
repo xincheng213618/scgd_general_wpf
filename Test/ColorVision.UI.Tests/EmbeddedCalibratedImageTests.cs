@@ -210,6 +210,17 @@ public sealed class EmbeddedCalibratedImageTests
                 Assert.Equal(ExpectedCircleAverage(), (sparse.Measurement.X, sparse.Measurement.Y, sparse.Measurement.Z));
                 Assert.True(raw.HasDeferredBitmap);
 
+                var profileOption = Assert.Single(view.EditorContext.ProcessingContext.ProfileMeasurementSources!);
+                using var profile = Assert.IsAssignableFrom<IBatchedImageProfileMeasurementSource>(profileOption.Open(default));
+                Assert.True(raw.HasDeferredBitmap);
+                double red = 100 + (centerX & 31), green = 200 + (centerY & 31), blue = 300 + ((centerX + centerY) & 31);
+                double[] samples = new double[12];
+                profile.ReadPixels(new[] { (centerX, centerY), (0, 0) }, samples);
+                Assert.Equal(new[] { blue, green, red, red, green, blue, 300d, 200d, 100d, 100d, 200d, 300d }, samples);
+                for (int channel = 0; channel < profile.RawChannelCount; channel++)
+                    Assert.Equal(samples[channel], profile.Read(centerX, centerY, channel));
+                Assert.True(raw.HasDeferredBitmap);
+
                 using var borrowed = new ManualResetEventSlim();
                 using var release = new ManualResetEventSlim();
                 Task borrower = Task.Run(() => raw.BorrowRaw(file =>
@@ -242,6 +253,7 @@ public sealed class EmbeddedCalibratedImageTests
                 await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await cancelled!);
                 Assert.Null(await pending!);
                 Assert.Throws<ObjectDisposedException>(() => raw.Calculate([probe], false));
+                Assert.Throws<ObjectDisposedException>(() => profile.Read(centerX, centerY, 0));
                 view.Clear();
             });
         }
