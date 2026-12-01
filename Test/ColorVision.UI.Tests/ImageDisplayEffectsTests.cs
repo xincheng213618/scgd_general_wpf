@@ -625,6 +625,66 @@ public sealed class ImageDisplayEffectsTests
         });
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void LargePaddedBgr48ChannelPreviewKeepsEverySelectedSample(int channel)
+    {
+        const int width = 2071, height = 1037;
+        const int rowWords = width * 3 + 5;
+        ushort[] source = new ushort[rowWords * height];
+        ushort[] expected = new ushort[width * height];
+        for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+        {
+            int offset = y * rowWords + x * 3;
+            source[offset] = (ushort)(y * 17 + x * 61);
+            source[offset + 1] = (ushort)(y * 229 + x * 43);
+            source[offset + 2] = (ushort)(y * 5 + x * 137);
+            expected[y * width + x] = source[offset + channel];
+        }
+
+        GCHandle pin = GCHandle.Alloc(source, GCHandleType.Pinned);
+        try
+        {
+            HImage input = new()
+            {
+                cols = width, rows = height, depth = 16, channels = 3,
+                stride = rowWords * sizeof(ushort), pData = pin.AddrOfPinnedObject(), isDispose = true,
+            };
+            WriteableBitmap display = WpfTestHost.Invoke(() => ImageChannelPresenter.PrepareChannel(input, channel));
+            ushort[] actual = new ushort[expected.Length];
+            display.CopyPixels(actual, width * sizeof(ushort), 0);
+
+            Assert.True(display.IsFrozen);
+            Assert.Equal(PixelFormats.Gray16, display.Format);
+            Assert.Equal(expected, actual);
+        }
+        finally { pin.Free(); }
+    }
+
+    [Theory]
+    [InlineData(-2)]
+    [InlineData(1)]
+    public void LargeBgr48ChannelPreviewRejectsInvalidSourceStrides(int strideOffset)
+    {
+        const int width = 2071, height = 1037;
+        const int rowBytes = width * 6;
+        IntPtr pixels = Marshal.AllocCoTaskMem((rowBytes + 2) * height);
+        try
+        {
+            HImage input = new()
+            {
+                cols = width, rows = height, depth = 16, channels = 3,
+                stride = rowBytes + strideOffset, pData = pixels, isDispose = true,
+            };
+            WpfTestHost.Invoke(() =>
+                Assert.Throws<OpenCvSharp.OpenCVException>(() => ImageChannelPresenter.PrepareChannel(input, 0)));
+        }
+        finally { Marshal.FreeCoTaskMem(pixels); }
+    }
+
     [Fact]
     public void ChannelSelectionReturnsItsFrameWhenAcquisitionSelectsANewerDisplay()
     {

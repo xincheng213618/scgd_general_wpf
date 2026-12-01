@@ -1,7 +1,10 @@
 using ColorVision.Core;
+using ColorVision.ImageEditor.Algorithms;
 using log4net;
 using OpenCvSharp;
 using System;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -209,10 +212,53 @@ internal sealed class ImageChannelPresenter(ImageProcessingContext context) : ID
 
     private static void ExtractPixels(HImage source, ChannelTarget target, int channel)
     {
+        if (Ssse3.IsSupported && Environment.ProcessorCount > 1 && source.depth == 16 && source.channels == 3
+            && source.rows >= 8 && (long)source.cols * source.rows >= 2 * 1024 * 1024
+            && source.pData != IntPtr.Zero && (source.stride & 1) == 0 && source.stride >= (long)source.cols * 6)
+        {
+            ExtractBgr48(source, target, channel);
+            return;
+        }
+
         using Mat input = Mat.FromPixelData(source.rows, source.cols,
             MatType.MakeType(GetOpenCvDepth(source.depth), source.channels), source.pData, source.stride);
         using Mat output = Mat.FromPixelData(source.rows, source.cols, target.Type, target.Buffer, target.Stride);
         Cv2.ExtractChannel(input, output, channel);
+    }
+
+    private static unsafe void ExtractBgr48(HImage source, ChannelTarget target, int channel)
+    {
+        const int bytesPerPixel = 6;
+        int width = source.cols, height = source.rows;
+        int sourceStride = source.stride, targetStride = target.Stride;
+        nint pixels = source.pData, gray = target.Buffer;
+        int component = channel * sizeof(ushort);
+        var firstMask = ImageChannelProcessor.Bgr48SelectBytes(component, 0);
+        var secondMask = ImageChannelProcessor.Bgr48SelectBytes(component, 16);
+        var thirdMask = ImageChannelProcessor.Bgr48SelectBytes(component, 32);
+        int middle = height / 2;
+        Parallel.Invoke(new ParallelOptions { MaxDegreeOfParallelism = 2, TaskScheduler = TaskScheduler.Default },
+            () => WriteRows(0, middle), () => WriteRows(middle, height));
+
+        void WriteRows(int top, int end)
+        {
+            for (int y = top; y < end; y++)
+            {
+                byte* input = (byte*)(pixels + (long)y * sourceStride);
+                ushort* output = (ushort*)(gray + (long)y * targetStride);
+                int x = 0;
+                for (; x <= width - 8; x += 8)
+                {
+                    // Eight interleaved pixels fit in exactly three vector loads.
+                    byte* samples = input + x * bytesPerPixel;
+                    var first = Ssse3.Shuffle(Vector128.Load(samples), firstMask);
+                    var second = Ssse3.Shuffle(Vector128.Load(samples + 16), secondMask);
+                    var third = Ssse3.Shuffle(Vector128.Load(samples + 32), thirdMask);
+                    (first | second | third).AsUInt16().Store(output + x);
+                }
+                for (; x < width; x++) output[x] = *(ushort*)(input + x * bytesPerPixel + component);
+            }
+        }
     }
 
     private static ChannelTarget CreateTarget(HImage source)

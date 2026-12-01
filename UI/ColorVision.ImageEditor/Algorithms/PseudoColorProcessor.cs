@@ -1,7 +1,6 @@
 using ColorVision.Algorithms;
 using OpenCvSharp;
 using System;
-using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
 using System.Threading;
@@ -160,9 +159,9 @@ namespace ColorVision.ImageEditor.Algorithms
             long stride = source.Step();
             nint address = source.Data;
             int component = channel * sizeof(ushort);
-            var firstMask = Bgr48SelectBytes(component, 0);
-            var secondMask = Bgr48SelectBytes(component, block);
-            var thirdMask = Bgr48SelectBytes(component, block * 2);
+            var firstMask = ImageChannelProcessor.Bgr48SelectBytes(component, 0);
+            var secondMask = ImageChannelProcessor.Bgr48SelectBytes(component, block);
+            var thirdMask = ImageChannelProcessor.Bgr48SelectBytes(component, block * 2);
             var ranges = new (ushort Minimum, ushort Maximum)[workers];
             try
             {
@@ -217,18 +216,6 @@ namespace ColorVision.ImageEditor.Algorithms
                 }
                 return (smallest, biggest);
             }
-        }
-
-        private static Vector128<byte> Bgr48SelectBytes(int component, int blockOffset)
-        {
-            Span<byte> indices = stackalloc byte[16];
-            for (int lane = 0; lane < 8; lane++)
-            {
-                int offset = lane * 6 + component - blockOffset;
-                indices[lane * 2] = (uint)offset < 16 ? (byte)offset : (byte)128;
-                indices[lane * 2 + 1] = (uint)offset < 16 ? (byte)(offset + 1) : (byte)128;
-            }
-            return Vector128.LoadUnsafe(ref MemoryMarshal.GetReference(indices));
         }
 
         private static (double Minimum, double Maximum) FindChannelRange(Mat source, int channel, CancellationToken cancellationToken)
