@@ -456,6 +456,44 @@ template<class Source> bool regionTyped(int width, int height, const void* raw, 
 {
     Reader<Source> reader{static_cast<const Source*>(raw), t, static_cast<std::size_t>(width) * height};
     Sum sum;
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    if constexpr (std::is_same_v<Source, std::uint16_t>) {
+        constexpr int minimumVectorRun = 64;
+        const bool useVectors = count >= 16 && t.kind == 0 && t.interleavedBgr == 1 && color::defaultMatrixControls()
+            && cv::checkHardwareSupport(CV_CPU_AVX2) && cv::checkHardwareSupport(CV_CPU_SSSE3)
+            && std::all_of(std::begin(t.coefficients), std::end(t.coefficients),
+                [](double factor) { return std::abs(factor) <= color::BgrMatrixFactorLimit; });
+        if (useVectors) {
+            constexpr int blockPixels = 128;
+            float xSamples[blockPixels], ySamples[blockPixels], zSamples[blockPixels];
+            for (std::uint32_t k = 0; k < count; ++k) {
+                const auto rowStart = static_cast<std::size_t>(runs[k].y) * width;
+                int column = runs[k].startX;
+                const int end = runs[k].endX;
+                if (end - column >= minimumVectorRun) {
+                    const int vectorEnd = column + (end - column) / 4 * 4;
+                    for (; column < vectorEnd;) {
+                        const int size = (std::min)(blockPixels, vectorEnd - column);
+                        color::matrixBgrBlocks<false>(reader.raw + (rowStart + column) * 3,
+                            xSamples, ySamples, zSamples, size, t.coefficients);
+                        // Keep the scalar Float32 rounding and Float64 addition order in each plane.
+                        double x = sum.values[0], y = sum.values[1], z = sum.values[2];
+                        for (int i = 0; i < size; ++i) {
+                            x += xSamples[i];
+                            y += ySamples[i];
+                            z += zSamples[i];
+                        }
+                        sum.values = {x, y, z};
+                        sum.count += size;
+                        column += size;
+                    }
+                }
+                for (; column < end; ++column) sum.add(reader, rowStart + column);
+            }
+            return sum.finish(t.channels, options, result);
+        }
+    }
+#endif
     for (std::uint32_t k = 0; k < count; ++k)
         for (int x = runs[k].startX; x < runs[k].endX; ++x) sum.add(reader, static_cast<std::size_t>(runs[k].y) * width + x);
     return sum.finish(t.channels, options, result);

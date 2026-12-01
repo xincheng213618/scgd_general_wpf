@@ -4109,7 +4109,7 @@ bool RunPoiBatchBaselineComparison(const std::filesystem::path& baselineDll)
 
 static void verifyRawCircularPoiMatchesRuns()
 {
-    constexpr int width = 71;
+    constexpr int width = 271;
     constexpr int height = 45;
     std::vector<std::uint16_t> raw(width * height * 3);
     for (std::size_t i = 0; i < raw.size(); ++i) {
@@ -4126,7 +4126,8 @@ static void verifyRawCircularPoiMatchesRuns()
     options.structSize = sizeof(options);
     const MPoiRequestV1 requests[] = {
         {1, 23, 19, 1, 1}, {1, 35, 22, 2, 2}, {1, 35, 22, 10, 10}, {1, 35, 22, 21, 21},
-        {1, 2, 1, 19, 19}, {1, 0, height - 1, 72, 72}, {1, width - 1, 4, 149, 149}
+        {1, 2, 1, 19, 19}, {1, 0, height - 1, 72, 72}, {1, width - 1, 4, 149, 149},
+        {1, width / 2, height / 2, 131, 131}, {1, width - 1, 4, width * 2 + 3, width * 2 + 3}
     };
     const auto bytes = raw.size() * sizeof(raw[0]);
     for (const auto& request : requests) {
