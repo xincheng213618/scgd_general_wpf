@@ -2,6 +2,7 @@ using ColorVision.Algorithms;
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Algorithms;
 using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.ImageComparison;
+using System.Buffers.Binary;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -54,18 +55,27 @@ public sealed class ImageComparisonV1Tests
         Assert.Equal(new[] { "B", "G", "R" }, table.Rows.Select(row => row["Channel"].GetString()));
     }
 
-    [Fact]
-    public async Task SixteenBitMetricsRoundExactSquaredSumsAboveDoubleIntegerPrecision()
+    [Theory]
+    [InlineData(AlgorithmImageFormat.Gray16)]
+    [InlineData(AlgorithmImageFormat.Bgr48)]
+    public async Task SixteenBitMetricsRoundExactSquaredSumsAboveDoubleIntegerPrecision(AlgorithmImageFormat format)
     {
         const int side = 1537;
-        const int stride = side * 6;
+        int channels = format.Channels(), pixelBytes = format.BytesPerPixel();
+        int stride = side * pixelBytes + 3;
         byte[] left = new byte[side * stride];
+        byte[] right = new byte[left.Length];
         Array.Fill(left, byte.MaxValue);
-        left[0] -= 1;
-        left[2] -= 2;
-        left[4] -= 3;
-        using AlgorithmImageBuffer reference = new(side, side, stride, AlgorithmImageFormat.Bgr48, left);
-        using AlgorithmImageBuffer candidate = new(side, side, stride, AlgorithmImageFormat.Bgr48, new byte[left.Length]);
+        int lastPixel = (side - 1) * (stride + pixelBytes);
+        for (int channel = 0; channel < channels; channel++)
+        {
+            left[channel * sizeof(ushort)] -= (byte)(channel + 1);
+            int tail = lastPixel + channel * sizeof(ushort);
+            BinaryPrimitives.WriteUInt16LittleEndian(left.AsSpan(tail), (ushort)(channel + 4));
+            BinaryPrimitives.WriteUInt16LittleEndian(right.AsSpan(tail), ushort.MaxValue);
+        }
+        using AlgorithmImageBuffer reference = new(side, side, stride, format, left);
+        using AlgorithmImageBuffer candidate = new(side, side, stride, format, right);
         using AlgorithmResult result = await RunAsync(reference, candidate,
             new ImageComparisonParameters { EnableSsim = false, EnableAlignmentPrecheck = false },
             outputs: ImageComparisonArtifactOutputs.None);
@@ -75,16 +85,18 @@ public sealed class ImageComparisonV1Tests
         const ulong pixels = side * side;
         const ulong maximum = ushort.MaxValue;
         ulong total = 0;
-        for (int channel = 0; channel < 3; channel++)
+        for (int channel = 0; channel < channels; channel++)
         {
             ulong first = maximum - (ulong)(channel + 1);
-            ulong exact = (pixels - 1) * maximum * maximum + first * first;
+            ulong last = maximum - (ulong)(channel + 4);
+            ulong exact = (pixels - 2) * maximum * maximum + first * first + last * last;
             Assert.Equal((double)exact / pixels, rows[channel]["MSE"].GetDouble());
             total += exact;
         }
-        Assert.Equal((double)total / (pixels * 3), Measurement(result, "comparison.mse"));
+        ulong count = pixels * (ulong)channels;
+        Assert.Equal((double)total / count, Measurement(result, "comparison.mse"));
         Assert.Equal(ushort.MaxValue, Measurement(result, "comparison.max_abs_difference"));
-        Assert.Equal((double)(pixels * 3), Measurement(result, "comparison.finite_sample_count"));
+        Assert.Equal((double)count, Measurement(result, "comparison.finite_sample_count"));
     }
 
     [Fact]
