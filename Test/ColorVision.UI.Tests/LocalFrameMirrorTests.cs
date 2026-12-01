@@ -48,12 +48,15 @@ public sealed class LocalFrameMirrorTests
         Assert.False(frame.IsRawFlipApplied);
     }
 
-    [Fact]
-    public void ApplyPendingFlipsLargeCieRowsBitForBitAndKeepsTheMiddleRow()
+    [Theory]
+    [InlineData(CVImageFlipMode.X, 3)]
+    [InlineData(CVImageFlipMode.Y, 1)]
+    [InlineData(CVImageFlipMode.Y, 3)]
+    [InlineData(CVImageFlipMode.XY, 3)]
+    public void ApplyPendingFlipsLargeCieBitForBit(CVImageFlipMode flipMode, int planes)
     {
         const int width = 2049;
-        const int height = 2731;
-        const int planes = 3;
+        int height = planes == 1 ? 8193 : 2731;
         const int rowBytes = width * sizeof(float);
         const short rawSample = 12345;
         LocalFrameMetadata metadata = new()
@@ -61,9 +64,9 @@ public sealed class LocalFrameMirrorTests
             Width = width,
             Height = height,
             SourceBpp = 16,
-            Channels = 3,
+            Channels = planes,
             PrimaryBufferKind = LocalFrameBufferKind.CvCie,
-            FlipMode = CVImageFlipMode.X,
+            FlipMode = flipMode,
             IsMirrorReady = true
         };
         using LocalFlowFrame frame = LocalFlowFrame.Allocate(metadata, sizeof(short), rowBytes * height * planes);
@@ -75,7 +78,7 @@ public sealed class LocalFrameMirrorTests
             {
                 for (int row = 0; row < height; row++)
                 {
-                    for (int col = 0; col < width; col++) rowBuffer[col] = PixelBits(plane, row, col);
+                    for (int col = 0; col < width; col++) rowBuffer[col] = PixelBits(plane, row, col, height);
                     Marshal.Copy(rowBuffer, 0, input.CiePointer + (plane * height + row) * rowBytes, width);
                 }
             }
@@ -86,20 +89,24 @@ public sealed class LocalFrameMirrorTests
         using LocalFlowFrameLease result = frame.Acquire();
         Assert.Equal(rawSample, Marshal.ReadInt16(result.RawPointer));
         Assert.True(result.IsCieFlipApplied);
+        bool flipRows = flipMode is CVImageFlipMode.X or CVImageFlipMode.XY;
+        bool flipColumns = flipMode is CVImageFlipMode.Y or CVImageFlipMode.XY;
         for (int plane = 0; plane < planes; plane++)
         {
             for (int row = 0; row < height; row++)
             {
                 Marshal.Copy(result.CiePointer + (plane * height + row) * rowBytes, rowBuffer, 0, width);
+                int sourceRow = flipRows ? height - 1 - row : row;
                 for (int col = 0; col < width; col++)
                 {
-                    int expected = PixelBits(plane, height - 1 - row, col);
+                    int sourceColumn = flipColumns ? width - 1 - col : col;
+                    int expected = PixelBits(plane, sourceRow, sourceColumn, height);
                     if (rowBuffer[col] != expected) Assert.Equal(expected, rowBuffer[col]);
                 }
             }
         }
 
-        static int PixelBits(int plane, int row, int column) => column switch
+        static int PixelBits(int plane, int row, int column, int height) => column switch
         {
             0 => int.MinValue, // Negative zero
             1 => 0x7FC00000 + plane * height + row, // NaN with a row-dependent payload

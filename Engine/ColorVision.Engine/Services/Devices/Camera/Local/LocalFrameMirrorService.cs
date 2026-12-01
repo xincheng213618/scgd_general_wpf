@@ -157,6 +157,20 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                 return;
             }
 
+            if (requiredLength >= ParallelCieMinimumBytes && Environment.ProcessorCount > 1)
+            {
+                if (flipMode == CVImageFlipMode.XY && channels == 3)
+                {
+                    ReverseCiePlanes(pointer, planeBytes / sizeof(uint), channels);
+                    return;
+                }
+                if (flipMode == CVImageFlipMode.Y && rowBytes is >= 1024 and <= 64 * 1024 && height >= 8)
+                {
+                    ReverseCieRows(pointer, width, height, channels);
+                    return;
+                }
+            }
+
             OpenCvSharp.FlipMode openCvFlipMode = ToOpenCvFlipMode(flipMode);
             for (int channel = 0; channel < channels; channel++)
             {
@@ -194,6 +208,26 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                 {
                     ArrayPool<byte>.Shared.Return(rented);
                 }
+            });
+        }
+
+        private static unsafe void ReverseCiePlanes(IntPtr pointer, int planeSamples, int channels)
+        {
+            // Reversing every word in a plane exchanges its rows and columns in one pass.
+            Parallel.For(0, channels, new ParallelOptions { TaskScheduler = TaskScheduler.Default }, plane =>
+                new Span<uint>((uint*)pointer + plane * planeSamples, planeSamples).Reverse());
+        }
+
+        private static unsafe void ReverseCieRows(IntPtr pointer, int width, int height, int channels)
+        {
+            int rows = height * channels;
+            int workers = Math.Min(4, Environment.ProcessorCount);
+            Parallel.For(0, workers, new ParallelOptions { TaskScheduler = TaskScheduler.Default }, worker =>
+            {
+                int first = (int)((long)worker * rows / workers);
+                int end = (int)((long)(worker + 1) * rows / workers);
+                for (int row = first; row < end; row++)
+                    new Span<uint>((uint*)pointer + row * width, width).Reverse();
             });
         }
 
