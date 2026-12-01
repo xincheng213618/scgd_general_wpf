@@ -1920,7 +1920,7 @@ public:
                 });
                 // The common copy is byte-based and does not need the gather's sample alignment.
                 if (common && copyIntegerOffset(source, output, first)) return true;
-                if (canGatherInterleaved(source, output)) {
+                if (canGatherOffsets(source, output)) {
                     if (common) {
                         applyCommonOffset(source, output, first);
                     }
@@ -1963,6 +1963,11 @@ public:
                     static_cast<int>(raw.width),
                     planeType,
                     raw.data);
+                if (canGatherOffsets(source, output)
+                    && (raw.bitsPerChannel == 8 ? gatherPlanar<std::uint8_t>(planarViews, output)
+                                               : gatherPlanar<std::uint16_t>(planarViews, output))) {
+                    return true;
+                }
             }
 
             std::array<cv::Mat, 3> mergePlanes;
@@ -2061,7 +2066,7 @@ private:
         return true;
     }
 
-    bool canGatherInterleaved(const cv::Mat& source, const cv::Mat& output) const
+    bool canGatherOffsets(const cv::Mat& source, const cv::Mat& output) const
     {
         constexpr int maximumDimension = (std::numeric_limits<short>::max)();
         if (source.cols >= maximumDimension || source.rows >= maximumDimension) {
@@ -2078,6 +2083,61 @@ private:
                 // A wider filled strip fails the legacy OpenCV ROI operation.
                 && (!fillOffset_ || std::abs(offset.x) <= source.cols / 2);
         });
+    }
+
+    template<typename Sample>
+    bool gatherPlanar(const std::array<cv::Mat, 3>& source, cv::Mat& output) const
+    {
+        const int firstX = (std::max)({0, channelOffsets_[0].x, channelOffsets_[1].x, channelOffsets_[2].x});
+        const int endX = output.cols + (std::min)({0, channelOffsets_[0].x, channelOffsets_[1].x, channelOffsets_[2].x});
+        const int firstY = (std::max)({0, channelOffsets_[0].y, channelOffsets_[1].y, channelOffsets_[2].y});
+        const int endY = output.rows + (std::min)({0, channelOffsets_[0].y, channelOffsets_[1].y, channelOffsets_[2].y});
+        if (firstX >= endX || firstY >= endY) return false;
+        const cv::Rect interior(firstX, firstY, endX - firstX, endY - firstY);
+        // Use the whole-plane path when the shifted channels share little content.
+        const std::size_t interiorPixels = static_cast<std::size_t>(interior.width) * interior.height;
+        if (interiorPixels * 2 < output.total()) return false;
+
+        std::array<cv::Mat, 3> shifted;
+        for (std::size_t channel = 0; channel < shifted.size(); ++channel) {
+            const auto offset = channelOffsets_[channel];
+            shifted[channel] = source[channel](cv::Rect(firstX - offset.x, firstY - offset.y,
+                interior.width, interior.height));
+        }
+        cv::Mat mergeTarget = output(interior);
+        cv::merge(shifted.data(), shifted.size(), mergeTarget);
+        if (interiorPixels == output.total()) return true;
+
+        cv::parallel_for_(cv::Range(0, output.rows), [&](const cv::Range& rows) {
+            for (int row = rows.start; row < rows.end; ++row) {
+                std::array<const Sample*, 3> inputs{};
+                for (std::size_t channel = 0; channel < inputs.size(); ++channel) {
+                    const int inputRow = row - channelOffsets_[channel].y;
+                    if (inputRow >= 0 && inputRow < output.rows)
+                        inputs[channel] = source[channel].ptr<Sample>(inputRow);
+                }
+
+                auto* samples = output.ptr<Sample>(row);
+                const auto write = [&](int start, int end) {
+                    for (int column = start; column < end; ++column) {
+                        auto* pixel = samples + column * 3;
+                        for (std::size_t channel = 0; channel < inputs.size(); ++channel) {
+                            int inputColumn = column - channelOffsets_[channel].x;
+                            if (inputColumn < 0 || inputColumn >= output.cols)
+                                inputColumn = fillOffset_ ? column : -1;
+                            // Horizontal legacy fill uses the original X. Rows outside the source stay zero.
+                            pixel[channel] = inputs[channel] && inputColumn >= 0 ? inputs[channel][inputColumn] : Sample{};
+                        }
+                    }
+                };
+                if (row >= firstY && row < endY) {
+                    write(0, firstX);
+                    write(endX, output.cols);
+                }
+                else write(0, output.cols);
+            }
+        });
+        return true;
     }
 
     template<typename Sample>
