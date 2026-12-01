@@ -398,11 +398,14 @@ public sealed partial class DisplayMetrologyProvider
     }
 
     private static float SelectCrossUpperMedian(float[] values, CancellationToken token)
+        => SelectCrossRank(values, values.Length / 2, token);
+
+    private static T SelectCrossRank<T>(T[] values, int rank, CancellationToken token) where T : IFloatingPointIeee754<T>
     {
-        // The locator has already validated a nonempty, finite signal. Three-way
+        // Both the locator and integer profiles supply nonempty, finite signals. Three-way
         // partitioning handles repeated dark values in one pass. Bound the number
         // of partitions and fall back to sorting for adversarial arrangements.
-        int rank = values.Length / 2, left = 0, right = values.Length - 1;
+        int left = 0, right = values.Length - 1;
         int remaining = 2 * BitOperations.Log2((uint)values.Length) + 1;
         while (left < right)
         {
@@ -412,12 +415,12 @@ public sealed partial class DisplayMetrologyProvider
                 Array.Sort(values, left, right - left + 1);
                 return values[rank];
             }
-            float a = values[left], b = values[left + (right - left) / 2], c = values[right];
-            float pivot = Math.Max(Math.Min(a, b), Math.Min(Math.Max(a, b), c));
+            T a = values[left], b = values[left + (right - left) / 2], c = values[right];
+            T pivot = T.Max(T.Min(a, b), T.Min(T.Max(a, b), c));
             int lower = left, scan = left, upper = right;
             while (scan <= upper)
             {
-                float value = values[scan];
+                T value = values[scan];
                 if (value < pivot)
                 {
                     (values[lower], values[scan]) = (values[scan], values[lower]);
@@ -445,11 +448,12 @@ public sealed partial class DisplayMetrologyProvider
         if (evidence.X == 0 || evidence.Y == 0 || evidence.Right >= input.Width || evidence.Bottom >= input.Height)
             return new(false, "cross_clipped");
         int channels = input.Format.Channels(), bytes = input.Format.BitsPerChannel() / 8;
+        bool integerSignal = bytes is 1 or 2;
         var values = new float[roi.Width * roi.Height];
         int histogramBins = bytes == 1 ? byte.MaxValue + 1 : ushort.MaxValue + 1;
         // Integer ROIs can select the exact upper median by counting samples.
         // Positive decoding preserves their ordering, including float rounding ties.
-        // For smaller ROIs, sorting a copy uses less scratch space than the bins.
+        // For smaller integer ROIs, selection uses less scratch space than the bins.
         int[]? histogram = (bytes is 1 or 2) && values.Length >= histogramBins ? new int[histogramBins] : null;
         ReadOnlySpan<byte> data = input.Data.Span;
         for (int y = 0; y < roi.Height; y++)
@@ -493,8 +497,13 @@ public sealed partial class DisplayMetrologyProvider
         }
         else
         {
-            var background = (float[])values.Clone(); Array.Sort(background);
-            minimum = background[background.Length / 2];
+            var background = (float[])values.Clone();
+            if (integerSignal) minimum = SelectCrossUpperMedian(background, token);
+            else
+            {
+                Array.Sort(background);
+                minimum = background[background.Length / 2];
+            }
         }
         if (values.Max() - minimum < p.MinimumContrast) return new(false, "low_contrast");
         var rows = new double[roi.Height]; var columns = new double[roi.Width];
@@ -527,7 +536,6 @@ public sealed partial class DisplayMetrologyProvider
             // only serialized scalars, never references to these mutable buffers.
             var profile = new double[transverseLength];
             var scratch = new double[transverseLength];
-            int middle = transverseLength / 2;
             string pointId = $"P{pointIndex + 1}", arm = alongHorizontal ? "horizontal" : "vertical";
             for (int side = 0; side < 2; side++)
             {
@@ -551,14 +559,13 @@ public sealed partial class DisplayMetrologyProvider
                         });
                         profiles.Add(row.EnumerateObject().ToDictionary(property => property.Name, property => property.Value));
                     }
-                    profile.CopyTo(scratch, 0); Array.Sort(scratch);
-                    double low = transverseLength % 2 == 0 ? (scratch[middle - 1] + scratch[middle]) / 2 : scratch[middle];
-                    double high = scratch[^1];
+                    profile.CopyTo(scratch, 0);
+                    double low = CrossProfileMedian(scratch, integerSignal, token);
+                    double high = integerSignal ? profile.Max() : scratch[^1];
                     // The target already passed MinimumContrast. Dim outer arms are judged
                     // against their local noise, not the brighter crossing at the centre.
                     for (int t = 0; t < transverseLength; t++) scratch[t] = Math.Abs(profile[t] - low);
-                    Array.Sort(scratch);
-                    double noise = transverseLength % 2 == 0 ? (scratch[middle - 1] + scratch[middle]) / 2 : scratch[middle];
+                    double noise = CrossProfileMedian(scratch, integerSignal, token);
                     double quantum = bytes == 1 ? 1.0 / 255 : bytes == 2 ? 1.0 / 65535 : 1e-6;
                     if (high - low < Math.Max(6 * noise, 2 * quantum)) { Diagnostic("low_contrast", 0); continue; }
                     for (int t = 0; t < transverseLength; t++) scratch[t] = profile[t] - low;
@@ -590,6 +597,24 @@ public sealed partial class DisplayMetrologyProvider
                 horizontal.RunCount > 1 || vertical.RunCount > 1 ? "multiple_axis_bands" : null,
                 h.MultipleBands + v.MultipleBands > 0 ? "multiple_arm_bands" : null,
                 h.IncompleteCoverage || v.IncompleteCoverage ? "partial_arm_coverage" : null }.Where(w => w != null)));
+    }
+
+    private static double CrossProfileMedian(double[] values, bool integerSignal, CancellationToken token)
+    {
+        int middle = values.Length / 2;
+        if (!integerSignal)
+        {
+            // Keep the floating-point path's sorting behavior for signed zeros.
+            Array.Sort(values);
+            return values.Length % 2 == 0 ? (values[middle - 1] + values[middle]) / 2 : values[middle];
+        }
+
+        double upper = SelectCrossRank(values, middle, token);
+        if (values.Length % 2 != 0) return upper;
+        // Selection keeps all lower ranks in the prefix.
+        double lower = values[0];
+        for (int i = 1; i < middle; i++) lower = Math.Max(lower, values[i]);
+        return (lower + upper) / 2;
     }
 
     private static double Median(List<double> values)

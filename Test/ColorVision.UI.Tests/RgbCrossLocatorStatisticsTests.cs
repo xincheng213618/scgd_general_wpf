@@ -54,4 +54,34 @@ public sealed class RgbCrossLocatorStatisticsTests
                 Assert.Equal(expectedDeviations[length / 2], Select(work));
             }
     }
+
+    [Theory]
+    [InlineData(63)]
+    [InlineData(64)]
+    public void IntegerProfileMedianAndNoiseMatchFullSorting(int length)
+    {
+        var select = typeof(DisplayMetrologyProvider).GetMethod("CrossProfileMedian", BindingFlags.Static | BindingFlags.NonPublic)!;
+        double Select(double[] values) => (double)select.Invoke(null, [values, true, CancellationToken.None])!;
+
+        double SortedMedian(double[] values)
+        {
+            var sorted = (double[])values.Clone();
+            Array.Sort(sorted);
+            int middle = sorted.Length / 2;
+            return sorted.Length % 2 == 0 ? (sorted[middle - 1] + sorted[middle]) / 2 : sorted[middle];
+        }
+
+        foreach (int levels in new[] { 4, length })
+        {
+            double[] profile = Enumerable.Range(0, length)
+                .Select(index => (double)(float)((index * 19 % levels) / 257d))
+                .ToArray();
+            double expected = SortedMedian(profile);
+            double center = Select((double[])profile.Clone());
+            Assert.Equal(BitConverter.DoubleToInt64Bits(expected), BitConverter.DoubleToInt64Bits(center));
+            double[] noise = profile.Select(value => Math.Abs(value - center)).ToArray();
+            expected = SortedMedian(noise);
+            Assert.Equal(BitConverter.DoubleToInt64Bits(expected), BitConverter.DoubleToInt64Bits(Select(noise)));
+        }
+    }
 }
