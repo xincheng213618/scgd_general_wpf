@@ -181,11 +181,13 @@ public sealed class GeometricTransformV1Tests
     }
 
     [Theory]
-    [InlineData(5, 4, 7, 6, 0.01, -0.015)]
-    [InlineData(129, 4, 131, 6, 0.0005, -0.015)]
-    [InlineData(2049, 2048, 2051, 2049, 0.00008, -0.00003)]
+    [InlineData(5, 4, 7, 6, 0.01, -0.015, -0.03)]
+    [InlineData(129, 4, 131, 6, 0.0005, -0.015, -0.03)]
+    [InlineData(129, 61, 131, 65, 0, 0, -0.03)]
+    [InlineData(2049, 2048, 2051, 2049, 0, 0.00008, 0)]
+    [InlineData(2049, 2048, 2051, 2049, 0.00008, -0.00003, -0.03)]
     public async Task PerspectiveMatrixRoundTripsPointsAndMaskUsesInverseMappedPixelCenters(
-        int inputWidth, int inputHeight, int outputWidth, int outputHeight, double projectionX, double projectionY)
+        int inputWidth, int inputHeight, int outputWidth, int outputHeight, double projectionX, double projectionY, double yFromX)
     {
         using AlgorithmImageBuffer input = CreatePattern(inputWidth, inputHeight, AlgorithmImageFormat.Gray16);
         GeometricTransformParameters parameters = new()
@@ -194,7 +196,7 @@ public sealed class GeometricTransformV1Tests
             M11 = 1.1,
             M12 = 0.05,
             M13 = 0.4,
-            M21 = -0.03,
+            M21 = yFromX,
             M22 = 0.95,
             M23 = 0.2,
             M31 = projectionX,
@@ -227,6 +229,7 @@ public sealed class GeometricTransformV1Tests
                 expected[y * mask.Width + x] = byte.MaxValue;
         }
         Assert.Equal(expected, mask.Data.ToArray());
+        Assert.Equal(expected.Count(value => value == byte.MaxValue), Measurement(result, "transform.valid_pixel_count"));
     }
 
     [Theory]
