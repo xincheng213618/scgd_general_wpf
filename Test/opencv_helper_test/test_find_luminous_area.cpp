@@ -3685,7 +3685,7 @@ bool smokeFusionReturnsOwnedHImage()
     json files = json::array({ imagePath.string() });
     HImage outImage{};
     const int ret = M_Fusion(files.dump().c_str(), &outImage);
-    const bool ok = ret == 0
+    bool ok = ret == 0
         && outImage.pData != nullptr
         && outImage.rows == image.rows
         && outImage.cols == image.cols
@@ -3694,6 +3694,42 @@ bool smokeFusionReturnsOwnedHImage()
         && outImage.stride >= image.cols * image.channels();
 
     M_FreeHImageData(outImage.pData);
+    if (ok) {
+        // The color offsets keep every frame's grayscale texture identical.
+        // With equal focus weights, the symmetric offsets average to zero.
+        constexpr int width = 833, height = 643;
+        cv::Mat expected(height, width, CV_8UC3);
+        for (int y = 0; y < height; ++y) {
+            auto* row = expected.ptr<cv::Vec3b>(y);
+            for (int x = 0; x < width; ++x) {
+                const auto value = static_cast<uchar>(40 + (x / 17 * 13 + y / 13 * 37) % 160);
+                row[x] = cv::Vec3b(value, value, value);
+            }
+        }
+        files.clear();
+        cv::Mat sample(height, width, CV_8UC3);
+        for (const int offset : {-1, 0, 1, -2, 2}) {
+            cv::add(expected, cv::Scalar(9 * offset, -7 * offset, 10 * offset), sample);
+            const auto path = imageDir / ("fusion_stack_" + std::to_string(files.size()) + ".png");
+            if (!cv::imwrite(path.string(), sample)) {
+                ok = false;
+                break;
+            }
+            files.push_back(path.string());
+            if (files.size() != 3 && files.size() != 5) continue;
+
+            HImage stacked{};
+            ok = M_Fusion(files.dump().c_str(), &stacked) == 0 && stacked.pData
+                && stacked.rows == height && stacked.cols == width && stacked.channels == 3
+                && stacked.depth == 8 && stacked.stride >= width * 3;
+            if (ok) {
+                const cv::Mat result(height, width, CV_8UC3, stacked.pData, stacked.stride);
+                ok = cv::norm(expected, result, cv::NORM_INF) == 0.0;
+            }
+            M_FreeHImageData(stacked.pData);
+            if (!ok) break;
+        }
+    }
     fs::remove_all(imageDir);
     return ok;
 }
@@ -4146,6 +4182,7 @@ int main(int argc, char* argv[])
             && smokeCalArtculationLaplacianMatchesFullFrameReduction()
             && smokeCalArtculationTenengradMatchesFullFrameReduction()
             && smokeCalArtculationSquaredGradientMatchesOpenCv()
+            && smokeFusionReturnsOwnedHImage()
             && smokeRemoveMoireMatchesSeparateWorkBuffers();
         std::cout << "Image helper focused tests: " << (passed ? "PASS" : "FAIL") << std::endl;
         return passed ? 0 : 1;

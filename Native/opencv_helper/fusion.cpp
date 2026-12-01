@@ -12,6 +12,9 @@
 #include <vector>
 #include <algorithm>
 #include <cmath>
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+#include <immintrin.h>
+#endif
 
 using namespace std;
 using namespace cv;
@@ -26,6 +29,103 @@ namespace
 	{
 		return std::max(value, kEpsilon);
 	}
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+#pragma float_control(precise, on, push)
+template<int C>
+__m256 fusionColorValues(__m128i first, __m128i last)
+{
+	const __m128i left = _mm_shuffle_epi8(first,
+		_mm_setr_epi8(C, 3 + C, 6 + C, 9 + C, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1));
+	const __m128i right = _mm_shuffle_epi8(last,
+		_mm_setr_epi8(4 + C, 7 + C, 10 + C, 13 + C, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1));
+	return _mm256_cvtepi32_ps(_mm256_cvtepu8_epi32(_mm_unpacklo_epi32(left, right)));
+}
+
+__m128i roundedFusionPixels(__m256 samples)
+{
+	const auto values = _mm256_cvtps_epi32(samples);
+	const auto words = _mm_packus_epi32(_mm256_castsi256_si128(values), _mm256_extracti128_si256(values, 1));
+	return _mm_packus_epi16(words, words);
+}
+
+// Eight BGR pixels occupy one 16-byte store and one eight-byte store.
+void writeFusionColor(unsigned char* output, __m128i blue, __m128i green, __m128i red)
+{
+	const auto b0 = _mm_shuffle_epi8(blue, _mm_setr_epi8(0,-1,-1,1,-1,-1,2,-1,-1,3,-1,-1,4,-1,-1,5));
+	const auto g0 = _mm_shuffle_epi8(green, _mm_setr_epi8(-1,0,-1,-1,1,-1,-1,2,-1,-1,3,-1,-1,4,-1,-1));
+	const auto r0 = _mm_shuffle_epi8(red, _mm_setr_epi8(-1,-1,0,-1,-1,1,-1,-1,2,-1,-1,3,-1,-1,4,-1));
+	_mm_storeu_si128(reinterpret_cast<__m128i*>(output), _mm_or_si128(_mm_or_si128(b0, g0), r0));
+	const auto b1 = _mm_shuffle_epi8(blue, _mm_setr_epi8(-1,-1,6,-1,-1,7,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1));
+	const auto g1 = _mm_shuffle_epi8(green, _mm_setr_epi8(5,-1,-1,6,-1,-1,7,-1,-1,-1,-1,-1,-1,-1,-1,-1));
+	const auto r1 = _mm_shuffle_epi8(red, _mm_setr_epi8(-1,5,-1,-1,6,-1,-1,7,-1,-1,-1,-1,-1,-1,-1,-1));
+	_mm_storel_epi64(reinterpret_cast<__m128i*>(output + 16), _mm_or_si128(_mm_or_si128(b1, g1), r1));
+}
+
+template<int channels, typename Pixel>
+__declspec(noinline) int blendFusionRow(const Pixel* const* source, const float* const* focus, int count,
+	Pixel* output, int width)
+{
+	const auto zero = _mm256_setzero_ps();
+	const auto epsilon = _mm256_set1_ps(kEpsilon);
+	const auto frameCount = _mm256_set1_ps(static_cast<float>(count));
+	int x = 0;
+	for (; x <= width - 8; x += 8) {
+		auto weightSum = zero;
+		__m256 weighted[channels], unweighted[channels];
+		for (int channel = 0; channel < channels; ++channel) {
+			weighted[channel] = zero;
+			unweighted[channel] = zero;
+		}
+		for (int p = 0; p < count; ++p) {
+			const auto weights = _mm256_loadu_ps(focus[p] + x);
+			weightSum = _mm256_add_ps(weightSum, weights);
+			__m256 values[channels];
+			if constexpr (channels == 3) {
+				const auto* input = reinterpret_cast<const unsigned char*>(source[p] + x);
+				const auto first = _mm_loadu_si128(reinterpret_cast<const __m128i*>(input));
+				const auto last = _mm_loadu_si128(reinterpret_cast<const __m128i*>(input + 8));
+				values[0] = fusionColorValues<0>(first, last);
+				values[1] = fusionColorValues<1>(first, last);
+				values[2] = fusionColorValues<2>(first, last);
+			}
+			else {
+				const auto bytes = _mm_loadl_epi64(reinterpret_cast<const __m128i*>(source[p] + x));
+				values[0] = _mm256_cvtepi32_ps(_mm256_cvtepu8_epi32(bytes));
+			}
+			for (int channel = 0; channel < channels; ++channel) {
+				weighted[channel] = _mm256_add_ps(weighted[channel], _mm256_mul_ps(values[channel], weights));
+				unweighted[channel] = _mm256_add_ps(unweighted[channel], values[channel]);
+			}
+		}
+		const auto noEvidence = _mm256_cmp_ps(weightSum, epsilon, _CMP_LE_OQ);
+		const auto denominator = _mm256_blendv_ps(weightSum, frameCount, noEvidence);
+		if constexpr (channels == 3) {
+			// Keep the scalar color path's reciprocal-then-multiply rounding.
+			const auto inverse = _mm256_div_ps(_mm256_set1_ps(1.0f), denominator);
+			__m128i values[3];
+			for (int channel = 0; channel < 3; ++channel) {
+				const auto sum = _mm256_blendv_ps(weighted[channel], unweighted[channel], noEvidence);
+				values[channel] = roundedFusionPixels(_mm256_mul_ps(sum, inverse));
+			}
+			writeFusionColor(reinterpret_cast<unsigned char*>(output + x), values[0], values[1], values[2]);
+		}
+		else {
+			const auto sum = _mm256_blendv_ps(weighted[0], unweighted[0], noEvidence);
+			const auto values = roundedFusionPixels(_mm256_div_ps(sum, denominator));
+			_mm_storel_epi64(reinterpret_cast<__m128i*>(output + x), values);
+		}
+	}
+	_mm256_zeroupper();
+	return x;
+}
+#pragma float_control(pop)
+
+bool defaultFusionControls()
+{
+	return (_mm_getcsr() & 0xffc0U) == 0x1f80U;
+}
+#endif
+
 }
 
 
@@ -144,19 +244,18 @@ Mat fusion(const vector<Mat>& imgs, const FusionOptions& options) {
 		blur(invPsnr, invPsnr, Size(options.consistencyWindow, options.consistencyWindow), Point(-1, -1), BORDER_REPLICATE);
 		max(invPsnr, Scalar(kEpsilon), invPsnr);
 
-		Mat S;
-		log(invPsnr, S);
-		S *= kPsnrScale;
+		// The confidence image is transformed pointwise before its median filter.
+		log(invPsnr, invPsnr);
+		invPsnr *= kPsnrScale;
 
-		Mat phi(M, N, CV_32FC1);
+		Mat phi = std::move(invPsnr);
 		cv::parallel_for_(Range(0, M), [&](const Range& range) {
 			for (int row = range.start; row < range.end; ++row)
 			{
-				const float* sRow = S.ptr<float>(row);
 				float* phiRow = phi.ptr<float>(row);
 				for (int col = 0; col < N; ++col)
 				{
-					phiRow[col] = 0.5f * (1.0f + std::tanh(options.alpha * (sRow[col] - options.threshold))) / options.alpha;
+					phiRow[col] = 0.5f * (1.0f + std::tanh(options.alpha * (phiRow[col] - options.threshold))) / options.alpha;
 				}
 			}
 		});
@@ -185,6 +284,10 @@ Mat fusion(const vector<Mat>& imgs, const FusionOptions& options) {
 		});
 	}
 
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+	const bool vectorBlend = P <= 4 && imgs[0].total() >= 512 * 1024 && defaultFusionControls()
+		&& cv::checkHardwareSupport(CV_CPU_AVX2);
+#endif
 	if (channels == 3) {
 		Mat result(M, N, CV_8UC3);
 		cv::parallel_for_(Range(0, M), [&](const Range& range) {
@@ -200,7 +303,12 @@ Mat fusion(const vector<Mat>& imgs, const FusionOptions& options) {
 				}
 
 				Vec3b* dstRow = result.ptr<Vec3b>(row);
-				for (int col = 0; col < N; ++col)
+				int col = 0;
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+				if (vectorBlend && defaultFusionControls())
+					col = blendFusionRow<3>(sourceRows.data(), focusRows.data(), P, dstRow, N);
+#endif
+				for (; col < N; ++col)
 				{
 					float weightSum = 0.0f;
 					float blue = 0.0f;
@@ -251,7 +359,12 @@ Mat fusion(const vector<Mat>& imgs, const FusionOptions& options) {
 			}
 
 			uchar* dstRow = result.ptr<uchar>(row);
-			for (int col = 0; col < N; ++col)
+			int col = 0;
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+			if (vectorBlend && defaultFusionControls())
+				col = blendFusionRow<1>(sourceRows.data(), focusRows.data(), P, dstRow, N);
+#endif
+			for (; col < N; ++col)
 			{
 				float weightSum = 0.0f;
 				float value = 0.0f;
