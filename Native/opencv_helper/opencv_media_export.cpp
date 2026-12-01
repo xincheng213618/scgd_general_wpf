@@ -915,14 +915,15 @@ __m256i LoadFocusSamples(const Sample* row)
 	}
 }
 
-struct Laplacian16Moments
+struct LaplacianMoments
 {
     std::int64_t sum = 0;
     std::uint64_t squares = 0;
 };
 
-__declspec(noinline) Laplacian16Moments ReduceLaplacian16Row(const std::uint16_t* up, const std::uint16_t* center,
-    const std::uint16_t* down, int width, bool firstIsBorder, bool lastIsBorder)
+template<typename Sample, bool variance>
+__declspec(noinline) LaplacianMoments ReduceLaplacianRow(const Sample* up, const Sample* center,
+    const Sample* down, int width, bool firstIsBorder, bool lastIsBorder)
 {
     auto sum = _mm256_setzero_si256();
     auto squaresEven = _mm256_setzero_si256();
@@ -933,22 +934,34 @@ __declspec(noinline) Laplacian16Moments ReduceLaplacian16Row(const std::uint16_t
         const auto upper = _mm256_add_epi32(LoadFocusSamples(up + x - 1), LoadFocusSamples(up + x + 1));
         const auto lower = _mm256_add_epi32(LoadFocusSamples(down + x - 1), LoadFocusSamples(down + x + 1));
         const auto diff = _mm256_sub_epi32(_mm256_add_epi32(upper, lower), _mm256_slli_epi32(LoadFocusSamples(center + x), 2));
-        sum = _mm256_add_epi32(sum, diff);
-        squaresEven = _mm256_add_epi64(squaresEven, _mm256_mul_epi32(diff, diff));
-        const auto odd = _mm256_srli_epi64(diff, 32);
-        squaresOdd = _mm256_add_epi64(squaresOdd, _mm256_mul_epi32(odd, odd));
+        if constexpr (variance) {
+            sum = _mm256_add_epi32(sum, diff);
+            squaresEven = _mm256_add_epi64(squaresEven, _mm256_mul_epi32(diff, diff));
+            const auto odd = _mm256_srli_epi64(diff, 32);
+            squaresOdd = _mm256_add_epi64(squaresOdd, _mm256_mul_epi32(odd, odd));
+        }
+        else {
+            sum = _mm256_add_epi32(sum, _mm256_abs_epi32(diff));
+        }
     }
     alignas(32) std::int32_t sums[8];
-    alignas(32) std::uint64_t squares[4];
     _mm256_store_si256(reinterpret_cast<__m256i*>(sums), sum);
-    _mm256_store_si256(reinterpret_cast<__m256i*>(squares), _mm256_add_epi64(squaresEven, squaresOdd));
-    Laplacian16Moments moments;
+    LaplacianMoments moments;
     for (int lane = 0; lane < 8; ++lane) moments.sum += sums[lane];
-    for (int lane = 0; lane < 4; ++lane) moments.squares += squares[lane];
+    if constexpr (variance) {
+        alignas(32) std::uint64_t squares[4];
+        _mm256_store_si256(reinterpret_cast<__m256i*>(squares), _mm256_add_epi64(squaresEven, squaresOdd));
+        for (int lane = 0; lane < 4; ++lane) moments.squares += squares[lane];
+    }
     const auto addPixel = [&](int pixel, int left, int right) {
         const std::int64_t diff = up[left] + up[right] + down[left] + down[right] - 4 * center[pixel];
-        moments.sum += diff;
-        moments.squares += diff * diff;
+        if constexpr (variance) {
+            moments.sum += diff;
+            moments.squares += diff * diff;
+        }
+        else {
+            moments.sum += std::abs(diff);
+        }
     };
     for (; x < end; ++x) addPixel(x, x - 1, x + 1);
     if (firstIsBorder) addPixel(0, 1, 1);
@@ -956,14 +969,16 @@ __declspec(noinline) Laplacian16Moments ReduceLaplacian16Row(const std::uint16_t
     return moments;
 }
 
-bool TryLaplacian16Variance(const cv::Mat& input, double& score)
+template<typename Sample, bool variance>
+bool TryReduceIntegerLaplacian(const cv::Mat& input, double& score)
 {
     constexpr std::uint64_t maxExactSquares = std::uint64_t{1} << 53;
-    // Width bounds each int32 SIMD lane at 8,192 samples and keep row squares below 2^53.
+    // Each int32 lane holds at most 8,192 magnitudes of at most 262,140.
     constexpr int maxWidth = 65536;
     constexpr int colorBandRows = 128;
     const bool convertToGray = input.channels() != 1;
-    if (input.depth() != CV_16U || input.cols < 2 || input.rows < 2 || input.cols > maxWidth
+    constexpr int depth = sizeof(Sample) == 1 ? CV_8U : CV_16U;
+    if (input.depth() != depth || input.cols < 2 || input.rows < 2 || input.cols > maxWidth
         || input.total() > (std::numeric_limits<int>::max)()
         || !cv::checkHardwareSupport(CV_CPU_AVX2)
         || (_mm_getcsr() & FocusMxcsrControls) != DefaultFocusMxcsrControls)
@@ -975,36 +990,40 @@ bool TryLaplacian16Variance(const cv::Mat& input, double& score)
             return false;
     }
     else if (input.total() < 256 * 1024
-        || (reinterpret_cast<std::uintptr_t>(input.datastart) & 1) || (input.step[0] & 1)) {
+        || (reinterpret_cast<std::uintptr_t>(input.datastart) % sizeof(Sample)) || (input.step[0] % sizeof(Sample))) {
         return false;
     }
 
     constexpr int maxWorkers = 8;
     const int workers = (std::max)(1, (std::min)({maxWorkers, input.rows, cv::getNumThreads()}));
-    std::array<Laplacian16Moments, maxWorkers> partitions{};
+    std::array<LaplacianMoments, maxWorkers> partitions{};
     std::atomic<bool> outsideExactRange{false};
-    const auto reduceRows = [&](const cv::Mat& gray, int firstRow, int lastRow, Laplacian16Moments& total) {
+    const auto reduceRows = [&](const cv::Mat& gray, int firstRow, int lastRow, LaplacianMoments& total) {
         cv::Point origin;
         cv::Size parent;
         gray.locateROI(parent, origin);
         const auto rowAt = [&](int y) {
-            return reinterpret_cast<const std::uint16_t*>(gray.datastart + static_cast<size_t>(y) * gray.step[0]) + origin.x;
+            return reinterpret_cast<const Sample*>(gray.datastart + static_cast<size_t>(y) * gray.step[0]) + origin.x;
         };
         const bool firstIsBorder = origin.x == 0;
         const bool lastIsBorder = origin.x + gray.cols == parent.width;
         for (int y = firstRow; y < lastRow; ++y) {
-            if (outsideExactRange.load(std::memory_order_relaxed)) return false;
+            if constexpr (variance) {
+                if (outsideExactRange.load(std::memory_order_relaxed)) return false;
+            }
             const int row = origin.y + y;
             const int top = row == 0 ? 1 : row - 1;
             const int bottom = row + 1 == parent.height ? row - 1 : row + 1;
-            const Laplacian16Moments result = ReduceLaplacian16Row(rowAt(top), rowAt(row), rowAt(bottom),
+            const LaplacianMoments result = ReduceLaplacianRow<Sample, variance>(rowAt(top), rowAt(row), rowAt(bottom),
                 gray.cols, firstIsBorder, lastIsBorder);
-            if (result.squares > maxExactSquares - total.squares) {
-                outsideExactRange.store(true, std::memory_order_relaxed);
-                return false;
+            if constexpr (variance) {
+                if (result.squares > maxExactSquares - total.squares) {
+                    outsideExactRange.store(true, std::memory_order_relaxed);
+                    return false;
+                }
+                total.squares += result.squares;
             }
             total.sum += result.sum;
-            total.squares += result.squares;
         }
         return true;
     };
@@ -1014,7 +1033,7 @@ bool TryLaplacian16Variance(const cv::Mat& input, double& score)
         for (int worker = range.start; worker < range.end; ++worker) {
             const int firstRow = static_cast<int>(static_cast<std::int64_t>(input.rows) * worker / workers);
             const int lastRow = static_cast<int>(static_cast<std::int64_t>(input.rows) * (worker + 1) / workers);
-            Laplacian16Moments total;
+            LaplacianMoments total;
             if (convertToGray) {
                 cv::Mat grayBand;
                 for (int row = firstRow; row < lastRow;) {
@@ -1035,19 +1054,25 @@ bool TryLaplacian16Variance(const cv::Mat& input, double& score)
         }
     }, workers);
 
-    if (outsideExactRange.load(std::memory_order_relaxed)) return false;
-    Laplacian16Moments total;
-    for (int worker = 0; worker < workers; ++worker) {
-        if (partitions[worker].squares > maxExactSquares - total.squares) return false;
-        total.sum += partitions[worker].sum;
-        total.squares += partitions[worker].squares;
+    if constexpr (variance) {
+        if (outsideExactRange.load(std::memory_order_relaxed)) return false;
     }
-    // The stencil returns half the exact even Laplacian. Restoring its factor of
-    // two after reduction preserves the integer sums and OpenCV's final rounding.
+    LaplacianMoments total;
+    for (int worker = 0; worker < workers; ++worker) {
+        if constexpr (variance) {
+            if (partitions[worker].squares > maxExactSquares - total.squares) return false;
+            total.squares += partitions[worker].squares;
+        }
+        total.sum += partitions[worker].sum;
+    }
+    // The stencil returns half the exact even Laplacian. Restore its scale
+    // after accumulating the integer sums.
     const double scale = 1.0 / input.total();
-    const double mean = (2.0 * total.sum) * scale;
-    const double deviation = std::sqrt((std::max)((4.0 * total.squares) * scale - mean * mean, 0.0));
-    score = Square(deviation);
+    score = (2.0 * total.sum) * scale;
+    if constexpr (variance) {
+        const double deviation = std::sqrt((std::max)((4.0 * total.squares) * scale - score * score, 0.0));
+        score = Square(deviation);
+    }
     return true;
 }
 
@@ -1284,8 +1309,14 @@ COLORVISIONCORE_API double M_CalArtculation(HImage img, FocusAlgorithm type, Roi
 		const cv::Mat input = ClipToRoi(CreateMatView(img), roi);
 		double value = -1.0;
 #if defined(_M_X64) && !defined(_M_ARM64EC)
-		if (type == VarianceOfLaplacian && (input.type() == CV_16UC3 || input.type() == CV_16UC4)
-			&& TryLaplacian16Variance(input, value)) {
+		const auto reduceIntegerLaplacian = [&](const cv::Mat& view) {
+			if (type == VarianceOfLaplacian) return TryReduceIntegerLaplacian<std::uint16_t, true>(view, value);
+			return view.depth() == CV_8U
+				? TryReduceIntegerLaplacian<unsigned char, false>(view, value)
+				: TryReduceIntegerLaplacian<std::uint16_t, false>(view, value);
+		};
+		if ((type == Laplacian || type == VarianceOfLaplacian) && (input.channels() == 3 || input.channels() == 4)
+			&& reduceIntegerLaplacian(input)) {
 			return value;
 		}
 #endif
@@ -1337,7 +1368,7 @@ COLORVISIONCORE_API double M_CalArtculation(HImage img, FocusAlgorithm type, Roi
 			}
 			const bool variance = type == VarianceOfLaplacian;
 #if defined(_M_X64) && !defined(_M_ARM64EC)
-			if (variance && TryLaplacian16Variance(gray_mat, value)) {
+			if (reduceIntegerLaplacian(gray_mat)) {
 				break;
 			}
 #endif

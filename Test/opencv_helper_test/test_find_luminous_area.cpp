@@ -1338,20 +1338,24 @@ bool smokeCalArtculationLaplacianMatchesFullFrameReduction()
     for (int type : {CV_8UC1, CV_8UC3, CV_16UC1, CV_16UC3, CV_16UC4}) {
         if (!checkRois(type, 767, 568)) return false;
     }
-    // Both padded color ROIs exceed the banded conversion threshold and cross several band boundaries.
-    for (int type : {CV_16UC3, CV_16UC4}) {
+    // The padded color ROIs exceed the banded conversion threshold and cross several band boundaries.
+    for (int type : {CV_8UC3, CV_8UC4, CV_16UC3, CV_16UC4}) {
         if (!checkRois(type, 2431, 2037)) return false;
     }
     // A full-scale vertical stripe has a maximum magnitude at every pixel.
-    // Its squared sum exceeds the exact reduction range and uses OpenCV's original score.
-    cv::Mat extreme(431, 641, CV_16UC1);
-    for (int x = 0; x < extreme.cols; ++x) extreme.col(x).setTo((x & 1) ? 65535 : 0);
+    // Check the widest SIMD row and the original variance path beyond its exact reduction range.
+    cv::Mat extreme(7, 65536, CV_16UC1);
+    for (int y = 0; y < extreme.rows; ++y) {
+        auto* row = extreme.ptr<std::uint16_t>(y);
+        for (int x = 0; x < extreme.cols; ++x) row[x] = (x & 1) ? 65535 : 0;
+    }
     cv::Mat laplacian;
     cv::Laplacian(extreme, laplacian, CV_32F, 3);
     cv::Scalar mean, stddev;
     cv::meanStdDev(laplacian, mean, stddev);
-    return M_CalArtculation(createHImageFromMat(extreme), VarianceOfLaplacian, {0, 0, 0, 0})
-        == stddev[0] * stddev[0];
+    const HImage input = createHImageFromMat(extreme);
+    return M_CalArtculation(input, Laplacian, {0, 0, 0, 0}) == cv::mean(cv::abs(laplacian))[0]
+        && M_CalArtculation(input, VarianceOfLaplacian, {0, 0, 0, 0}) == stddev[0] * stddev[0];
 }
 
 bool smokeCalArtculationTenengradMatchesFullFrameReduction()
