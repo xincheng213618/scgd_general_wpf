@@ -49,6 +49,7 @@ from typing import Any, Callable
 from flask import Blueprint, current_app, jsonify, request, send_file, session
 
 from db.repositories.activation_admin import list_activation_devices, list_activation_licenses
+from db.repositories.admin_stats import get_stats_overview_counts
 from db_cache import CacheManager, now_iso
 from ports.jobs import JobRepository
 from ports.operations_admin import OperationsAdminQuery
@@ -1115,28 +1116,11 @@ def stats_overview():
             reporting_day,
             utc_offset_minutes=utc_offset_minutes,
         )
-        stats: dict[str, Any] = {}
-
-        row = db.execute("SELECT COUNT(*) AS cnt FROM download_log").fetchone()
-        stats["totalDownloads"] = row["cnt"] if row else 0
-
-        row = db.execute(
-            """
-            SELECT COUNT(*) AS cnt FROM download_log
-            WHERE downloaded_at >= ? AND downloaded_at < ?
-            """,
-            (
-                day_start_utc.strftime("%Y-%m-%d %H:%M:%S"),
-                day_end_utc.strftime("%Y-%m-%d %H:%M:%S"),
-            ),
-        ).fetchone()
-        stats["downloadsToday"] = row["cnt"] if row else 0
-
-        row = db.execute("SELECT COUNT(*) AS cnt FROM plugin_index WHERE is_deleted = 0").fetchone()
-        stats["pluginCount"] = row["cnt"] if row else 0
-
-        row = db.execute("SELECT COUNT(*) AS cnt FROM package_index WHERE is_deleted = 0").fetchone()
-        stats["packageCount"] = row["cnt"] if row else 0
+        stats: dict[str, Any] = get_stats_overview_counts(
+            db,
+            day_start_utc=day_start_utc,
+            day_end_utc=day_end_utc,
+        )
 
         storage = ctx.storage_getter()
         from services.app_latest_version_cache import get_latest_version_cached

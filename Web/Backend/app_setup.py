@@ -489,12 +489,15 @@ def register_all_blueprints(app, ctx, services, helpers):
         slow_request_buffer_capacity=SLOW_REQUEST_BUFFER_CAPACITY,
         process_started_at=ctx.process_started_at,
     ))
+    from db.repositories.operations_relay import SqliteOperationsRelayStore
     from db.repositories.operations_support import SqliteOperationsSupportStore
     from routes.operations_relay import OperationsRelayContext, register_operations_relay_routes
     from services.operations_device_relay import OperationsDeviceRelayService
+    support_store = SqliteOperationsSupportStore(cache.get_db)
     register_operations_relay_routes(app, OperationsRelayContext(
         cache=cache,
-        support_store=SqliteOperationsSupportStore(cache.get_db),
+        relay_store=SqliteOperationsRelayStore(cache.get_db, support_store),
+        support_store=support_store,
         device_relay=OperationsDeviceRelayService(cache),
     ))
 

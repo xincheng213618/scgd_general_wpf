@@ -38,18 +38,14 @@ ColorVision Web 由 React 前端与 Flask 后端组成，提供公共门户、�
 | `IndexStateRepository` | 索引状态、签名、耗时与错误的读写；不是所有制品查询 SQL 的统一接口 |
 | `JobRepository` | 内置任务定义、运行登记、单飞、恢复与历史保留 |
 | `OperationsAdminQuery` | 运维管理页的有界只读投影 |
-| `OperationsSupportStore` | 支持会话状态与事件的持久化 |
+| `OperationsRelayStore` | 旧运维中继的主机、任务和回执读写 |
+| `OperationsSupportStore` | 支持会话状态与事件的读写 |
 
 各接口定义在 `Web/Backend/ports/`，实现在 `db/repositories/`。当前 `services/` 仍主要是平铺模块，前端也仍使用 `pages/` 等目录；`features/marketplace` 或 `services/releases/` 这样的功能目录属于后续组织方向。
 
-### 直接 SQL 的过渡范围
+### 管理和运维路由的 SQL 边界
 
-直接调用 `execute`、`executemany` 或 `executescript` 的过渡范围限于现有 handler：
-
-- `routes/admin_api.py`：`stats_overview`。
-- `routes/operations_relay.py`：`heartbeat`、`poll_tasks`、`create_task`、`task_receipt`、`list_hosts`、`list_receipts`、`list_support_events`。
-
-`create_api_key` 不在例外范围内。新增功能应通过服务或 repository 访问数据库，迁移后的 handler 随之退出过渡范围。
+管理首页的下载和目录计数、旧运维中继的心跳和任务读写由各自的 SQLite repository 执行。路由处理认证、请求解析和 HTTP 响应。架构测试检查 `routes/admin_api.py` 和 `routes/operations_relay.py` 中的直接数据库执行调用。
 
 ## 跨模块契约
 

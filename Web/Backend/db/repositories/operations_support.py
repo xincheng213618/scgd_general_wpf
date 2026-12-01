@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections.abc import Callable
+from typing import Any
 
 from ports.operations_support import SupportEventResult
 
@@ -26,6 +28,22 @@ class SqliteOperationsSupportStore:
         db = self._connection_factory()
         try:
             return self._latest_state(db, host_id, session_id)
+        finally:
+            db.close()
+
+    def list_events(self, session_id: str) -> list[dict[str, Any]]:
+        db = self._connection_factory()
+        try:
+            if session_id:
+                rows = db.execute(
+                    "SELECT * FROM operations_support_events WHERE session_id=? ORDER BY created_at LIMIT 500",
+                    (session_id,),
+                ).fetchall()
+            else:
+                rows = db.execute(
+                    "SELECT * FROM operations_support_events ORDER BY created_at DESC LIMIT 500"
+                ).fetchall()
+            return [{**dict(row), "payload": json.loads(row["payload"])} for row in rows]
         finally:
             db.close()
 
