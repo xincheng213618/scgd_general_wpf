@@ -8,6 +8,9 @@
 
 #include <vector>
 #include <algorithm>
+#include <array>
+#include <cstring>
+#include <limits>
 #include <cfenv>
 #include <cmath>
 #include <ctime>
@@ -1327,6 +1330,129 @@ static cv::Mat prepareKeyRegionGray(const cv::Mat& source)
     return gray;
 }
 
+#if defined(_M_X64)
+template<bool Dilate>
+std::uint64_t combineKeyRegionWords(std::uint64_t left, std::uint64_t right)
+{
+    if constexpr (Dilate) return left | right;
+    else return left & right;
+}
+
+template<int Radius, bool Dilate>
+void morphKeyRegionWords(const std::vector<std::uint64_t>& source, std::vector<std::uint64_t>& output,
+    int height, int wordsPerRow, std::uint64_t lastMask, int workers)
+{
+    constexpr std::uint64_t border = Dilate ? 0 : ~std::uint64_t{0};
+    cv::parallel_for_(cv::Range(0, height), [&](const cv::Range& range) {
+        std::vector<std::uint64_t> vertical(wordsPerRow + 2, border);
+        auto* row = vertical.data() + 1;
+        for (int y = range.start; y < range.end; ++y) {
+            const int first = std::max(0, y - Radius);
+            const int last = std::min(height - 1, y + Radius);
+            std::copy_n(source.data() + static_cast<std::size_t>(first) * wordsPerRow, wordsPerRow, row);
+            for (int k = first + 1; k <= last; ++k) {
+                const auto* neighbor = source.data() + static_cast<std::size_t>(k) * wordsPerRow;
+                for (int x = 0; x < wordsPerRow; ++x) {
+                    row[x] = combineKeyRegionWords<Dilate>(row[x], neighbor[x]);
+                }
+            }
+            // Padding past the right edge must be neutral for this pass.
+            row[wordsPerRow - 1] = (row[wordsPerRow - 1] & lastMask) | (border & ~lastMask);
+            auto* dst = output.data() + static_cast<std::size_t>(y) * wordsPerRow;
+            for (int x = 0; x < wordsPerRow; ++x) {
+                const auto left = row[x - 1], center = row[x], right = row[x + 1];
+                auto result = center;
+                for (int shift = 1; shift <= Radius; ++shift) {
+                    result = combineKeyRegionWords<Dilate>(result, (center << shift) | (left >> (64 - shift)));
+                    result = combineKeyRegionWords<Dilate>(result, (center >> shift) | (right << (64 - shift)));
+                }
+                dst[x] = result;
+            }
+        }
+    }, workers);
+}
+
+bool preparePackedKeyRegionBinary(const cv::Mat& gray, int threshold, cv::Mat& binary)
+{
+    if (gray.type() != CV_8UC1 || gray.total() < 4 * 1024 * 1024
+        || gray.total() > static_cast<std::size_t>((std::numeric_limits<int>::max)())
+        || gray.rows < 64 || gray.cols < 128 || threshold >= 255) return false;
+
+    if (threshold < 0) {
+        threshold = static_cast<int>(cv::threshold(gray, cv::noArray(), 0, 255,
+            cv::THRESH_BINARY | cv::THRESH_OTSU | cv::THRESH_DRYRUN));
+    }
+
+    const int workers = std::min(8, cv::getNumThreads());
+    const int fullWords = gray.cols / 64;
+    const int tail = gray.cols % 64;
+    const int words = fullWords + (tail != 0);
+    const std::uint64_t lastMask = tail ? (std::uint64_t{1} << tail) - 1 : ~std::uint64_t{0};
+    const auto wordCount = static_cast<std::size_t>(words) * gray.rows;
+    std::vector<std::uint64_t> primary(wordCount), scratch(wordCount);
+    const auto sign = _mm_set1_epi8(static_cast<char>(0x80));
+    const auto cut = _mm_set1_epi8(static_cast<char>(threshold ^ 0x80));
+    cv::parallel_for_(cv::Range(0, gray.rows), [&](const cv::Range& range) {
+        for (int y = range.start; y < range.end; ++y) {
+            const auto* samples = gray.ptr<unsigned char>(y);
+            auto* bits = primary.data() + static_cast<std::size_t>(y) * words;
+            for (int x = 0; x < fullWords; ++x, samples += 64) {
+                std::uint64_t word = 0;
+                for (int lane = 0; lane < 4; ++lane) {
+                    const auto pixels = _mm_loadu_si128(reinterpret_cast<const __m128i*>(samples + 16 * lane));
+                    const auto above = _mm_cmpgt_epi8(_mm_xor_si128(pixels, sign), cut);
+                    word |= static_cast<std::uint64_t>(_mm_movemask_epi8(above)) << (16 * lane);
+                }
+                bits[x] = word;
+            }
+            if (tail) {
+                std::uint64_t word = 0;
+                for (int x = 0; x < tail; ++x) {
+                    word |= static_cast<std::uint64_t>(samples[x] > threshold) << x;
+                }
+                bits[fullWords] = word;
+            }
+        }
+    }, workers);
+
+    morphKeyRegionWords<1, false>(primary, scratch, gray.rows, words, lastMask, workers);
+    morphKeyRegionWords<1, true>(scratch, primary, gray.rows, words, lastMask, workers);
+    morphKeyRegionWords<3, true>(primary, scratch, gray.rows, words, lastMask, workers);
+    morphKeyRegionWords<3, false>(scratch, primary, gray.rows, words, lastMask, workers);
+
+    static constexpr auto unpack = [] {
+        std::array<std::uint64_t, 256> table{};
+        for (std::size_t i = 0; i < table.size(); ++i) {
+            for (int bit = 0; bit < 8; ++bit) {
+                if ((i >> bit) & 1) table[i] |= std::uint64_t{255} << (bit * 8);
+            }
+        }
+        return table;
+    }();
+    binary.create(gray.size(), CV_8UC1);
+    cv::parallel_for_(cv::Range(0, gray.rows), [&](const cv::Range& range) {
+        for (int y = range.start; y < range.end; ++y) {
+            const auto* bits = primary.data() + static_cast<std::size_t>(y) * words;
+            auto* samples = binary.ptr<unsigned char>(y);
+            for (int x = 0; x < fullWords; ++x, samples += 64) {
+                const auto word = bits[x];
+                for (int lane = 0; lane < 8; ++lane) {
+                    const auto bytes = unpack[(word >> (8 * lane)) & 255];
+                    std::memcpy(samples + lane * 8, &bytes, 8);
+                }
+            }
+            if (tail) {
+                const auto word = bits[fullWords];
+                for (int x = 0; x < tail; ++x) {
+                    samples[x] = static_cast<unsigned char>(0u - ((word >> x) & 1u));
+                }
+            }
+        }
+    }, workers);
+    return true;
+}
+#endif
+
 int detectKeyRegions(
     cv::Mat& src,
     std::vector<cv::Rect>& keyRects,
@@ -1341,24 +1467,25 @@ int detectKeyRegions(
     cv::Mat gray = prepareKeyRegionGray(src);
     cv::GaussianBlur(gray, gray, cv::Size(5, 5), 0);
 
-    // Threshold owned pixels in place. Borrowed input retains its blurred values.
+    // Borrowed Gray8 input retains its blurred values. Reuse only owned grayscale storage.
     cv::Mat binary;
-    if (gray.data != src.data) {
-        binary = gray;
+    if (gray.data != src.data) binary = gray;
+    bool packed = false;
+#if defined(_M_X64)
+    packed = preparePackedKeyRegionBinary(gray, threshold, binary);
+#endif
+    if (!packed) {
+        if (threshold < 0) {
+            cv::threshold(gray, binary, 0, 255, cv::THRESH_BINARY | cv::THRESH_OTSU);
+        }
+        else {
+            cv::threshold(gray, binary, threshold, 255, cv::THRESH_BINARY);
+        }
+        const auto kernelOpen = cv::getStructuringElement(cv::MORPH_RECT, cv::Size(3, 3));
+        cv::morphologyEx(binary, binary, cv::MORPH_OPEN, kernelOpen);
+        const auto kernelClose = cv::getStructuringElement(cv::MORPH_RECT, cv::Size(7, 7));
+        cv::morphologyEx(binary, binary, cv::MORPH_CLOSE, kernelClose);
     }
-    if (threshold < 0) {
-        cv::threshold(gray, binary, 0, 255, cv::THRESH_BINARY | cv::THRESH_OTSU);
-    }
-    else {
-        cv::threshold(gray, binary, threshold, 255, cv::THRESH_BINARY);
-    }
-
-    // 形态学操作：先开运算去除噪点，再闭运算填充按键内部间隙
-    cv::Mat kernelOpen = cv::getStructuringElement(cv::MORPH_RECT, cv::Size(3, 3));
-    cv::morphologyEx(binary, binary, cv::MORPH_OPEN, kernelOpen);
-
-    cv::Mat kernelClose = cv::getStructuringElement(cv::MORPH_RECT, cv::Size(7, 7));
-    cv::morphologyEx(binary, binary, cv::MORPH_CLOSE, kernelClose);
 
     // 轮廓检测
     std::vector<std::vector<cv::Point>> contours;

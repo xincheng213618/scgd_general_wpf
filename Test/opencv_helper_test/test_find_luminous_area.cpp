@@ -3466,8 +3466,10 @@ bool smokeFindLightBeadsKeepsDarkCandidateCoordinates()
 bool smokeDetectKeyRegionsKeepsOrderAndCoordinates()
 {
     for (int type : {CV_16UC3, CV_16UC4}) {
-        cv::Mat storage(1056, 1294, type, cv::Scalar(50, 100, 300, 401));
-        cv::Mat image = storage(cv::Rect(7, 2, 1277, 1051));
+        // Cover both the large packed mask and the smaller byte-mask fallback.
+        const cv::Size size = type == CV_16UC3 ? cv::Size(2263, 2049) : cv::Size(1277, 1051);
+        cv::Mat storage(size.height + 5, size.width + 17, type, cv::Scalar(50, 100, 300, 401));
+        cv::Mat image = storage(cv::Rect(cv::Point(7, 2), size));
         json expected = json::array();
         for (int y : {160, 385, 610}) {
             for (int x : {160, 439, 721, 993}) {
@@ -3477,7 +3479,7 @@ bool smokeDetectKeyRegionsKeepsOrderAndCoordinates()
         }
         const cv::Mat original = storage.clone();
         const HImage input = createHImageFromMat(image);
-        const RoiRect roi{42, 32, 1172, 945};
+        const RoiRect roi = type == CV_16UC3 ? RoiRect{42, 32, 2189, 1997} : RoiRect{42, 32, 1172, 945};
         for (int threshold : {-1, 100}) {
             const std::string config = json{
                 {"Threshold", threshold}, {"MinArea", 100}, {"MaxArea", 0}, {"MarginRatio", 0.05}
