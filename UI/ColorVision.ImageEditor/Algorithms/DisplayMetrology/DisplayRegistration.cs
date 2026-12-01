@@ -4,6 +4,7 @@ using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using System.Text.Json;
@@ -103,17 +104,7 @@ public sealed partial class DisplayMetrologyProvider
         if (scratch.Mask == null || scratch.Mask.Length < tilePixels)
             scratch.Mask = new byte[tilePixels];
         byte[] mask = scratch.Mask;
-        double cutoff = range * threshold;
-        int foreground = 0;
-        for (int i = 0; i < tilePixels; i++)
-        {
-            values[i] -= minimum;
-            if (values[i] >= cutoff)
-            {
-                mask[i] = 255;
-                foreground++;
-            }
-        }
+        int foreground = MarkTargetForeground(values, mask, tilePixels, minimum, range * threshold);
         if (scratch.Queue == null || scratch.Queue.Length < foreground)
         {
             int capacity = Math.Max(foreground, Math.Min(tilePixels, (scratch.Queue?.Length ?? 0) * 2));
@@ -139,6 +130,53 @@ public sealed partial class DisplayMetrologyProvider
         if (target.Bounds.X <= 1 || target.Bounds.Y <= 1 || target.Bounds.Right >= tile.Width - 1 || target.Bounds.Bottom >= tile.Height - 1)
             return new(false, "target_clipped");
         return new(true, "", target.X + tile.X, target.Y + tile.Y);
+    }
+
+    private static int MarkTargetForeground(float[] values, byte[] mask, int count, float minimum, double cutoff)
+    {
+        int foreground = 0;
+        int i = 0;
+        if (Vector256.IsHardwareAccelerated && count >= Vector256<float>.Count)
+        {
+            // Preserve the inclusive comparison against the original double threshold.
+            float leastIncluded = (float)cutoff;
+            if (leastIncluded < cutoff) leastIncluded = MathF.BitIncrement(leastIncluded);
+            var cutoffVector = Vector256.Create(leastIncluded);
+            var background = Vector256.Create(minimum);
+            ref float source = ref MemoryMarshal.GetArrayDataReference(values);
+            for (; i <= count - Vector256<float>.Count; i += Vector256<float>.Count)
+            {
+                var adjusted = Vector256.LoadUnsafe(ref source, (nuint)i) - background;
+                uint marks = Vector256.GreaterThanOrEqual(adjusted, cutoffVector).ExtractMostSignificantBits();
+                if (marks == 0) continue;
+                // The flood fill only reads values at marked pixels.
+                adjusted.StoreUnsafe(ref source, (nuint)i);
+                if (marks == byte.MaxValue)
+                {
+                    mask.AsSpan(i, Vector256<float>.Count).Fill(byte.MaxValue);
+                    foreground += Vector256<float>.Count;
+                    continue;
+                }
+                foreground += BitOperations.PopCount(marks);
+                do
+                {
+                    mask[i + BitOperations.TrailingZeroCount(marks)] = byte.MaxValue;
+                    marks &= marks - 1;
+                }
+                while (marks != 0);
+            }
+        }
+        for (; i < count; i++)
+        {
+            float adjusted = values[i] - minimum;
+            if (adjusted >= cutoff)
+            {
+                values[i] = adjusted;
+                mask[i] = byte.MaxValue;
+                foreground++;
+            }
+        }
+        return foreground;
     }
 
     private static void MeasureRgb(AlgorithmExecutionContext context, RgbRegistrationParameters p, List<AlgorithmArtifact> artifacts, CancellationToken token)

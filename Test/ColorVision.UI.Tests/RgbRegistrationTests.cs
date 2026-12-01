@@ -46,6 +46,39 @@ public sealed class RgbRegistrationTests
         Assert.True(blues[3]["valid"].GetBoolean());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ForegroundCutoffUsesTheInclusiveDoubleThreshold(bool cutoffAboveHalf)
+    {
+        const int width = 53, height = 47, stride = width * 12 + 3;
+        byte[] pixels = new byte[height * stride];
+        for (int y = 24; y < 27; y++)
+        for (int x = 26; x < 29; x++)
+        for (int channel = 0; channel < 3; channel++)
+            BinaryPrimitives.WriteSingleLittleEndian(pixels.AsSpan(y * stride + x * 12 + channel * 4), 1);
+
+        // This secondary blue target is ambiguous only when 0.5 itself meets the cutoff.
+        for (int x = 7; x < 10; x++)
+            BinaryPrimitives.WriteSingleLittleEndian(pixels.AsSpan(7 * stride + x * 12), 0.5f);
+
+        using AlgorithmImageBuffer image = new(width, height, stride, AlgorithmImageFormat.Bgr96Float, pixels);
+        using AlgorithmResult result = await ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
+        {
+            Invocation = AlgorithmInvocation.Create(DisplayMetrologyIds.RgbRegistration, new RgbRegistrationParameters
+            {
+                Rows = 1, Columns = 1, TargetThreshold = cutoffAboveHalf ? Math.BitIncrement(0.5) : 0.5,
+            }),
+            Inputs = [new AlgorithmInput { Image = image, Name = "source", ColorSpace = "sensor" }],
+            RequiredCapabilities = AlgorithmHostCapabilities.Headless | AlgorithmHostCapabilities.Local,
+        });
+
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        var blue = result.GetArtifact<AlgorithmTableArtifact>("RGB-displacement")!.Rows.Single(row => row["pair"].GetString() == "B-G");
+        Assert.Equal(cutoffAboveHalf, blue["valid"].GetBoolean());
+        Assert.Equal(cutoffAboveHalf ? "" : "ambiguous_targets", blue["reason"].GetString());
+    }
+
     [Fact]
     public async Task PaddedBgr48MeasuresBothColorOffsetsAcrossUnevenTiles()
     {
