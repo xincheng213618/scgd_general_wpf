@@ -79,6 +79,51 @@ public sealed class RgbRegistrationTests
         Assert.Equal(cutoffAboveHalf ? "" : "ambiguous_targets", blue["reason"].GetString());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LargePaddedBgr48PreservesTheNonlinearInclusiveForegroundCutoff(bool cutoffAboveCandidate)
+    {
+        const int width = 523, height = 511, stride = width * 6 + 5;
+        const ushort backgroundCode = 1731, primaryCode = 57000, secondaryCode = 38000;
+        const double exponent = 2.2;
+        byte[] pixels = new byte[height * stride];
+        for (int y = 0; y < height; y++)
+            for (int x = 0; x < width * 3; x++)
+                BinaryPrimitives.WriteUInt16LittleEndian(pixels.AsSpan(y * stride + x * 2), backgroundCode);
+        for (int y = 253; y < 256; y++)
+            for (int x = 260; x < 263; x++)
+                for (int channel = 0; channel < 3; channel++)
+                    BinaryPrimitives.WriteUInt16LittleEndian(pixels.AsSpan(y * stride + x * 6 + channel * 2), primaryCode);
+        for (int x = 15; x < 18; x++)
+            BinaryPrimitives.WriteUInt16LittleEndian(pixels.AsSpan(25 * stride + x * 6), secondaryCode);
+
+        float minimum = Decode(backgroundCode);
+        float range = Decode(primaryCode) - minimum;
+        float secondary = Decode(secondaryCode) - minimum;
+        double cutoff = secondary / (double)range;
+        while (range * cutoff > secondary) cutoff = Math.BitDecrement(cutoff);
+        if (cutoffAboveCandidate)
+            while (range * cutoff <= secondary) cutoff = Math.BitIncrement(cutoff);
+        using var image = new AlgorithmImageBuffer(width, height, stride, AlgorithmImageFormat.Bgr48, pixels);
+        using AlgorithmResult result = await ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
+        {
+            Invocation = AlgorithmInvocation.Create(DisplayMetrologyIds.RgbRegistration, new RgbRegistrationParameters
+            {
+                Rows = 1, Columns = 1, DecodeExponent = exponent, TargetThreshold = cutoff,
+            }),
+            Inputs = [new AlgorithmInput { Image = image, Name = "source", ColorSpace = "sensor" }],
+            RequiredCapabilities = AlgorithmHostCapabilities.Headless | AlgorithmHostCapabilities.Local,
+        });
+
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        var blue = result.GetArtifact<AlgorithmTableArtifact>("RGB-displacement")!.Rows.Single(row => row["pair"].GetString() == "B-G");
+        Assert.Equal(cutoffAboveCandidate, blue["valid"].GetBoolean());
+        Assert.Equal(cutoffAboveCandidate ? "" : "ambiguous_targets", blue["reason"].GetString());
+
+        static float Decode(ushort code) => (float)Math.Pow(code / 65535d, exponent);
+    }
+
     [Fact]
     public async Task PaddedBgr48MeasuresBothColorOffsetsAcrossUnevenTiles()
     {
