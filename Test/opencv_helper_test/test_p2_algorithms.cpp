@@ -306,6 +306,57 @@ bool TestRepeatedGhostScales()
     return success;
 }
 
+bool TestFixedGhostScalePredicates()
+{
+    const RoiRect roi{17, 13, 1163, 947};
+    cv::Mat image(971, 1207, CV_16UC1, cv::Scalar(64700));
+    cv::Mat chart = image(cv::Rect(roi.x, roi.y, roi.width, roi.height));
+    for (int y = 0; y < chart.rows; ++y) {
+        auto* row = chart.ptr<std::uint16_t>(y);
+        for (int x = 0; x < chart.cols; ++x) {
+            row[x] = static_cast<std::uint16_t>(2000 + (x * 19 + y * 31) % 32);
+        }
+    }
+    cv::circle(chart, {23, 192}, 31, cv::Scalar(61500), cv::FILLED);
+    cv::circle(chart, {450, 286}, 13, cv::Scalar(26400), cv::FILLED);
+    cv::circle(chart, {790, 622}, 11, cv::Scalar(22400), cv::FILLED);
+
+    const HImage view = MakeImageView(image);
+    json config = {
+        { "brightThresholdMode", "fixed" }, { "brightThreshold", 0.68 },
+        { "brightMinArea", 700 }, { "ghostMinArea", 45 }, { "ghostMaxArea", 2600 },
+        { "ghostOpenKernel", 3 }, { "ghostCloseKernel", 5 }, { "sourceMaskPadding", 20 },
+        { "multiScaleLevels", 8 }, { "multiScaleFactor", 1.30 }
+    };
+    const auto run = [&](const json& options, json& output) {
+        const std::string text = options.dump();
+        return InvokeJsonExport("M_DetectGhosts fixed scale predicates", [&](char** result) {
+            return M_DetectGhosts(view, roi, text.c_str(), result);
+        }, output);
+    };
+
+    bool success = true;
+    for (const double thresholdFactor : {1.0, 0.999}) {
+        config["multiScaleThresholdFactor"] = thresholdFactor;
+        json automatic;
+        if (!run(config, automatic)) {
+            return false;
+        }
+        Expect(automatic.value("success", false) && automatic.at("candidates").size() == 2,
+            "Expected two ghosts in the large clipped-source fixture.", success);
+
+        auto fixedConfig = config;
+        fixedConfig["ghostThresholdMode"] = "fixed";
+        fixedConfig["ghostThreshold"] = automatic.at("ghostThresholdUsed");
+        json fixed;
+        if (!run(fixedConfig, fixed)) {
+            return false;
+        }
+        Expect(fixed == automatic, "Fixed scale predicates changed the complete ghost result.", success);
+    }
+    return success;
+}
+
 bool TestKeyboardHaloExport()
 {
     cv::Mat image = cv::Mat::zeros(160, 160, CV_8UC1);
@@ -1399,6 +1450,7 @@ bool RunP2AlgorithmTests()
     success = RunCase("Ghost", TestGhostExport) && success;
     success = RunCase("EnhancedGhost", TestEnhancedGhostExport) && success;
     success = RunCase("RepeatedGhostScales", TestRepeatedGhostScales) && success;
+    success = RunCase("FixedGhostScalePredicates", TestFixedGhostScalePredicates) && success;
     success = RunCase("KeyboardHalo", TestKeyboardHaloExport) && success;
     success = RunCase("KeyboardHaloRegionConversion", TestKeyboardHaloRegionConversion) && success;
     success = RunCase("KeyboardHaloBulk", TestKeyboardHaloBulkExport) && success;

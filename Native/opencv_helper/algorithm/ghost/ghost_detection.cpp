@@ -309,6 +309,26 @@ cv::Mat makeAnalysisResponse(const cv::Mat& gray32, const ResponseFilter& filter
     return response;
 }
 
+bool useFixedScalePredicates(const GhostDetectionConfig& config, std::size_t pixels)
+{
+    constexpr int minimumDistinctResponses = 5;
+    if (config.ghostThresholdMode != ThresholdMode::Fixed
+        || config.multiScaleLevels < minimumDistinctResponses || pixels < 1024 * 1024) {
+        return false;
+    }
+
+    ResponseFilter previousFilter;
+    int distinct = 0;
+    for (int level = 0; level < config.multiScaleLevels; ++level) {
+        const ResponseFilter filter = responseFilter(config, level);
+        if (level == 0 || filter.kernel != previousFilter.kernel || filter.sigma != previousFilter.sigma) {
+            if (++distinct == minimumDistinctResponses) return true;
+        }
+        previousFilter = filter;
+    }
+    return false;
+}
+
 int normalizedOddKernel(int value)
 {
     if (value <= 1) {
@@ -913,19 +933,39 @@ GhostDetectionResult detectGhosts(const cv::Mat& image, const GhostDetectionConf
         const bool subtractBackground = config.backgroundKernel > 1;
         ResponseFilter previousFilter;
         std::array<bool, MaximumScaleLevels> repeatedFilters{};
+        const bool compactFixed = useFixedScalePredicates(config, grayRoi.total());
+        cv::Mat previousResponse;
+        double previousFixedThreshold = 0.0;
         for (int level = 0; level < config.multiScaleLevels; ++level) {
             const auto filter = responseFilter(config, level);
             const bool repeated = level > 0 && filter.kernel == previousFilter.kernel
                 && filter.sigma == previousFilter.sigma;
             repeatedFilters[static_cast<size_t>(level)] = repeated;
-            if (repeated) {
-                scaleResponses.push_back(scaleResponses.back());
+            if (!repeated) {
+                previousResponse.release();
+                previousResponse = makeAnalysisResponse(grayRoi, filter, subtractBackground);
+            }
+            if (compactFixed && level > 0) {
+                // The known threshold lets us retain a byte predicate in place of a float response.
+                // Keep the initial response for intensity measurements and apply morphology later.
+                const double threshold = config.ghostThreshold *
+                    std::pow(config.multiScaleThresholdFactor, level);
+                if (repeated && level > 1 && threshold == previousFixedThreshold) {
+                    scaleResponses.push_back(scaleResponses.back());
+                }
+                else {
+                    cv::Mat predicate;
+                    cv::compare(previousResponse, cv::Scalar::all(threshold), predicate, cv::CMP_GT);
+                    scaleResponses.push_back(std::move(predicate));
+                }
+                previousFixedThreshold = threshold;
             }
             else {
-                scaleResponses.push_back(makeAnalysisResponse(grayRoi, filter, subtractBackground));
+                scaleResponses.push_back(previousResponse);
             }
             previousFilter = filter;
         }
+        previousResponse.release();
         const cv::Mat analysisGray = scaleResponses.front();
         grayRoi.release();
         result.backgroundModelUsed = subtractBackground;
@@ -1000,12 +1040,16 @@ GhostDetectionResult detectGhosts(const cv::Mat& image, const GhostDetectionConf
                 continue;
             }
             previousThreshold = levelThreshold;
-            cv::Mat scaleMask = thresholdMask(
-                scaleResponses[index],
-                levelThreshold,
-                config.ghostOpenKernel,
-                config.ghostCloseKernel);
-            scaleResponses[index].release();
+            cv::Mat scaleMask;
+            if (compactFixed && level > 0) {
+                scaleMask = std::move(scaleResponses[index]);
+                applyMorphology(scaleMask, config.ghostOpenKernel, config.ghostCloseKernel);
+            }
+            else {
+                scaleMask = thresholdMask(scaleResponses[index], levelThreshold,
+                    config.ghostOpenKernel, config.ghostCloseKernel);
+                scaleResponses[index].release();
+            }
             cv::bitwise_and(scaleMask, validGhostMask, scaleMask);
             if (config.multiScaleLevels == 1) {
                 ghostMask = scaleMask;
