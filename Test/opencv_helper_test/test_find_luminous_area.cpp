@@ -2455,12 +2455,13 @@ void appendComponentsReference(
         }
 
         cv::Mat componentMask;
-        cv::compare(labels, label, componentMask, cv::CMP_EQ);
+        cv::compare(labels(rect), label, componentMask, cv::CMP_EQ);
 
-        cv::Scalar mean = cv::mean(signedDelta, componentMask);
+        const cv::Mat componentDelta = signedDelta(rect);
+        cv::Scalar mean = cv::mean(componentDelta, componentMask);
         double minDelta = 0.0;
         double maxDelta = 0.0;
-        cv::minMaxLoc(signedDelta, &minDelta, &maxDelta, nullptr, nullptr, componentMask);
+        cv::minMaxLoc(componentDelta, &minDelta, &maxDelta, nullptr, nullptr, componentMask);
 
         const double maxDeltaAbs = (std::max)(std::abs(minDelta), std::abs(maxDelta));
         const double severity = maxDeltaAbs * std::sqrt(static_cast<double>(area));
@@ -3152,7 +3153,20 @@ std::vector<SurfaceDefectBenchmarkRow> runSurfaceDefectBenchmarks()
 
 bool runSurfaceDefectEquivalenceTests()
 {
-    const std::vector<SurfaceDefectTestCase> cases = buildSurfaceDefectEquivalenceCases();
+    auto cases = buildSurfaceDefectEquivalenceCases();
+    SurfaceDefectTestCase ranked;
+    ranked.name = "capped-equal-severity-grid";
+    ranked.image = makeSurfaceDefectBenchmarkImage(96, 28, 10, 96);
+    ranked.config.scales = { 13, 19 };
+    ranked.config.brightThreshold = 0.042;
+    ranked.config.darkThreshold = 0.042;
+    ranked.config.minArea = 8;
+    ranked.config.openKernel = 1;
+    ranked.config.closeKernel = 3;
+    ranked.config.maxDefects = 127;
+    ranked.config.mergeDistance = 2;
+    cases.push_back(std::move(ranked));
+
     SurfaceDefectDiffReport aggregate;
     for (const SurfaceDefectTestCase& testCase : cases) {
         if (!runSurfaceDefectEquivalenceCase(testCase, aggregate)) {

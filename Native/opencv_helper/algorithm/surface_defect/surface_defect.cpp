@@ -443,13 +443,28 @@ void appendComponents(
 
 std::vector<SurfaceDefectItem> mergeDefects(std::vector<SurfaceDefectItem> defects, const SurfaceDefectConfig& config)
 {
-    std::sort(defects.begin(), defects.end(), [](const auto& a, const auto& b) {
-        return a.severity > b.severity;
-    });
+    // Keep the same comparator and initial order for equal severities.
+    // Large candidate sets sort indices instead of moving strings and geometry.
+    constexpr std::size_t minimumIndexedCandidates = 32'768;
+    std::vector<std::size_t> rank;
+    if (defects.size() >= minimumIndexedCandidates) {
+        rank.resize(defects.size());
+        std::iota(rank.begin(), rank.end(), std::size_t{0});
+        std::sort(rank.begin(), rank.end(), [&](std::size_t a, std::size_t b) {
+            return defects[a].severity > defects[b].severity;
+        });
+    }
+    else {
+        std::sort(defects.begin(), defects.end(), [](const auto& a, const auto& b) {
+            return a.severity > b.severity;
+        });
+    }
 
     std::vector<SurfaceDefectItem> selected;
-    selected.reserve(defects.size());
-    for (const SurfaceDefectItem& defect : defects) {
+    selected.reserve(config.maxDefects > 0
+        ? std::min(defects.size(), static_cast<std::size_t>(config.maxDefects)) : defects.size());
+    for (std::size_t i = 0; i < defects.size(); ++i) {
+        const auto& defect = defects[rank.empty() ? i : rank[i]];
         bool duplicate = false;
         for (const SurfaceDefectItem& existing : selected) {
             if (defect.polarity == existing.polarity &&
