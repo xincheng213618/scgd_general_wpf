@@ -72,15 +72,18 @@ namespace ColorVision.ImageEditor.Algorithms
             }
 
             bool floating = depth == MatType.CV_32F || depth == MatType.CV_64F;
-            if (source.Channels() != 4)
+            int channelCount = source.Channels();
+            bool bandFloatingTone = depth == MatType.CV_32F && useDestinationAsWorkingBuffer
+                && source.Total() >= 2 * 1024 * 1024;
+            if (channelCount != 4)
             {
                 if (floating && useDestinationAsWorkingBuffer)
                 {
                     // Float input is already at the working depth and nominal scale.
                     Mat destination = RequestDestination(createDestination, cancellationToken);
-                    if (source.Type() == MatType.CV_32FC1 && source.Total() >= 2 * 1024 * 1024
+                    if (bandFloatingTone && channelCount is 1 or 3
                         && destination.Rows == source.Rows && destination.Cols == source.Cols
-                        && destination.Type() == MatType.CV_32FC1 && destination.IsContinuous())
+                        && destination.Type() == source.Type() && destination.IsContinuous())
                         AdjustFloatingToneInBands(source, destination, alpha, beta, gammaValue, cancellationToken);
                     else
                     {
@@ -91,6 +94,14 @@ namespace ColorVision.ImageEditor.Algorithms
                     return;
                 }
                 ApplyToneAdjustment(source, createDestination, alpha, beta, gammaValue, maximum, cancellationToken);
+                return;
+            }
+
+            if (bandFloatingTone)
+            {
+                Mat destination = RequestDestination(createDestination, cancellationToken);
+                AdjustFloatingBgraToneInBands(source, destination, alpha, beta, gammaValue, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
                 return;
             }
 
@@ -504,13 +515,9 @@ namespace ColorVision.ImageEditor.Algorithms
             CancellationToken cancellationToken)
         {
             int width = source.Cols, height = source.Rows;
-            int rowSamples = width;
-            const int targetBytes = 512 * 1024;
-            // Keep each interior band on complete SIMD packets, so only the original
-            // end of the continuous image takes OpenCV's scalar tail.
-            int wholeRows = 1;
-            while (width * wholeRows % 64 != 0) wholeRows *= 2;
-            int rowsPerBand = Math.Max(1, targetBytes / sizeof(float) / width / wholeRows) * wholeRows;
+            int channelCount = source.Channels();
+            int targetBytes = channelCount == 1 ? 512 * 1024 : 2 * 1024 * 1024;
+            int rowsPerBand = GetToneBandRows(width * channelCount, width * source.ElemSize(), targetBytes);
             MatType type = source.Type();
             for (int top = 0; top < height;)
             {
@@ -522,6 +529,42 @@ namespace ColorVision.ImageEditor.Algorithms
                 AdjustNormalizedTone(output, type, alpha, beta, gamma, cancellationToken);
                 top = end;
             }
+        }
+
+        private static void AdjustFloatingBgraToneInBands(Mat source, Mat destination, double alpha, double beta, double gamma,
+            CancellationToken cancellationToken)
+        {
+            int width = source.Cols, height = source.Rows;
+            int rowsPerBand = GetToneBandRows(width, width * source.ElemSize(), 2 * 1024 * 1024);
+            destination.Create(height, width, MatType.CV_32FC4);
+            using Mat blue = new(), green = new(), red = new();
+            Mat[] inputs = [blue, green, red, source], outputs = [destination];
+            int[] channels = [0, 0, 1, 1, 2, 2, 6, 3];
+            for (int top = 0; top < height;)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                int end = top + Math.Min(rowsPerBand, height - top);
+                using Mat input = source.RowRange(top, end);
+                using Mat output = destination.RowRange(top, end);
+                for (int channel = 0; channel < 3; channel++)
+                {
+                    Cv2.ExtractChannel(input, inputs[channel], channel);
+                    AdjustNormalizedTone(inputs[channel], MatType.CV_32FC1, alpha, beta, gamma, cancellationToken);
+                }
+                // Read alpha from the input band so its bits never pass through tone arithmetic.
+                inputs[3] = input;
+                outputs[0] = output;
+                Cv2.MixChannels(inputs, outputs, channels);
+                top = end;
+            }
+        }
+
+        private static int GetToneBandRows(int rowSamples, long rowBytes, int targetBytes)
+        {
+            // Keep each complete band on SIMD packet boundaries so the scalar tail stays at the end.
+            int wholeRows = 1;
+            while (((rowSamples & 63) * wholeRows) % 64 != 0) wholeRows *= 2;
+            return (int)Math.Max(1, targetBytes / rowBytes / wholeRows) * wholeRows;
         }
 
         private static void AdjustNormalizedTone(Mat normalized, MatType workingType, double alpha, double beta, double gamma,

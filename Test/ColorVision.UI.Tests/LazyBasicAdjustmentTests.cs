@@ -86,6 +86,37 @@ public sealed class LazyBasicAdjustmentTests
         Assert.Equal(expectedBytes, output.Data);
     }
 
+    [Theory]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void LargeFloatColorMatchesWholeFrameAcrossPaddedBands(int channels)
+    {
+        const int width = 2051, height = 1025;
+        using Mat parent = new(height, width + 5, MatType.MakeType(MatType.CV_32F, channels));
+        Cv2.Randu(parent, Scalar.All(-0.4), Scalar.All(1.3));
+        using Mat source = new(parent, new Rect(1, 0, width, height));
+        Marshal.WriteInt32(source.Ptr(63), 0, unchecked((int)0x7fc00019));
+        Marshal.WriteInt32(source.Ptr(64), sizeof(float), unchecked((int)0x80000000));
+        if (channels == 4)
+            Marshal.WriteInt32(source.Ptr(64), 3 * sizeof(float), unchecked((int)0x7fc00023));
+        using Mat expected = new();
+        OpenCvImageAlgorithms.AdjustBasic(source, expected, 0.65, -15, 28, 1.8);
+
+        using Mat destination = new(height, width, source.Type());
+        IntPtr address = destination.Data;
+        OpenCvImageAlgorithms.AdjustBasicTo(source, () => destination, 0.65, -15, 28, 1.8,
+            useDestinationAsWorkingBuffer: true);
+
+        Assert.Equal(address, destination.Data);
+        int[] expectedRow = new int[width * channels], actualRow = new int[width * channels];
+        for (int row = 0; row < height; row++)
+        {
+            Marshal.Copy(expected.Ptr(row), expectedRow, 0, expectedRow.Length);
+            Marshal.Copy(destination.Ptr(row), actualRow, 0, actualRow.Length);
+            Assert.True(expectedRow.AsSpan().SequenceEqual(actualRow), $"Different float bits on row {row}.");
+        }
+    }
+
     [Fact]
     public void CancellationInsideFactoryLeavesDestinationUnwrittenAndOwnedByCaller()
     {
