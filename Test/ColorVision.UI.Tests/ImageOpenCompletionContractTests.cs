@@ -471,7 +471,7 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task SparseViewPoiKeepsDiskPixelsUnloadedUntilADenseMeasurementNeedsThem()
+    public async Task ViewPoiMapsLargerLocalBatchesAndKeepsTheWholeImageSnapshotPath()
     {
         const int width = 1024, height = 1024, planePixels = width * height;
         string path = Path.Combine(Path.GetTempPath(), $"colorvision-view-poi-sparse-{Guid.NewGuid():N}.cvcie");
@@ -484,12 +484,21 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
         TimeSpan timeout = TimeSpan.FromSeconds(10);
         try
         {
+            const long payloadLength = 3L * planePixels * sizeof(float);
             using (CVCIEFile file = new()
             {
                 Version = 2, FileExtType = CVType.CIE, Rows = height, Cols = width,
                 Bpp = 32, Channels = 3, Exp = [1, 1, 1], Data = CreateSamples(),
             })
                 Assert.True(CVFileUtil.WriteCIEFile(path, file));
+            bool canMap;
+            using (FileStream stream = File.OpenRead(path))
+            {
+                int headerEnd = CVFileUtil.ReadCIEFileHeader(stream, out CVCIEFile header);
+                using (header)
+                using (var mapping = CvcieDiskPixels.Locate(stream, header, headerEnd, payloadLength, true).TryMapFixedVolume(payloadLength))
+                    canMap = mapping != null;
+            }
 
             await WpfTestHost.Invoke(() =>
             {
@@ -519,6 +528,20 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
             {
                 Assert.Null(bufferField.GetValue(opener));
                 VerifyResultAndClose();
+                view!.EditorContext.DrawingVisualLists.Clear();
+                for (int x = 40; x < 950; x += 250)
+                    view.EditorContext.DrawingVisualLists.Add(new DVRectangle(new RectangleProperties
+                    {
+                        Rect = new Rect(x, 40, 205, 205),
+                    }));
+                return opener!.ShowViewPoiAsync();
+            }).WaitAsync(timeout);
+
+            await WpfTestHost.Invoke(() =>
+            {
+                if (canMap) Assert.Null(bufferField.GetValue(opener));
+                else Assert.IsType<PoiMeasurementBuffer>(bufferField.GetValue(opener));
+                VerifyResultAndClose(expectedCount: 4);
                 view!.EditorContext.DrawingVisualLists.Clear();
                 view.EditorContext.DrawingVisualLists.Add(new DVRectangle(new RectangleProperties
                 {
@@ -553,11 +576,11 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
             finally { File.Delete(path); }
         }
 
-        void VerifyResultAndClose()
+        void VerifyResultAndClose(int expectedCount = 1)
         {
             var window = Assert.Single(Application.Current.Windows.OfType<WindowCVCIE>().Except(previousWindows!));
-            var row = Assert.Single(window.PoiResultCIExyuvDatas);
-            Assert.Equal((-2d, 4d, 6d), (row.X, row.Y, row.Z));
+            Assert.Equal(expectedCount, window.PoiResultCIExyuvDatas.Count);
+            Assert.All(window.PoiResultCIExyuvDatas, row => Assert.Equal((-2d, 4d, 6d), (row.X, row.Y, row.Z)));
             window.Close();
             Application.Current.MainWindow = null;
         }

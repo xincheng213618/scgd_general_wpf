@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <functional>
 #include <limits>
 #include <utility>
@@ -56,6 +57,14 @@ struct ChannelAverage {
     std::int32_t count = 0;
 };
 
+float readCieSample(const float* plane, std::size_t index) noexcept
+{
+    // Embedded CVCIE planes can begin at an unaligned file offset.
+    float value;
+    std::memcpy(&value, reinterpret_cast<const std::byte*>(plane) + index * sizeof(value), sizeof(value));
+    return value;
+}
+
 void addPixel(
     ChannelAverage& average,
     const float* channelX,
@@ -65,12 +74,12 @@ void addPixel(
     std::int32_t channels) noexcept
 {
     if (channels == 1) {
-        average.y += static_cast<float>(channelX[index]);
+        average.y += readCieSample(channelX, index);
     }
     else {
-        average.x += static_cast<float>(channelX[index]);
-        average.y += static_cast<float>(channelY[index]);
-        average.z += static_cast<float>(channelZ[index]);
+        average.x += readCieSample(channelX, index);
+        average.y += readCieSample(channelY, index);
+        average.z += readCieSample(channelZ, index);
     }
     ++average.count;
 }

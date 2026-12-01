@@ -824,30 +824,15 @@ namespace ColorVision.Engine.Media
         }
 
         private static (int Channels, PoiMeasurementResult[] Results) CalculateViewPoi(
-            PoiMeasurementBuffer buffer, List<ViewPoiRequest> requests, CancellationToken token)
-        {
-            var results = new PoiMeasurementResult[requests.Count];
-            var standard = new List<PoiMeasurementPoint>();
-            var indices = new List<int>();
-            for (int i = 0; i < requests.Count; i++)
-            {
-                token.ThrowIfCancellationRequested();
-                if (requests[i].Region is ClosedPixelRegion region)
-                {
-                    try { results[i] = PoiMeasurementService.CalculateRegion(buffer, region, true); }
-                    catch (ArgumentException error) { throw new ArgumentException($"区域 {requests[i].Point.Name}：{error.Message}", error); }
-                }
-                else { standard.Add(requests[i].MeasurementPoint); indices.Add(i); }
-            }
-            token.ThrowIfCancellationRequested();
-            PoiMeasurementResult[] legacy = PoiMeasurementService.CalculateRaw(buffer, standard);
-            for (int i = 0; i < legacy.Length; i++) results[indices[i]] = legacy[i];
-            return (buffer.Channels, results);
-        }
+            PoiMeasurementBuffer buffer, IReadOnlyList<CvcieFilePoiRequest> requests, CancellationToken token)
+            => CvcieFileMeasurements.CalculateBatch(requests, buffer.Channels, token,
+                region => PoiMeasurementService.CalculateRegion(buffer, region, true),
+                points => PoiMeasurementService.CalculateRaw(buffer, points));
 
         private async Task<(int Channels, PoiMeasurementResult[] Results)> CalculateViewPoiAsync(
             List<ViewPoiRequest> regions, CancellationToken token)
         {
+            var requests = regions.Select(region => new CvcieFilePoiRequest(region.MeasurementPoint, region.Region, region.Point.Name)).ToArray();
             CvcieFileMeasurements? file;
             lock (_bufferSync)
             {
@@ -857,11 +842,11 @@ namespace ColorVision.Engine.Media
 
             if (file != null)
             {
-                var requests = regions.Select(region => new CvcieFilePoiRequest(region.MeasurementPoint, region.Region, region.Point.Name)).ToArray();
-                var sparse = await Task.Run(() => file.TryCalculateSparse(requests, token), token);
+                var fromFile = await Task.Run(() => file.TryCalculateSparse(requests, token)
+                    ?? file.TryCalculateMapped(requests, token), token);
                 token.ThrowIfCancellationRequested();
                 if (!ReferenceEquals(file, _fileMeasurements)) throw new OperationCanceledException(token);
-                if (sparse is { } measured) return measured;
+                if (fromFile is { } measured) return measured;
             }
 
             PoiMeasurementBuffer buffer = await PrepareMeasurementAsync();
@@ -869,8 +854,8 @@ namespace ColorVision.Engine.Media
             if (!ReferenceEquals(buffer, _measurementBuffer)) throw new OperationCanceledException(token);
             using PoiMeasurementBuffer? snapshot = buffer.SharePlanarData();
             return snapshot == null
-                ? CalculateViewPoi(buffer, regions, token)
-                : await Task.Run(() => CalculateViewPoi(snapshot, regions, token), token);
+                ? CalculateViewPoi(buffer, requests, token)
+                : await Task.Run(() => CalculateViewPoi(snapshot, requests, token), token);
         }
 
         private static PoiPoint CreateCirclePoint(string name, int x, int y, int diameter)

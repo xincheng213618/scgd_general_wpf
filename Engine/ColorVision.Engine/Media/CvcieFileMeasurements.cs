@@ -120,6 +120,68 @@ internal sealed class CvcieFileMeasurements(string path, CvcieFileRevision revis
         }
     }
 
+    internal (int Channels, PoiMeasurementResult[] Results)? TryCalculateMapped(IReadOnlyList<CvcieFilePoiRequest> requests,
+        CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var (_, requiredBytes) = GetLayout();
+        if (requiredBytes < PackedByteBudget || requests.Count == 0) return null;
+        // Near-full reads are faster when streamed into a reusable snapshot.
+        long remainingPixels = (long)width * height / 4;
+        foreach (CvcieFilePoiRequest request in requests)
+        {
+            token.ThrowIfCancellationRequested();
+            if (request.Region == null && !IsValidPoint(request.Point)) return null;
+            Int32Rect crop = request.Region is { } region ? GetRegionCrop(region.Bounds) : GetPointCrop(request.Point);
+            if (crop.Width == 0 || crop.Height == 0) return null;
+            remainingPixels -= (long)crop.Width * crop.Height;
+            if (remainingPixels < 0) return null;
+        }
+
+        using FileStream stream = OpenRead(out CVCIEFile header);
+        using (header)
+        {
+            CvcieDiskPixels pixels = CvcieDiskPixels.Locate(stream, header, headerEnd, requiredBytes, requireExactLength: false);
+            using CvcieDiskPixels.MappedPlane? mapping = pixels.TryMapFixedVolume(requiredBytes);
+            if (mapping == null) return null;
+
+            IntPtr pointer = mapping.Pointer;
+            return CalculateBatch(requests, channels, token,
+                region => PoiMeasurementService.CalculateRegionCore(pointer, width, height, channels,
+                    region.GetRuns(width, height), preserveNonPositiveValues: true),
+                points => PoiMeasurementService.CalculateCore(pointer, requiredBytes, width, height,
+                    bitsPerChannel, channels, points, preserveNonPositiveValues: true));
+        }
+    }
+
+    internal static (int Channels, PoiMeasurementResult[] Results) CalculateBatch(IReadOnlyList<CvcieFilePoiRequest> requests,
+        int channels, CancellationToken token, Func<ClosedPixelRegion, PoiMeasurementResult> calculateRegion,
+        Func<IReadOnlyList<PoiMeasurementPoint>, PoiMeasurementResult[]> calculatePoints)
+    {
+        var results = new PoiMeasurementResult[requests.Count];
+        var standard = new List<PoiMeasurementPoint>();
+        var indices = new List<int>();
+        for (int index = 0; index < requests.Count; index++)
+        {
+            token.ThrowIfCancellationRequested();
+            CvcieFilePoiRequest request = requests[index];
+            if (request.Region is { } region)
+            {
+                try { results[index] = calculateRegion(region); }
+                catch (ArgumentException error) { throw new ArgumentException($"区域 {request.Name}：{error.Message}", error); }
+            }
+            else
+            {
+                standard.Add(request.Point);
+                indices.Add(index);
+            }
+        }
+        token.ThrowIfCancellationRequested();
+        PoiMeasurementResult[] legacy = calculatePoints(standard);
+        for (int index = 0; index < legacy.Length; index++) results[indices[index]] = legacy[index];
+        return (channels, results);
+    }
+
     private (long PlaneBytes, long RequiredBytes) GetLayout()
     {
         long planeBytes = checked((long)width * height * sizeof(float));

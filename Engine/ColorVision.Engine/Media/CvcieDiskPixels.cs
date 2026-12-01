@@ -108,8 +108,16 @@ internal readonly partial record struct CvcieDiskPixels(SafeFileHandle Handle, l
 
         internal ReadOnlySpan<T> GetSamples<T>(int start, int count) where T : unmanaged
         {
-            ObjectDisposedException.ThrowIf(_view == null, this);
-            return new ReadOnlySpan<T>((T*)_start + start, count);
+            return new ReadOnlySpan<T>((T*)Pointer + start, count);
+        }
+
+        internal IntPtr Pointer
+        {
+            get
+            {
+                ObjectDisposedException.ThrowIf(_view == null, this);
+                return (IntPtr)_start;
+            }
         }
 
         public void Dispose()

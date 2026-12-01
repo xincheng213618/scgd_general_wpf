@@ -13,7 +13,7 @@ public sealed class CvcieSparsePoiTests
     [Theory]
     [InlineData(1, 1u, 2048)]
     [InlineData(3, 2u, 683)]
-    public void SparseMeasurementsMatchTheFullSnapshotForMixedShapesAndPreserveNegativeValues(int channels, uint version, int height)
+    public void FileMeasurementsMatchTheFullSnapshotForMixedShapesAndPreserveNegativeValues(int channels, uint version, int height)
     {
         const int width = 1025;
         using var fixture = new Fixture(width, height, channels, version);
@@ -32,6 +32,7 @@ public sealed class CvcieSparsePoiTests
         var sparse = fixture.Source.TryCalculateSparse(requests, CancellationToken.None);
         Assert.True(sparse.HasValue);
         Assert.Equal(channels, sparse.Value.Channels);
+        var mapped = fixture.Source.TryCalculateMapped(requests, CancellationToken.None);
         using (File.Open(fixture.Path, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
 
         using PoiMeasurementBuffer full = fixture.Source.Load(CancellationToken.None);
@@ -39,10 +40,16 @@ public sealed class CvcieSparsePoiTests
             ? PoiMeasurementService.CalculateRegion(full, region, preserveNonPositiveValues: true)
             : PoiMeasurementService.CalculateRaw(full, [request.Point])[0]).ToArray();
         Assert.Equal(expected, sparse.Value.Results);
+        if (mapped is { } mappedResults)
+        {
+            Assert.Equal(channels, mappedResults.Channels);
+            Assert.Equal(expected, mappedResults.Results);
+        }
         Assert.True((channels == 1 ? sparse.Value.Results[0].Y : sparse.Value.Results[0].X) < 0);
 
         File.SetLastWriteTimeUtc(fixture.Path, fixture.Revision.LastWriteTimeUtc.AddMinutes(-5));
         Assert.Throws<CvcieFileChangedException>(() => fixture.Source.TryCalculateSparse(requests, CancellationToken.None));
+        Assert.Throws<CvcieFileChangedException>(() => fixture.Source.TryCalculateMapped(requests, CancellationToken.None));
     }
 
     [Fact]
