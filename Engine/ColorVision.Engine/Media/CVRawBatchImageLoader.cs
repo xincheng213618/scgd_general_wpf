@@ -29,7 +29,7 @@ namespace ColorVision.Engine.Media
             }
             else
             {
-                source = TryLoadMappedCie(filePath) ?? LoadCie(filePath);
+                source = TryLoadDirectCie(filePath) ?? LoadCie(filePath);
             }
             return source ?? throw new InvalidOperationException($"无法读取 ColorVision 图像：{filePath}");
         }
@@ -47,7 +47,7 @@ namespace ColorVision.Engine.Media
             return source;
         }
 
-        private static Mat? TryLoadMappedCie(string filePath)
+        private static Mat? TryLoadDirectCie(string filePath)
         {
             if (!Path.GetExtension(filePath.AsSpan()).Equals(".cvcie", StringComparison.OrdinalIgnoreCase)) return null;
             try
@@ -62,8 +62,8 @@ namespace ColorVision.Engine.Media
                     {
                         // Match the association order used by CVFileUtil.
                         string associated = Path.Combine(Path.GetDirectoryName(filePath) ?? string.Empty, file.SrcFileName);
-                        if (File.Exists(associated)) return TryDecodeMappedTiff(associated);
-                        if (File.Exists(file.SrcFileName)) return TryDecodeMappedTiff(file.SrcFileName);
+                        if (File.Exists(associated)) return TryLoadAssociatedImage(associated);
+                        if (File.Exists(file.SrcFileName)) return TryLoadAssociatedImage(file.SrcFileName);
                     }
                     if (file.Cols <= 0 || file.Rows <= 0 || file.Bpp is not (32 or 64) || file.Channels is not (1 or 3))
                         return null;
@@ -87,6 +87,14 @@ namespace ColorVision.Engine.Media
             {
                 return null;
             }
+        }
+
+        private static Mat? TryLoadAssociatedImage(string filePath)
+        {
+            if (Path.GetExtension(filePath.AsSpan()).Equals(".cvraw", StringComparison.OrdinalIgnoreCase)
+                && TryLoadRaw(filePath) is { } raw)
+                return raw;
+            return TryDecodeMappedTiff(filePath);
         }
 
         private static Mat? TryDecodeMappedTiff(string filePath)

@@ -1029,6 +1029,61 @@ public class BatchImageProcessingTests
         }
     }
 
+    [Fact]
+    public void BatchCieLoadsAssociatedRawIntoIndependentEditablePixels()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("ColorVision-BatchDirectRaw-");
+        string path = Path.Combine(directory.FullName, "capture.cvcie");
+        string rawPath = Path.Combine(directory.FullName, "associated.CVRAW");
+        const int width = 1281, height = 1200;
+        try
+        {
+            byte[] payload = new byte[width * height * 3 * sizeof(ushort)];
+            Span<ushort> samples = MemoryMarshal.Cast<byte, ushort>(payload.AsSpan());
+            samples[0] = 1234;
+            samples[1] = 4567;
+            samples[^1] = 61234;
+            using CVCIEFile raw = new()
+            {
+                Version = 3, FileExtType = CVType.Raw, Rows = height, Cols = width,
+                Bpp = 16, Channels = 3, Exp = [1, 1, 1], Gain = 1, Data = payload
+            };
+            Assert.True(CVFileUtil.WriteCVRaw(rawPath, raw));
+            using CVCIEFile cie = new()
+            {
+                Version = 2, FileExtType = CVType.CIE, Rows = 2, Cols = 2,
+                Bpp = 8, Channels = 1, Exp = [1], Gain = 1, Data = [12, 34, 56, 78],
+                SrcFileName = Path.GetFileName(rawPath)
+            };
+            Assert.True(CVFileUtil.WriteCIEFile(path, cie));
+
+            var loader = new CVRawBatchImageLoader();
+            long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+            using Mat edited = loader.Load(path);
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+            Assert.True(allocated < payload.Length / 4, $"Associated RAW read allocated {allocated} managed bytes.");
+            Assert.Equal((height, width, MatType.CV_16UC3), (edited.Rows, edited.Cols, edited.Type()));
+            using Mat editedChannels = edited.Reshape(1);
+            Assert.Equal((ushort)1234, editedChannels.At<ushort>(0, 0));
+            editedChannels.Set(0, 0, (ushort)4321);
+
+            using Mat reloaded = loader.Load(path);
+            using Mat equalChannels = reloaded.Reshape(1);
+            File.Delete(path);
+            File.Delete(rawPath);
+            Assert.Equal((ushort)4321, editedChannels.At<ushort>(0, 0));
+            Assert.Equal((ushort)1234, equalChannels.At<ushort>(0, 0));
+            Assert.Equal((ushort)4567, equalChannels.At<ushort>(0, 1));
+            Assert.Equal((ushort)61234, equalChannels.At<ushort>(height - 1, width * 3 - 1));
+        }
+        finally
+        {
+            File.Delete(rawPath);
+            File.Delete(path);
+            Directory.Delete(directory.FullName);
+        }
+    }
+
     private static BatchImageAlgorithmDefinition CreateBasicAdjustmentAlgorithm(
         double exposure = 0,
         double brightness = 0,
