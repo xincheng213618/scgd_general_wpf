@@ -354,6 +354,24 @@ bool TestFixedGhostScalePredicates()
         }
         Expect(fixed == automatic, "Fixed scale predicates changed the complete ghost result.", success);
     }
+    // A rejected source must report the same partial result after completing all eight responses.
+    config["brightThreshold"] = 1.0;
+    json noSources;
+    if (!run(config, noSources)) {
+        return false;
+    }
+    Expect(noSources.value("statusCode", std::string()) == "no_bright_sources"
+        && noSources.value("analyzedScaleLevels", 0) == 8,
+        "Automatic multiscale analysis lost its source rejection or scale count.", success);
+
+    config["multiScaleLevels"] = 1;
+    json singleScale;
+    if (!run(config, singleScale)) {
+        return false;
+    }
+    Expect(singleScale.value("analyzedScaleLevels", 0) == 1, "Expected one reference scale.", success);
+    singleScale["analyzedScaleLevels"] = 8;
+    Expect(noSources == singleScale, "Automatic multiscale analysis changed the source rejection result.", success);
     return success;
 }
 
