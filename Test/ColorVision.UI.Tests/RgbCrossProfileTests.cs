@@ -76,6 +76,56 @@ public sealed class RgbCrossProfileTests
             .Select(key => profile[key].ToString()))).Distinct().Count());
     }
 
+    [Fact]
+    public async Task BroadNinePointChartKeepsPointAndChannelDiagnosticsInOrder()
+    {
+        const int width = 1800, height = 1240, stride = width * 6 + 7, halfSpan = 81;
+        var data = new byte[stride * height];
+        foreach (int centerY in new[] { 210, 620, 1030 })
+        {
+            foreach (int centerX in new[] { 300, 900, 1500 })
+            {
+                for (int channel = 0; channel < 3; channel++)
+                {
+                    int shift = channel == 2 ? 2 : channel == 0 ? -3 : 0;
+                    for (int y = -halfSpan; y <= halfSpan; y++)
+                    {
+                        for (int x = -halfSpan; x <= halfSpan; x++)
+                        {
+                            if (Math.Abs(x) > 4 && Math.Abs(y) > 4) continue;
+                            int offset = (centerY + y) * stride + (centerX + shift + x) * 6 + channel * 2;
+                            BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(offset, 2), 52428);
+                        }
+                    }
+                }
+            }
+        }
+
+        using var image = new AlgorithmImageBuffer(width, height, stride, AlgorithmImageFormat.Bgr48, data);
+        using var result = await ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
+        {
+            Invocation = AlgorithmInvocation.Create(DisplayMetrologyIds.RgbCrossRegistration, new RgbCrossRegistrationParameters()),
+            Inputs = [new AlgorithmInput { Name = "source", Image = image, Ownership = AlgorithmInputOwnership.Borrowed }],
+            RequiredCapabilities = AlgorithmHostCapabilities.Headless | AlgorithmHostCapabilities.Local,
+        });
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        var points = Enumerable.Range(1, 9).Select(index => $"P{index}").ToArray();
+        var measurements = result.GetArtifact<AlgorithmTableArtifact>("RGB-cross-separation")!.Rows;
+        Assert.Equal(points, measurements.Select(row => row["point"].GetString()));
+        Assert.All(measurements, row =>
+        {
+            Assert.True(row["valid"].GetBoolean());
+            Assert.Equal(2, row["rToGMaximumEdge_px"].GetDouble());
+            Assert.Equal(3, row["bToGMaximumEdge_px"].GetDouble());
+        });
+
+        string[] channels = ["R", "G", "B"];
+        var diagnostics = result.GetArtifact<AlgorithmTableArtifact>("RGB-cross-profile-quality")!.Rows
+            .Select(row => (Point: row["point"].GetString(), Channel: row["channel"].GetString())).ToArray();
+        Assert.Equal(points.SelectMany(point => channels.Select(channel => (point, channel))), diagnostics.Distinct());
+        Assert.Equal(diagnostics.OrderBy(item => item.Point).ThenBy(item => Array.IndexOf(channels, item.Channel)), diagnostics);
+    }
+
     [Theory]
     [InlineData(AlgorithmImageFormat.Bgr48, 0.1)]
     [InlineData(AlgorithmImageFormat.Bgr48, 1.0)]

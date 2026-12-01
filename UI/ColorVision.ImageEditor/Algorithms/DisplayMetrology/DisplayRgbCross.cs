@@ -7,6 +7,7 @@ using System.Globalization;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -763,33 +764,57 @@ public sealed partial class DisplayMetrologyProvider
         int passedCount = 0;
         int invalidCount = 0;
 
+        CrossSlotReading[]? parallelReadings = null;
+        List<IReadOnlyDictionary<string, JsonElement>>[]? parallelProfiles = null;
+        const int minimumWork = 512 * 1024;
+        const int maximumRegionPixels = 1024 * 1024;
+        int workerCount = Math.Min(4, Environment.ProcessorCount);
+        if (workerCount > 1 && input.Format == AlgorithmImageFormat.Bgr48 && slots.Count(slot => slot.Reason.Length == 0) >= 6
+            && slots.All(slot => (long)slot.Bounds.Width * slot.Bounds.Height <= maximumRegionPixels
+                && (slot.Expanded == null || (long)slot.Expanded.Bounds.Width * slot.Expanded.Bounds.Height <= maximumRegionPixels))
+            && slots.Sum(slot => slot.Reason.Length == 0 ? (long)slot.Bounds.Width * slot.Bounds.Height : 0) >= minimumWork
+            && CrossMeasurementParallelism.Wait(0))
+        {
+            try
+            {
+                var readings = new CrossSlotReading[slots.Length];
+                var slotProfiles = new List<IReadOnlyDictionary<string, JsonElement>>[slots.Length];
+                var failures = new ExceptionDispatchInfo?[workerCount];
+                Parallel.For(0, workerCount, new ParallelOptions { CancellationToken = token, MaxDegreeOfParallelism = workerCount }, worker =>
+                {
+                    int first = worker * slots.Length / workerCount, end = (worker + 1) * slots.Length / workerCount;
+                    try
+                    {
+                        for (int index = first; index < end; index++)
+                        {
+                            token.ThrowIfCancellationRequested();
+                            var measuredProfiles = new List<IReadOnlyDictionary<string, JsonElement>>();
+                            readings[index] = MeasureCrossSlot(input, slots[index], parameters, token, index, channelNames, channelIndexes, measuredProfiles);
+                            slotProfiles[index] = measuredProfiles;
+                        }
+                    }
+                    catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+                    catch (Exception error)
+                    {
+                        failures[worker] = ExceptionDispatchInfo.Capture(error);
+                    }
+                });
+                foreach (ExceptionDispatchInfo? failure in failures) failure?.Throw();
+                parallelReadings = readings;
+                parallelProfiles = slotProfiles;
+            }
+            finally { CrossMeasurementParallelism.Release(); }
+        }
+
         for (int index = 0; index < slots.Length; index++)
         {
             token.ThrowIfCancellationRequested();
-            Rect bounds = slots[index].Bounds;
-            int profileStart = profiles.Count;
-            CrossTarget[] targets = channelIndexes.Select((channel, color) => LocateCross(input, channel, slots[index], parameters, token, index, channelNames[color], profiles)).ToArray();
-            if (slots[index].Expanded is CrossSlot expanded && targets.All(target => target.Valid)
-                && (targets.Any(target => target.HorizontalCoverage < parameters.MinimumArmCoverage || target.VerticalCoverage < parameters.MinimumArmCoverage)
-                    || CrossSamplingBandClipped(slots[index].Evidence, expanded.Evidence)))
-            {
-                // A bright junction can shrink the peak envelope into the arm and move
-                // sampling onto the junction. Retry all colors on one common footprint,
-                // without changing edge thresholds or accepting worse channel coverage.
-                var expandedProfiles = new List<IReadOnlyDictionary<string, JsonElement>>();
-                CrossTarget[] recovered = channelIndexes.Select((channel, color) => LocateCross(input, channel, expanded, parameters, token, index, channelNames[color], expandedProfiles)).ToArray();
-                if (recovered.Where((target, channel) => !target.Valid
-                    || target.HorizontalCoverage < Math.Max(parameters.MinimumArmCoverage, targets[channel].HorizontalCoverage)
-                    || target.VerticalCoverage < Math.Max(parameters.MinimumArmCoverage, targets[channel].VerticalCoverage)
-                    || target.Warning.Split(';', StringSplitOptions.RemoveEmptyEntries)
-                        .Except(targets[channel].Warning.Split(';', StringSplitOptions.RemoveEmptyEntries)).Any()).Any() == false)
-                {
-                    targets = recovered;
-                    bounds = expanded.Bounds;
-                    profiles.RemoveRange(profileStart, profiles.Count - profileStart);
-                    profiles.AddRange(expandedProfiles);
-                }
-            }
+            CrossSlotReading reading = parallelReadings == null
+                ? MeasureCrossSlot(input, slots[index], parameters, token, index, channelNames, channelIndexes, profiles)
+                : parallelReadings[index];
+            if (parallelProfiles != null) profiles.AddRange(parallelProfiles[index]);
+            Rect bounds = reading.Bounds;
+            CrossTarget[] targets = reading.Targets;
             bool valid = targets.All(target => target.Valid);
             string reason = string.Join(";", targets.Select((target, channel) => target.Valid ? null : $"{channelNames[channel]}:{target.Reason}")
                 .Where(value => value != null));
@@ -907,6 +932,40 @@ public sealed partial class DisplayMetrologyProvider
             RgbCrossMeasurementExporter.Create(context.Invocation.InvocationId, context.Descriptor.Version.ToString(),
                 context.Inputs[0].SourceRevision ?? context.Invocation.InvocationId.ToString(), input.Width, input.Height,
                 search, parameters.Rows, parameters.Columns, artifacts)));
+    }
+
+    private readonly record struct CrossSlotReading(Rect Bounds, CrossTarget[] Targets);
+    private static readonly SemaphoreSlim CrossMeasurementParallelism = new(1, 1);
+
+    private static CrossSlotReading MeasureCrossSlot(AlgorithmImageBuffer input, CrossSlot slot,
+        RgbCrossRegistrationParameters parameters, CancellationToken token, int index, string[] channelNames,
+        int[] channelIndexes, List<IReadOnlyDictionary<string, JsonElement>> profiles)
+    {
+        Rect bounds = slot.Bounds;
+        int profileStart = profiles.Count;
+        CrossTarget[] targets = channelIndexes.Select((channel, color) => LocateCross(input, channel, slot, parameters, token, index, channelNames[color], profiles)).ToArray();
+        if (slot.Expanded is CrossSlot expanded && targets.All(target => target.Valid)
+            && (targets.Any(target => target.HorizontalCoverage < parameters.MinimumArmCoverage || target.VerticalCoverage < parameters.MinimumArmCoverage)
+                || CrossSamplingBandClipped(slot.Evidence, expanded.Evidence)))
+        {
+            // A bright junction can shrink the peak envelope into the arm and move
+            // sampling onto the junction. Retry all colors on one common footprint,
+            // without changing edge thresholds or accepting worse channel coverage.
+            var expandedProfiles = new List<IReadOnlyDictionary<string, JsonElement>>();
+            CrossTarget[] recovered = channelIndexes.Select((channel, color) => LocateCross(input, channel, expanded, parameters, token, index, channelNames[color], expandedProfiles)).ToArray();
+            if (recovered.Where((target, channel) => !target.Valid
+                || target.HorizontalCoverage < Math.Max(parameters.MinimumArmCoverage, targets[channel].HorizontalCoverage)
+                || target.VerticalCoverage < Math.Max(parameters.MinimumArmCoverage, targets[channel].VerticalCoverage)
+                || target.Warning.Split(';', StringSplitOptions.RemoveEmptyEntries)
+                    .Except(targets[channel].Warning.Split(';', StringSplitOptions.RemoveEmptyEntries)).Any()).Any() == false)
+            {
+                targets = recovered;
+                bounds = expanded.Bounds;
+                profiles.RemoveRange(profileStart, profiles.Count - profileStart);
+                profiles.AddRange(expandedProfiles);
+            }
+        }
+        return new(bounds, targets);
     }
 
     private static bool CrossSamplingBandClipped(Rect evidence, Rect footprint)
