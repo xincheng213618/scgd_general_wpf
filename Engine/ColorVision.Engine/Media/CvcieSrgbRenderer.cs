@@ -21,6 +21,7 @@ namespace ColorVision.Engine.Media
     internal static class CvcieSrgbRenderer
     {
         private const int ChunkSize = 65536;
+        private const int LargeImagePixelCount = 1024 * 1024;
         private const int MaxFileWorkers = 16;
         private const int SrgbBucketCount = 1 << 14;
         private const double SrgbLinearCutoff = 0.0031308;
@@ -54,7 +55,8 @@ namespace ColorVision.Engine.Media
         {
             cancellationToken.ThrowIfCancellationRequested();
             using FileStream stream = new(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
-            return PrepareFileRender(stream, filePath, brightnessMode, referenceWhiteLuminance, cancellationToken).CreateFrozen(cancellationToken);
+            using FileRenderPlan prepared = PrepareFileRender(stream, filePath, brightnessMode, referenceWhiteLuminance, cancellationToken);
+            return prepared.Plan.CreateFrozen(cancellationToken);
         }
 
         internal static async Task<WriteableBitmap> RenderFileForDisplayAsync(string filePath, CvcieBrightnessMode brightnessMode,
@@ -62,8 +64,8 @@ namespace ColorVision.Engine.Media
         {
             cancellationToken.ThrowIfCancellationRequested();
             using FileStream stream = new(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
-            RenderPlan plan = PrepareFileRender(stream, filePath, brightnessMode, referenceWhiteLuminance, cancellationToken);
-            return await plan.CreateForDisplayAsync(dispatcher, cacheBudgetBytes, cancellationToken);
+            using FileRenderPlan prepared = PrepareFileRender(stream, filePath, brightnessMode, referenceWhiteLuminance, cancellationToken);
+            return await prepared.Plan.CreateForDisplayAsync(dispatcher, cacheBudgetBytes, cancellationToken);
         }
 
         internal static Task<WriteableBitmap> RenderForDisplayAsync(CVCIEFile file, CvcieBrightnessMode brightnessMode,
@@ -81,7 +83,7 @@ namespace ColorVision.Engine.Media
                 brightnessMode, referenceWhiteLuminance, cancellationToken).CreateForDisplayAsync(dispatcher, cacheBudgetBytes, cancellationToken);
         }
 
-        private static RenderPlan PrepareFileRender(FileStream stream, string filePath, CvcieBrightnessMode brightnessMode,
+        private static FileRenderPlan PrepareFileRender(FileStream stream, string filePath, CvcieBrightnessMode brightnessMode,
             double referenceWhiteLuminance, CancellationToken cancellationToken)
         {
             int offset = CVFileUtil.ReadCIEFileHeader(stream, out CVCIEFile header, maximumChannels: 3);
@@ -90,9 +92,20 @@ namespace ColorVision.Engine.Media
                 if (offset <= 0 || !Supports(header.Channels, header.Bpp))
                     throw new InvalidDataException($"读取 CVCIE 内嵌 XYZ 失败：{filePath}");
                 int pixelCount = ValidateRender(header.Cols, header.Rows, header.Channels, header.Bpp, brightnessMode, referenceWhiteLuminance);
-                CvcieDiskPixels pixels = CvcieDiskPixels.Locate(stream, header, offset, GetXyzByteLength(pixelCount, header.Bpp), requireExactLength: true);
-                return PrepareRender(new XyzInput(null, pixels), header.Cols, header.Rows, header.Bpp, pixelCount,
-                    brightnessMode, referenceWhiteLuminance, cancellationToken);
+                long payloadBytes = GetXyzByteLength(pixelCount, header.Bpp);
+                CvcieDiskPixels pixels = CvcieDiskPixels.Locate(stream, header, offset, payloadBytes, requireExactLength: true);
+                CvcieDiskPixels.MappedPlane? mapping = pixelCount >= LargeImagePixelCount ? pixels.TryMapFixedVolume(payloadBytes) : null;
+                try
+                {
+                    RenderPlan plan = PrepareRender(new XyzInput(null, pixels, Mapping: mapping), header.Cols, header.Rows, header.Bpp, pixelCount,
+                        brightnessMode, referenceWhiteLuminance, cancellationToken);
+                    return new FileRenderPlan(plan, mapping);
+                }
+                catch
+                {
+                    mapping?.Dispose();
+                    throw;
+                }
             }
         }
 
@@ -155,6 +168,12 @@ namespace ColorVision.Engine.Media
                     chunk => WriteChunk<T>(input, pixelCount, chunk, buffer, width, stride, divisor, cancellationToken));
         }
 
+        // Keep the view open through range discovery and bitmap writes, including dispatcher work.
+        private readonly record struct FileRenderPlan(RenderPlan Plan, CvcieDiskPixels.MappedPlane? Mapping) : IDisposable
+        {
+            public void Dispose() => Mapping?.Dispose();
+        }
+
         private readonly record struct RenderPlan(int Width, int Height, Action<IntPtr, int> WritePixels)
         {
             internal WriteableBitmap CreateFrozen(CancellationToken token)
@@ -176,7 +195,7 @@ namespace ColorVision.Engine.Media
 
         private static void RunChunks(int chunkCount, int pixelCount, int workers, CancellationToken cancellationToken, Action<int> action)
         {
-            if (pixelCount < 1024 * 1024 || workers == 1)
+            if (pixelCount < LargeImagePixelCount || workers == 1)
             {
                 for (int chunk = 0; chunk < chunkCount; chunk++)
                 {
@@ -334,7 +353,8 @@ namespace ColorVision.Engine.Media
             }
         }
 
-        private readonly record struct XyzInput(byte[]? Data, CvcieDiskPixels? File, RawColorMeasurementSource? Raw = null);
+        private readonly record struct XyzInput(byte[]? Data, CvcieDiskPixels? File,
+            RawColorMeasurementSource? Raw = null, CvcieDiskPixels.MappedPlane? Mapping = null);
 
         private readonly ref struct XyzChunk<T> where T : unmanaged
         {
@@ -353,6 +373,14 @@ namespace ColorVision.Engine.Media
                     X = planes.Slice(start, count);
                     Y = planes.Slice(pixelCount + start, count);
                     Z = planes.Slice(2 * pixelCount + start, count);
+                    return;
+                }
+
+                if (input.Mapping is { } mapping)
+                {
+                    X = mapping.GetSamples<T>(start, count);
+                    Y = mapping.GetSamples<T>(pixelCount + start, count);
+                    Z = mapping.GetSamples<T>(2 * pixelCount + start, count);
                     return;
                 }
 
