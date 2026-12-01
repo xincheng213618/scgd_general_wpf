@@ -305,9 +305,10 @@ namespace ColorVision.ImageEditor.Output
             Stopwatch materializeStopwatch = Stopwatch.StartNew();
             BitmapSource? source;
             bool usedOpaqueRgb48Source;
+            bool alreadyHalfSize;
             try
             {
-                source = MaterializeSnapshotSource(snapshot, options, out usedOpaqueRgb48Source);
+                source = MaterializeSnapshotSource(snapshot, options, out usedOpaqueRgb48Source, out alreadyHalfSize);
             }
             finally
             {
@@ -347,12 +348,12 @@ namespace ColorVision.ImageEditor.Output
                     try
                     {
                         canUseAdaptivePng = background != null
-                            && (usedOpaqueRgb48Source || CanUseAdaptiveRgb48Png(snapshot, background, options.RenderedOptions));
+                            && (usedOpaqueRgb48Source || alreadyHalfSize || CanUseAdaptiveRgb48Png(snapshot, background, options.RenderedOptions));
                         bool usePixelAlignedRgb48Png = canUseAdaptivePng && options.RenderedOptions.ScaleDivisor == 1;
                         // An odd side is rounded up by the export, so its source-to-output ratio is not exactly 2:1.
                         usedHalfPrescaledRgb48 = canUseAdaptivePng && options.RenderedOptions.ScaleDivisor == 2
                             && ((snapshot.PixelWidth | snapshot.PixelHeight) & 1) == 0;
-                        if (usedHalfPrescaledRgb48)
+                        if (usedHalfPrescaledRgb48 && !alreadyHalfSize)
                             background = new TransformedBitmap(background!, new ScaleTransform(0.5, 0.5));
                         DrawingGroup scene = ComposeSnapshotScene(snapshot, background, usePixelAlignedRgb48Png || usedHalfPrescaledRgb48, out scratchDrawing);
                         rendered = RenderSnapshot(snapshot, scene, options.RenderedOptions, cancellationToken);
@@ -401,9 +402,11 @@ namespace ColorVision.ImageEditor.Output
         private static BitmapSource? MaterializeSnapshotSource(
             ImageViewSnapshot snapshot,
             ImageViewSnapshotExportOptions options,
-            out bool usedOpaqueRgb48Source)
+            out bool usedOpaqueRgb48Source,
+            out bool alreadyHalfSize)
         {
             usedOpaqueRgb48Source = false;
+            alreadyHalfSize = false;
             using SnapshotImageBufferLease? buffer = snapshot.TakeImageBuffer();
             if (buffer == null)
                 return snapshot.FrozenSource;
@@ -411,16 +414,25 @@ namespace ColorVision.ImageEditor.Output
             ImageViewSnapshotSaveOptions rendered = options.RenderedOptions;
             if (!string.IsNullOrWhiteSpace(options.RenderedFileName)
                 && string.IsNullOrWhiteSpace(options.SourceFileName)
-                && rendered.Format == ImageViewSnapshotFormat.Png && rendered.ScaleDivisor == 1 && !rendered.UseHeatmap
-                && IsPixelAligned(snapshot))
+                && rendered.Format == ImageViewSnapshotFormat.Png && !rendered.UseHeatmap && IsPixelAligned(snapshot))
             {
-                // In a 1:1 render, WPF takes the high byte of each RGB48 channel before compositing.
-                BitmapSource? opaque = buffer.TryCreateOpaqueRgb48Bitmap(snapshot.PixelWidth, snapshot.PixelHeight, snapshot.DpiX, snapshot.DpiY,
-                    freezeForEncoding: snapshot.Scene.Children.Count == 0);
-                if (opaque != null)
+                if (rendered.ScaleDivisor == 1)
                 {
-                    usedOpaqueRgb48Source = true;
-                    return opaque;
+                    // In a 1:1 render, WPF takes the high byte of each RGB48 channel before compositing.
+                    BitmapSource? opaque = buffer.TryCreateOpaqueRgb48Bitmap(snapshot.PixelWidth, snapshot.PixelHeight, snapshot.DpiX, snapshot.DpiY,
+                        freezeForEncoding: snapshot.Scene.Children.Count == 0);
+                    if (opaque != null)
+                    {
+                        usedOpaqueRgb48Source = true;
+                        return opaque;
+                    }
+                }
+                else if (rendered.ScaleDivisor == 2 && snapshot.DpiX == 96 && snapshot.DpiY == 96
+                    && ((snapshot.PixelWidth | snapshot.PixelHeight) & 1) == 0
+                    && buffer.TryCreateHalfRgb48Bitmap(snapshot.PixelWidth, snapshot.PixelHeight) is { } half)
+                {
+                    alreadyHalfSize = true;
+                    return half;
                 }
             }
 

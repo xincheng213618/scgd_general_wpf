@@ -15,6 +15,7 @@ namespace ColorVision.ImageEditor.Output
     {
         private const int ParallelConversionMinimumBytes = 128 * 1024 * 1024;
         private static readonly log4net.ILog log = log4net.LogManager.GetLogger(typeof(SnapshotImageBufferLease));
+        private static readonly Lazy<bool> MatchesHalfRgb48Scaler = new(ValidateHalfRgb48Scaler);
 
         private readonly SnapshotImageBufferPool owner;
         private readonly PixelFormat format;
@@ -101,6 +102,90 @@ namespace ColorVision.ImageEditor.Output
                 return null;
             }
             finally { GC.KeepAlive(this); }
+        }
+
+        internal BitmapSource? TryCreateHalfRgb48Bitmap(int width, int height)
+        {
+            HImage buffer = Image;
+            if (format != PixelFormats.Rgb48 || buffer.cols != width || buffer.rows != height
+                || buffer.stride < width * 6L || (long)buffer.stride * height < ParallelConversionMinimumBytes
+                || ((width | height) & 1) != 0 || Environment.ProcessorCount < 2)
+                return null;
+
+            try
+            {
+                if (!MatchesHalfRgb48Scaler.Value)
+                    return null;
+
+                // WIC reduces RGB48 to its high bytes before the exact 2:1 Fant scale.
+                int outputWidth = width / 2;
+                int outputHeight = height / 2;
+                WriteableBitmap half = new(outputWidth, outputHeight, 96, 96, PixelFormats.Pbgra32, null);
+                half.Lock();
+                try
+                {
+                    nint target = half.BackBuffer;
+                    int targetStride = half.BackBufferStride;
+                    int middle = outputHeight / 2;
+                    Parallel.Invoke(new ParallelOptions { MaxDegreeOfParallelism = 2, TaskScheduler = TaskScheduler.Default },
+                        () => CopyHalfRgb48Rows(buffer.pData, buffer.stride, target, targetStride, outputWidth, 0, middle),
+                        () => CopyHalfRgb48Rows(buffer.pData, buffer.stride, target, targetStride, outputWidth, middle, outputHeight));
+                    half.AddDirtyRect(new Int32Rect(0, 0, outputWidth, outputHeight));
+                }
+                finally { half.Unlock(); }
+                half.Freeze();
+                return half;
+            }
+            catch (Exception ex) when (ex is OutOfMemoryException or COMException or ArgumentException or NotSupportedException)
+            {
+                log.Warn("Unable to scale the packed RGB48 snapshot. Falling back to the original pixels.", ex);
+                return null;
+            }
+            finally { GC.KeepAlive(this); }
+        }
+
+        private static unsafe bool ValidateHalfRgb48Scaler()
+        {
+            try
+            {
+                const int width = 514, height = 8;
+                byte[] packed = new byte[width * height * 6];
+                new Random(359).NextBytes(packed);
+                BitmapSource original = BitmapSource.Create(width, height, 96, 96, PixelFormats.Rgb48, null, packed, width * 6);
+                BitmapSource reference = new TransformedBitmap(original, new ScaleTransform(0.5, 0.5));
+                if (reference.Format != PixelFormats.Pbgra32 || reference.PixelWidth != width / 2 || reference.PixelHeight != height / 2)
+                    return false;
+
+                byte[] expected = new byte[width * height];
+                byte[] actual = new byte[expected.Length];
+                reference.CopyPixels(expected, width * 2, 0);
+                fixed (byte* input = packed, output = actual)
+                    CopyHalfRgb48Rows((nint)input, width * 6, (nint)output, width * 2, width / 2, 0, height / 2);
+                return expected.AsSpan().SequenceEqual(actual);
+            }
+            catch (Exception ex) when (ex is COMException or ArgumentException or InvalidOperationException
+                or NotSupportedException or NotImplementedException or OutOfMemoryException)
+            {
+                return false;
+            }
+        }
+
+        private static unsafe void CopyHalfRgb48Rows(nint source, int sourceStride, nint target, int targetStride,
+            int width, int firstRow, int endRow)
+        {
+            for (int y = firstRow; y < endRow; y++)
+            {
+                byte* top = (byte*)source + 2L * y * sourceStride;
+                byte* bottom = top + sourceStride;
+                uint* output = (uint*)((byte*)target + (long)y * targetStride);
+                for (int x = 0; x < width; x++, top += 12, bottom += 12)
+                {
+                    uint b = (uint)(top[5] + top[11] + bottom[5] + bottom[11] + 2) >> 2;
+                    uint g = (uint)(top[3] + top[9] + bottom[3] + bottom[9] + 2) >> 2;
+                    uint r = (uint)(top[1] + top[7] + bottom[1] + bottom[7] + 2) >> 2;
+                    output[x] = 0xFF000000u | (r << 16) | (g << 8) | b;
+                }
+            }
         }
 
         private static int GetPackedRowBytes(int width, int bitsPerPixel)
