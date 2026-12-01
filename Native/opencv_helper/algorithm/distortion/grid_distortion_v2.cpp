@@ -5,12 +5,19 @@
 #include <opencv2/objdetect.hpp>
 #include <algorithm>
 #include <array>
+#include <cfenv>
 #include <chrono>
+#include <exception>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <numeric>
 #include <utility>
 #include <vector>
+
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+#include <xmmintrin.h>
+#endif
 
 namespace cvcore::distortion {
 namespace {
@@ -397,16 +404,35 @@ bool orderCandidates(const std::vector<Candidate>& candidates, const Options& op
     return true;
 }
 
-bool refinePoint(const cv::Mat& source, const Candidate& candidate, double sx, double sy,
-    const Options& options, cv::Point2f& center, double& area, double& contrast)
+bool hasDefaultRefinementControls() noexcept
+{
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    // Exclude sticky flags. The controls must use round-to-nearest, gradual
+    // underflow, and masked exceptions on both the caller and the worker.
+    constexpr unsigned controlBits = 0xffc0U;
+    constexpr unsigned defaultControls = 0x1f80U;
+    return std::fegetround() == FE_TONEAREST && (_mm_getcsr() & controlBits) == defaultControls;
+#else
+    return false;
+#endif
+}
+
+cv::Rect refinementBounds(const cv::Mat& source, const Candidate& candidate, double sx, double sy)
 {
     const double margin = std::max(3.0, std::max(candidate.bounds.width / sx, candidate.bounds.height / sy) * 0.40);
     const int x0 = std::max(0, static_cast<int>(std::floor(candidate.bounds.x / sx - margin)));
     const int y0 = std::max(0, static_cast<int>(std::floor(candidate.bounds.y / sy - margin)));
     const int x1 = std::min(source.cols, static_cast<int>(std::ceil(candidate.bounds.br().x / sx + margin)));
     const int y1 = std::min(source.rows, static_cast<int>(std::ceil(candidate.bounds.br().y / sy + margin)));
-    if (x1 - x0 < 3 || y1 - y0 < 3) return false;
-    const cv::Mat patch = grayFloat(source(cv::Rect(x0, y0, x1 - x0, y1 - y0)));
+    return cv::Rect(x0, y0, x1 - x0, y1 - y0);
+}
+
+bool refinePoint(const cv::Mat& source, const Candidate& candidate, const cv::Rect& bounds, double sx, double sy,
+    const Options& options, cv::Point2f& center, double& area, double& contrast)
+{
+    if (bounds.width < 3 || bounds.height < 3) return false;
+    const int x0 = bounds.x, y0 = bounds.y;
+    const cv::Mat patch = grayFloat(source(bounds));
     if (!hasUnsignedIntensities(source) && !cv::checkRange(patch)) return false;
     std::vector<cv::Point3d> border;
     for (int x = 0; x < patch.cols; ++x) { border.emplace_back(x, 0, patch.at<float>(0, x)); border.emplace_back(x, patch.rows - 1, patch.at<float>(patch.rows - 1, x)); }
@@ -623,17 +649,60 @@ json calculateGridDistortionV2(const cv::Mat& image, const json& config, const c
     }
 
     stage = Clock::now();
-    std::vector<cv::Point2f> refined;
-    std::vector<double> areas, contrasts;
-    for (const auto& center : ordered) {
+    struct Refinement
+    {
+        const Candidate* candidate = nullptr;
+        cv::Rect bounds;
+        bool attempted = false;
+        bool success = false;
+        std::exception_ptr error;
+    };
+    std::vector<Refinement> refinements(ordered.size());
+    std::vector<cv::Point2f> refined(ordered.size());
+    std::vector<double> areas(ordered.size()), contrasts(ordered.size());
+    constexpr std::uint64_t minimumWorkPixels = 32'768;
+    constexpr std::uint64_t maximumPatchPixels = 262'144;
+    std::uint64_t largestPatch = 0, totalPatchPixels = 0;
+    for (std::size_t i = 0; i < ordered.size(); ++i) {
+        const auto& center = ordered[i];
         const auto best = std::min_element(candidates.begin(), candidates.end(), [&](const auto& a, const auto& b) { return cv::norm(a.center - center) < cv::norm(b.center - center); });
-        cv::Point2f point;
-        double area = 0, contrast = 0;
-        if (best == candidates.end() || !refinePoint(image, *best, sx, sy, options, point, area, contrast)) {
+        if (best == candidates.end()) continue;
+        auto& job = refinements[i];
+        job.candidate = &*best;
+        job.bounds = refinementBounds(image, *best, sx, sy);
+        const auto pixels = static_cast<std::uint64_t>(std::max(0, job.bounds.width)) * std::max(0, job.bounds.height);
+        largestPatch = std::max(largestPatch, pixels);
+        totalPatchPixels += std::min(pixels, maximumPatchPixels);
+    }
+    const auto refine = [&](std::size_t i) {
+        auto& job = refinements[i];
+        job.attempted = true;
+        if (job.candidate == nullptr) return;
+        try {
+            job.success = refinePoint(image, *job.candidate, job.bounds, sx, sy, options, refined[i], areas[i], contrasts[i]);
+        }
+        catch (...) {
+            job.error = std::current_exception();
+        }
+    };
+    // Each point reads its own source patch. Bound concurrent patch scratch and
+    // leave small batches on the current thread.
+    const int threads = std::min(8, cv::getNumThreads());
+    if (unsignedInput && threads > 1 && totalPatchPixels >= minimumWorkPixels
+        && largestPatch <= maximumPatchPixels && hasDefaultRefinementControls()) {
+        cv::parallel_for_(cv::Range(0, static_cast<int>(refinements.size())), [&](const cv::Range& range) {
+            if (!hasDefaultRefinementControls()) return;
+            for (int i = range.start; i < range.end; ++i) refine(i);
+        }, threads);
+    }
+    for (std::size_t i = 0; i < refinements.size(); ++i) {
+        if (!refinements[i].attempted) refine(i);
+        // Report the first failure in chart order, including native exceptions.
+        if (refinements[i].error) std::rethrow_exception(refinements[i].error);
+        if (!refinements[i].success) {
             result["timings"]["refineMs"] = elapsed(stage);
             return failDetection("low_contrast", "At least one selected point lacks sufficient original-image contrast for refinement.");
         }
-        refined.push_back(point); areas.push_back(area); contrasts.push_back(contrast);
     }
     result["timings"]["refineMs"] = elapsed(stage);
     stage = Clock::now();
