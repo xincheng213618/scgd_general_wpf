@@ -2,54 +2,94 @@ package com.colorvision.xcviewer;
 
 final class OperationsRemoteTaskPresentation {
     private static final String COMPLETED_DETAILS =
-            "电脑已验证设备签名并完成请求，结果已写入运维审计。\n\n点击“刷新远程状态”可读取最新脱敏摘要。";
+            "电脑签名回执确认本次请求已完成。刷新远程状态可读取最新脱敏摘要。";
     private static final String GENERIC_FAILURE_DETAILS =
-            "请求已安全送达，但电脑端拒绝或执行失败。可刷新远程状态后重试；不会回退为任意命令执行。";
+            "电脑签名回执显示本次请求失败或被拒绝。可刷新远程状态核对当前情况。";
+    private static final String WAIT_ENDED_DETAILS =
+            "本轮自动查询已结束。可继续手动查询电脑签名回执。";
 
     private OperationsRemoteTaskPresentation() {
     }
 
+    static String operationLabel(String capabilityId) {
+        switch (capabilityId == null ? "" : capabilityId) {
+            case OperationsRelayPolicy.CAPABILITY_SHOW_WINDOW:
+                return "显示主窗口";
+            case OperationsRelayPolicy.CAPABILITY_MINIMIZE_WINDOW:
+                return "最小化主窗口";
+            case OperationsRelayPolicy.CAPABILITY_RECOVER_MESSAGE_CHANNEL:
+                return "恢复消息通道";
+            case OperationsRelayPolicy.CAPABILITY_RESTART_MQTT:
+                return "重启 MQTT";
+            case OperationsRelayPolicy.CAPABILITY_CANCEL_FLOW:
+                return "取消当前检测";
+            case OperationsRelayPolicy.CAPABILITY_RESTART_APPLICATION:
+                return "重启 ColorVision";
+            case OperationsRelayPolicy.CAPABILITY_REQUEST_DIAGNOSTICS:
+                return "请求远程诊断";
+            case OperationsRelayPolicy.CAPABILITY_READ_FAILURE_EVIDENCE:
+                return "读取崩溃与卡死线索";
+            case OperationsRelayPolicy.CAPABILITY_CAPTURE_WINDOW_SNAPSHOT:
+                return "采集主窗口快照";
+            default:
+                return "运维请求";
+        }
+    }
+
     static Presentation create(String capabilityId, String status, String formattedResult) {
-        String safeStatus = status == null ? "" : status;
-        if ("completed".equals(safeStatus)) {
-            return completed(capabilityId, formattedResult);
+        return create(capabilityId, status, formattedResult, false);
+    }
+
+    static Presentation create(
+            String capabilityId, String status, String formattedResult, boolean pollingEnded) {
+        switch (status == null ? "" : status) {
+            case "completed":
+                return completed(capabilityId, formattedResult);
+            case "failed":
+                return failed(capabilityId);
+            case "rejected":
+                if (OperationsRelayPolicy.CAPABILITY_REQUEST_DIAGNOSTICS.equals(capabilityId)) {
+                    return new Presentation("诊断请求已拒绝",
+                            "电脑签名回执确认这次申请被拒绝。", false);
+                }
+                return failed(capabilityId);
+            case "awaiting_local_consent":
+                return new Presentation(
+                        "等待电脑本机确认",
+                        "请现场人员在 Windows 端打开“局域网控制 → 本机确认”处理申请，再点击“查询回执”查看结果。",
+                        false);
+            case "accepted":
+                return waiting(acceptedTitle(capabilityId),
+                        "电脑已签名确认受理。执行结果以之后的电脑签名回执为准。", pollingEnded);
+            case "received":
+                return waiting("电脑已收到请求", "正在等待电脑签名确认执行结果。", pollingEnded);
+            default:
+                return waiting("尚无电脑签名回执",
+                        "中继已返回请求编号。电脑接收与执行状态待签名回执确认。", pollingEnded);
         }
-        if ("awaiting_local_consent".equals(safeStatus)) {
-            return new Presentation(
-                    "诊断请求已到达电脑",
-                    "为避免远程静默取证，诊断包仍需电脑端本机同意后生成。请求身份、时间和状态已写入运维审计。",
-                    false);
+    }
+
+    private static String acceptedTitle(String capabilityId) {
+        if (OperationsRelayPolicy.CAPABILITY_RESTART_APPLICATION.equals(capabilityId)) {
+            return "ColorVision 重启已受理";
         }
-        if ("failed".equals(safeStatus) || "rejected".equals(safeStatus)) {
-            return failed(capabilityId);
+        if (OperationsRelayPolicy.CAPABILITY_RESTART_MQTT.equals(capabilityId)) {
+            return "MQTT 重启已受理";
         }
-        if ("expired".equals(safeStatus)) {
-            return new Presentation(
-                    "远程请求已过期",
-                    "电脑未在 15 分钟有效期内领取该请求。配对资料仍然保留，可在电脑上线后重新提交。",
-                    false);
-        }
-        if ("accepted".equals(safeStatus)
-                && OperationsRelayPolicy.CAPABILITY_RESTART_APPLICATION.equals(capabilityId)) {
-            return new Presentation(
-                    "重启已受理，等待电脑重新上线",
-                    "电脑已复核当前检测为空闲并开始固定重启。配对资料已保留，可稍后通过“最近远程请求”继续查看最终签名结果。",
-                    false);
-        }
-        if ("accepted".equals(safeStatus)
-                && OperationsRelayPolicy.CAPABILITY_RESTART_MQTT.equals(capabilityId)) {
-            return new Presentation(
-                    "MQTT 重启已受理，等待服务恢复",
-                    "电脑已复核固定服务与检测状态，并通过 ColorVisionServiceHost 开始执行。可稍后通过“最近远程请求”继续查看最终签名结果。",
-                    false);
-        }
-        return new Presentation(
-                "远程请求已安全排队",
-                "电脑暂未返回最终结果。后台中继会在有效期内继续等待；稍后点击“最近远程请求”即可继续查看。",
-                false);
+        return "电脑已受理请求";
+    }
+
+    private static Presentation waiting(String state, String details, boolean pollingEnded) {
+        return new Presentation(state,
+                pollingEnded ? details + "\n\n" + WAIT_ENDED_DETAILS : details, false);
     }
 
     private static Presentation completed(String capabilityId, String formattedResult) {
+        if (OperationsRelayPolicy.CAPABILITY_REQUEST_DIAGNOSTICS.equals(capabilityId)) {
+            return new Presentation("诊断包已生成",
+                    "电脑签名回执确认脱敏诊断包已生成。连接同一局域网后，点击“查看现场作业”核对可下载状态。",
+                    false);
+        }
         boolean clearsCancel = OperationsRelayPolicy.CAPABILITY_CANCEL_FLOW.equals(capabilityId);
         String state;
         if (OperationsRelayPolicy.CAPABILITY_SHOW_WINDOW.equals(capabilityId)) {
@@ -69,7 +109,7 @@ final class OperationsRemoteTaskPresentation {
         } else if (OperationsRelayPolicy.CAPABILITY_CAPTURE_WINDOW_SNAPSHOT.equals(capabilityId)) {
             state = "远程主窗口快照已就绪";
         } else {
-            state = "远程诊断请求已完成";
+            state = "远程请求已完成";
         }
 
         String details;
@@ -87,8 +127,8 @@ final class OperationsRemoteTaskPresentation {
         boolean clearsCancel = OperationsRelayPolicy.CAPABILITY_CANCEL_FLOW.equals(capabilityId);
         if (OperationsRelayPolicy.CAPABILITY_RESTART_MQTT.equals(capabilityId)) {
             return new Presentation(
-                    "电脑端未执行 MQTT 重启",
-                    "固定服务不适用、检测状态发生变化，或 ColorVisionServiceHost 拒绝或执行失败。请求不会回退为任意命令执行。",
+                    "MQTT 重启未确认成功",
+                    "电脑报告本次 MQTT 重启失败或无法确认最终结果。可在“消息”状态核对当前服务与订阅。",
                     false);
         }
         if (OperationsRelayPolicy.CAPABILITY_READ_FAILURE_EVIDENCE.equals(capabilityId)) {
@@ -123,14 +163,14 @@ final class OperationsRemoteTaskPresentation {
         }
         if (OperationsRelayPolicy.CAPABILITY_RESTART_APPLICATION.equals(capabilityId)) {
             return new Presentation(
-                    "ColorVision 未完成重启",
-                    "检测状态发生变化，或电脑未能完成固定应用重启。配对资料已保留，可刷新连接状态后重试。",
+                    "ColorVision 重启未确认成功",
+                    "电脑报告本次应用重启失败或无法确认最终结果。可刷新连接状态核对电脑是否在线。",
                     false);
         }
         if (OperationsRelayPolicy.CAPABILITY_REQUEST_DIAGNOSTICS.equals(capabilityId)) {
             return new Presentation(
-                    "电脑未生成诊断包",
-                    "电脑端未同意本次诊断请求，或脱敏诊断包生成失败。不会回退为远程文件读取或静默取证。",
+                    "诊断包生成失败",
+                    "电脑签名回执报告生成失败。请联系现场人员核对情况。",
                     false);
         }
         return new Presentation("电脑端未执行远程请求", GENERIC_FAILURE_DETAILS, clearsCancel);

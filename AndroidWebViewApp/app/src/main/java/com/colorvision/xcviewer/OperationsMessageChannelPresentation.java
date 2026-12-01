@@ -20,6 +20,48 @@ final class OperationsMessageChannelPresentation {
     private OperationsMessageChannelPresentation() {
     }
 
+    static String summaryText(JSONObject payload) {
+        if (!payload.optBoolean("available", false)) {
+            return "当前无法读取 ColorVision 消息通道状态。\n\n不会据此自动重连或重启；请在电脑端复核。";
+        }
+
+        String channelState = payload.optString("state", "unavailable");
+        int registered = payload.optInt("registeredSubscriptionCount", 0);
+        int active = payload.optInt("activeSubscriptionCount", 0);
+        StringBuilder text = new StringBuilder();
+        text.append(summaryStateLabel(channelState))
+                .append("\n连接：").append(payload.optBoolean("connected", false) ? "已建立" : "未建立")
+                .append("\n订阅：").append(active).append('/').append(registered)
+                .append(payload.optBoolean("subscriptionReady", false) ? " · 已就绪" : " · 未就绪");
+        appendOptionalActivityTime(text, "最近连接", payload.optString("lastConnectedAt", ""));
+        appendOptionalActivityTime(text, "最近断开", payload.optString("lastDisconnectedAt", ""));
+        appendOptionalActivityTime(text, "最近接收活动", payload.optString("lastInboundActivityAt", ""));
+        appendOptionalActivityTime(text, "最近发送活动", payload.optString("lastOutboundActivityAt", ""));
+        String observedAt = OperationsTimeFormat.shortTime(payload.optString("observedAt", ""));
+        if (!observedAt.isEmpty()) {
+            text.append("\n观测时间：").append(observedAt);
+        }
+        text.append("\n\n只显示 ColorVision 客户端的规范化连接状态、订阅计数和聚合活动时间；不返回地址、端口、端点、Topic、消息载荷、客户端或设备标识、配置、凭据、证书或原始日志，也不会执行重连或重启。");
+        return text.toString();
+    }
+
+    private static void appendOptionalActivityTime(StringBuilder text, String label, String value) {
+        String timestamp = OperationsTimeFormat.shortTime(value);
+        if (!timestamp.isEmpty()) {
+            text.append("\n").append(label).append("：").append(timestamp);
+        }
+    }
+
+    static String summaryStateLabel(String value) {
+        switch (value) {
+            case "connected": return "已连接 · 订阅就绪";
+            case "degraded": return "已连接 · 订阅未完全恢复";
+            case "disconnected": return "ColorVision 未连接消息服务";
+            case "unconfigured": return "消息通道未配置";
+            default: return "状态暂不可用";
+        }
+    }
+
     static ViewModel from(JSONObject payload, TimeFormatter timeFormatter) {
         if (payload == null || !payload.optBoolean("available", false)) {
             return unavailable();

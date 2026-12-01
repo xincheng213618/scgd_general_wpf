@@ -79,12 +79,28 @@ public class OperationsWatchHistoryTest {
     public void remoteRelayStatesRemainTruthfulAndOnline() {
         assertEquals("远程中继在线 · 电脑已连接",
                 OperationsWatchHistory.label(OperationsWatchHistory.STATE_REMOTE_ONLINE));
-        assertEquals("远程中继在线 · 等待电脑上线",
+        assertEquals("远程中继在线 · 等待电脑更新",
                 OperationsWatchHistory.label(OperationsWatchHistory.STATE_REMOTE_WAITING));
         assertTrue(OperationsWatchHistory.isOnlineState(
                 OperationsWatchHistory.STATE_REMOTE_ONLINE));
         assertTrue(OperationsWatchHistory.isOnlineState(
                 OperationsWatchHistory.STATE_REMOTE_WAITING));
+    }
+
+    @Test
+    public void summaryUnavailableRecordsConnectivityWithoutClearingPreviousAttention() {
+        String attention = OperationsWatchPolicy.ATTENTION_DEVICES;
+        OperationsWatchHistory.Transition problem = OperationsWatchHistory.transition(
+                "", OperationsWatchHistory.attentionState(attention), NOW);
+        String degraded = OperationsWatchHistory.STATE_DIRECT_MONITOR_UNAVAILABLE;
+        OperationsWatchHistory.Transition unaudited = OperationsWatchHistory.transition(
+                problem.serializedHistory, degraded, NOW + 1_000L);
+
+        assertEquals(degraded, unaudited.currentState);
+        assertEquals("现场直连 · 暂无诊断摘要", OperationsWatchHistory.label(degraded));
+        assertTrue(OperationsWatchHistory.isOnlineState(degraded));
+        assertEquals(attention,
+                OperationsWatchHistory.previousAttentionKey(unaudited.serializedHistory, NOW + 1_000L));
     }
 
     @Test

@@ -10,6 +10,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.UUID;
 
 final class OperationsProfileRegistry {
     static final int MAX_PROFILES = 6;
@@ -35,8 +36,8 @@ final class OperationsProfileRegistry {
             String relayTaskIdempotency) {
         Profile profile = createProfile(
                 endpoint, certificatePin, hostId, connectionPreference, revoked,
-                true, "", watchHistory, 0L,
-                relayTaskId, relayTaskCapability, relayTaskIdempotency);
+                true, "", watchHistory, 0L, "",
+                RelayTask.from(relayTaskId, relayTaskCapability, relayTaskIdempotency, 0L));
         if (profile == null) {
             return empty();
         }
@@ -73,9 +74,11 @@ final class OperationsProfileRegistry {
                         value.optString("label", ""),
                         value.optString("watchHistory", ""),
                         value.optLong("watchCheckedAt", 0L),
-                        value.optString("relayTaskId", ""),
-                        value.optString("relayTaskCapability", ""),
-                        value.optString("relayTaskIdempotency", ""));
+                        value.optString("pairingRevision", ""),
+                        RelayTask.from(value.optString("relayTaskId", ""),
+                                value.optString("relayTaskCapability", ""),
+                                value.optString("relayTaskIdempotency", ""),
+                                value.optLong("relayTaskSubmittedAt", 0L)));
                 if (profile != null && hostIds.add(profile.hostId)) {
                     profiles.add(profile);
                 }
@@ -103,6 +106,7 @@ final class OperationsProfileRegistry {
                     .put("activeHostId", state.activeHostId);
             JSONArray profiles = new JSONArray();
             for (Profile profile : state.profiles) {
+                RelayTask relayTask = profile.relayTask;
                 profiles.put(new JSONObject()
                         .put("hostId", profile.hostId)
                         .put("endpoint", profile.endpoint)
@@ -114,14 +118,43 @@ final class OperationsProfileRegistry {
                         .put("label", profile.label)
                         .put("watchHistory", profile.watchHistory)
                         .put("watchCheckedAt", profile.watchCheckedAt)
-                        .put("relayTaskId", profile.relayTaskId)
-                        .put("relayTaskCapability", profile.relayTaskCapability)
-                        .put("relayTaskIdempotency", profile.relayTaskIdempotency));
+                        .put("pairingRevision", profile.pairingRevision)
+                        .put("relayTaskId", relayTask == null ? "" : relayTask.taskId)
+                        .put("relayTaskCapability", relayTask == null ? "" : relayTask.capabilityId)
+                        .put("relayTaskIdempotency", relayTask == null ? "" : relayTask.idempotencyKey)
+                        .put("relayTaskSubmittedAt",
+                                relayTask == null ? 0L : relayTask.submittedAtMilliseconds));
             }
             root.put("profiles", profiles);
             return root.toString();
         } catch (Exception exception) {
             throw new IllegalStateException("operations_profile_registry_serialize_failed", exception);
+        }
+    }
+
+    static final class RelayTask {
+        final String taskId;
+        final String capabilityId;
+        final String idempotencyKey;
+        final long submittedAtMilliseconds;
+
+        private RelayTask(
+                String taskId, String capabilityId, String idempotencyKey,
+                long submittedAtMilliseconds) {
+            this.taskId = taskId;
+            this.capabilityId = capabilityId;
+            this.idempotencyKey = idempotencyKey;
+            this.submittedAtMilliseconds = Math.max(0L, submittedAtMilliseconds);
+        }
+
+        private static RelayTask from(
+                String taskId, String capabilityId, String idempotencyKey,
+                long submittedAtMilliseconds) {
+            return OperationsRelayPolicy.isSafeIdentifier(taskId)
+                    && OperationsRelayPolicy.isAllowedTaskCapability(capabilityId)
+                    && OperationsRelayPolicy.isSafeIdentifier(idempotencyKey)
+                    ? new RelayTask(taskId, capabilityId, idempotencyKey, submittedAtMilliseconds)
+                    : null;
         }
     }
 
@@ -177,7 +210,7 @@ final class OperationsProfileRegistry {
             Profile replacement = createProfile(
                     endpoint, certificatePin, hostId, OperationsConnectionPreference.DIRECT,
                     false, true, existing == null ? "" : existing.label,
-                    "", 0L, "", "", "");
+                    "", 0L, UUID.randomUUID().toString(), null);
             if (replacement == null) {
                 throw new IllegalArgumentException("invalid_operations_profile");
             }
@@ -247,10 +280,28 @@ final class OperationsProfileRegistry {
                     ? this : replace(profile.withAttentionNotificationsEnabled(enabled));
         }
 
-        State updateRelayTask(String taskId, String capabilityId, String idempotencyKey) {
-            Profile active = active();
-            return active == null ? this
-                    : replace(active.withRelayTask(taskId, capabilityId, idempotencyKey));
+        String pairingRevision(String hostId) {
+            Profile profile = find(profiles, hostId);
+            return profile == null || profile.revoked ? null : profile.pairingRevision;
+        }
+
+        RelayTask relayTask(String hostId) {
+            Profile profile = find(profiles, hostId);
+            return profile == null || profile.revoked ? null : profile.relayTask;
+        }
+
+        State updateRelayTask(
+                String hostId, String expectedPairingRevision, String taskId,
+                String capabilityId, String idempotencyKey, long submittedAtMilliseconds) {
+            Profile profile = find(profiles, hostId);
+            if (profile == null || profile.revoked
+                    || !profile.pairingRevision.equals(expectedPairingRevision)) {
+                return this;
+            }
+            RelayTask task = RelayTask.from(
+                    taskId, capabilityId, idempotencyKey, submittedAtMilliseconds);
+            return task == null ? this
+                    : replace(profile.withRelayTask(task));
         }
 
         State revoke(String hostId) {
@@ -288,9 +339,8 @@ final class OperationsProfileRegistry {
         final String label;
         final String watchHistory;
         final long watchCheckedAt;
-        final String relayTaskId;
-        final String relayTaskCapability;
-        final String relayTaskIdempotency;
+        final String pairingRevision;
+        private final RelayTask relayTask;
 
         Profile(
                 String endpoint,
@@ -302,9 +352,8 @@ final class OperationsProfileRegistry {
                 String label,
                 String watchHistory,
                 long watchCheckedAt,
-                String relayTaskId,
-                String relayTaskCapability,
-                String relayTaskIdempotency) {
+                String pairingRevision,
+                RelayTask relayTask) {
             this.endpoint = endpoint;
             this.certificatePin = certificatePin;
             this.hostId = hostId;
@@ -314,49 +363,44 @@ final class OperationsProfileRegistry {
             this.label = normalizedLabel(label);
             this.watchHistory = watchHistory;
             this.watchCheckedAt = Math.max(0L, watchCheckedAt);
-            this.relayTaskId = relayTaskId;
-            this.relayTaskCapability = relayTaskCapability;
-            this.relayTaskIdempotency = relayTaskIdempotency;
+            this.pairingRevision = OperationsRelayPolicy.isSafeIdentifier(pairingRevision)
+                    ? pairingRevision : "";
+            this.relayTask = relayTask;
         }
 
         private Profile withConnectionPreference(String value) {
             return new Profile(endpoint, certificatePin, hostId, value, revoked,
                     attentionNotificationsEnabled, label, watchHistory, watchCheckedAt,
-                    relayTaskId, relayTaskCapability, relayTaskIdempotency);
+                    pairingRevision, relayTask);
         }
 
         private Profile withLabel(String value) {
             return new Profile(endpoint, certificatePin, hostId, connectionPreference, revoked,
                     attentionNotificationsEnabled, value, watchHistory, watchCheckedAt,
-                    relayTaskId, relayTaskCapability, relayTaskIdempotency);
+                    pairingRevision, relayTask);
         }
 
         private Profile withWatchHistory(String value, long checkedAt) {
             return new Profile(endpoint, certificatePin, hostId, connectionPreference, revoked,
                     attentionNotificationsEnabled, label, boundedHistory(value), checkedAt,
-                    relayTaskId, relayTaskCapability, relayTaskIdempotency);
+                    pairingRevision, relayTask);
         }
 
         private Profile withAttentionNotificationsEnabled(boolean enabled) {
             return new Profile(endpoint, certificatePin, hostId, connectionPreference, revoked,
-                    enabled, label, watchHistory, watchCheckedAt,
-                    relayTaskId, relayTaskCapability, relayTaskIdempotency);
+                    enabled, label, watchHistory, watchCheckedAt, pairingRevision, relayTask);
         }
 
-        private Profile withRelayTask(String taskId, String capabilityId, String idempotencyKey) {
-            String safeTaskId = safeTask(taskId, capabilityId, idempotencyKey)
-                    ? normalized(taskId) : "";
-            String safeCapability = safeTaskId.isEmpty() ? "" : normalized(capabilityId);
-            String safeIdempotency = safeTaskId.isEmpty() ? "" : normalized(idempotencyKey);
+        private Profile withRelayTask(RelayTask task) {
             return new Profile(endpoint, certificatePin, hostId, connectionPreference, revoked,
                     attentionNotificationsEnabled, label, watchHistory, watchCheckedAt,
-                    safeTaskId, safeCapability, safeIdempotency);
+                    pairingRevision, task);
         }
 
         private Profile withRevoked(boolean value) {
             return new Profile(endpoint, certificatePin, hostId, connectionPreference, value,
                     attentionNotificationsEnabled, label, watchHistory, watchCheckedAt,
-                    relayTaskId, relayTaskCapability, relayTaskIdempotency);
+                    pairingRevision, relayTask);
         }
     }
 
@@ -370,9 +414,8 @@ final class OperationsProfileRegistry {
             String label,
             String watchHistory,
             long watchCheckedAt,
-            String relayTaskId,
-            String relayTaskCapability,
-            String relayTaskIdempotency) {
+            String pairingRevision,
+            RelayTask relayTask) {
         String normalizedEndpoint = endpoint == null ? "" : endpoint.trim();
         String normalizedPin = certificatePin == null ? "" : certificatePin.trim().toLowerCase(Locale.ROOT);
         String normalizedHostId = hostId == null ? "" : hostId.trim();
@@ -381,7 +424,6 @@ final class OperationsProfileRegistry {
                 || !OperationsRelayPolicy.isSafeIdentifier(normalizedHostId)) {
             return null;
         }
-        boolean safeTask = safeTask(relayTaskId, relayTaskCapability, relayTaskIdempotency);
         return new Profile(
                 normalizedEndpoint,
                 normalizedPin,
@@ -391,10 +433,9 @@ final class OperationsProfileRegistry {
                 attentionNotificationsEnabled,
                 label,
                 boundedHistory(watchHistory),
-                Math.max(0L, watchCheckedAt),
-                safeTask ? normalized(relayTaskId) : "",
-                safeTask ? normalized(relayTaskCapability) : "",
-                safeTask ? normalized(relayTaskIdempotency) : "");
+                watchCheckedAt,
+                pairingRevision,
+                relayTask);
     }
 
     private static boolean isSafeEndpoint(String endpoint) {
@@ -407,13 +448,6 @@ final class OperationsProfileRegistry {
         } catch (Exception ignored) {
             return false;
         }
-    }
-
-    private static boolean safeTask(String taskId, String capabilityId, String idempotencyKey) {
-        boolean allEmpty = isEmpty(taskId) && isEmpty(capabilityId) && isEmpty(idempotencyKey);
-        return allEmpty || (OperationsRelayPolicy.isSafeIdentifier(taskId)
-                && OperationsRelayPolicy.isAllowedTaskCapability(capabilityId)
-                && OperationsRelayPolicy.isSafeIdentifier(idempotencyKey));
     }
 
     private static String boundedHistory(String value) {
@@ -433,14 +467,6 @@ final class OperationsProfileRegistry {
             }
         }
         return result.toString().trim();
-    }
-
-    private static boolean isEmpty(String value) {
-        return value == null || value.isEmpty();
-    }
-
-    private static String normalized(String value) {
-        return value == null ? "" : value;
     }
 
     private static Profile find(List<Profile> profiles, String hostId) {

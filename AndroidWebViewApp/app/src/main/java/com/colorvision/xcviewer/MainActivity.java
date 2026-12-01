@@ -3,7 +3,6 @@ package com.colorvision.xcviewer;
 import android.Manifest;
 import android.content.ClipData;
 import android.content.Intent;
-import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -65,6 +64,7 @@ public class MainActivity extends AppCompatActivity {
     private CoordinatorLayout snackbarHost;
     private ProgressBar progressBar;
     private AppPreferences appPreferences;
+    private OperationsPairingScan pairingScan;
     private ThemeManager themeManager;
     private MaterialToolbar topAppBar;
     private NavigationBarView topLevelNavigation;
@@ -86,6 +86,8 @@ public class MainActivity extends AppCompatActivity {
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
 
         appPreferences = new AppPreferences(this);
+        pairingScan = new OperationsPairingScan(this, appPreferences,
+                REQUEST_QR_SCAN, "已取消运维配对扫码", this::openScannedPairing);
         OperationsWatchService.start(this);
         lastNotificationPermissionStatus = notificationPermissionStatus();
         int requestedTab = consumeStartTab(getIntent());
@@ -143,10 +145,6 @@ public class MainActivity extends AppCompatActivity {
         ViewCompat.requestApplyInsets(root);
 
         showInitialTab(startTab);
-    }
-
-    private boolean hasCameraPermission() {
-        return checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED;
     }
 
     private void showThemeDialog() {
@@ -386,7 +384,8 @@ public class MainActivity extends AppCompatActivity {
         }
         AppScreenMotion.beginContentTransition(setupContainer, direction);
         selectTab(TAB_OPERATIONS);
-        setTopBar("现场运维", "扫描电脑端安全配对码");
+        setTopBar("现场运维", appPreferences.getPendingOperationsPairing() != null
+                ? "检查上次配对状态" : "扫描电脑端安全配对码");
         setupContainer.removeAllViews();
         setupContainer.addView(createOperationsLandingContent(), matchParentParams());
         setupContainer.setVisibility(View.VISIBLE);
@@ -451,6 +450,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private ScrollView createPairingLandingContent(String title, String description) {
+        boolean hasPendingPairing = appPreferences.getPendingOperationsPairing() != null;
         ScrollView scrollView = new ScrollView(this);
         scrollView.setFillViewport(true);
         scrollView.setBackgroundColor(pageBackgroundColor());
@@ -467,16 +467,28 @@ public class MainActivity extends AppCompatActivity {
         cardContent.setPadding(dp(16), dp(16), dp(16), dp(16));
         cardContent.addView(makeTitle(title, 22), matchWidthWrapParams());
 
-        TextView status = makeBodyText(description);
+        TextView status = makeBodyText(hasPendingPairing
+                ? "本机保留了上次配对的检查入口，可继续查询电脑端批准状态。" : description);
         status.setPadding(0, dp(8), 0, dp(4));
         cardContent.addView(status, matchWidthWrapParams());
 
-        Button operationsButton = makePrimaryButton("扫描并连接电脑");
-        operationsButton.setOnClickListener(v -> openOperations());
+        Button operationsButton = makePrimaryButton(hasPendingPairing ? "继续配对" : "扫描并连接电脑");
+        operationsButton.setOnClickListener(v -> {
+            if (hasPendingPairing) {
+                openOperationsDirectly(OperationsDestinationState.PAIRING);
+            } else {
+                openOperations();
+            }
+        });
         cardContent.addView(operationsButton, fullWidthButtonParams());
+        if (hasPendingPairing) {
+            Button scanButton = makeSecondaryButton("扫描新的配对码");
+            scanButton.setOnClickListener(v -> pairingScan.start());
+            cardContent.addView(scanButton, fullWidthButtonParams());
+        }
 
         Button helpButton = makeSecondaryButton("配对码在哪里？");
-        helpButton.setOnClickListener(v -> PairingHelpDialog.show(this, this::startQrScan));
+        helpButton.setOnClickListener(v -> pairingScan.showHelp());
         cardContent.addView(helpButton, fullWidthButtonParams());
 
         MaterialCardView operationsCard = new MaterialCardView(this);
@@ -539,7 +551,7 @@ public class MainActivity extends AppCompatActivity {
 
                     @Override
                     public void onAddComputer() {
-                        startQrScan();
+                        pairingScan.start();
                     }
 
                     @Override
@@ -573,7 +585,8 @@ public class MainActivity extends AppCompatActivity {
                         checkForAppUpdate();
                     }
 
-                });
+                }, appPreferences.getPendingOperationsPairing() == null ? null
+                        : () -> openOperationsDirectly(OperationsDestinationState.PAIRING, true));
     }
 
     private String getAppVersionName() {
@@ -582,17 +595,6 @@ public class MainActivity extends AppCompatActivity {
         } catch (Exception ex) {
             return "--";
         }
-    }
-
-    private void startQrScan() {
-        if (hasCameraPermission()
-                || shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)) {
-            appPreferences.saveCameraPermissionBlocked(false);
-        } else if (cameraPermissionNeedsSystemSettings()) {
-            showQrScanFailure(QrScanFailurePresentation.CAMERA_PERMISSION_BLOCKED);
-            return;
-        }
-        startActivityForResult(new Intent(this, QrScanActivity.class), REQUEST_QR_SCAN);
     }
 
     private void setOperationsWatchEnabled(boolean enabled) {
@@ -624,12 +626,6 @@ public class MainActivity extends AppCompatActivity {
             watchPreferenceSnackbar.setAction("开启提醒", view -> manageNotificationPermission());
         }
         watchPreferenceSnackbar.show();
-    }
-
-    private boolean cameraPermissionNeedsSystemSettings() {
-        return !hasCameraPermission()
-                && appPreferences.isCameraPermissionBlocked()
-                && !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA);
     }
 
     private String notificationPermissionStatus() {
@@ -767,12 +763,6 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void showQrScanFailure(String reason) {
-        boolean blocked = QrScanFailurePresentation.CAMERA_PERMISSION_BLOCKED.equals(reason);
-        appPreferences.saveCameraPermissionBlocked(blocked);
-        QrScanRecoveryDialog.show(this, reason, this::startQrScan);
-    }
-
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         if (requestCode == REQUEST_INSTALL_PERMISSION) {
@@ -786,20 +776,7 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
 
-        if (requestCode == REQUEST_QR_SCAN) {
-            if (resultCode == RESULT_OK && data != null) {
-                appPreferences.saveCameraPermissionBlocked(false);
-                String result = data.getStringExtra(QrScanActivity.EXTRA_QR_RESULT);
-                saveAndOpen(result);
-                return;
-            }
-            String failureReason = data == null
-                    ? "" : data.getStringExtra(QrScanActivity.EXTRA_SCAN_FAILURE);
-            if (failureReason != null && !failureReason.isEmpty()) {
-                showQrScanFailure(failureReason);
-                return;
-            }
-            Toast.makeText(this, "已取消运维配对扫码", Toast.LENGTH_SHORT).show();
+        if (pairingScan.onActivityResult(requestCode, resultCode, data)) {
             return;
         }
 
@@ -838,15 +815,11 @@ public class MainActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         renderProblemNavigationBadge(topLevelNavigation);
-        boolean granted = hasCameraPermission();
         String notificationStatus = appPreferences == null
                 ? "" : notificationPermissionStatus();
         boolean notificationStatusChanged = !notificationStatus.equals(
                 lastNotificationPermissionStatus);
-        if (appPreferences != null && (granted
-                || shouldShowRequestPermissionRationale(Manifest.permission.CAMERA))) {
-            appPreferences.saveCameraPermissionBlocked(false);
-        }
+        pairingScan.onResume();
         if (appPreferences != null
                 && (NotificationPermissionState.hasRuntimePermission(this)
                 || shouldShowNotificationPermissionRationale())) {
@@ -862,7 +835,7 @@ public class MainActivity extends AppCompatActivity {
         if (appPreferences.hasOperationsProfile()) {
             openOperationsDirectly();
         } else {
-            startQrScan();
+            pairingScan.start();
         }
     }
 
@@ -1036,34 +1009,18 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void saveAndOpen(String rawContent) {
-        String text = rawContent == null ? "" : rawContent.trim();
-        if (!OperationsPairingPayload.isPairingInput(text)) {
-            showPairingScanFailure(PairingFailurePresentation.INVALID_QR);
-            return;
+    private void openScannedPairing(String payload) {
+        Intent operations = new Intent(this, OperationsActivity.class)
+                .putExtra(OperationsActivity.EXTRA_PAIRING_PAYLOAD, payload);
+        if (currentTab == TAB_PROBLEMS) {
+            operations.putExtra(
+                    OperationsActivity.EXTRA_OPEN_DESTINATION, OperationsDestinationState.TRIAGE);
+        } else if (currentTab == TAB_TOOLS) {
+            operations.putExtra(
+                    OperationsActivity.EXTRA_OPEN_DESTINATION, OperationsDestinationState.TOOLS);
         }
-        try {
-            OperationsPairingPayload.parse(text);
-            Intent operations = new Intent(this, OperationsActivity.class);
-            operations.putExtra(OperationsActivity.EXTRA_PAIRING_PAYLOAD, text);
-            if (currentTab == TAB_PROBLEMS) {
-                operations.putExtra(
-                        OperationsActivity.EXTRA_OPEN_DESTINATION,
-                        OperationsDestinationState.TRIAGE);
-            } else if (currentTab == TAB_TOOLS) {
-                operations.putExtra(
-                        OperationsActivity.EXTRA_OPEN_DESTINATION,
-                        OperationsDestinationState.TOOLS);
-            }
-            startActivity(operations);
-            finish();
-        } catch (Exception ex) {
-            showPairingScanFailure(PairingFailurePresentation.reasonFor(ex));
-        }
-    }
-
-    private void showPairingScanFailure(String reason) {
-        PairingScanRecoveryDialog.show(this, reason, this::startQrScan);
+        startActivity(operations);
+        finish();
     }
 
     private TextView makeTitle(String text, int size) {

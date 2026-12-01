@@ -95,7 +95,7 @@ final class OperationsConnectionCheck {
             report.append("4. 安全端口：通过（").append(apiMilliseconds).append(" ms）\n");
             report.append("5. TLS 证书固定：通过\n");
             report.append("6. 设备签名请求：被拒绝（").append(safeCode(code)).append("）\n");
-            if (code.contains("unknown_or_revoked_device")) {
+            if (OperationsConnectionProbe.isDirectRevocation(ex)) {
                 return failure("设备已被电脑端撤销", report,
                         "在确认电脑身份后，移除本机配对资料并重新扫码配对。");
             }

@@ -22,6 +22,87 @@ final class OperationsRecentEventsPresentation {
     private OperationsRecentEventsPresentation() {
     }
 
+    static String alertSummaryText(JSONObject payload) {
+        JSONArray alerts = payload.optJSONArray("alerts");
+        int count = payload.optInt("count", alerts == null ? 0 : alerts.length());
+        if (alerts == null || alerts.length() == 0) {
+            return "当前没有从近期应用日志中提取到警告、错误或严重事件。\n\n告警摘要不会返回原始日志、文件路径或凭据。";
+        }
+
+        StringBuilder text = new StringBuilder();
+        text.append("近期告警：").append(count).append(" 条");
+        appendEvents(text, alerts, 12);
+        if (alerts.length() > 12) {
+            text.append("\n\n仅显示最近 12 条；其余事件仍保留在电脑端。 ");
+        }
+        text.append("\n\n内容已在电脑端脱敏，不包含完整日志或日志文件位置。");
+        return text.toString();
+    }
+
+    static String summaryText(JSONObject payload) {
+        if (!payload.optBoolean("available", false)) {
+            return "当前没有可读取的应用日志摘要。\n\n电脑端不会为此接口创建或搜索其他文件，也不会返回目录信息。";
+        }
+
+        StringBuilder text = new StringBuilder();
+        text.append("有界日志样本：扫描 ").append(payload.optInt("scannedLineCount", 0))
+                .append(" 行，识别 ").append(payload.optInt("parsedEventCount", 0)).append(" 个事件")
+                .append("\n级别：信息 ").append(payload.optInt("infoCount", 0))
+                .append(" · 警告 ").append(payload.optInt("warningCount", 0))
+                .append(" · 错误 ").append(payload.optInt("errorCount", 0))
+                .append(" · 严重 ").append(payload.optInt("criticalCount", 0));
+
+        JSONArray categories = payload.optJSONArray("categories");
+        if (categories != null && categories.length() > 0) {
+            text.append("\n来源：");
+            for (int index = 0; index < categories.length(); index++) {
+                JSONObject category = categories.optJSONObject(index);
+                if (category == null) {
+                    continue;
+                }
+                if (index > 0) {
+                    text.append("，");
+                }
+                text.append(category.optString("category", "应用"))
+                        .append(' ').append(category.optInt("count", 0));
+            }
+        }
+        if (payload.optBoolean("tailWasBounded", false)) {
+            text.append("\n范围：日志较大，仅分析固定大小的最近尾部");
+        } else {
+            text.append("\n范围：最近日志尾部（最多 500 行 / 256 KiB）");
+        }
+
+        JSONArray events = payload.optJSONArray("recentEvents");
+        if (events != null && events.length() > 0) {
+            text.append("\n\n近期异常事件");
+            appendEvents(text, events, 12);
+        } else {
+            text.append("\n\n近期没有警告、错误或严重事件。");
+        }
+        text.append("\n\n").append(payload.optString("privacyNotice",
+                "仅返回有界聚合与脱敏事件；不返回完整日志或凭据。"));
+        return text.toString();
+    }
+
+    private static void appendEvents(StringBuilder text, JSONArray events, int maximum) {
+        int count = Math.min(events.length(), maximum);
+        for (int index = 0; index < count; index++) {
+            JSONObject event = events.optJSONObject(index);
+            if (event == null) {
+                continue;
+            }
+            text.append("\n\n").append(index + 1).append(". ")
+                    .append(severityLabel(event.optString("severity", "warning")))
+                    .append(" · ").append(event.optString("source", "应用"));
+            String occurredAt = OperationsTimeFormat.shortTime(event.optString("occurredAt", ""));
+            if (!occurredAt.isEmpty()) {
+                text.append(" · ").append(occurredAt);
+            }
+            text.append("\n").append(event.optString("summary", "无摘要"));
+        }
+    }
+
     static ViewModel from(JSONObject payload, TimeFormatter timeFormatter) {
         if (payload == null || !payload.optBoolean("available", false)) {
             return new ViewModel(

@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Locale;
 
 final class OperationsLiveMonitorPresentation {
+    static final String SHARE_SUBJECT = "ColorVision 远程观察趋势";
     private static final int DEFAULT_REFRESH_SECONDS = 10;
 
     private OperationsLiveMonitorPresentation() {
@@ -203,6 +204,139 @@ final class OperationsLiveMonitorPresentation {
                 || summary.maximumAlertCount > 0
                 ? OperationsDashboardStatusFormatter.TONE_ATTENTION
                 : OperationsDashboardStatusFormatter.TONE_DEFAULT;
+    }
+
+    static OperationsLiveMonitorTrend.Sample sampleFromSnapshot(long capturedAtMilliseconds, JSONObject snapshot) {
+        JSONObject flow = snapshot.optJSONObject("flow");
+        JSONObject performance = snapshot.optJSONObject("performance");
+        JSONObject mainUi = performance == null ? null : performance.optJSONObject("mainUi");
+        JSONObject alerts = snapshot.optJSONObject("alerts");
+        JSONObject devices = snapshot.optJSONObject("devices");
+        Long uiLatency = mainUi != null
+                && mainUi.has("latencyMilliseconds")
+                && !mainUi.isNull("latencyMilliseconds")
+                ? mainUi.optLong("latencyMilliseconds", 0)
+                : null;
+        return new OperationsLiveMonitorTrend.Sample(
+                capturedAtMilliseconds,
+                performance == null ? 0 : performance.optDouble("cpuPercent", 0),
+                performance == null ? 0 : performance.optDouble("workingSetMb", 0),
+                mainUi == null ? "unavailable" : mainUi.optString("state", "unavailable"),
+                uiLatency,
+                flow == null ? "unavailable" : flow.optString("phase", "unavailable"),
+                attentionAlertCount(alerts),
+                devices != null && devices.optBoolean("available", false),
+                devices == null ? 0 : devices.optInt("attentionCount", 0));
+    }
+
+    static String latestState(JSONObject snapshot, OperationsLiveMonitorTrend.Summary trend) {
+        JSONObject flow = snapshot.optJSONObject("flow");
+        JSONObject performance = snapshot.optJSONObject("performance");
+        JSONObject mainUi = performance == null ? null : performance.optJSONObject("mainUi");
+        JSONObject alerts = snapshot.optJSONObject("alerts");
+        JSONObject devices = snapshot.optJSONObject("devices");
+        JSONObject messageChannel = snapshot.optJSONObject("messageChannel");
+        String uiState = mainUi == null ? "unavailable" : mainUi.optString("state", "unavailable");
+        int criticalCount = alerts == null ? 0 : alerts.optInt("criticalCount", 0);
+        int errorCount = alerts == null ? 0 : alerts.optInt("errorCount", 0);
+        boolean flowActive = flow != null && flow.optBoolean("isActive", false);
+
+        String prefix;
+        int deviceAttentionCount = devices == null || !devices.optBoolean("available", false)
+                ? 0 : devices.optInt("attentionCount", 0);
+        boolean messageChannelAttention = messageChannel != null
+                && messageChannel.optBoolean("available", false)
+                && messageChannel.optBoolean("attentionRequired", false);
+        if ("unresponsive".equals(uiState)) {
+            prefix = "主界面响应超时";
+        } else if (criticalCount > 0) {
+            prefix = "发现严重告警";
+        } else if (messageChannelAttention) {
+            prefix = "消息通道状态需要关注";
+        } else if (trend.deviceRecoveryConfirmed()) {
+            prefix = "检测设备恢复已确认";
+        } else if (trend.deviceRecoveryPendingConfirmation()) {
+            prefix = "检测设备状态已正常 · 正在复核";
+        } else if (trend.deviceRecoveryTracked && !trend.latestDeviceHealthAvailable) {
+            prefix = "检测设备恢复暂无法确认";
+        } else if (deviceAttentionCount > 0) {
+            prefix = "检测设备状态需要关注";
+        } else if (errorCount > 0) {
+            prefix = "发现错误事件";
+        } else if ("slow".equals(uiState)) {
+            prefix = "主界面响应偏慢";
+        } else if (flowActive) {
+            prefix = "检测活动正在进行";
+        } else {
+            prefix = "当前聚合状态稳定";
+        }
+        return prefix;
+    }
+
+    static String shareReport(
+            JSONObject snapshot, OperationsLiveMonitorTrend.Summary summary) {
+        return SHARE_SUBJECT
+                + formatLiveMonitorTrend(summary)
+                + formatLiveMonitorShareContext(snapshot)
+                + "\n\n该文本只包含本次手机内存中的聚合趋势和当前脱敏运行汇总，不含流程、模板、批次、节点、参数、结果、进程身份、主机、用户、端点、设备身份、Topic、消息载荷、配置、凭据、原始设备状态、日志正文或检测数据。";
+    }
+
+    private static String formatLiveMonitorTrend(OperationsLiveMonitorTrend.Summary summary) {
+        if (summary.sampleCount < 2) {
+            return "\n\n本次趋势：再采集 1 个样本后显示。";
+        }
+
+        StringBuilder text = new StringBuilder();
+        text.append("\n\n本次内存趋势：").append(summary.sampleCount)
+                .append(" / ").append(OperationsLiveMonitorTrend.MAX_SAMPLES).append(" 个样本")
+                .append(" · ").append(OperationsTimeFormat.clockTime(summary.startedAtMilliseconds))
+                .append(" 至 ").append(OperationsTimeFormat.clockTime(summary.endedAtMilliseconds))
+                .append(" · ").append(OperationsFlowPresentation.formatElapsedMilliseconds(
+                        summary.endedAtMilliseconds - summary.startedAtMilliseconds))
+                .append("\nCPU：均值 ").append(OperationsPerformancePresentation.roundOne(summary.averageCpuPercent))
+                .append("% · 峰值 ").append(OperationsPerformancePresentation.roundOne(summary.maximumCpuPercent)).append('%')
+                .append("\n工作集：").append(OperationsPerformancePresentation.roundOne(summary.minimumWorkingSetMb))
+                .append(" 至 ").append(OperationsPerformancePresentation.roundOne(summary.maximumWorkingSetMb)).append(" MB")
+                .append("\n主界面：最大延迟 ")
+                .append(summary.maximumUiLatencyMilliseconds == null
+                        ? "不可用" : summary.maximumUiLatencyMilliseconds + " ms")
+                .append(" · 慢 ").append(summary.slowUiSampleCount)
+                .append(" 次 · 超时 ").append(summary.unresponsiveUiSampleCount).append(" 次")
+                .append("\n检测阶段：").append(OperationsFlowPresentation.flowPhaseLabel(summary.latestFlowPhase))
+                .append(" · 切换 ").append(summary.flowPhaseTransitionCount).append(" 次")
+                .append("\n告警计数：当前 ").append(summary.latestAlertCount)
+                .append(" · 本次最高 ").append(summary.maximumAlertCount);
+        String deviceRecovery = deviceRecoverySummary(summary);
+        if (!deviceRecovery.isEmpty()) {
+            text.append("\n").append(deviceRecovery);
+        }
+        return text.toString();
+    }
+
+    private static String formatLiveMonitorShareContext(JSONObject snapshot) {
+        if (snapshot == null) {
+            return "";
+        }
+
+        StringBuilder text = new StringBuilder();
+        JSONObject messageChannel = snapshot.optJSONObject("messageChannel");
+        if (messageChannel != null && messageChannel.optBoolean("available", false)) {
+            text.append("\n\n消息通道：")
+                    .append(OperationsMessageChannelPresentation.summaryStateLabel(messageChannel.optString("state", "unavailable")))
+                    .append(" · 订阅 ")
+                    .append(messageChannel.optInt("activeSubscriptionCount", 0))
+                    .append('/')
+                    .append(messageChannel.optInt("registeredSubscriptionCount", 0));
+        }
+
+        JSONObject devices = snapshot.optJSONObject("devices");
+        if (devices != null && devices.optBoolean("available", false)
+                && devices.optBoolean("hasConfiguredDevices", false)) {
+            text.append("\n检测设备：共 ").append(devices.optInt("totalCount", 0)).append(" 台 · ");
+            DeviceHealthPresentation.appendDeviceStateCounts(text, devices);
+            DeviceHealthPresentation.appendDeviceUnavailableReasons(text, devices);
+        }
+        return text.toString();
     }
 
     static final class ViewModel {

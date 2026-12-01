@@ -26,6 +26,12 @@ final class OperationsDeviceIdentity {
         return Base64.encodeToString(ensureKeyPair().getPublic().getEncoded(), Base64.NO_WRAP);
     }
 
+    boolean hasKeyPair() throws Exception {
+        KeyStore store = KeyStore.getInstance(KEYSTORE);
+        store.load(null);
+        return store.getEntry(alias, null) instanceof KeyStore.PrivateKeyEntry;
+    }
+
     String sign(String canonical) throws Exception {
         KeyStore store = KeyStore.getInstance(KEYSTORE);
         store.load(null);

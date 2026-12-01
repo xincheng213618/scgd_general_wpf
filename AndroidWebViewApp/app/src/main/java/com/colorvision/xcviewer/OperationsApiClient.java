@@ -31,6 +31,17 @@ final class OperationsApiClient {
     private final int connectTimeoutMilliseconds;
     private final int readTimeoutMilliseconds;
 
+    static final class ResponseException extends IllegalStateException {
+        final int status;
+        final String code;
+
+        ResponseException(int status, String code) {
+            super(code);
+            this.status = status;
+            this.code = code;
+        }
+    }
+
     OperationsApiClient(String endpoint, String certificatePin, String deviceId, OperationsDeviceIdentity identity) throws Exception {
         this(endpoint, certificatePin, deviceId, identity,
                 DEFAULT_CONNECT_TIMEOUT_MILLISECONDS, DEFAULT_READ_TIMEOUT_MILLISECONDS);
@@ -98,6 +109,7 @@ final class OperationsApiClient {
         try {
             connection.setSSLSocketFactory(sslContext.getSocketFactory());
             connection.setHostnameVerifier(tlsPolicy);
+            connection.setInstanceFollowRedirects(false);
             connection.setRequestMethod("GET");
             connection.setConnectTimeout(7000);
             connection.setReadTimeout(30000);
@@ -140,37 +152,40 @@ final class OperationsApiClient {
     private JSONObject execute(String method, String path, String query, byte[] body, boolean signed) throws Exception {
         URL url = new URL(endpoint + path + query);
         HttpsURLConnection connection = (HttpsURLConnection) url.openConnection();
-        connection.setSSLSocketFactory(sslContext.getSocketFactory());
-        connection.setHostnameVerifier(tlsPolicy);
-        connection.setRequestMethod(method);
-        connection.setConnectTimeout(connectTimeoutMilliseconds);
-        connection.setReadTimeout(readTimeoutMilliseconds);
-        connection.setUseCaches(false);
-        connection.setRequestProperty("Accept", "application/json");
-        connection.setRequestProperty("X-Correlation-Id", java.util.UUID.randomUUID().toString());
-        if (signed) {
-            applySignedHeaders(connection, method, path, body);
-        }
-        if (body.length > 0) {
-            connection.setDoOutput(true);
-            connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-            connection.setFixedLengthStreamingMode(body.length);
-            try (OutputStream output = connection.getOutputStream()) {
-                output.write(body);
+        try {
+            connection.setSSLSocketFactory(sslContext.getSocketFactory());
+            connection.setHostnameVerifier(tlsPolicy);
+            connection.setInstanceFollowRedirects(false);
+            connection.setRequestMethod(method);
+            connection.setConnectTimeout(connectTimeoutMilliseconds);
+            connection.setReadTimeout(readTimeoutMilliseconds);
+            connection.setUseCaches(false);
+            connection.setRequestProperty("Accept", "application/json");
+            connection.setRequestProperty("X-Correlation-Id", java.util.UUID.randomUUID().toString());
+            if (signed) {
+                applySignedHeaders(connection, method, path, body);
             }
+            if (body.length > 0) {
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                connection.setFixedLengthStreamingMode(body.length);
+                try (OutputStream output = connection.getOutputStream()) {
+                    output.write(body);
+                }
+            }
+            int status = connection.getResponseCode();
+            InputStream input = status >= 400 ? connection.getErrorStream() : connection.getInputStream();
+            String text = readAll(input);
+            JSONObject response = text.isEmpty() ? new JSONObject() : new JSONObject(text);
+            if (status < 200 || status >= 300) {
+                JSONObject error = response.optJSONObject("error");
+                String code = error == null ? "http_" + status : error.optString("code", "http_" + status);
+                throw new ResponseException(status, code);
+            }
+            return response;
+        } finally {
+            connection.disconnect();
         }
-
-        int status = connection.getResponseCode();
-        InputStream input = status >= 400 ? connection.getErrorStream() : connection.getInputStream();
-        String text = readAll(input);
-        connection.disconnect();
-        JSONObject response = text.isEmpty() ? new JSONObject() : new JSONObject(text);
-        if (status < 200 || status >= 300) {
-            JSONObject error = response.optJSONObject("error");
-            String code = error == null ? "http_" + status : error.optString("code", "http_" + status);
-            throw new IllegalStateException(code);
-        }
-        return response;
     }
 
     private void applySignedHeaders(HttpsURLConnection connection, String method, String path, byte[] body) throws Exception {

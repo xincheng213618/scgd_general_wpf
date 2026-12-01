@@ -10,11 +10,7 @@ final class PairingApprovalPresentation {
     }
 
     static String waitingDetails(String deviceName) {
-        return "在电脑端打开“设置 > 局域网控制”，在“待批准设备”中选择“"
-                + displayDeviceName(deviceName)
-                + "”，再点击“批准受控运维权限”。\n\n"
-                + "手机会每 2 秒安全检查一次。设备私钥只保存在 Android Keystore；"
-                + "已提交的设备证明不会因上方自动检查结束而丢失。";
+        return desktopApproval(deviceName) + "\n\n手机正在自动检查批准状态，可以暂停后继续。";
     }
 
     static String pauseAction() {
@@ -22,13 +18,30 @@ final class PairingApprovalPresentation {
     }
 
     static String retryAction() {
-        return "再检查 2 分钟";
+        return "继续检查";
+    }
+
+    static String pausedState() {
+        return "自动检查已暂停";
     }
 
     static String timeoutDetails(String deviceName) {
-        return "电脑端的待批准记录仍然保留。请在“设置 > 局域网控制 > 待批准设备”中选择“"
-                + displayDeviceName(deviceName)
-                + "”并批准，然后再检查 2 分钟；无需刷新二维码或重新创建设备密钥。";
+        return "本机保留了上次配对的检查入口。点击“继续检查”可查询同一次配对。\n\n"
+                + desktopApproval(deviceName);
+    }
+
+    static String networkFailureState() {
+        return "暂时无法连接电脑";
+    }
+
+    static String networkFailureDetails(String deviceName) {
+        return "本机保留了上次配对的检查入口。请确认两台设备连在同一可信网络，然后点击“继续检查”。\n\n"
+                + desktopApproval(deviceName);
+    }
+
+    private static String desktopApproval(String deviceName) {
+        return "在电脑端打开“局域网控制 → 设备管理”，找到待批准设备“"
+                + displayDeviceName(deviceName) + "”，再点击“批准运维权限”。";
     }
 
     private static String displayDeviceName(String deviceName) {

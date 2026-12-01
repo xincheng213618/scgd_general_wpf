@@ -23,7 +23,8 @@ final class SettingsPageContent {
             Activity activity,
             ThemeManager themeManager,
             ViewModel model,
-            Handler handler) {
+            Handler handler,
+            Runnable resumePairing) {
         ScrollView scrollView = new ScrollView(activity);
         scrollView.setFillViewport(false);
         scrollView.setBackgroundColor(themeManager.settingsBackgroundColor());
@@ -45,6 +46,19 @@ final class SettingsPageContent {
                             true, model.computerSummary),
                     view -> handler.onComputerConnections(),
                     true);
+        }
+        if (resumePairing != null) {
+            addRow(activity, themeManager, connectionSection,
+                    "继续配对",
+                    "检查上次配对的电脑端批准状态",
+                    view -> resumePairing.run(),
+                    true);
+            addRow(activity, themeManager, connectionSection,
+                    "扫描新的配对码",
+                    "",
+                    view -> handler.onAddComputer(),
+                    false);
+        } else if (model.paired) {
             addRow(activity, themeManager, connectionSection,
                     SettingsInformationArchitecture.ADD_COMPUTER,
                     "扫描二维码",

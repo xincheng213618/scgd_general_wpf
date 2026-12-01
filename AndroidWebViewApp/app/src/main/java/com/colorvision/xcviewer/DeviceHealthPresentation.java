@@ -15,6 +15,89 @@ final class DeviceHealthPresentation {
     private DeviceHealthPresentation() {
     }
 
+    static String summaryText(JSONObject payload) {
+        if (!payload.optBoolean("available", false)) {
+            return "当前无法读取检测设备运行状态汇总。\n\n不会据此执行设备重连或重启；请在电脑端检查设备注册表。";
+        }
+
+        int total = payload.optInt("totalCount", 0);
+        int attention = payload.optInt("attentionCount", 0);
+        int busy = payload.optInt("busyCount", 0);
+        int closed = payload.optInt("closedCount", 0);
+        StringBuilder text = new StringBuilder();
+        if (!payload.optBoolean("hasConfiguredDevices", false)) {
+            text.append("当前未发现已加载的检测设备。");
+        } else {
+            String headline = attention > 0 ? "有检测设备状态需要关注"
+                    : busy > 0 ? "有检测设备正在工作"
+                    : closed > 0 ? "部分检测设备当前关闭"
+                    : "已加载检测设备状态正常";
+            text.append(headline).append("\n总数：").append(total).append(" · ");
+            appendDeviceStateCounts(text, payload);
+            appendDeviceUnavailableReasons(text, payload);
+        }
+
+        JSONArray categories = payload.optJSONArray("categories");
+        if (categories != null) {
+            for (int index = 0; index < categories.length(); index++) {
+                JSONObject category = categories.optJSONObject(index);
+                if (category == null) {
+                    continue;
+                }
+                text.append("\n\n").append(categoryLabel(category.optString("category", "other")))
+                        .append("（").append(category.optInt("totalCount", 0)).append(" 台）：");
+                appendDeviceStateCounts(text, category);
+            }
+        }
+        String observedAt = OperationsTimeFormat.shortTime(payload.optString("observedAt", ""));
+        if (!observedAt.isEmpty()) {
+            text.append("\n\n观测时间：").append(observedAt);
+        }
+        text.append("\n\n状态来自设备实际 MQTT 运行状态的固定归类；不返回设备名称、编号、标识、地址、Topic、配置、原始状态载荷、时间戳或测量数据，也不会执行设备操作。");
+        return text.toString();
+    }
+
+    static void appendDeviceStateCounts(StringBuilder text, JSONObject source) {
+        text.append("就绪 ").append(source.optInt("readyCount", 0));
+        int busy = source.optInt("busyCount", 0);
+        int transitioning = source.optInt("transitioningCount", 0);
+        int closed = source.optInt("closedCount", 0);
+        int unavailable = source.optInt("unavailableCount", 0);
+        int unknown = source.optInt("unknownCount", 0);
+        if (busy > 0) text.append(" · 忙碌 ").append(busy);
+        if (transitioning > 0) text.append(" · 切换中 ").append(transitioning);
+        if (closed > 0) text.append(" · 已关闭 ").append(closed);
+        if (unavailable > 0) text.append(" · 不可用 ").append(unavailable);
+        if (unknown > 0) text.append(" · 未知 ").append(unknown);
+    }
+
+    static void appendDeviceUnavailableReasons(StringBuilder text, JSONObject source) {
+        appendDeviceUnavailableReasonValues(text,
+                source.optInt("offlineCount", 0),
+                source.optInt("uninitializedCount", 0),
+                source.optInt("unauthorizedCount", 0),
+                source.optInt("unclassifiedUnavailableCount", 0));
+    }
+
+    private static void appendDeviceUnavailableReasonValues(
+            StringBuilder text,
+            int offline,
+            int uninitialized,
+            int unauthorized,
+            int unclassified) {
+        List<String> reasons = new ArrayList<>();
+        addCount(reasons, "离线", offline);
+        addCount(reasons, "未初始化", uninitialized);
+        addCount(reasons, "未授权", unauthorized);
+        addCount(reasons, "未归类", unclassified);
+        if (!reasons.isEmpty()) {
+            text.append("\n不可用原因：").append(reasons.get(0));
+            for (int index = 1; index < reasons.size(); index++) {
+                text.append(" · ").append(reasons.get(index));
+            }
+        }
+    }
+
     static ViewModel from(JSONObject payload) {
         if (payload == null || !payload.optBoolean("available", false)) {
             return new ViewModel(

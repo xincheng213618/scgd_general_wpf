@@ -33,6 +33,14 @@ public class PairingFailurePresentationTest {
     }
 
     @Test
+    public void missingClaimIsDistinctFromExpiredQr() {
+        assertEquals(PairingFailurePresentation.CLAIM_NOT_FOUND,
+                PairingFailurePresentation.reasonFor(new IllegalStateException("pairing_claim_not_found")));
+        assertEquals("电脑端找不到这次申请",
+                PairingFailurePresentation.title(PairingFailurePresentation.CLAIM_NOT_FOUND));
+    }
+
+    @Test
     public void malformedAndUnsupportedQrHaveDistinctGuidance() {
         assertEquals(
                 PairingFailurePresentation.INVALID_QR,
@@ -75,7 +83,5 @@ public class PairingFailurePresentationTest {
                 PairingFailurePresentation.COMPUTER_UNREACHABLE,
                 PairingFailurePresentation.reasonFor(new ConnectException("offline")));
         assertTrue(PairingFailurePresentation.preservationNote(true).contains("均已保留"));
-        assertEquals("返回当前电脑", PairingFailurePresentation.secondaryAction(true));
-        assertEquals("返回设置", PairingFailurePresentation.secondaryAction(false));
     }
 }

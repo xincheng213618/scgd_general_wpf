@@ -37,11 +37,14 @@ final class OperationsProfileOverview {
         if (OperationsWatchHistory.STATE_ONLINE.equals(state)) {
             return "现场在线";
         }
+        if (OperationsWatchHistory.STATE_DIRECT_MONITOR_UNAVAILABLE.equals(state)) {
+            return OperationsWatchHistory.label(state);
+        }
         if (OperationsWatchHistory.STATE_REMOTE_ONLINE.equals(state)) {
             return "远程在线";
         }
         if (OperationsWatchHistory.STATE_REMOTE_WAITING.equals(state)) {
-            return "等待电脑上线";
+            return "等待电脑更新";
         }
         if (OperationsWatchHistory.STATE_OFFLINE.equals(state)) {
             return "连接中断";

@@ -89,6 +89,31 @@ final class OperationsTriageDetailReviewPresentation {
         return "";
     }
 
+    static String detailPath(String surface) {
+        switch (surface) {
+            case SURFACE_RECENT_EVENTS: return OperationsCapabilitySummary.PATH_RECENT_EVENTS;
+            case SURFACE_SERVICE_HEALTH: return OperationsCapabilitySummary.PATH_SERVICE_HEALTH;
+            case SURFACE_MESSAGE_CHANNEL: return OperationsCapabilitySummary.PATH_MESSAGE_CHANNEL;
+            case SURFACE_FAILURE_EVIDENCE: return OperationsCapabilitySummary.PATH_FAILURE_EVIDENCE;
+            case SURFACE_PERFORMANCE: return OperationsCapabilitySummary.PATH_PERFORMANCE;
+            case SURFACE_APPLICATION: return OperationsCapabilitySummary.PATH_APPLICATION;
+            default: return "";
+        }
+    }
+
+    static String evidenceUpdating(String surface, String detailPath, boolean detailRefreshing,
+            boolean messageRecoveryInFlight, boolean mqttRestartInFlight) {
+        boolean refreshing = detailRefreshing && detailPath(surface).equals(detailPath);
+        switch (surface) {
+            case SURFACE_MESSAGE_CHANNEL: return refreshing || messageRecoveryInFlight ? "正在更新消息证据…" : "";
+            case SURFACE_SERVICE_HEALTH: return refreshing || mqttRestartInFlight ? "正在更新服务证据…" : "";
+            case SURFACE_FAILURE_EVIDENCE: return refreshing ? "正在更新故障证据…" : "";
+            case SURFACE_PERFORMANCE: return refreshing ? "正在更新响应证据…" : "";
+            case SURFACE_APPLICATION: return refreshing ? "正在更新应用状态…" : "";
+            default: return "";
+        }
+    }
+
     static OperationsTriagePresentation.Finding findCurrent(
             OperationsTriagePresentation.ViewModel model,
             OperationsTriagePresentation.Finding reference) {

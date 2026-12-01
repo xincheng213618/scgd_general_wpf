@@ -41,7 +41,7 @@ public class OperationsConnectionPresentationTest {
                         1,
                         6);
 
-        assertEquals("固定中继（电脑未上线）", model.activeChannelLabel);
+        assertEquals("固定中继（签名状态已过期）", model.activeChannelLabel);
     }
 
     @Test

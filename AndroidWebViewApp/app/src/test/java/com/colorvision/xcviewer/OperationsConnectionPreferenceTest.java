@@ -18,13 +18,4 @@ public class OperationsConnectionPreferenceTest {
         assertFalse(OperationsConnectionPreference.prefersRelay("direct"));
         assertTrue(OperationsConnectionPreference.prefersRelay("relay"));
     }
-
-    @Test
-    public void revokedProfileNeverFallsBackButTransportFailuresDo() {
-        assertFalse(OperationsConnectionPreference.canFallbackAfter(
-                "request_failed_403:unknown_or_revoked_device"));
-        assertTrue(OperationsConnectionPreference.canFallbackAfter("timeout"));
-        assertTrue(OperationsConnectionPreference.canFallbackAfter("failed_to_connect"));
-        assertTrue(OperationsConnectionPreference.canFallbackAfter(null));
-    }
 }

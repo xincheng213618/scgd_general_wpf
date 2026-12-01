@@ -16,7 +16,7 @@ public class OperationsConnectionOverviewTest {
                 OperationsConnectionOverview.pageStatus(new OperationsConnectionOverviewProbe.Result(
                         OperationsConnectionOverviewProbe.Channel.DIRECT,
                         true, false, null, null)));
-        assertEquals("固定中继可用 · 电脑尚未上线",
+        assertEquals("固定中继可达 · 等待电脑更新签名状态",
                 OperationsConnectionOverview.pageStatus(new OperationsConnectionOverviewProbe.Result(
                         OperationsConnectionOverviewProbe.Channel.RELAY,
                         false, false, null, null)));
@@ -63,9 +63,10 @@ public class OperationsConnectionOverviewTest {
     public void connectionNoteKeepsSecurityAndRefreshBoundaries() {
         String note = OperationsConnectionOverview.connectionNote();
 
-        assertTrue(note.contains("设备密钥和 TLS 证书固定"));
-        assertTrue(note.contains("安全回退"));
-        assertTrue(note.contains("不能修改"));
+        assertTrue(note.contains("现场直连固定电脑的 HTTPS 证书"));
+        assertTrue(note.contains("固定中继核验电脑签名"));
+        assertTrue(note.contains("恢复后自动切回"));
+        assertTrue(note.contains("应用内置地址"));
         assertFalse(note.contains("http"));
     }
 

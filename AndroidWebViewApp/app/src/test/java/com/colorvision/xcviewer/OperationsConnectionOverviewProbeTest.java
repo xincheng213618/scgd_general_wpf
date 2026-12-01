@@ -21,7 +21,7 @@ public class OperationsConnectionOverviewProbeTest {
                 OperationsConnectionOverviewProbe.run(
                         false,
                         NOW,
-                        () -> { },
+                        OperationsConnectionOverviewProbeTest::directResponse,
                         () -> {
                             relayCalls.incrementAndGet();
                             return new JSONObject();
@@ -33,8 +33,7 @@ public class OperationsConnectionOverviewProbeTest {
 
     @Test
     public void directFailureFallsBackToAFreshRelayHost() throws Exception {
-        JSONObject response = new JSONObject()
-                .put("host", new JSONObject().put("signedAt", NOW / 1_000L));
+        JSONObject response = relayResponse(NOW / 1_000L);
 
         OperationsConnectionOverviewProbe.Result result =
                 OperationsConnectionOverviewProbe.run(
@@ -49,19 +48,22 @@ public class OperationsConnectionOverviewProbeTest {
     }
 
     @Test
-    public void relayPreferenceKeepsAReachableRelayEvenWhileComputerIsWaiting() {
+    public void staleRelayIsShownAfterDirectFails() {
         AtomicInteger directCalls = new AtomicInteger();
 
         OperationsConnectionOverviewProbe.Result result =
                 OperationsConnectionOverviewProbe.run(
                         true,
                         NOW,
-                        () -> directCalls.incrementAndGet(),
-                        JSONObject::new);
+                        () -> {
+                            directCalls.incrementAndGet();
+                            throw new IllegalStateException("timeout");
+                        },
+                        () -> relayResponse(NOW / 1_000L - 181L));
 
         assertEquals(OperationsConnectionOverviewProbe.Channel.RELAY, result.channel);
         assertFalse(result.relayHostFresh);
-        assertEquals(0, directCalls.get());
+        assertEquals(1, directCalls.get());
     }
 
     @Test
@@ -70,7 +72,7 @@ public class OperationsConnectionOverviewProbeTest {
                 OperationsConnectionOverviewProbe.run(
                         true,
                         NOW,
-                        () -> { },
+                        OperationsConnectionOverviewProbeTest::directResponse,
                         () -> { throw new IllegalStateException("failed_to_connect"); });
 
         assertEquals(OperationsConnectionOverviewProbe.Channel.DIRECT, result.channel);
@@ -100,7 +102,8 @@ public class OperationsConnectionOverviewProbeTest {
                 OperationsConnectionOverviewProbe.run(
                         false,
                         NOW,
-                        () -> { throw new IllegalStateException("unknown_or_revoked_device"); },
+                        () -> { throw new OperationsApiClient.ResponseException(
+                                401, "unknown_or_revoked_device"); },
                         () -> {
                             relayCalls.incrementAndGet();
                             return new JSONObject();
@@ -108,5 +111,15 @@ public class OperationsConnectionOverviewProbeTest {
 
         assertTrue(result.revoked);
         assertEquals(0, relayCalls.get());
+    }
+
+    private static JSONObject directResponse() throws Exception {
+        return new JSONObject().put("data", new JSONObject());
+    }
+
+    private static JSONObject relayResponse(long signedAt) throws Exception {
+        return new JSONObject().put("host", new JSONObject()
+                .put("hostId", "test_host").put("signedAt", signedAt)
+                .put("snapshot", new JSONObject()));
     }
 }

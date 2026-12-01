@@ -6,7 +6,10 @@ import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
@@ -33,10 +36,14 @@ public class OperationsProfileRegistryTest {
         assertEquals("host_1", active.hostId);
         assertEquals(OperationsConnectionPreference.RELAY, active.connectionPreference);
         assertEquals("history", active.watchHistory);
-        assertEquals("task_1", active.relayTaskId);
+        OperationsProfileRegistry.RelayTask task = parsed.relayTask("host_1");
+        assertNotNull(task);
+        assertEquals("task_1", task.taskId);
         assertEquals(OperationsRelayPolicy.CAPABILITY_SHOW_WINDOW,
-                active.relayTaskCapability);
-        assertEquals("idem_1", active.relayTaskIdempotency);
+                task.capabilityId);
+        assertEquals("idem_1", task.idempotencyKey);
+        assertEquals(0L, task.submittedAtMilliseconds);
+        assertEquals("", parsed.pairingRevision("host_1"));
         assertTrue(active.attentionNotificationsEnabled);
     }
 
@@ -84,10 +91,13 @@ public class OperationsProfileRegistryTest {
                 .upsert("https://192.168.1.21:5800", PIN, "host_1")
                 .updateConnectionPreference(OperationsConnectionPreference.RELAY)
                 .updateWatchHistory("host_1", "history_1", 101L)
-                .updateRelayTask("task_1", OperationsRelayPolicy.CAPABILITY_SHOW_WINDOW,
-                        "idem_1")
                 .upsert("https://192.168.1.22:5800", "b".repeat(64), "host_2")
                 .updateWatchHistory("host_2", "history_2", 202L);
+        String firstPairing = state.pairingRevision("host_1");
+        state = state.updateRelayTask("host_2", state.pairingRevision("host_2"),
+                "task_2", OperationsRelayPolicy.CAPABILITY_MINIMIZE_WINDOW, "idem_2", 20L)
+                .updateRelayTask("host_1", firstPairing,
+                        "task_1", OperationsRelayPolicy.CAPABILITY_SHOW_WINDOW, "idem_1", 10L);
         state = OperationsProfileRegistry.parse(OperationsProfileRegistry.serialize(state));
 
         assertEquals("host_2", state.active().hostId);
@@ -95,14 +105,17 @@ public class OperationsProfileRegistryTest {
                 state.active().connectionPreference);
         assertEquals("history_2", state.active().watchHistory);
         assertEquals(202L, state.active().watchCheckedAt);
-        assertEquals("", state.active().relayTaskId);
+        assertEquals("task_2", state.relayTask("host_2").taskId);
 
         OperationsProfileRegistry.Profile first = state.select("host_1").active();
         assertEquals(OperationsConnectionPreference.RELAY, first.connectionPreference);
         assertEquals("history_1", first.watchHistory);
         assertEquals(101L, first.watchCheckedAt);
-        assertEquals("task_1", first.relayTaskId);
-        assertEquals("idem_1", first.relayTaskIdempotency);
+        assertEquals(firstPairing, state.pairingRevision("host_1"));
+        OperationsProfileRegistry.RelayTask firstTask = state.relayTask("host_1");
+        assertEquals("task_1", firstTask.taskId);
+        assertEquals("idem_1", firstTask.idempotencyKey);
+        assertEquals(10L, firstTask.submittedAtMilliseconds);
     }
 
     @Test
@@ -179,14 +192,37 @@ public class OperationsProfileRegistryTest {
     }
 
     @Test
-    public void invalidRecentTaskIsClearedInsteadOfCrossingProfiles() {
+    public void invalidReceiptDoesNotClobberAnExistingTask() {
         OperationsProfileRegistry.State state = OperationsProfileRegistry.empty()
-                .upsert("https://192.168.1.21:5800", PIN, "host_1")
-                .updateRelayTask("../../task", "arbitrary.command", "idem");
+                .upsert("https://192.168.1.21:5800", PIN, "host_1");
+        String pairing = state.pairingRevision("host_1");
+        state = state.updateRelayTask("host_1", pairing,
+                "task_1", OperationsRelayPolicy.CAPABILITY_SHOW_WINDOW, "idem_1", 10L);
 
-        assertEquals("", state.active().relayTaskId);
-        assertEquals("", state.active().relayTaskCapability);
-        assertEquals("", state.active().relayTaskIdempotency);
+        assertSame(state, state.updateRelayTask("host_1", pairing,
+                "../../task", "arbitrary.command", "idem", 20L));
+        assertEquals("task_1", state.relayTask("host_1").taskId);
+    }
+
+    @Test
+    public void lateReceiptCannotAttachToRevokedRemovedOrRepairedComputer() {
+        String endpoint = "https://192.168.1.21:5800";
+        OperationsProfileRegistry.State state = OperationsProfileRegistry.empty()
+                .upsert(endpoint, PIN, "host_1");
+        String original = state.pairingRevision("host_1");
+        state = state.updateRelayTask("host_1", original, "task_1",
+                OperationsRelayPolicy.CAPABILITY_SHOW_WINDOW, "idem_1", 1L);
+
+        OperationsProfileRegistry.State revoked = state.revoke("host_1");
+        OperationsProfileRegistry.State removed = state.remove("host_1");
+        OperationsProfileRegistry.State repaired = removed.upsert(endpoint, PIN, "host_1");
+        assertNotEquals(original, repaired.pairingRevision("host_1"));
+        for (OperationsProfileRegistry.State unavailable : new OperationsProfileRegistry.State[]{
+                revoked, removed, repaired}) {
+            assertNull(unavailable.relayTask("host_1"));
+            assertSame(unavailable, unavailable.updateRelayTask("host_1", original,
+                    "task_2", OperationsRelayPolicy.CAPABILITY_SHOW_WINDOW, "idem_2", 2L));
+        }
     }
 
     @Test
