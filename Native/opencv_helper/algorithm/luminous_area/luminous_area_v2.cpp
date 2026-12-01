@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <iterator>
 #include <limits>
@@ -14,6 +15,10 @@
 #include <utility>
 
 #include <opencv2/imgproc.hpp>
+
+#if defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2) || defined(__SSE2__)
+#include <emmintrin.h>
+#endif
 
 namespace cvnative::luminous
 {
@@ -423,6 +428,116 @@ cv::Rect FindBinarySupport(const cv::Mat& binary, const cv::Mat& kernel)
     return bounds;
 }
 
+#if defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2) || defined(__SSE2__)
+void MorphPackedBinary(cv::Mat& mask, const cv::Mat& kernel)
+{
+    // Pad on both sides with a zero word. Erosion applies the same
+    // dilation to the complement, including its complement border.
+    const int words = (mask.cols + 63) / 64;
+    const int stride = words + 2;
+    const auto size = static_cast<std::size_t>(stride) * (mask.rows + 2);
+    std::vector<std::uint64_t> front(size);
+    std::vector<std::uint64_t> back(size);
+    const auto row = [stride](std::vector<std::uint64_t>& values, int y) {
+        return values.data() + static_cast<std::size_t>(y + 1) * stride + 1;
+    };
+    const int whole = mask.cols / 64;
+    const int remainder = mask.cols % 64;
+    const std::uint64_t edge = remainder == 0 ? ~std::uint64_t{0} : (std::uint64_t{1} << remainder) - 1;
+    for (int y = 0; y < mask.rows; ++y) {
+        const uchar* input = mask.ptr<uchar>(y);
+        auto* output = row(front, y);
+        for (int word = 0; word < whole; ++word) {
+            const auto* bytes = reinterpret_cast<const __m128i*>(input + word * 64);
+            output[word] = static_cast<std::uint64_t>(_mm_movemask_epi8(_mm_loadu_si128(bytes)))
+                | (static_cast<std::uint64_t>(_mm_movemask_epi8(_mm_loadu_si128(bytes + 1))) << 16)
+                | (static_cast<std::uint64_t>(_mm_movemask_epi8(_mm_loadu_si128(bytes + 2))) << 32)
+                | (static_cast<std::uint64_t>(_mm_movemask_epi8(_mm_loadu_si128(bytes + 3))) << 48);
+        }
+        for (int index = 0; index < remainder; ++index) {
+            output[whole] |= static_cast<std::uint64_t>(input[whole * 64 + index] != 0) << index;
+        }
+    }
+
+    const int rx = kernel.cols / 2;
+    const int ry = kernel.rows / 2;
+    // Each row of the centered ellipse contains a solid symmetric run.
+    std::vector<int> halfWidths(kernel.rows);
+    for (int y = 0; y < kernel.rows; ++y) {
+        const auto* support = kernel.ptr<uchar>(y);
+        int radius = rx;
+        while (support[rx + radius] == 0) --radius;
+        halfWidths[y] = radius;
+    }
+    // Opening then closing with two iterations applies E D D D E E.
+    for (const bool erode : {true, false, false, false, true, true}) {
+        if (erode) {
+            for (int y = 0; y < mask.rows; ++y) {
+                auto* input = row(front, y);
+                for (int word = 0; word < words; ++word) input[word] = ~input[word];
+                input[words - 1] &= edge;
+            }
+        }
+        for (int y = 0; y < mask.rows; ++y) {
+            auto* output = row(back, y);
+            std::fill_n(output, words, std::uint64_t{0});
+            const int first = std::max(0, ry - y);
+            const int last = std::min(kernel.rows, mask.rows + ry - y);
+            for (int k = first; k < last; ++k) {
+                const auto* input = row(front, y + k - ry);
+                const int radius = halfWidths[k];
+                for (int word = 0; word < words; ++word) {
+                    const auto center = input[word];
+                    auto dilated = center;
+                    for (int shift = 1; shift <= radius; ++shift) {
+                        dilated |= (center << shift) | (input[word - 1] >> (64 - shift));
+                        dilated |= (center >> shift) | (input[word + 1] << (64 - shift));
+                    }
+                    output[word] |= dilated;
+                }
+            }
+            if (erode) {
+                for (int word = 0; word < words; ++word) output[word] = ~output[word];
+            }
+            output[words - 1] &= edge;
+        }
+        front.swap(back);
+    }
+
+    const auto bitPositions = _mm_set_epi8(-128, 64, 32, 16, 8, 4, 2, 1, -128, 64, 32, 16, 8, 4, 2, 1);
+    for (int y = 0; y < mask.rows; ++y) {
+        auto* output = mask.ptr<uchar>(y);
+        const auto* input = row(front, y);
+        for (int word = 0; word < whole; ++word) {
+            auto* bytes = reinterpret_cast<__m128i*>(output + word * 64);
+            for (int section = 0; section < 4; ++section) {
+                const auto pair = input[word] >> (section * 16);
+                const auto repeated = _mm_unpacklo_epi64(
+                    _mm_set1_epi8(static_cast<char>(pair)), _mm_set1_epi8(static_cast<char>(pair >> 8)));
+                _mm_storeu_si128(bytes + section, _mm_cmpeq_epi8(_mm_and_si128(repeated, bitPositions), bitPositions));
+            }
+        }
+        for (int index = 0; index < remainder; ++index) {
+            output[whole * 64 + index] = static_cast<uchar>(255 * ((input[whole] >> index) & 1));
+        }
+    }
+}
+
+#endif
+
+// Pack 64 binary pixels into each word for the large ellipse morphology passes.
+bool TryMorphPackedBinary(cv::Mat& mask, const cv::Mat& kernel)
+{
+#if defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2) || defined(__SSE2__)
+    // Small supports fit OpenCV's existing byte path without packing overhead.
+    if (mask.total() < 3'000'000 || kernel.cols > 11) return false;
+    MorphPackedBinary(mask, kernel);
+    return true;
+#else
+    return false;
+#endif
+}
+
 std::vector<CoarseCandidate> FindCoarseCandidates(
     const cv::Mat& gray,
     const FindLuminousAreaV2Config& config)
@@ -540,8 +655,10 @@ std::vector<CoarseCandidate> FindCoarseCandidates(
         }
         // Treat the cropped view as an independent image at the morphology border.
         constexpr int borderType = cv::BORDER_CONSTANT | cv::BORDER_ISOLATED;
-        cv::morphologyEx(binary, binary, cv::MORPH_OPEN, kernel, cv::Point(-1, -1), 1, borderType);
-        cv::morphologyEx(binary, binary, cv::MORPH_CLOSE, kernel, cv::Point(-1, -1), 2, borderType);
+        if (!TryMorphPackedBinary(binary, kernel)) {
+            cv::morphologyEx(binary, binary, cv::MORPH_OPEN, kernel, cv::Point(-1, -1), 1, borderType);
+            cv::morphologyEx(binary, binary, cv::MORPH_CLOSE, kernel, cv::Point(-1, -1), 2, borderType);
+        }
 
         std::vector<std::vector<cv::Point>> contours;
         cv::findContours(binary, contours, cv::RETR_EXTERNAL, cv::CHAIN_APPROX_NONE, binaryOffset);
