@@ -530,16 +530,34 @@ namespace ColorVision.Engine.Media
                             throw new InvalidDataException($"CIE data length is insufficient for the complete image: {fileName}");
 
                         properties = ReadExportProperties(input);
-                        using Mat channelImage = new(cvcie.Rows, cvcie.Cols, MatType.MakeType(cvcie.Depth, 1));
-                        Span<byte> plane;
-                        unsafe { plane = new Span<byte>((void*)channelImage.Data, planeBytes); }
+                        const int minimumMappedPlaneBytes = 64 * 1024 * 1024;
+                        using var mapped = cvcie.Bpp == 32 && planeBytes >= minimumMappedPlaneBytes && Environment.Is64BitProcess
+                            && export.TiffCompression is DefaultTiffCompression or ZipTiffCompression
+                            ? pixels.TryMapFixedVolume((long)planeBytes * cvcie.Channels) : null;
+                        MatType channelType = MatType.MakeType(cvcie.Depth, 1);
+                        using Mat? channelImage = mapped == null ? new(cvcie.Rows, cvcie.Cols, channelType) : null;
+                        Span<byte> plane = default;
+                        if (channelImage != null)
+                            unsafe { plane = new Span<byte>((void*)channelImage.Data, planeBytes); }
                         for (int channel = 0; channel < cvcie.Channels; channel++)
                         {
                             string channelName = cvcie.Channels == 1 ? "Y" : channel == 0 ? "X" : channel == 1 ? "Y" : "Z";
                             bool selected = channelName == "X" ? exportX : channelName == "Y" ? exportY : exportZ;
                             if (!selected) continue;
-                            pixels.ReadExactly(plane, (long)channel * planeBytes, CancellationToken.None);
-                            SaveImage(channelImage, "_" + channelName, cvcie, channelName);
+                            if (mapped != null)
+                            {
+                                // The TIFF encoder and pixel hash borrow the same read-only plane.
+                                // Keep the validated file view held through both operations.
+                                IntPtr address;
+                                unsafe { address = (IntPtr)((byte*)mapped.Pointer + (long)channel * planeBytes); }
+                                using Mat view = Mat.FromPixelData(cvcie.Rows, cvcie.Cols, channelType, address);
+                                SaveImage(view, "_" + channelName, cvcie, channelName);
+                            }
+                            else
+                            {
+                                pixels.ReadExactly(plane, (long)channel * planeBytes, CancellationToken.None);
+                                SaveImage(channelImage!, "_" + channelName, cvcie, channelName);
+                            }
                         }
                     }
                     break;

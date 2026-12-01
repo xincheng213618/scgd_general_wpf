@@ -846,6 +846,59 @@ public sealed class ExportCieTests
     }
 
     [Fact]
+    public void LargeCvcieTiffExportPreservesTheSelectedPlaneAndReleasesTheSource()
+    {
+        const int rows = 4096, cols = 4097;
+        const int planeBytes = rows * cols * sizeof(float);
+        string root = Directory.CreateTempSubdirectory("colorvision-mapped-export-").FullName;
+        string sourcePath = Path.Combine(root, "sample.cvcie");
+        string outputPath = Path.Combine(root, "measurement.tiff");
+        try
+        {
+            using CVCIEFile file = new()
+            {
+                Version = 2, FileExtType = CVType.CIE, Rows = rows, Cols = cols,
+                Bpp = 32, Channels = 3, Exp = [1, 1, 1],
+            };
+            using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            Assert.True(CVFileUtil.WriteCIEFile(sourcePath, file, (long)planeBytes * file.Channels, stream =>
+            {
+                float[] row = new float[cols];
+                for (int channel = 0; channel < file.Channels; channel++)
+                for (int y = 0; y < rows; y++)
+                {
+                    Array.Fill(row, channel * 16f + y % 11 - 32.25f);
+                    row[^1] = channel + y * 0.125f;
+                    ReadOnlySpan<byte> bytes = MemoryMarshal.AsBytes(row.AsSpan());
+                    stream.Write(bytes);
+                    if (channel == 1) hash.AppendData(bytes);
+                }
+            }));
+            string expected = Convert.ToHexString(hash.GetHashAndReset());
+            var export = new VExportCIE(sourcePath, new MruPathService(new MemoryMruPathStore([])))
+            {
+                SavePath = root, Name = "measurement", IsExportSrc = false,
+                IsExportChannelX = false, IsExportChannelY = true, IsExportChannelZ = false,
+            };
+
+            VExportCIE.SaveToTifOrThrow(export);
+            using (File.Open(sourcePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
+            Assert.Equal(expected, ReadTiffParameters(outputPath).PixelSha256);
+            using Mat image = Cv2.ImRead(outputPath, ImreadModes.Unchanged);
+            Assert.Equal((rows, cols, MatType.CV_32FC1), (image.Rows, image.Cols, image.Type()));
+            ColorVisionTiffParameters decoded = new();
+            CalibratedImageExport.BindPixels(decoded, image);
+            Assert.Equal(expected, decoded.PixelSha256);
+        }
+        finally
+        {
+            File.Delete(outputPath);
+            File.Delete(sourcePath);
+            Directory.Delete(root);
+        }
+    }
+
+    [Fact]
     public void CvcieExportDoesNotAllocateAManagedMeasurementPlane()
     {
         string root = Directory.CreateTempSubdirectory("colorvision-export-allocation-").FullName;
