@@ -1183,20 +1183,33 @@ __declspec(noinline) void FillSquaredFocusGradient(
 #if defined(_M_X64) && !defined(_M_ARM64EC)
 constexpr int kTenengradBandRows = 64;
 
-double MeanTenengradInBands(const cv::Mat& gray)
+double MeanTenengradInBands(const cv::Mat& input)
 {
     // Retain the full magnitude plane for the original cv::mean reduction.
     // Row views let Sobel read the same halo and original image border.
     // Full bands also keep the x64 magnitude kernel's vector tails aligned.
-    cv::Mat magnitude(gray.size(), CV_32F);
-    const int bandCount = (gray.rows - 1) / kTenengradBandRows + 1;
+    const bool convertToGray = input.channels() != 1;
+    cv::Mat magnitude(input.size(), CV_32F);
+    const int bandCount = (input.rows - 1) / kTenengradBandRows + 1;
     cv::parallel_for_(cv::Range(0, bandCount), [&](const cv::Range& bands) {
+        cv::Mat grayBand;
         cv::Mat horizontal;
         cv::Mat vertical;
         for (int band = bands.start; band < bands.end; ++band) {
             const int top = band * kTenengradBandRows;
-            const int bottom = top + (std::min)(gray.rows - top, kTenengradBandRows);
-            const auto inputs = gray.rowRange(top, bottom);
+            const int bottom = top + (std::min)(input.rows - top, kTenengradBandRows);
+            cv::Mat inputs;
+            if (convertToGray) {
+                // Use one halo row for the Sobel kernel on each interior band edge.
+                const int first = top - (top > 0);
+                const int end = bottom + (bottom < input.rows);
+                cv::cvtColor(input.rowRange(first, end), grayBand,
+                    input.channels() == 3 ? cv::COLOR_BGR2GRAY : cv::COLOR_BGRA2GRAY);
+                inputs = grayBand.rowRange(top - first, bottom - first);
+            }
+            else {
+                inputs = input.rowRange(top, bottom);
+            }
             cv::Sobel(inputs, horizontal, CV_32F, 1, 0, 3);
             cv::Sobel(inputs, vertical, CV_32F, 0, 1, 3);
             auto outputs = magnitude.rowRange(top, bottom);
@@ -1318,6 +1331,12 @@ COLORVISIONCORE_API double M_CalArtculation(HImage img, FocusAlgorithm type, Roi
 		if ((type == Laplacian || type == VarianceOfLaplacian) && (input.channels() == 3 || input.channels() == 4)
 			&& reduceIntegerLaplacian(input)) {
 			return value;
+		}
+		if (type == Tenengrad && (input.channels() == 3 || input.channels() == 4)
+			&& (input.depth() == CV_8U || input.depth() == CV_16U) && input.cols >= 2
+			&& input.total() >= 4 * 1024 * 1024 && input.rows > kTenengradBandRows
+			&& cv::checkHardwareSupport(CV_CPU_AVX2)) {
+			return MeanTenengradInBands(input);
 		}
 #endif
 		cv::Mat gray_mat;

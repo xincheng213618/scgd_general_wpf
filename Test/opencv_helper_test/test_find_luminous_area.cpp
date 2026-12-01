@@ -1361,21 +1361,22 @@ bool smokeCalArtculationLaplacianMatchesFullFrameReduction()
 bool smokeCalArtculationTenengradMatchesFullFrameReduction()
 {
     cv::RNG random(184325);
-    for (int type : {CV_8UC1, CV_8UC3, CV_16UC1, CV_16UC3}) {
+    const auto checkRois = [&](int type, int width, int height) {
         const double upper = CV_MAT_DEPTH(type) == CV_8U ? 256.0 : 65536.0;
-        cv::Mat storage(781, 1117, type);
+        cv::Mat storage(height + 18, width + 24, type);
         random.fill(storage, cv::RNG::UNIFORM, cv::Scalar::all(0), cv::Scalar::all(upper));
-        cv::Mat image = storage(cv::Rect(9, 4, 1093, 763));
+        cv::Mat image = storage(cv::Rect(9, 4, width, height));
         const cv::Mat original = image.clone();
         const HImage input = createHImageFromMat(image);
         const cv::Mat view(image.rows, image.cols, type, image.data, image.step);
-        for (const auto& roi : {RoiRect{0, 0, image.cols, image.rows}, RoiRect{-17, 27, 1031, 701}}) {
+        const RoiRect regions[] = {{0, 0, width, height}, {-17, 27, width - 62, height - 62}};
+        for (const auto& roi : regions) {
             const cv::Rect bounds = cv::Rect(roi.x, roi.y, roi.width, roi.height)
                 & cv::Rect(0, 0, view.cols, view.rows);
             cv::Mat gray = view(bounds);
-            if (gray.channels() == 3) {
+            if (gray.channels() > 1) {
                 cv::Mat converted;
-                cv::cvtColor(gray, converted, cv::COLOR_BGR2GRAY);
+                cv::cvtColor(gray, converted, gray.channels() == 3 ? cv::COLOR_BGR2GRAY : cv::COLOR_BGRA2GRAY);
                 gray = std::move(converted);
             }
             cv::Mat horizontal, vertical, magnitude;
@@ -1384,7 +1385,14 @@ bool smokeCalArtculationTenengradMatchesFullFrameReduction()
             cv::magnitude(horizontal, vertical, magnitude);
             if (M_CalArtculation(input, Tenengrad, roi) != cv::mean(magnitude)[0]) return false;
         }
-        if (cv::norm(image, original, cv::NORM_INF) != 0.0) return false;
+        return cv::norm(image, original, cv::NORM_INF) == 0.0;
+    };
+    for (int type : {CV_8UC1, CV_8UC3, CV_16UC1, CV_16UC3}) {
+        if (!checkRois(type, 1093, 763)) return false;
+    }
+    // Large integer color inputs use grayscale bands with Sobel halo rows.
+    for (int type : {CV_8UC3, CV_8UC4, CV_16UC3, CV_16UC4}) {
+        if (!checkRois(type, 2433, 2243)) return false;
     }
     return true;
 }
