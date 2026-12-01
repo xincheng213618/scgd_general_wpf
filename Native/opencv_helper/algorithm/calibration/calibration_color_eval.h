@@ -5,6 +5,8 @@
 
 #if defined(_M_X64) && !defined(_M_ARM64EC)
 #include <immintrin.h>
+#include <cstring>
+#include <type_traits>
 #include <limits>
 #endif
 
@@ -41,15 +43,24 @@ inline float matrixPlane(const double* factors, double red, double green, double
 }
 
 #if defined(_M_X64) && !defined(_M_ARM64EC)
-inline constexpr double Bgr48MatrixFactorLimit = (std::numeric_limits<double>::max)() / 262144.0;
+bool tryStreamBgr24Matrix(const std::uint8_t* source, float* destination, std::size_t pixels, const double* factor);
 
-template<bool Streaming, bool SinglePlane = false>
-__declspec(noinline) void matrixBgr48Blocks(
-    const std::uint16_t* source, float* outX, float* outY, float* outZ, std::size_t pixels,
+inline constexpr double BgrMatrixFactorLimit = (std::numeric_limits<double>::max)() / 262144.0;
+
+inline bool defaultMatrixControls() noexcept
+{
+    constexpr unsigned controlBits = 0xffc0U, defaultControls = 0x1f80U;
+    return (_mm_getcsr() & controlBits) == defaultControls;
+}
+
+template<bool Streaming, bool SinglePlane = false, typename Source>
+__declspec(noinline) void matrixBgrBlocks(
+    const Source* source, float* outX, float* outY, float* outZ, std::size_t pixels,
     const double* factor)
 {
-    // Four BGR48 pixels occupy exactly 24 bytes. Shuffle their channels
-    // into separate 16-bit lanes after a 16-byte and an 8-byte load.
+    // Each group reads exactly four BGR pixels. BGR24 uses an 8-byte and a
+    // 4-byte read, and BGR48 uses a 16-byte and an 8-byte read. Keep channel
+    // lanes in pixel order so all planes match the scalar transform.
     const auto blueLow = _mm_setr_epi8(0, 1, 6, 7, 12, 13, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1);
     const auto blueHigh = _mm_setr_epi8(-1, -1, -1, -1, -1, -1, 2, 3, -1, -1, -1, -1, -1, -1, -1, -1);
     const auto greenLow = _mm_setr_epi8(2, 3, 8, 9, 14, 15, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1);
@@ -74,15 +85,30 @@ __declspec(noinline) void matrixBgr48Blocks(
         else _mm_storeu_ps(output, values);
     };
     for (std::size_t index = 0; index < pixels; index += 4, source += 12) {
-        const auto low = _mm_loadu_si128(reinterpret_cast<const __m128i*>(source));
-        const auto high = _mm_loadl_epi64(reinterpret_cast<const __m128i*>(source + 8));
-        const auto decode = [=](__m128i lowMask, __m128i highMask) {
-            const auto samples = _mm_or_si128(_mm_shuffle_epi8(low, lowMask), _mm_shuffle_epi8(high, highMask));
-            return _mm256_cvtepi32_pd(_mm_unpacklo_epi16(samples, zero));
-        };
-        const auto red = decode(redLow, redHigh);
-        const auto green = decode(greenLow, greenHigh);
-        const auto blue = decode(blueLow, blueHigh);
+        __m256d red, green, blue;
+        if constexpr (std::is_same_v<Source, std::uint8_t>) {
+            std::int32_t tail;
+            std::memcpy(&tail, source + 8, sizeof(tail));
+            const auto packed = _mm_or_si128(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(source)),
+                _mm_slli_si128(_mm_cvtsi32_si128(tail), 8));
+            const auto decode = [&](const __m128i channels) {
+                return _mm256_cvtepi32_pd(_mm_cvtepu8_epi32(_mm_shuffle_epi8(packed, channels)));
+            };
+            red = decode(_mm_setr_epi8(2, 5, 8, 11, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1));
+            green = decode(_mm_setr_epi8(1, 4, 7, 10, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1));
+            blue = decode(_mm_setr_epi8(0, 3, 6, 9, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1));
+        }
+        else {
+            const auto low = _mm_loadu_si128(reinterpret_cast<const __m128i*>(source));
+            const auto high = _mm_loadl_epi64(reinterpret_cast<const __m128i*>(source + 8));
+            const auto decode = [&](const __m128i lowMask, const __m128i highMask) {
+                const auto samples = _mm_or_si128(_mm_shuffle_epi8(low, lowMask), _mm_shuffle_epi8(high, highMask));
+                return _mm256_cvtepi32_pd(_mm_unpacklo_epi16(samples, zero));
+            };
+            red = decode(redLow, redHigh);
+            green = decode(greenLow, greenHigh);
+            blue = decode(blueLow, blueHigh);
+        }
         const auto dotProduct = [=](__m256d r, __m256d g, __m256d b) {
             // Match the scalar double-precision multiply and left-to-right add order.
             const auto redGreen = _mm256_add_pd(_mm256_mul_pd(r, red), _mm256_mul_pd(g, green));

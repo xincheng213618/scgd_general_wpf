@@ -120,19 +120,26 @@ void transformColor(int width, int height, const Source* raw, const double* coef
     };
 
 #if defined(_M_X64) && !defined(_M_ARM64EC)
-    constexpr bool isBgr48Matrix = Interleaved && !OneColor && std::is_same_v<Source, std::uint16_t>;
+    constexpr bool isBgrMatrix = Interleaved && !OneColor;
     constexpr unsigned maskedExceptions = 0x1f80U;
     const auto canUseVectors = [=](const double* factors, std::size_t planeCount) {
-        if constexpr (isBgr48Matrix) {
+        if constexpr (isBgrMatrix) {
+            if constexpr (std::is_same_v<Source, std::uint8_t>) {
+                if (!color::defaultMatrixControls()) return false;
+            }
             constexpr std::size_t minimumPixels = 256;
             const auto factorCount = planeCount * 3;
             return pixels >= minimumPixels
                 && disjoint(output, pixels * planeCount * sizeof(float), factors, factorCount * sizeof(double))
                 && cv::checkHardwareSupport(CV_CPU_AVX2) && cv::checkHardwareSupport(CV_CPU_SSSE3)
                 && std::all_of(factors, factors + factorCount,
-                    [](double factor) { return std::abs(factor) <= color::Bgr48MatrixFactorLimit; });
+                    [](double factor) { return std::abs(factor) <= color::BgrMatrixFactorLimit; });
         }
         return false;
+    };
+    const auto allowVectorWorker = [] {
+        if constexpr (std::is_same_v<Source, std::uint8_t>) return color::defaultMatrixControls();
+        else return (_mm_getcsr() & maskedExceptions) == maskedExceptions;
     };
 #endif
 
@@ -152,9 +159,9 @@ void transformColor(int width, int height, const Source* raw, const double* coef
                 }
             };
 #if defined(_M_X64) && !defined(_M_ARM64EC)
-            if constexpr (isBgr48Matrix) {
+            if constexpr (isBgrMatrix) {
                 // Preserve scalar processing order when the caller unmasks FP traps.
-                if (useVectors && (_mm_getcsr() & maskedExceptions) == maskedExceptions) {
+                if (useVectors && allowVectorWorker()) {
                     if (preferStreaming) {
                         // Keep partial cache lines out of streaming stores, including
                         // the lines at the edges of each worker's row range.
@@ -165,7 +172,7 @@ void transformColor(int width, int height, const Source* raw, const double* coef
                         if (last - first >= prefix + linePixels) {
                             scalar(prefix);
                             const auto pixelsToStream = (last - first) / linePixels * linePixels;
-                            color::matrixBgr48Blocks<true, true>(
+                            color::matrixBgrBlocks<true, true>(
                                 raw + first * 3, output + first, nullptr, nullptr, pixelsToStream, m);
                             first += pixelsToStream;
                             scalar(last - first);
@@ -175,7 +182,7 @@ void transformColor(int width, int height, const Source* raw, const double* coef
 
                     const auto vectorPixels = (last - first) / 4 * 4;
                     if (vectorPixels != 0) {
-                        color::matrixBgr48Blocks<false, true>(
+                        color::matrixBgrBlocks<false, true>(
                             raw + first * 3, output + first, nullptr, nullptr, vectorPixels, m);
                         first += vectorPixels;
                     }
@@ -194,15 +201,23 @@ void transformColor(int width, int height, const Source* raw, const double* coef
     const double* m = coefficients;
 #if defined(_M_X64) && !defined(_M_ARM64EC)
     const bool useVectors = canUseVectors(m, 3);
+    if constexpr (isBgrMatrix && std::is_same_v<Source, std::uint8_t>) {
+        constexpr std::size_t streamingMinimumPixels = 8'000'000;
+        if (useVectors && pixels >= streamingMinimumPixels
+            && reinterpret_cast<std::uintptr_t>(output) % alignof(float) == 0
+            && color::tryStreamBgr24Matrix(raw, output, pixels, m)) {
+            return;
+        }
+    }
 #endif
     transformRows(width, height, [=](std::size_t first, std::size_t last) {
 #if defined(_M_X64) && !defined(_M_ARM64EC)
-        if constexpr (isBgr48Matrix) {
+        if constexpr (isBgrMatrix) {
             const auto vectorPixels = (last - first) / 4 * 4;
             // Retain the original processing order when the caller unmasks FP traps.
-            if (useVectors && vectorPixels != 0 && (_mm_getcsr() & maskedExceptions) == maskedExceptions) {
+            if (useVectors && vectorPixels != 0 && allowVectorWorker()) {
                 // Replay consumers use these samples immediately, so retain the output in cache.
-                color::matrixBgr48Blocks<false>(raw + first * 3, output + first, outY + first, outZ + first, vectorPixels, m);
+                color::matrixBgrBlocks<false>(raw + first * 3, output + first, outY + first, outZ + first, vectorPixels, m);
                 first += vectorPixels;
             }
         }

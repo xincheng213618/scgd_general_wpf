@@ -4107,11 +4107,12 @@ static void verifyPackedRawColorReplay()
         bool wasEnabled = cv::useOptimized();
         ~RestoreOptimizations() { cv::setUseOptimized(wasEnabled); }
     };
-    const auto readScalarPlane = [](int width, int height, const std::uint16_t* bgr,
+    const auto readScalarPlane = [](int width, int height, const auto* bgr,
         const MRawColorTransformV1& transform, int channel, std::vector<float>& output) {
         RestoreOptimizations restore;
         cv::setUseOptimized(false);
-        if (M_TransformRawColorV1(width, height, 16, bgr, output.size() * 3 * sizeof(*bgr),
+        constexpr int bits = static_cast<int>(sizeof(*bgr) * 8);
+        if (M_TransformRawColorV1(width, height, bits, bgr, output.size() * 3 * sizeof(*bgr),
                 &transform, channel, output.data(), output.size()) != M_POI_OK) {
             throw std::runtime_error("Scalar RAW color plane replay failed");
         }
@@ -4156,6 +4157,30 @@ static void verifyPackedRawColorReplay()
     transform.coefficients[0] = (std::numeric_limits<double>::max)();
     verify();
     transform.coefficients[0] = factors[0];
+
+    // Retain the three-pixel tail and unaligned buffer starts at 8 bits.
+    std::vector<std::uint8_t> raw24(pixels * 3 + 2, 0xA5);
+    auto* const bgr24 = raw24.data() + 1;
+    for (int index = 0; index < pixels * 3; ++index) {
+        bgr24[index] = static_cast<std::uint8_t>(index * 37 + (index >> 3));
+    }
+    const auto raw24Input = raw24;
+    std::fill(xyz.begin(), xyz.end(), sentinel);
+    if (M_TransformRawColorV1(pixels, 1, 8, bgr24, pixels * 3, &transform, -1, xyz.data() + 1, pixels * 3) != M_POI_OK
+        || xyz.front() != sentinel || xyz.back() != sentinel) {
+        throw std::runtime_error("BGR24 XYZ replay failed or changed padding");
+    }
+    for (int channel = 0; channel < 3; ++channel) {
+        readScalarPlane(pixels, 1, bgr24, transform, channel, expected);
+        std::fill(plane.begin(), plane.end(), sentinel);
+        if (M_TransformRawColorV1(pixels, 1, 8, bgr24, pixels * 3, &transform, channel, plane.data() + 1, pixels) != M_POI_OK
+            || plane.front() != sentinel || plane.back() != sentinel
+            || std::memcmp(xyz.data() + 1 + channel * pixels, expected.data(), pixels * sizeof(float)) != 0
+            || std::memcmp(plane.data() + 1, expected.data(), pixels * sizeof(float)) != 0) {
+            throw std::runtime_error("BGR24 replay differs from the scalar plane result");
+        }
+    }
+    if (raw24 != raw24Input) throw std::runtime_error("BGR24 replay modified the input RAW");
 
     // A selected plane in a large frame also exercises streaming blocks,
     // with partial cache lines at the start and end of the output.
