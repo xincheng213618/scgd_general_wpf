@@ -55,6 +55,39 @@ public sealed class ImageComparisonV1Tests
     }
 
     [Fact]
+    public async Task SixteenBitMetricsRoundExactSquaredSumsAboveDoubleIntegerPrecision()
+    {
+        const int side = 1537;
+        const int stride = side * 6;
+        byte[] left = new byte[side * stride];
+        Array.Fill(left, byte.MaxValue);
+        left[0] -= 1;
+        left[2] -= 2;
+        left[4] -= 3;
+        using AlgorithmImageBuffer reference = new(side, side, stride, AlgorithmImageFormat.Bgr48, left);
+        using AlgorithmImageBuffer candidate = new(side, side, stride, AlgorithmImageFormat.Bgr48, new byte[left.Length]);
+        using AlgorithmResult result = await RunAsync(reference, candidate,
+            new ImageComparisonParameters { EnableSsim = false, EnableAlignmentPrecheck = false },
+            outputs: ImageComparisonArtifactOutputs.None);
+
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        var rows = result.GetArtifact<AlgorithmTableArtifact>("image-comparison-channels")!.Rows;
+        const ulong pixels = side * side;
+        const ulong maximum = ushort.MaxValue;
+        ulong total = 0;
+        for (int channel = 0; channel < 3; channel++)
+        {
+            ulong first = maximum - (ulong)(channel + 1);
+            ulong exact = (pixels - 1) * maximum * maximum + first * first;
+            Assert.Equal((double)exact / pixels, rows[channel]["MSE"].GetDouble());
+            total += exact;
+        }
+        Assert.Equal((double)total / (pixels * 3), Measurement(result, "comparison.mse"));
+        Assert.Equal(ushort.MaxValue, Measurement(result, "comparison.max_abs_difference"));
+        Assert.Equal((double)(pixels * 3), Measurement(result, "comparison.finite_sample_count"));
+    }
+
+    [Fact]
     public async Task FloatComparisonPreservesNaNAndUsesExplicitPeak()
     {
         using AlgorithmImageBuffer reference = Floats([0f, 0.5f, float.NaN, 1f], 4, 1, AlgorithmImageFormat.Gray32Float);

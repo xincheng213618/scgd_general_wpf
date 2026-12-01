@@ -3,7 +3,6 @@ using System;
 using System.Buffers;
 using System.Buffers.Binary;
 using System.Collections.Generic;
-using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -46,10 +45,10 @@ namespace ColorVision.ImageEditor.Algorithms
             AlgorithmImageBuffer candidate,
             AlgorithmPixelRoi region,
             ImageComparisonParameters parameters,
+            ReadOnlySpan<long> identicalIntegerSampleCounts,
             CancellationToken cancellationToken,
             IProgress<AlgorithmProgress>? progress)
         {
-            int[] channels = ComparedChannelIndexes(reference.Format, parameters.IncludeAlphaInMetrics).ToArray();
             List<ImageComparisonChannelSsim> channelResults = new();
             KahanSum aggregate = new();
             long validWindows = 0;
@@ -63,36 +62,54 @@ namespace ColorVision.ImageEditor.Algorithms
                     && region.Contains(bounds.MaximumXExclusive - 1, bounds.MaximumYExclusive - 1);
                 int width = bounds.MaximumXExclusive - bounds.MinimumX;
                 int height = bounds.MaximumYExclusive - bounds.MinimumY;
-                int workers = Math.Min(channels.Length, Environment.ProcessorCount);
-                var results = new SsimAccumulator[channels.Length];
+                int comparedChannels = identicalIntegerSampleCounts.Length;
+                var results = new SsimAccumulator[comparedChannels];
+                var pendingChannels = new int[comparedChannels];
+                int pendingCount = 0;
+                for (int channel = 0; channel < comparedChannels; channel++)
+                {
+                    long identicalSamples = identicalIntegerSampleCounts[channel];
+                    if (identicalSamples == 0)
+                        pendingChannels[pendingCount++] = channel;
+                    else
+                        // Equal integer samples give one valid unit-similarity window at each ROI pixel.
+                        results[channel] = new SsimAccumulator(1, identicalSamples, 0);
+                }
+
+                int workers = Math.Min(pendingCount, Environment.ProcessorCount);
                 if (workers > 1 && width <= MaximumParallelSsimWidth && (long)width * height >= MinimumParallelSsimPixels)
                 {
                     progress?.Report(new AlgorithmProgress(0.80, "comparison.ssim"));
-                    Parallel.For(0, channels.Length, new ParallelOptions
+                    Parallel.For(0, pendingCount, new ParallelOptions
                     {
                         MaxDegreeOfParallelism = workers,
                         CancellationToken = cancellationToken,
                         TaskScheduler = TaskScheduler.Default,
-                    }, index => results[index] = MeasureChannel(channels[index], new SsimSums[width]));
+                    }, index =>
+                    {
+                        int channel = pendingChannels[index];
+                        results[channel] = MeasureChannel(channel, new SsimSums[width]);
+                    });
                 }
                 else
                 {
-                    var columns = new SsimSums[width];
-                    for (int index = 0; index < channels.Length; index++)
+                    SsimSums[]? columns = null;
+                    for (int channel = 0; channel < comparedChannels; channel++)
                     {
-                        progress?.Report(new AlgorithmProgress(0.80 + 0.10 * index / channels.Length,
-                            "comparison.ssim", ChannelName(reference.Format, channels[index])));
+                        progress?.Report(new AlgorithmProgress(0.80 + 0.10 * channel / comparedChannels,
+                            "comparison.ssim", ChannelName(reference.Format, channel)));
                         cancellationToken.ThrowIfCancellationRequested();
-                        if (index != 0) Array.Clear(columns);
-                        results[index] = MeasureChannel(channels[index], columns);
+                        if (identicalIntegerSampleCounts[channel] != 0) continue;
+                        if (columns == null) columns = new SsimSums[width];
+                        else Array.Clear(columns);
+                        results[channel] = MeasureChannel(channel, columns);
                     }
                 }
 
                 // Reduce in channel order so parallel execution preserves the aggregate's rounding.
-                for (int index = 0; index < channels.Length; index++)
+                for (int channel = 0; channel < comparedChannels; channel++)
                 {
-                    int channel = channels[index];
-                    SsimAccumulator result = results[index];
+                    SsimAccumulator result = results[channel];
                     channelResults.Add(new ImageComparisonChannelSsim(channel, ChannelName(reference.Format, channel), result.Mean, result.ValidCount, result.InvalidCount));
                     if (result.ValidCount > 0) aggregate.Add(result.Mean * result.ValidCount);
                     validWindows += result.ValidCount;
@@ -497,9 +514,6 @@ namespace ColorVision.ImageEditor.Algorithms
             4 => BinaryPrimitives.ReadSingleLittleEndian(data.Slice(offset, 4)),
             _ => throw new ArgumentOutOfRangeException(nameof(bytesPerChannel)),
         };
-
-        private static IEnumerable<int> ComparedChannelIndexes(AlgorithmImageFormat format, bool includeAlpha)
-            => Enumerable.Range(0, includeAlpha || format.Channels() < 4 ? format.Channels() : 3);
 
         private static string ChannelName(AlgorithmImageFormat format, int channel) => format.Channels() switch
         {

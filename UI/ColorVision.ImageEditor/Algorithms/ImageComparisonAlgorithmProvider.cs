@@ -220,19 +220,23 @@ namespace ColorVision.ImageEditor.Algorithms
                             BinaryPrimitives.WriteSingleLittleEndian(signedData.AsSpan(signedRow + signedPixelOffset + channel * sizeof(float), sizeof(float)), (float)difference);
 
                         if (channel >= comparedChannelCount || !inRegion) continue;
-                        if (finite)
+                        if (!isFloat)
                         {
-                            perChannel[channel].Add(difference, absolute);
-                            aggregate.Add(difference, absolute);
-                            if (heatmapData != null)
-                                pixelMaximum = Math.Max(pixelMaximum, absolute);
+                            perChannel[channel].AddInteger((uint)absolute);
+                        }
+                        else if (finite)
+                        {
+                            perChannel[channel].AddFloat(difference, absolute);
+                            aggregate.AddFloat(difference, absolute);
                         }
                         else
                         {
                             perChannel[channel].AddInvalid();
                             aggregate.AddInvalid();
                             heatmapInvalid = true;
+                            continue;
                         }
+                        if (heatmapData != null) pixelMaximum = Math.Max(pixelMaximum, absolute);
                     }
                     if (absoluteVisualData != null)
                     {
@@ -259,10 +263,22 @@ namespace ColorVision.ImageEditor.Algorithms
             }
 
             cancellationToken.ThrowIfCancellationRequested();
+            if (!isFloat)
+            {
+                for (int channel = 0; channel < comparedChannelCount; channel++)
+                    aggregate.MergeIntegers(perChannel[channel]);
+            }
             if (aggregate.Count == 0)
                 return ValueTask.FromResult(Failure(context, "no_finite_samples", "The two inputs contain no finite sample pairs in the selected channels.", "inputs"));
+
+            Span<long> identicalIntegerSampleCounts = stackalloc long[comparedChannelCount];
+            for (int channel = 0; channel < comparedChannelCount; channel++)
+            {
+                ChannelMetrics metrics = perChannel[channel];
+                identicalIntegerSampleCounts[channel] = !isFloat && metrics.MaximumAbsoluteDifference == 0 ? metrics.Count : 0;
+            }
             ImageComparisonQualityResult quality = ImageComparisonQualityAnalyzer.Analyze(
-                reference, candidate, region, parameters, cancellationToken, context.Progress);
+                reference, candidate, region, parameters, identicalIntegerSampleCounts, cancellationToken, context.Progress);
             context.Progress?.Report(new AlgorithmProgress(0.96, "comparison.artifacts", "Building metrics and images"));
             List<AlgorithmArtifact> artifacts = new();
             try
@@ -688,24 +704,43 @@ namespace ColorVision.ImageEditor.Algorithms
 
         private sealed class ChannelMetrics
         {
+            // Each sample occupies at least one byte in an int-sized buffer.
+            // The squared UInt16 difference times the sample count fits in UInt64.
+            private ulong _integerSumSquared;
+            private uint _integerMaximum;
             private double _sumSquared;
             private double _compensation;
+            private double _floatMaximum;
 
             public long Count { get; private set; }
             public long InvalidCount { get; private set; }
-            public double MaximumAbsoluteDifference { get; private set; }
-            public double MeanSquaredError => Count == 0 ? double.NaN : _sumSquared / Count;
+            public double MaximumAbsoluteDifference => _integerMaximum != 0 ? _integerMaximum : _floatMaximum;
+            public double MeanSquaredError => Count == 0 ? double.NaN : (_integerSumSquared != 0 ? (double)_integerSumSquared : _sumSquared) / Count;
             public double RootMeanSquaredError => Math.Sqrt(MeanSquaredError);
 
-            public void Add(double difference, double absolute)
+            public void AddInteger(uint absolute)
+            {
+                _integerSumSquared += (ulong)absolute * absolute;
+                _integerMaximum = Math.Max(_integerMaximum, absolute);
+                Count++;
+            }
+
+            public void MergeIntegers(ChannelMetrics channel)
+            {
+                _integerSumSquared += channel._integerSumSquared;
+                _integerMaximum = Math.Max(_integerMaximum, channel._integerMaximum);
+                Count += channel.Count;
+            }
+
+            public void AddFloat(double difference, double absolute)
             {
                 double squared = difference * difference;
                 double adjusted = squared - _compensation;
                 double total = _sumSquared + adjusted;
                 _compensation = (total - _sumSquared) - adjusted;
                 _sumSquared = total;
+                _floatMaximum = Math.Max(_floatMaximum, absolute);
                 Count++;
-                MaximumAbsoluteDifference = Math.Max(MaximumAbsoluteDifference, absolute);
             }
 
             public void AddInvalid() => InvalidCount++;

@@ -105,6 +105,52 @@ public sealed class ImageComparisonAdvancedV1Tests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task IntegerSsimReusesIdenticalChannelsInsideRoi(bool useCircle)
+    {
+        const int side = 257;
+        ushort[] samples = new ushort[side * side * 3];
+        ushort[] changed = new ushort[samples.Length];
+        for (int offset = 0; offset < samples.Length; offset += 3)
+        {
+            samples[offset] = changed[offset] = 65534;
+            samples[offset + 1] = 42000;
+            changed[offset + 1] = 35000;
+            samples[offset + 2] = changed[offset + 2] = 65535;
+        }
+        int centerOffset = (128 * side + 128) * 3;
+        samples[centerOffset] = changed[centerOffset] = 65533;
+        changed[0] = changed[2] = 0;
+        using AlgorithmImageBuffer reference = UShort(samples, side, side, AlgorithmImageFormat.Bgr48);
+        using AlgorithmImageBuffer candidate = UShort(changed, side, side, AlgorithmImageFormat.Bgr48);
+        AlgorithmRoi roi = useCircle ? new CircleAlgorithmRoi(new AlgorithmPoint(128, 128), 116)
+            : new RectangleAlgorithmRoi(1, 1, 255, 255);
+        ImageComparisonParameters parameters = new()
+        {
+            SsimWindowSize = 255, SsimK1 = 0.000001, SsimK2 = 0.000001,
+            SsimMinimumValidFraction = 1, EnableAlignmentPrecheck = false,
+        };
+
+        using AlgorithmResult result = await RunAsync(reference, candidate, parameters, roi);
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        var rows = result.GetArtifact<AlgorithmTableArtifact>("image-comparison-channels")!.Rows;
+        long windows = rows[1]["ValidSsimWindows"].GetInt64();
+        Assert.InRange(windows, 1, 255 * 255);
+        Assert.All(rows, row =>
+        {
+            Assert.Equal(windows, row["ValidSsimWindows"].GetInt64());
+            Assert.Equal(0, row["InvalidSsimWindows"].GetInt64());
+        });
+        Assert.Equal(1, rows[0]["SSIM"].GetDouble());
+        Assert.Equal(1, rows[2]["SSIM"].GetDouble());
+        double c1 = Math.Pow(parameters.SsimK1 * ushort.MaxValue, 2);
+        double green = (2.0 * 42000 * 35000 + c1) / (42000.0 * 42000 + 35000.0 * 35000 + c1);
+        Assert.Equal(green, rows[1]["SSIM"].GetDouble(), 12);
+        Assert.Equal((2 + green) / 3, Measurement(result, "comparison.ssim"), 12);
+    }
+
     [Fact]
     public async Task SsimIsScaleConsistentForEightSixteenAndFloatInputs()
     {
