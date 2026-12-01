@@ -80,8 +80,8 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
 
         internal LocalCalibrationExecution ExecutePrepared(LocalCalibrationAsset[] assets, LocalCalibrationLayout layout,
             IntPtr raw, ulong rawLength, IntPtr cie, ulong cieLength, float[] exposure, LocalCalibrationRoi roi,
-            CalibrationOutputMode output, CVImageFlipMode flip)
-            => WithCache(() => cache.Execute(layout, assets, raw, rawLength, cie, cieLength, exposure, roi, output, flip));
+            CalibrationOutputMode output, CVImageFlipMode flip, IntPtr correctedRaw = default)
+            => WithCache(() => cache.Execute(layout, assets, raw, rawLength, cie, cieLength, exposure, roi, output, flip, correctedRaw));
 
         private T WithCache<T>(Func<T> action)
         {

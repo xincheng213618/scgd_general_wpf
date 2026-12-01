@@ -205,6 +205,68 @@ public sealed class LocalDeferredColorCalibrationTests
         Assert.Equal(original, reader.CopyRawToArray());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PreparedGeometryWritesAForkAndPublishesOnlyOnSuccess(bool mismatchedGeometry)
+    {
+        string shiftPath = Path.GetTempFileName(), distortionPath = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(shiftPath, """{"fillOffset":true,"offset":{"X":-1,"Y":2}}""");
+            int mapWidth = mismatchedGeometry ? 10 : 11;
+            File.WriteAllText(distortionPath, $$"""
+                {"w":{{mapWidth}},"h":9,"alpha":0,"useFisheye":true,
+                 "cameraMatrix":[8,0,5,0,8,4,0,0,1],"distCoeffs":[0.12,0.01,0,0]}
+                """);
+            DeviceCameraCalibrationFile[] files =
+            [
+                new("shift", CalibrationType.ColorShift, "shift", "shift.dat", shiftPath),
+                new("distortion", CalibrationType.Distortion, "distortion", "distortion.dat", distortionPath)
+            ];
+            using var cache = new LocalCalibrationCacheManager("raw-geometry-fork");
+            var plan = cache.Prepare(files, "raw-optics");
+            var output = plan.OutputFor(LocalColorCalibrationOutput.FullCie);
+            Assert.Equal(CalibrationOutputMode.RawOnly, output);
+            using CVCIEFile raw = RawColorCalibrationTests.CreateRaw(11, 9, 16, 3);
+            using LocalFlowFrame source = CreateFrame(raw, CVImageFlipMode.None);
+            source.CvRawFilePath = "capture.cvraw";
+            using LocalFlowFrameLease upstream = source.Acquire();
+            using LocalFlowFrame branch = source.ForkForCalibration();
+            byte[] original = upstream.CopyRawToArray();
+
+            if (mismatchedGeometry)
+            {
+                Assert.Throws<InvalidOperationException>(() => plan.Apply(branch, output));
+                using LocalFlowFrameLease failed = branch.Acquire();
+                Assert.Equal(upstream.RawPointer, failed.RawPointer);
+                Assert.Equal(original, failed.CopyRawToArray());
+                Assert.Equal("capture.cvraw", branch.CvRawFilePath);
+            }
+            else
+            {
+                plan.Apply(branch, output);
+                using LocalFlowFrame reference = CreateFrame(raw, CVImageFlipMode.None);
+                plan.Apply(reference, output);
+                using LocalFlowFrameLease expected = reference.Acquire();
+                using LocalFlowFrameLease corrected = branch.Acquire();
+                Assert.NotEqual(upstream.RawPointer, corrected.RawPointer);
+                Assert.Equal(expected.CopyRawToArray(), corrected.CopyRawToArray());
+                Assert.False(branch.HasCie);
+                Assert.Equal(2, corrected.CalibrationProvenance!.Sources.Length);
+                Assert.Empty(branch.CvRawFilePath);
+            }
+            Assert.Equal("capture.cvraw", source.CvRawFilePath);
+            source.Dispose();
+            Assert.Equal(original, upstream.CopyRawToArray());
+        }
+        finally
+        {
+            File.Delete(shiftPath);
+            File.Delete(distortionPath);
+        }
+    }
+
     [Fact]
     public void PromotedCalibrationCommitsOnlyOnSuccessAndKeepsUpstreamLeasesReadable()
     {
