@@ -1086,7 +1086,7 @@ bool TestBinocularFusionExport()
 
     cv::Mat padded;
     const cv::Point padding(317, 173);
-    cv::copyMakeBorder(image, padded, padding.y, 192, padding.x, 414, cv::BORDER_CONSTANT);
+    cv::copyMakeBorder(image, padded, padding.y, 644, padding.x, 414, cv::BORDER_CONSTANT);
     const cv::Point paddedCenter = center + padding;
     json paddedConfig = config;
     paddedConfig["opticalCenter"] = { { "x", paddedCenter.x }, { "y", paddedCenter.y } };
@@ -1095,9 +1095,9 @@ bool TestBinocularFusionExport()
     cv::Mat bgr16;
     padded.convertTo(mono16, CV_16U, 257.0);
     cv::cvtColor(mono16, bgr16, cv::COLOR_GRAY2BGR);
-    const auto runPadded = [&](cv::Mat& frame, json& result) {
+    const auto runPadded = [&](cv::Mat& frame, json& result, RoiRect roi = {}) {
         return InvokeJsonExport("M_CalBinocularFusion large frame", [&](char** raw) {
-            return M_CalBinocularFusion(MakeImageView(frame), RoiRect{}, paddedConfigText.c_str(), raw);
+            return M_CalBinocularFusion(MakeImageView(frame), roi, paddedConfigText.c_str(), raw);
         }, result);
     };
     json paddedResult;
@@ -1108,6 +1108,13 @@ bool TestBinocularFusionExport()
     }
     Expect(paddedResult.value("success", false) && mono16Result == paddedResult && bgr16Result == paddedResult,
         "Large five-cross detection must produce the same geometry at both sample depths.", success);
+
+    json chartResult;
+    if (!runPadded(bgr16, chartResult, {padding.x, padding.y, image.cols, image.rows})) {
+        return false;
+    }
+    Expect(chartResult.value("success", false) && chartResult.at("candidates") == bgr16Result.at("candidates"),
+        "Compact component labels must preserve candidate order, weighted centers and shape scores.", success);
 
     const std::array<cv::Point, 5> positions = {
         center, cv::Point(162, 55), cv::Point(158, 185), cv::Point(85, 122), cv::Point(235, 118)

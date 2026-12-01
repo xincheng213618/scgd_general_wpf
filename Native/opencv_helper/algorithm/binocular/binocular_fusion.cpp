@@ -256,7 +256,29 @@ cv::Mat makeBrightMask(
     return mask;
 }
 
-double calculateCrossShapeScore(const cv::Mat& labels, int label, const cv::Rect& rect, int area)
+cv::Rect boundingLabels(const cv::Mat& mask)
+{
+    const cv::Rect whole(0, 0, mask.cols, mask.rows);
+    const auto pixels = mask.total();
+    if (pixels < 1024 * 1024
+        || (mask.ptr<uchar>(0)[0] && mask.ptr<uchar>(mask.rows - 1)[mask.cols - 1])
+        || (mask.ptr<uchar>(0)[mask.cols - 1] && mask.ptr<uchar>(mask.rows - 1)[0])) {
+        return whole;
+    }
+    const cv::Rect foreground = cv::boundingRect(mask);
+    if (foreground.empty()) return {};
+
+    // Keep the 2×2 block grid used by the eight-connected Spaghetti labeler aligned.
+    const cv::Point end = foreground.br();
+    const int left = foreground.x - foreground.x % 2;
+    const int top = foreground.y - foreground.y % 2;
+    const int right = end.x + ((end.x < mask.cols) && (end.x & 1));
+    const int bottom = end.y + ((end.y < mask.rows) && (end.y & 1));
+    const auto croppedPixels = static_cast<std::size_t>(right - left) * (bottom - top);
+    return croppedPixels <= pixels - pixels / 4 ? cv::Rect(left, top, right - left, bottom - top) : whole;
+}
+
+double calculateCrossShapeScore(const cv::Mat& labels, int label, const cv::Rect& rect, int area, const cv::Point& labelOrigin)
 {
     if (rect.width <= 0 || rect.height <= 0 || area <= 0) {
         return 0.0;
@@ -272,11 +294,11 @@ double calculateCrossShapeScore(const cv::Mat& labels, int label, const cv::Rect
     int cornerRegionPixels = 0;
 
     for (int y = rect.y; y < rect.y + rect.height; ++y) {
-        const int* labelRow = labels.ptr<int>(y);
+        const int* labelRow = labels.ptr<int>(y - labelOrigin.y);
         for (int x = rect.x; x < rect.x + rect.width; ++x) {
             const bool inArmRegion = std::abs(x - centerX) <= verticalHalfWidth ||
                 std::abs(y - centerY) <= horizontalHalfHeight;
-            const bool isForeground = labelRow[x] == label;
+            const bool isForeground = labelRow[x - labelOrigin.x] == label;
             if (inArmRegion) {
                 ++armRegionPixels;
             }
@@ -309,16 +331,17 @@ cv::Point2d calculateWeightedCenter(
     const cv::Mat& labels,
     int label,
     const cv::Rect& rect,
-    double threshold)
+    double threshold,
+    const cv::Point& labelOrigin)
 {
     double sumWeight = 0.0;
     double sumX = 0.0;
     double sumY = 0.0;
     for (int y = rect.y; y < rect.y + rect.height; ++y) {
-        const int* labelRow = labels.ptr<int>(y);
+        const int* labelRow = labels.ptr<int>(y - labelOrigin.y);
         const uchar* grayRow = gray.ptr<uchar>(y);
         for (int x = rect.x; x < rect.x + rect.width; ++x) {
-            if (labelRow[x] != label) {
+            if (labelRow[x - labelOrigin.x] != label) {
                 continue;
             }
             const double weight = std::max(1.0, grayRow[x] - threshold + 1.0);
@@ -342,10 +365,15 @@ CandidateDetection detectCandidates(
     CandidateDetection detection;
     cv::Mat mask = makeBrightMask(grayRoi, config, detection.threshold);
 
+    const cv::Rect labelBounds = boundingLabels(mask);
+    if (labelBounds.empty()) return detection;
+    const cv::Point labelOrigin = labelBounds.tl();
     cv::Mat labels;
     cv::Mat stats;
     cv::Mat centroids;
-    const int labelCount = cv::connectedComponentsWithStats(mask, labels, stats, centroids, 8, CV_32S);
+    const int labelCount = cv::connectedComponentsWithStats(
+        mask(labelBounds), labels, stats, centroids, 8, CV_32S, cv::CCL_SPAGHETTI);
+    mask.release();
     detection.candidates.reserve(static_cast<size_t>(std::min(
         std::max(0, labelCount - 1), config.maxCandidates * 2)));
 
@@ -363,8 +391,8 @@ CandidateDetection detectCandidates(
         }
 
         const cv::Rect localRect(
-            stats.at<int>(label, cv::CC_STAT_LEFT),
-            stats.at<int>(label, cv::CC_STAT_TOP),
+            stats.at<int>(label, cv::CC_STAT_LEFT) + labelOrigin.x,
+            stats.at<int>(label, cv::CC_STAT_TOP) + labelOrigin.y,
             stats.at<int>(label, cv::CC_STAT_WIDTH),
             stats.at<int>(label, cv::CC_STAT_HEIGHT));
         const double aspectScore = static_cast<double>(std::min(localRect.width, localRect.height)) /
@@ -373,13 +401,14 @@ CandidateDetection detectCandidates(
             continue;
         }
 
-        const double shapeScore = calculateCrossShapeScore(labels, label, localRect, area);
+        const double shapeScore = calculateCrossShapeScore(labels, label, localRect, area, labelOrigin);
         if (shapeScore < MinimumCrossShapeScore) {
             continue;
         }
 
         BinocularCrossCandidate candidate;
-        candidate.center = calculateWeightedCenter(grayRoi, labels, label, localRect, detection.threshold) +
+        // Accumulate in the original ROI coordinates to preserve the weighted sum.
+        candidate.center = calculateWeightedCenter(grayRoi, labels, label, localRect, detection.threshold, labelOrigin) +
             cv::Point2d(roiOffset.x, roiOffset.y);
         candidate.boundingRect = localRect + roiOffset;
         candidate.area = area;
