@@ -2105,10 +2105,10 @@ bool smokeDistortionP9ReportsExtraCandidateWarning()
 
 bool smokeDistortionP9KeepsForegroundLabelOrder()
 {
-    constexpr RoiRect largeRoi{41, 39, 2291, 1901};
+    constexpr RoiRect largeRoi{41, 39, 3291, 2901};
     constexpr RoiRect compactRoi{41, 39, 1000, 740};
-    const cv::Rect imageBounds(7, 3, 2341, 1961);
-    cv::Mat storage(1987, 2380, CV_16UC1, cv::Scalar(321));
+    const cv::Rect imageBounds(7, 3, 3341, 2961);
+    cv::Mat storage(2987, 3380, CV_16UC1, cv::Scalar(321));
     cv::Mat image = storage(imageBounds);
     for (int y : {126, 345, 580}) {
         for (int x : {150, 414, 687}) {
@@ -2120,7 +2120,7 @@ bool smokeDistortionP9KeepsForegroundLabelOrder()
     image(cv::Rect(803, 234, 34, 34)).setTo(cv::Scalar(53000));
     image(cv::Rect(898, 233, 34, 34)).setTo(cv::Scalar(53000));
     // The large ROI keeps this speck in the label mask, but the size filter rejects it.
-    image.at<ushort>(1908, 2301) = 53000;
+    image.at<ushort>(2908, 3301) = 53000;
     const cv::Mat original = storage.clone();
     const auto detect = [](const HImage& source, const RoiRect& roi, const char* config) {
         char* result = nullptr;
@@ -2155,7 +2155,7 @@ bool smokeDistortionP9KeepsForegroundLabelOrder()
     if (cv::norm(storage, original, cv::NORM_INF) != 0.0
         || cv::norm(colorStorage, colorOriginal, cv::NORM_INF) != 0.0) return false;
 
-    // An 8-bit input still needs its own mask before applying Otsu in place.
+    // Automatic thresholding must leave the borrowed 8-bit pixels intact.
     cv::Mat byteStorage;
     storage.convertTo(byteStorage, CV_8U, 1.0 / 256.0);
     const cv::Mat byteOriginal = byteStorage.clone();
