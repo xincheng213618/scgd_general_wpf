@@ -12,6 +12,7 @@
 #include <opencv2/opencv.hpp>
 #include <nlohmann\json.hpp>
 #include <algorithm>
+#include <atomic>
 #include <string>
 #include <locale>
 #include <codecvt>
@@ -19,12 +20,17 @@
 #include <combaseapi.h>
 #include <cctype>
 #include <cstring>
+#include <cstdint>
 #include <exception>
 #include <future>
 #include <limits>
 #include <memory>
 #include <source_location>
 #include <vector>
+
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+#include <immintrin.h>
+#endif
 
 using json = nlohmann::json;
 
@@ -821,6 +827,84 @@ double ReduceLaplacian8(const cv::Mat& gray, bool variance)
 	const double deviation = std::sqrt((std::max)(total.magnitude * scale - mean * mean, 0.0));
 	return Square(deviation);
 }
+
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+constexpr unsigned FocusMxcsrControls = 0xFFC0;
+constexpr unsigned DefaultFocusMxcsrControls = 0x1F80;
+
+template<typename Sample>
+__m256i LoadFocusSamples(const Sample* row)
+{
+	if constexpr (sizeof(Sample) == 1) {
+		return _mm256_cvtepu8_epi32(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(row)));
+	}
+	else {
+		return _mm256_cvtepu16_epi32(_mm_loadu_si128(reinterpret_cast<const __m128i*>(row)));
+	}
+}
+
+template<typename Sample>
+__declspec(noinline) void FillSquaredFocusGradient(
+	const cv::Mat& gray, cv::Mat& gradient, bool horizontal, const cv::Range& rows)
+{
+	for (int y = rows.start; y < rows.end; ++y) {
+		const Sample* first = gray.ptr<Sample>(y);
+		const Sample* second = horizontal ? first + 1 : gray.ptr<Sample>(y + 1);
+		float* output = gradient.ptr<float>(y);
+		int x = 0;
+		for (; x <= gradient.cols - 8; x += 8) {
+			const auto difference = _mm256_cvtepi32_ps(_mm256_sub_epi32(
+				LoadFocusSamples(first + x), LoadFocusSamples(second + x)));
+			_mm256_storeu_ps(output + x, _mm256_mul_ps(difference, difference));
+		}
+		for (; x < gradient.cols; ++x) {
+			const float difference = static_cast<float>(first[x] - second[x]);
+			output[x] = difference * difference;
+		}
+	}
+}
+#endif
+
+bool TryReduceFocusGradient(const cv::Mat& gray, double& horizontalMean, double& verticalMean)
+{
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+	if ((gray.depth() != CV_8U && gray.depth() != CV_16U)
+		|| gray.total() < 256 * 1024
+		|| gray.total() > (std::numeric_limits<int>::max)()
+		|| !cv::checkHardwareSupport(CV_CPU_AVX2)
+		|| (_mm_getcsr() & FocusMxcsrControls) != DefaultFocusMxcsrControls) {
+		return false;
+	}
+
+	// Keep the original dimensions, strides and cv::mean reduction for both
+	// axes while storing the squared differences in the same buffer.
+	const size_t requiredPixels = gray.total() - (std::min)(gray.rows, gray.cols);
+	cv::Mat backing(1, static_cast<int>(requiredPixels), CV_32F);
+	const auto meanOfGradient = [&](bool horizontal, double& mean) {
+		cv::Mat gradient(gray.rows - !horizontal, gray.cols - horizontal, CV_32F, backing.data);
+		const int stripes = (std::min)({gradient.rows, 8, cv::getNumThreads()});
+		std::atomic<bool> sameRounding = true;
+		cv::parallel_for_(cv::Range(0, gradient.rows), [&](const cv::Range& rows) {
+			if ((_mm_getcsr() & FocusMxcsrControls) != DefaultFocusMxcsrControls) {
+				sameRounding.store(false, std::memory_order_relaxed);
+				return;
+			}
+			if (gray.depth() == CV_8U) {
+				FillSquaredFocusGradient<unsigned char>(gray, gradient, horizontal, rows);
+			}
+			else {
+				FillSquaredFocusGradient<std::uint16_t>(gray, gradient, horizontal, rows);
+			}
+		}, stripes);
+		if (!sameRounding.load(std::memory_order_relaxed)) return false;
+		mean = cv::mean(gradient)[0];
+		return true;
+	};
+	return meanOfGradient(true, horizontalMean) && meanOfGradient(false, verticalMean);
+#else
+	return false;
+#endif
+}
 #ifdef _MSC_VER
 #pragma float_control(pop)
 #endif
@@ -896,8 +980,15 @@ COLORVISIONCORE_API double M_CalArtculation(HImage img, FocusAlgorithm type, Roi
 		}
 
 		case EnergyOfGradient:
+		{
 			if (gray_mat.rows < 2 || gray_mat.cols < 2) {
 				return 0.0;
+			}
+			double horizontalMean = 0.0;
+			double verticalMean = 0.0;
+			if (TryReduceFocusGradient(gray_mat, horizontalMean, verticalMean)) {
+				value = horizontalMean + verticalMean;
+				break;
 			}
 			cv::subtract(gray_mat(cv::Rect(1, 0, gray_mat.cols - 1, gray_mat.rows)), gray_mat(cv::Rect(0, 0, gray_mat.cols - 1, gray_mat.rows)), grad_x, cv::noArray(), CV_32F);
 			cv::subtract(gray_mat(cv::Rect(0, 1, gray_mat.cols, gray_mat.rows - 1)), gray_mat(cv::Rect(0, 0, gray_mat.cols, gray_mat.rows - 1)), grad_y, cv::noArray(), CV_32F);
@@ -905,12 +996,23 @@ COLORVISIONCORE_API double M_CalArtculation(HImage img, FocusAlgorithm type, Roi
 			cv::multiply(grad_y, grad_y, grad_y);
 			value = cv::mean(grad_x)[0] + cv::mean(grad_y)[0];
 			break;
+		}
 
 		case SpatialFrequency:
 		{
 			if (gray_mat.rows < 2 || gray_mat.cols < 2) {
 				return 0.0;
 			}
+
+#if defined(_M_FP_FAST)
+			// Release /fp:fast folds each squared square root to its input.
+			double horizontalMean = 0.0;
+			double verticalMean = 0.0;
+			if (TryReduceFocusGradient(gray_mat, horizontalMean, verticalMean)) {
+				value = std::sqrt(horizontalMean + verticalMean);
+				break;
+			}
+#endif
 
 			double RF = 0.0;
 			double CF = 0.0;

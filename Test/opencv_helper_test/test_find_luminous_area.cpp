@@ -1230,6 +1230,42 @@ bool smokeCalArtculationLaplacianMatchesFullFrameReduction()
     return true;
 }
 
+bool smokeCalArtculationSquaredGradientMatchesOpenCv()
+{
+    cv::RNG random(794823);
+    for (int type : {CV_8UC1, CV_8UC3, CV_16UC1, CV_16UC3}) {
+        const double upper = CV_MAT_DEPTH(type) == CV_8U ? 256.0 : 65536.0;
+        cv::Mat storage(611, 817, type);
+        random.fill(storage, cv::RNG::UNIFORM, cv::Scalar::all(0), cv::Scalar::all(upper));
+        cv::Mat image = storage(cv::Rect(9, 3, 781, 571));
+        const cv::Mat original = image.clone();
+        const HImage input = createHImageFromMat(image);
+        const RoiRect roi{-17, 27, 744, 491};
+        cv::Mat gray = image(cv::Rect(0, 27, 727, 491));
+        if (gray.channels() == 3) {
+            cv::Mat converted;
+            cv::cvtColor(gray, converted, cv::COLOR_BGR2GRAY);
+            gray = std::move(converted);
+        }
+
+        cv::Mat horizontal;
+        cv::Mat vertical;
+        cv::subtract(gray.colRange(1, gray.cols), gray.colRange(0, gray.cols - 1), horizontal, cv::noArray(), CV_32F);
+        cv::subtract(gray.rowRange(1, gray.rows), gray.rowRange(0, gray.rows - 1), vertical, cv::noArray(), CV_32F);
+        cv::multiply(horizontal, horizontal, horizontal);
+        cv::multiply(vertical, vertical, vertical);
+        const double energy = cv::mean(horizontal)[0] + cv::mean(vertical)[0];
+        const double frequency = std::sqrt(energy);
+        const double rounding = 2.0 * std::numeric_limits<double>::epsilon() * frequency;
+        if (M_CalArtculation(input, EnergyOfGradient, roi) != energy
+            || !nearlyEqual(M_CalArtculation(input, SpatialFrequency, roi), frequency, rounding)
+            || cv::norm(image, original, cv::NORM_INF) != 0.0) {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool smokeCalArtculationGray32FloatDoesNotMutateSource()
 {
     cv::Mat image(2, 3, CV_32FC1);
@@ -3932,6 +3968,7 @@ int main(int argc, char* argv[])
             && smokeDrawPoiImageInvalidArgsClearOutput()
             && smokeDrawPoiImageWritesOwnedPackedOutput()
             && smokeCalArtculationLaplacianMatchesFullFrameReduction()
+            && smokeCalArtculationSquaredGradientMatchesOpenCv()
             && smokeRemoveMoireMatchesSeparateWorkBuffers();
         std::cout << "Image helper focused tests: " << (passed ? "PASS" : "FAIL") << std::endl;
         return passed ? 0 : 1;
@@ -4052,6 +4089,11 @@ int main(int argc, char* argv[])
 
     if (!smokeCalArtculationLaplacianMatchesFullFrameReduction()) {
         std::cerr << "M_CalArtculation Laplacian reduction test failed" << std::endl;
+        return 1;
+    }
+
+    if (!smokeCalArtculationSquaredGradientMatchesOpenCv()) {
+        std::cerr << "M_CalArtculation squared gradient test failed" << std::endl;
         return 1;
     }
 
