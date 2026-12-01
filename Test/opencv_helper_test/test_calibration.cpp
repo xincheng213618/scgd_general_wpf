@@ -2295,6 +2295,33 @@ void verifyLargeColorDiffOutput(const std::filesystem::path& directory)
     updateReference(32, -47, -65, 16);
     checkDistinct(shifted);
     std::cout << "calibration_stream_exact_cases,10" << std::endl;
+
+    // At radius 256 the quadratic and cubic terms cancel and the red shift
+    // is exactly one half before the small column correction. Check both sides
+    // of the off-center partial mirror and the boundary around that radius.
+    const auto polynomial = directory / "large_color_diff_mirrored_polynomial.json";
+    writeText(polynomial, R"({"CalibDis":1,"MeasDis":1,"CenterCol":1101.75,"CenterRow":932,"ColRowCoeffs_GB":[-0.25,0],"ColRowCoeffs_GR":[9.094947017729282e-13,0],"ColorDiffCoeffs_GB":[0.25,0.00048828125,4.76837158203125e-7],"ColorDiffCoeffs_GR":[0.125,0.00146484375,2.384185791015625e-7,-9.313225746154785e-10],"h":1865,"w":3001})");
+    Context mirrored = createContext();
+    requireResult(M_CalibrationLoadFileW(mirrored.get(), 14, polynomial.c_str()), mirrored.get(), "load mirrored ColorDiff polynomial");
+#if defined(_M_X64)
+    requireResult(M_CalibrationGetItemEstimatedBytesV1(mirrored.get(), 0, &retainedBytes), mirrored.get(), "measure mirrored ColorDiff polynomial");
+    if (retainedBytes >= samples / 3 * 2)
+        throw std::runtime_error("Mirrored ColorDiff polynomial did not retain the compact map");
+#endif
+    requireResult(M_CalibrationExecuteToV1(mirrored.get(), width, height, 16, 3,
+        reinterpret_cast<const std::uint8_t*>(source.data()), bytes, distinct.data() + 2, bytes,
+        nullptr, 0, &options), mirrored.get(), "execute mirrored ColorDiff polynomial");
+    constexpr int centerX = 1101, centerY = 932;
+    for (const auto [offset, expectedOffset] : {std::pair{-257, -256}, std::pair{-256, -256}, std::pair{-255, -255},
+        std::pair{255, 255}, std::pair{256, 255}, std::pair{257, 256}}) {
+        const auto destinationIndex = (centerY * width + centerX + offset) * 3 + 2;
+        const auto sourceIndex = (centerY * width + centerX + expectedOffset) * 3 + 2;
+        if (std::memcmp(distinct.data() + 2 + destinationIndex * sizeof(std::uint16_t),
+                &source[sourceIndex], sizeof(std::uint16_t)) != 0) {
+            throw std::runtime_error("Mirrored ColorDiff polynomial changed a half-pixel boundary");
+        }
+    }
+    std::cout << "calibration_mirrored_colordiff_boundary_checks,6" << std::endl;
 }
 
 void verifyColorDiffMixedOffsets(const std::filesystem::path& directory)

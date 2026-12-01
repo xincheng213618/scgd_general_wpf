@@ -2328,6 +2328,11 @@ private:
     using MapEntry = cv::Vec<std::uint16_t, 2>;
     using RunOffset = std::uint16_t;
 
+    struct ChannelEntries {
+        MapEntry red;
+        MapEntry blue;
+    };
+
     struct JointRun {
         std::uint16_t end;
         RunOffset red;
@@ -2358,14 +2363,28 @@ private:
     }
 
 #if defined(_M_X64)
+    static bool defaultColorDiffControls() noexcept
+    {
+#if !defined(_M_ARM64EC)
+        return (_mm_getcsr() & 0xffc0U) == 0x1f80U;
+#else
+        return false;
+#endif
+    }
+
     template <typename ComputeRow>
-    static std::shared_ptr<const JointRuns> buildRuns(int width, int height, const ComputeRow& computeRow)
+    static std::shared_ptr<const JointRuns> buildRuns(int width, int height, int mirrorPairs,
+        const ComputeRow& computeRow)
     {
         const auto maxEntries = static_cast<std::size_t>(width) * height / 8;
         std::atomic<std::size_t> entryCount = 0;
         std::atomic<bool> failed = false;
         std::vector<std::vector<JointRun>> rows(height);
         cv::parallel_for_(cv::Range(0, height), [&](const cv::Range& range) {
+            std::unique_ptr<ChannelEntries[]> mirrored;
+            if (mirrorPairs != 0 && defaultColorDiffControls()) {
+                mirrored.reset(new (std::nothrow) ChannelEntries[mirrorPairs]);
+            }
             for (int row = range.start; row < range.end; ++row) {
                 if (failed.load(std::memory_order_relaxed)) return;
                 auto& output = rows[row];
@@ -2379,7 +2398,7 @@ private:
                         previousBlue = packedBlue;
                     }
                     return true;
-                });
+                }, mirrored.get());
                 if (!complete) {
                     failed.store(true, std::memory_order_relaxed);
                     return;
@@ -2538,15 +2557,39 @@ private:
         [[maybe_unused]] std::shared_ptr<const JointRuns>* destinationRuns = nullptr) const
     {
         const auto sharedTerms = (std::min)(coefficientsGr_.size(), coefficientsGb_.size());
-        const auto computeRow = [&](int row, const auto& write) {
+        int pairedColumns = 0;
+#if defined(_M_X64)
+        if (destinationRuns && centerColumn > 0 && centerColumn < width - 1
+            && centerRow >= 0 && centerRow < height && defaultColorDiffControls()
+            && (std::max)(coefficientsGr_.size(), coefficientsGb_.size()) >= 3) {
+            const int overlap = (std::min)(centerColumn, width - 1 - centerColumn);
+            if (overlap >= width / 4) pairedColumns = overlap;
+        }
+#endif
+        const auto computeRow = [&](int row, const auto& write, ChannelEntries* mirrored = nullptr) {
             const double deltaRow = static_cast<double>(row - centerRow);
             const double rowSquared = std::pow(deltaRow, 2.0);
-            for (int column = 0; column < width; ++column) {
-                const double deltaColumn = static_cast<double>(column - centerColumn);
-                const double radius = std::sqrt(std::pow(deltaColumn, 2.0) + rowSquared);
+            struct TargetRadii { double red; double blue; };
+            const auto evaluate = [&](double deltaColumn, double radius,
+                const TargetRadii* reusedRadii, TargetRadii* recordedRadii) -> ChannelEntries {
                 const double angle = std::atan2(deltaColumn, deltaRow);
                 const double angleSin = std::sin(angle);
                 const double angleCos = std::cos(angle);
+                const auto mapRadius = [&](double targetRadius, const std::array<double, 2>& columnRowShift) {
+                    const double mappedRow = (radius - targetRadius) * angleCos
+                        + centerRow - columnRowShift[1];
+                    const double mappedColumn = (radius - targetRadius) * angleSin
+                        + centerColumn - columnRowShift[0];
+                    int sourceRow = static_cast<int>(mappedRow + 0.5);
+                    int sourceColumn = static_cast<int>(mappedColumn + 0.5);
+                    sourceRow = (std::max)(1, (std::min)(sourceRow, height - 2));
+                    sourceColumn = (std::max)(1, (std::min)(sourceColumn, width - 2));
+                    return MapEntry(static_cast<std::uint16_t>(sourceColumn),
+                        static_cast<std::uint16_t>(sourceRow));
+                };
+                if (reusedRadii) {
+                    return {mapRadius(reusedRadii->red, shiftGr_), mapRadius(reusedRadii->blue, shiftGb_)};
+                }
 
                 // The first two powers are exactly 1 and radius. Keep the
                 // original accumulation order before rounding coordinates.
@@ -2563,29 +2606,40 @@ private:
                 }
 
                 const auto computeEntry = [&](double targetRadius, const std::vector<double>& coefficients,
-                                            const std::array<double, 2>& columnRowShift) {
+                    const std::array<double, 2>& columnRowShift, double* recordedRadius) {
                     for (std::size_t index = sharedTerms; index < coefficients.size(); ++index) {
                         const double radiusPower = index == 1 ? radius : std::pow(radius, static_cast<int>(index));
                         targetRadius += coefficients[index] * radiusPower;
                     }
-                    targetRadius = targetRadius
-                        / measurementDistance_ * calibrationDistance_;
-
-                    const double mappedRow = (radius - targetRadius) * angleCos
-                        + centerRow - columnRowShift[1];
-                    const double mappedColumn = (radius - targetRadius) * angleSin
-                        + centerColumn - columnRowShift[0];
-                    int sourceRow = static_cast<int>(mappedRow + 0.5);
-                    int sourceColumn = static_cast<int>(mappedColumn + 0.5);
-                    sourceRow = (std::max)(1, (std::min)(sourceRow, height - 2));
-                    sourceColumn = (std::max)(1, (std::min)(sourceColumn, width - 2));
-
-                    return MapEntry(static_cast<std::uint16_t>(sourceColumn),
-                        static_cast<std::uint16_t>(sourceRow));
+                    targetRadius = targetRadius / measurementDistance_ * calibrationDistance_;
+                    if (recordedRadius) *recordedRadius = targetRadius;
+                    return mapRadius(targetRadius, columnRowShift);
                 };
-                const MapEntry red = computeEntry(targetRadiusGr, coefficientsGr_, shiftGr_);
-                const MapEntry blue = computeEntry(targetRadiusGb, coefficientsGb_, shiftGb_);
-                if (!write(column, red, blue)) return false;
+                return {computeEntry(targetRadiusGr, coefficientsGr_, shiftGr_, recordedRadii ? &recordedRadii->red : nullptr),
+                    computeEntry(targetRadiusGb, coefficientsGb_, shiftGb_, recordedRadii ? &recordedRadii->blue : nullptr)};
+            };
+            const auto writeEntries = [&](int column, const ChannelEntries& values) {
+                return write(column, values.red, values.blue);
+            };
+            for (int column = 0; column < width; ++column) {
+                if (mirrored && column > centerColumn && column <= centerColumn + pairedColumns) {
+                    if (!writeEntries(column, mirrored[column - centerColumn - 1])) return false;
+                    continue;
+                }
+                const double deltaColumn = static_cast<double>(column - centerColumn);
+                const double columnSquared = std::pow(deltaColumn, 2.0);
+                const double radius = std::sqrt(columnSquared + rowSquared);
+                const bool paired = mirrored && column >= centerColumn - pairedColumns && column < centerColumn;
+                TargetRadii radii;
+                if (!writeEntries(column, evaluate(deltaColumn, radius, nullptr, paired ? &radii : nullptr))) return false;
+                if (paired) {
+                    const double opposedSquared = std::pow(-deltaColumn, 2.0);
+                    // Share the original polynomial only for identical finite squared
+                    // inputs. Evaluate the signed angle and coordinate rounding independently.
+                    mirrored[centerColumn - column - 1] = columnSquared == opposedSquared
+                        ? evaluate(-deltaColumn, radius, &radii, nullptr)
+                        : evaluate(-deltaColumn, std::sqrt(opposedSquared + rowSquared), nullptr, nullptr);
+                }
             }
             return true;
         };
@@ -2595,7 +2649,7 @@ private:
             // Full-frame maps with small smooth displacements compress before a dense allocation.
             // A large or irregular shift continues through the original compact/wide builder.
             try {
-                if (auto runs = buildRuns(width, height, computeRow)) {
+                if (auto runs = buildRuns(width, height, pairedColumns, computeRow)) {
                     *destinationRuns = std::move(runs);
                     return;
                 }
