@@ -147,13 +147,14 @@ public sealed partial class DisplayMetrologyProvider
         if (displacement <= Math.Max(2 * step, 3 * residual)) return original;
 
         int refinedLength = (int)Math.Ceiling((fit.Size.Width + fit.Size.Height) / 4 * 1.3 / step) + 1;
-        double[] refinedPolar = SampleRing(signal, width, height, fit, step, refinedLength, token);
         int expected = (int)Math.Round((fit.Size.Width + fit.Size.Height) / 4 / step);
         int searchLeft = Math.Max(3, expected - padding), searchRight = Math.Min(refinedLength - 2, expected + padding);
         var profile = new double[refinedLength];
         var values = new double[RingAngles];
         double sigma = Math.Max(1, primaryRadius * .0025 / step);
-        FillRingMedianWindow(refinedPolar, profile, values, 0, searchLeft - 1, searchRight + 1, sigma);
+        var (firstRadius, endRadius) = RingMedianSupport(refinedLength, searchLeft - 1, searchRight + 1, sigma);
+        double[] refinedPolar = SampleRing(signal, width, height, fit, step, refinedLength, token, firstRadius, endRadius);
+        FillRingMedianWindow(refinedPolar, profile, values, 0, searchLeft - 1, searchRight + 1, sigma, firstRadius);
         profile = SmoothRingProfile(profile, sigma, searchLeft - 1, searchRight + 1);
         var refinedBands = FindRingPeaks(profile, searchLeft, searchRight)
             .Select(peak => FindRingCandidateBand(profile, peak, searchLeft, searchRight))
@@ -169,7 +170,7 @@ public sealed partial class DisplayMetrologyProvider
             var point = RingPoint(fit, refinedBand.Right * step, i * 2 * Math.PI / sectors);
             if (RingRadiusAt(primary, point.X, point.Y) >= primaryInnerRadius) return original;
         }
-        var reading = ReadRingBand(refinedPolar, refinedLength, refinedBand, requiredProminence * .2, localBackground: true);
+        var reading = ReadRingBand(refinedPolar, endRadius - firstRadius, refinedBand, requiredProminence * .2, localBackground: true, firstRadius);
         // A nearby primary halo can raise the shared radial background on one side of a
         // displaced ring. Use the independently tracked sectors for its support check.
         double coverage = Math.Min((double)points.Count / sectors, reading.Coverage);
@@ -177,17 +178,23 @@ public sealed partial class DisplayMetrologyProvider
     }
 
     private static void FillRingMedianWindow(double[] polar, double[] profile, double[] samples, int firstAngle,
-        int start, int endExclusive, double sigma)
+        int start, int endExclusive, double sigma, int firstRadius = 0)
     {
-        // Populate the full support of the Gaussian at every requested radius.
-        int half = RingSmoothingRadius(sigma);
-        int end = Math.Min(profile.Length, endExclusive + half);
-        for (int r = Math.Max(0, start - half); r < end; r++)
+        var (first, end) = RingMedianSupport(profile.Length, start, endExclusive, sigma);
+        int rayLength = polar.Length / RingAngles;
+        for (int r = first; r < end; r++)
         {
-            for (int a = 0, offset = firstAngle * profile.Length + r; a < samples.Length; a++, offset += profile.Length)
+            for (int a = 0, offset = firstAngle * rayLength + r - firstRadius; a < samples.Length; a++, offset += rayLength)
                 samples[a] = polar[offset];
             profile[r] = RingMedian(samples);
         }
+    }
+
+    // Include the full Gaussian support for every requested radius.
+    private static (int First, int End) RingMedianSupport(int length, int start, int endExclusive, double sigma)
+    {
+        int half = RingSmoothingRadius(sigma);
+        return (Math.Max(0, start - half), Math.Min(length, endExclusive + half));
     }
 
     private static bool IsUsableGhostEllipse(RotatedRect ellipse, double primaryRadius)

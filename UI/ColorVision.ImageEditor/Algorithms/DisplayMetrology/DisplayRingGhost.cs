@@ -3,6 +3,7 @@ using OpenCvSharp;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -216,28 +217,59 @@ public sealed partial class DisplayMetrologyProvider
         }, worker => process(count * worker / workers, count * (worker + 1) / workers));
     }
 
-    private static double[] SampleRing(float[] signal, int width, int height, RotatedRect ellipse, double step, int length, CancellationToken token)
+    private static double[] SampleRing(float[] signal, int width, int height, RotatedRect ellipse, double step, int length, CancellationToken token, int firstRadius = 0, int? endRadius = null)
     {
-        var samples = new double[RingAngles * length];
+        int requestedEnd = endRadius ?? length;
+        int sampleCount = Math.Max(0, requestedEnd - firstRadius);
+        var samples = new double[RingAngles * sampleCount];
         double radius = (ellipse.Size.Width + ellipse.Size.Height) / 4;
-        for (int a = 0; a < RingAngles; a++)
+        bool partial = firstRadius != 0 || requestedEnd != length;
+        int workers = RingProfileWorkerCount(length);
+        if (workers == 1) SampleAngles(0, RingAngles);
+        else
         {
-            token.ThrowIfCancellationRequested();
-            var direction = RingPoint(ellipse, radius, a * 2 * Math.PI / RingAngles);
-            double dx = (direction.X - ellipse.Center.X) / radius, dy = (direction.Y - ellipse.Center.Y) / radius;
-            for (int r = 0; r < length; r++)
+            try { ProcessRingRanges(RingAngles, workers, token, SampleAngles); }
+            catch (AggregateException error) when (error.InnerExceptions.All(exception => exception is MeasurementException))
             {
-                double x = ellipse.Center.X + r * step * dx, y = ellipse.Center.Y + r * step * dy;
-                int ix = (int)Math.Floor(x), iy = (int)Math.Floor(y);
-                if (ix < 0 || iy < 0 || ix + 1 >= width || iy + 1 >= height)
-                    throw new MeasurementException("ring_margin_missing", "主亮环外围需保留约 30% 半径的背景边距，不能用图外零值测量。");
-                double fx = x - ix, fy = y - iy;
-                samples[a * length + r] = (1 - fy) * ((1 - fx) * signal[iy * width + ix] + fx * signal[iy * width + ix + 1])
-                    + fy * ((1 - fx) * signal[(iy + 1) * width + ix] + fx * signal[(iy + 1) * width + ix + 1]);
+                ExceptionDispatchInfo.Throw(error.InnerExceptions[0]);
             }
         }
         return samples;
+
+        void SampleAngles(int rangeStart, int rangeEnd)
+        {
+            for (int a = rangeStart; a < rangeEnd; a++)
+            {
+                token.ThrowIfCancellationRequested();
+                var direction = RingPoint(ellipse, radius, a * 2 * Math.PI / RingAngles);
+                double dx = (direction.X - ellipse.Center.X) / radius, dy = (direction.Y - ellipse.Center.Y) / radius;
+                int first = firstRadius, end = requestedEnd;
+                if (partial && (!CanSampleRing(ellipse.Center.X, ellipse.Center.Y, width, height)
+                    || !CanSampleRing(ellipse.Center.X + (length - 1) * step * dx, ellipse.Center.Y + (length - 1) * step * dy, width, height)))
+                {
+                    // Preserve the full-ray margin checks on unusual coordinates. For a ray whose
+                    // endpoints are in bounds, every intermediate coordinate is monotonic and in bounds.
+                    first = 0;
+                    end = length;
+                }
+                for (int r = first; r < end; r++)
+                {
+                    double x = ellipse.Center.X + r * step * dx, y = ellipse.Center.Y + r * step * dy;
+                    int ix = (int)Math.Floor(x), iy = (int)Math.Floor(y);
+                    if (ix < 0 || iy < 0 || ix + 1 >= width || iy + 1 >= height)
+                        throw new MeasurementException("ring_margin_missing", "主亮环外围需保留约 30% 半径的背景边距，不能用图外零值测量。");
+                    int sampleIndex = r - firstRadius;
+                    if ((uint)sampleIndex >= (uint)sampleCount) continue;
+                    double fx = x - ix, fy = y - iy;
+                    samples[a * sampleCount + sampleIndex] = (1 - fy) * ((1 - fx) * signal[iy * width + ix] + fx * signal[iy * width + ix + 1])
+                        + fy * ((1 - fx) * signal[(iy + 1) * width + ix] + fx * signal[(iy + 1) * width + ix + 1]);
+                }
+            }
+        }
     }
+
+    private static bool CanSampleRing(double x, double y, int width, int height)
+        => x >= 0 && y >= 0 && x < width - 1 && y < height - 1;
 
     private static RingBand FindRingBand(double[] profile, int peak, int window)
     {
@@ -292,29 +324,30 @@ public sealed partial class DisplayMetrologyProvider
         return new RingBand(peak, left, right, leftBase, rightBase, prominence);
     }
 
-    private static RingReading ReadRingBand(double[] polar, int length, RingBand band, double minimumContrast, bool localBackground = false)
+    private static RingReading ReadRingBand(double[] polar, int rayLength, RingBand band, double minimumContrast, bool localBackground = false, int firstRadius = 0)
     {
         double total = 0, totalBackground = 0, weights = 0;
         var sectors = new double[24];
         for (int a = 0; a < RingAngles; a++)
         {
+            int ray = a * rayLength - firstRadius;
             int leftBase = band.LeftBase, rightBase = band.RightBase;
             if (localBackground)
             {
                 // A displaced ring approaches the primary halo in only some directions.
                 // Locate the background valley independently along each ray.
                 for (int r = leftBase; r < band.Left; r++)
-                    if (polar[a * length + r] < polar[a * length + leftBase]) leftBase = r;
+                    if (polar[ray + r] < polar[ray + leftBase]) leftBase = r;
                 for (int r = band.Right + 1; r <= band.RightBase; r++)
-                    if (polar[a * length + r] < polar[a * length + rightBase]) rightBase = r;
+                    if (polar[ray + r] < polar[ray + rightBase]) rightBase = r;
             }
             double sum = 0, background = 0, weight = 0;
             for (int r = band.Left; r <= band.Right; r++)
             {
                 double t = (double)(r - leftBase) / Math.Max(1, rightBase - leftBase);
                 // Integrate radius-weighted samples: equal-width annuli have different areas.
-                double b = polar[a * length + leftBase] * (1 - t) + polar[a * length + rightBase] * t;
-                sum += polar[a * length + r] * r; background += b * r; weight += r;
+                double b = polar[ray + leftBase] * (1 - t) + polar[ray + rightBase] * t;
+                sum += polar[ray + r] * r; background += b * r; weight += r;
             }
             total += sum; totalBackground += background; weights += weight;
             sectors[a * sectors.Length / RingAngles] += (sum - background) / Math.Max(1, weight) / (RingAngles / sectors.Length);
@@ -410,5 +443,4 @@ public sealed partial class DisplayMetrologyProvider
     private static void AddRingBoundary(List<AlgorithmGeometry> shapes, string id, RotatedRect ellipse, double radius)
         => shapes.Add(new AlgorithmGeometry(id, AlgorithmGeometryKind.Polyline,
             Enumerable.Range(0, 181).Select(i => RingPoint(ellipse, radius, i * 2 * Math.PI / 180)).ToArray()));
-
 }

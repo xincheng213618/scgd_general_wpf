@@ -1,12 +1,28 @@
 using ColorVision.Algorithms;
 using ColorVision.ImageEditor.Algorithms;
+using OpenCvSharp;
 using System.Buffers.Binary;
+using System.Reflection;
 using System.Text.Json;
 
 namespace ColorVision.UI.Tests;
 
 public sealed class RingGhostMeasurementTests
 {
+    [Fact]
+    public void CompactPolarSamplingStillChecksTheFullRayMargin()
+    {
+        const int width = 297, height = 241;
+        var signal = new float[width * height];
+        var ellipse = new RotatedRect(new Point2f(40, 120), new Size2f(70, 70), 3);
+        var sample = typeof(DisplayMetrologyProvider).GetMethod("SampleRing", BindingFlags.NonPublic | BindingFlags.Static)!;
+        // The local window ends well inside the image, while the full ray runs off the left edge.
+        var error = Assert.Throws<TargetInvocationException>(() => sample.Invoke(null,
+            [signal, width, height, ellipse, 0.1, 650, CancellationToken.None, 20, 50]));
+        var inner = Assert.IsAssignableFrom<Exception>(error.InnerException);
+        Assert.Equal("ring_margin_missing", inner.GetType().GetProperty("Code")?.GetValue(inner) as string);
+    }
+
     [Fact]
     public void AngularMedianMatchesSortForRepeatedValuesAndExceptionalSamples()
     {
