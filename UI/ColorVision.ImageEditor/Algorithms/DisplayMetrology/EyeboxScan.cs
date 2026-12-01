@@ -26,24 +26,34 @@ public sealed partial class DisplayMetrologyProvider
         float[]? decoder = reference.Format == AlgorithmImageFormat.Bgra64
             ? CreateIntegerSignalDecoder(reference.Format, p.DecodeExponent, pixelCount / 4, validateAlphaSeparately: true)
             : null;
-        float[] baseline = decoder != null
-            ? ReadOpaqueUInt16Signal(reference, p.Channel, decoder, token, new float[pixelCount])
-            : ReadSignal(reference, p.Channel, p.DecodeExponent, token);
         bool vectorLinear = reference.Format == AlgorithmImageFormat.Bgr48 && p.DecodeExponent == 1
             && BitConverter.IsLittleEndian && Avx2.IsSupported && Ssse3.IsSupported && reference.Width >= Vector256<float>.Count
             && pixelCount >= 262_144;
+        float[]? baseline = null;
+        ushort[]? linearCutoffs = null;
         int validPixels = 0;
         double baselineSum = 0;
-        if (vectorLinear)
-            (validPixels, baselineSum) = PrepareLinearEyeboxCutoffs(baseline, p.ReferenceSignalFloor, p.MinimumPixelRatio, token);
+        if (vectorLinear && pixelCount >= 1024 * 1024)
+        {
+            linearCutoffs = GC.AllocateUninitializedArray<ushort>(pixelCount);
+            (validPixels, baselineSum) = PreparePackedEyeboxCutoffs(reference, linearCutoffs, p, token);
+        }
         else
         {
-            foreach (float value in baseline)
+            baseline = decoder != null
+                ? ReadOpaqueUInt16Signal(reference, p.Channel, decoder, token, new float[pixelCount])
+                : ReadSignal(reference, p.Channel, p.DecodeExponent, token);
+            if (vectorLinear)
+                (validPixels, baselineSum) = PrepareLinearEyeboxCutoffs(baseline, p.ReferenceSignalFloor, p.MinimumPixelRatio, token);
+            else
             {
-                if (value >= p.ReferenceSignalFloor)
+                foreach (float value in baseline)
                 {
-                    validPixels++;
-                    baselineSum += value;
+                    if (value >= p.ReferenceSignalFloor)
+                    {
+                        validPixels++;
+                        baselineSum += value;
+                    }
                 }
             }
         }
@@ -51,7 +61,7 @@ public sealed partial class DisplayMetrologyProvider
         var rows = new List<IReadOnlyDictionary<string, JsonElement>>();
         var accepted = new bool[context.Inputs.Count];
         var map = new byte[context.Inputs.Count];
-        int decoderBudget = (int)Math.Min(baseline.Length, (long)validPixels * (context.Inputs.Count - 1));
+        int decoderBudget = (int)Math.Min(pixelCount, (long)validPixels * (context.Inputs.Count - 1));
         if (!vectorLinear)
             decoder ??= CreateIntegerSignalDecoder(reference.Format, p.DecodeExponent, decoderBudget,
                 validateAlphaSeparately: reference.Format == AlgorithmImageFormat.Bgra32);
@@ -67,14 +77,16 @@ public sealed partial class DisplayMetrologyProvider
                 // The validated pixel ratio is at most one, so every valid reference pixel covers itself.
                 (sum, covered) = (baselineSum, validPixels);
             }
+            else if (linearCutoffs != null)
+                (sum, covered) = MeasureEyeboxPackedBgr48Frame(context.Inputs[index].Image, linearCutoffs, p.Channel, token);
             else if (vectorLinear)
-                (sum, covered) = MeasureEyeboxLinearBgr48Frame(context.Inputs[index].Image, baseline, p.Channel, token);
+                (sum, covered) = MeasureEyeboxLinearBgr48Frame(context.Inputs[index].Image, baseline!, p.Channel, token);
             else if (decoder != null)
-                (sum, covered) = MeasureEyeboxIntegerFrame(context.Inputs[index].Image, baseline, decoder, p, token);
+                (sum, covered) = MeasureEyeboxIntegerFrame(context.Inputs[index].Image, baseline!, decoder, p, token);
             else
             {
                 movingSignal = ReadSignal(context.Inputs[index].Image, p.Channel, p.DecodeExponent, token, movingSignal);
-                (sum, covered) = MeasureEyeboxDecodedFrame(movingSignal, baseline, p, token);
+                (sum, covered) = MeasureEyeboxDecodedFrame(movingSignal, baseline!, p, token);
             }
             double meanRatio = sum / baselineSum, coverage = (double)covered / validPixels;
             accepted[index] = meanRatio >= p.MinimumMeanRatio && coverage >= p.MinimumCoverage;
@@ -179,6 +191,117 @@ public sealed partial class DisplayMetrologyProvider
                 float value = (float)(code / (double)ushort.MaxValue);
                 sum += value;
                 if (value >= threshold) covered++;
+            }
+        }
+        return (sum, covered);
+    }
+
+    private static class LinearEyeboxCodeTable
+    {
+        private static readonly float[] Decoded =
+            CreateIntegerSignalDecoder(AlgorithmImageFormat.Bgr48, 1, ushort.MaxValue + 1)!;
+
+        public static ReadOnlySpan<float> Values => Decoded;
+    }
+
+    private static (int ValidPixels, double Sum) PreparePackedEyeboxCutoffs(AlgorithmImageBuffer image,
+        ushort[] cutoffs, EyeboxScanParameters p, CancellationToken token)
+    {
+        const int pixelBytes = 6;
+        ReadOnlySpan<float> decoded = LinearEyeboxCodeTable.Values;
+        var cutoffByReferenceCode = new ushort[decoded.Length];
+        // Valid references and the minimum ratio are positive, so code zero can mark excluded pixels.
+        int next = 1;
+        for (int code = 1; code < decoded.Length; code++)
+        {
+            if ((code & 4095) == 0) token.ThrowIfCancellationRequested();
+            float reference = decoded[code];
+            if (reference < p.ReferenceSignalFloor) continue;
+            double required = reference * p.MinimumPixelRatio;
+            while (decoded[next] < required) next++;
+            cutoffByReferenceCode[code] = (ushort)next;
+        }
+
+        int validPixels = 0;
+        double sum = 0;
+        int channelOffset = p.Channel * sizeof(ushort);
+        ReadOnlySpan<byte> data = image.Data.Span;
+        for (int y = 0; y < image.Height; y++)
+        {
+            token.ThrowIfCancellationRequested();
+            ReadOnlySpan<byte> row = data.Slice(y * image.Stride, image.Width * pixelBytes);
+            Span<ushort> output = cutoffs.AsSpan(y * image.Width, image.Width);
+            for (int x = 0, offset = channelOffset; x < output.Length; x++, offset += pixelBytes)
+            {
+                if ((x & 4095) == 0) token.ThrowIfCancellationRequested();
+                ushort code = BinaryPrimitives.ReadUInt16LittleEndian(row.Slice(offset, sizeof(ushort)));
+                ushort cutoff = cutoffByReferenceCode[code];
+                output[x] = cutoff;
+                if (cutoff == 0) continue;
+                validPixels++;
+                sum += decoded[code];
+            }
+        }
+
+        return (validPixels, sum);
+    }
+
+    private static (double Sum, int Covered) MeasureEyeboxPackedBgr48Frame(AlgorithmImageBuffer image, ushort[] cutoffs,
+        int channel, CancellationToken token)
+    {
+        const int pixelBytes = 6, lanes = 8, loadBytes = 16;
+        int channelOffset = channel * sizeof(ushort);
+        var firstMask = SelectBgr48ChannelBytes(channelOffset, 0);
+        var secondMask = SelectBgr48ChannelBytes(channelOffset, loadBytes);
+        var thirdMask = SelectBgr48ChannelBytes(channelOffset, loadBytes * 2);
+        var peak = Vector256.Create((float)ushort.MaxValue);
+        var excluded = Vector128<ushort>.Zero;
+        ReadOnlySpan<byte> input = image.Data.Span;
+        double sum = 0;
+        int covered = 0;
+        for (int y = 0; y < image.Height; y++)
+        {
+            token.ThrowIfCancellationRequested();
+            int rowIndex = y * image.Width;
+            ReadOnlySpan<byte> row = input.Slice(y * image.Stride, image.Width * pixelBytes);
+            ref byte source = ref MemoryMarshal.GetReference(row);
+            ref ushort cutoff = ref cutoffs[rowIndex];
+            int x = 0;
+            for (; x <= image.Width - lanes; x += lanes)
+            {
+                if ((x & 4095) == 0) token.ThrowIfCancellationRequested();
+                var threshold = Vector128.LoadUnsafe(ref cutoff, (nuint)x);
+                var active = ~Vector128.Equals(threshold, excluded);
+                if (active.ExtractMostSignificantBits() == 0) continue;
+                int offset = x * pixelBytes;
+                var first = Ssse3.Shuffle(Vector128.LoadUnsafe(ref source, (nuint)offset), firstMask);
+                var second = Ssse3.Shuffle(Vector128.LoadUnsafe(ref source, (nuint)(offset + loadBytes)), secondMask);
+                var third = Ssse3.Shuffle(Vector128.LoadUnsafe(ref source, (nuint)(offset + loadBytes * 2)), thirdMask);
+                var codes = (first | second | third).AsUInt16();
+                var passes = Vector128.Equals(Sse2.SubtractSaturate(threshold, codes), excluded) & active;
+                covered += BitOperations.PopCount(passes.ExtractMostSignificantBits());
+                // Keep the original decoded sample and raster-order double sum.
+                var samples = Avx.ConvertToVector256Single(Avx2.ConvertToVector256Int32(codes & active)) / peak;
+                // Keep row-major double additions, including their rounding.
+                var low = Avx.ConvertToVector256Double(samples.GetLower());
+                var high = Avx.ConvertToVector256Double(samples.GetUpper());
+                sum += low.GetElement(0);
+                sum += low.GetElement(1);
+                sum += low.GetElement(2);
+                sum += low.GetElement(3);
+                sum += high.GetElement(0);
+                sum += high.GetElement(1);
+                sum += high.GetElement(2);
+                sum += high.GetElement(3);
+            }
+            for (; x < image.Width; x++)
+            {
+                ushort threshold = cutoffs[rowIndex + x];
+                if (threshold == 0) continue;
+                ushort code = BinaryPrimitives.ReadUInt16LittleEndian(row.Slice(x * pixelBytes + channelOffset, sizeof(ushort)));
+                float value = (float)(code / (double)ushort.MaxValue);
+                sum += value;
+                if (code >= threshold) covered++;
             }
         }
         return (sum, covered);

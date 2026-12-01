@@ -125,17 +125,28 @@ public sealed class EyeboxScanTests
         double Decode(ushort code) => (float)Math.Pow(wide ? code / (double)ushort.MaxValue : (code >> 8) / (double)byte.MaxValue, 2);
     }
 
-    [Fact]
-    public async Task LinearBgr48UsesTheExactDoubleCoverageCutoffInPackedBlocksAndTail()
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task LinearBgr48UsesTheExactDoubleCoverageCutoffInPackedBlocksAndTail(bool large, bool fullScale)
     {
-        const int width = 521, height = 513, stride = width * 6 + 3;
+        int width = large ? 1031 : 521;
+        int height = large ? 1025 : 513;
+        int stride = width * 6 + 3;
         const int channel = 2;
-        const ushort referenceCode = 32768, belowCode = 16384, aboveCode = 16385;
-        float reference = (float)(referenceCode / 65535d);
-        float below = (float)(belowCode / 65535d);
-        double ratio = Math.BitIncrement((double)below / reference);
-        while (reference * ratio <= below) ratio = Math.BitIncrement(ratio);
-        Assert.Equal(below, (float)(reference * ratio));
+        ushort referenceCode = fullScale ? ushort.MaxValue : (ushort)32768;
+        ushort belowCode = fullScale ? (ushort)(ushort.MaxValue - 1) : (ushort)16384;
+        ushort aboveCode = fullScale ? ushort.MaxValue : (ushort)16385;
+        double ratio = 1;
+        if (!fullScale)
+        {
+            float reference = (float)(referenceCode / 65535d);
+            float below = (float)(belowCode / 65535d);
+            ratio = Math.BitIncrement((double)below / reference);
+            while (reference * ratio <= below) ratio = Math.BitIncrement(ratio);
+            Assert.Equal(below, (float)(reference * ratio));
+        }
         int[] includedColumns = [7, 8, 79, width - 1];
 
         AlgorithmImageBuffer[] frames = Enumerable.Range(0, 4).Select(index =>
