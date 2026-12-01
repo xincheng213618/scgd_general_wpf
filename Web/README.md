@@ -5,7 +5,7 @@ portal and `/admin` SPA into `Frontend/dist`; `Backend/` serves the compiled
 site, Flask APIs, downloads and storage/index services.
 
 - [Local startup and NAS deployment](../docs/02-developer-guide/deployment/web.md):
-  prerequisites, parameters, build stages, Git bundles, retention and recovery.
+  prerequisites, package creation, test promotion and recovery.
 - [Web pages and documentation hosting](../docs/02-developer-guide/backend/web-pages.md):
   routes, compression, cache policy and documentation indexes.
 - [Backend](../docs/02-developer-guide/backend/README.md): configuration, CLI,
@@ -34,24 +34,22 @@ are described in the startup guide linked above.
 
 ## Deploy an existing NAS service
 
-`Deploy-Nas.ps1` requires an existing Windows SSH target, checked-out repository,
-production configuration/database, runtime executables and scheduled task. It
-is not a machine bootstrap script. The default target is `cv-publish`, task is
-`\ColorVision\ColorVisionWeb`, and port is `9998`; runtime executable paths are
-also fixed in its remote template and must match the target machine.
+`Build-WebPackage.ps1` builds a versioned ZIP from a Web source directory. It
+runs the frontend tests and build in a temporary snapshot. The ZIP carries a
+source fingerprint, backend, built frontend, locked Python wheels and file
+checksums. `Publish-Web.ps1` delivers the verified ZIP over SSH to the configured
+Windows target and uses the NAS scheduled task to enable the release.
 
 ```powershell
-# Read-only deployment inspection over SSH; does not build or restart.
-.\Web\Deploy-Nas.ps1 -DryRun
+$package = .\Web\Build-WebPackage.ps1
+.\Web\Publish-Web.ps1 -PackagePath $package.zipPath -ExpectedSha256 $package.sha256 -Test
+.\Web\Publish-Web.ps1 -PackagePath $package.zipPath -ExpectedSha256 $package.sha256
 ```
 
-Formal deployment changes the remote checkout, dependencies and frontend,
-restarts the service, and can remove eligible old backups/bundles. Use the
-complete deployment guide before running it. `-SkipTests` still runs frontend
-tests. Automatic failure recovery does not restore Git, dependencies or SQLite,
-and is conditional on listener/frontend state. Keep configuration/database
-backups private and inspect the returned evidence rather than assuming that a
-backup or a deployment-history entry proves recovery.
+Publishing to an initialized target restarts the selected test or production
+service. For a target still running the original ZIP installer, add
+`-UpdateInstaller` on its first source-directory release. The deployment guide
+covers target setup, package verification, shared data and rollback.
 
 When this directory is delivered separately, use the matching repository's
 documentation for the full procedures; relative documentation links require

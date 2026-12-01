@@ -2,8 +2,10 @@ import base64
 import copy
 import hashlib
 import io
+import sqlite3
 import unittest
 import zipfile
+from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -12,7 +14,15 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 import app as marketplace_app
-from services.spectrum_release import canonical_manifest_bytes
+from db_cache import CacheManager
+from services.artifact_index import refresh_tool_index
+from services.spectrum_release import (
+    TOOL_SNAPSHOT_RETRY_INTERVAL_SECONDS,
+    TOOL_SNAPSHOT_VERIFY_INTERVAL_SECONDS,
+    SpectrumReleaseError,
+    canonical_manifest_bytes,
+    refresh_spectrum_tool_snapshot,
+)
 
 
 class SpectrumApiTests(unittest.TestCase):
@@ -187,7 +197,9 @@ class SpectrumApiTests(unittest.TestCase):
         self.assertEqual(releases["count"], 1)
         self.assertEqual(releases["releases"][0]["downloadUrl"], f"/api/tool/spectrum/download/{parts['version']}")
 
-        tools = self.client.get("/api/site/tools").get_json()
+        refresh_tool_index(marketplace_app._cache, self.storage)
+        with patch("services.spectrum_release.load_latest_spectrum_release", side_effect=AssertionError("request reads Spectrum files")):
+            tools = self.client.get("/api/site/tools").get_json()
         self.assertEqual(tools["spectrum"]["latest"]["version"], parts["version"])
         self.assertEqual(tools["spectrum"]["browseUrl"], "/browse/Spectrum")
 
@@ -209,6 +221,93 @@ class SpectrumApiTests(unittest.TestCase):
         conditional = self.client.get(download_url, headers={"If-None-Match": etag})
         self.assertEqual(conditional.status_code, 304)
         conditional.close()
+
+    def test_background_imports_existing_card_and_retains_it_if_storage_is_unavailable(self):
+        parts = self._release_parts()
+        self.assertEqual(self._publish(parts).status_code, 201)
+        cache = marketplace_app._cache
+        refresh_tool_index(cache, self.storage)
+        with closing(cache.get_db()) as db, db:
+            db.execute("DELETE FROM spectrum_tool_snapshot")
+
+        self.assertIsNone(self.client.get("/api/site/tools").get_json()["spectrum"]["latest"])
+        self.assertTrue(refresh_spectrum_tool_snapshot(cache, self.storage))
+        with patch.object(Path, "stat", side_effect=OSError("artifact disk offline")):
+            self.assertFalse(refresh_spectrum_tool_snapshot(cache, self.storage, minimum_interval=86400))
+            with self.assertRaises(OSError):
+                refresh_spectrum_tool_snapshot(cache, self.storage)
+            card = self.client.get("/api/site/tools").get_json()["spectrum"]
+        self.assertEqual(card["latest"]["version"], parts["version"])
+
+    def test_scheduled_verification_backoff_survives_restart_without_changing_card(self):
+        parts = self._release_parts()
+        cache = marketplace_app._cache
+        published_at = 1_800_000_000
+        failed_at = published_at + TOOL_SNAPSHOT_VERIFY_INTERVAL_SECONDS
+        retry_at = failed_at + TOOL_SNAPSHOT_RETRY_INTERVAL_SECONDS
+        scheduled = {"minimum_interval": TOOL_SNAPSHOT_VERIFY_INTERVAL_SECONDS}
+        with patch("services.spectrum_release.now_ts", return_value=published_at):
+            self.assertEqual(self._publish(parts).status_code, 201)
+        refresh_tool_index(cache, self.storage)
+
+        with (
+            patch("services.spectrum_release.now_ts", return_value=failed_at),
+            patch.object(Path, "stat", side_effect=OSError("artifact disk offline")),
+        ):
+            with self.assertRaisesRegex(OSError, "artifact disk offline"):
+                refresh_spectrum_tool_snapshot(cache, self.storage, **scheduled)
+
+        restarted_cache = CacheManager(cache.db_path)
+        with closing(restarted_cache.get_read_db()) as db:
+            checked_at = db.execute("SELECT checked_at FROM spectrum_tool_snapshot").fetchone()[0]
+            retry_not_before = db.execute("SELECT retry_not_before FROM spectrum_tool_verification_retry").fetchone()[0]
+        self.assertEqual(checked_at, published_at)
+        self.assertEqual(retry_not_before, retry_at)
+
+        alternate_storage = self.root / "alternate"
+        alternate_storage.mkdir()
+        with patch("services.spectrum_release.now_ts", return_value=retry_at - 1):
+            with patch.object(Path, "stat", side_effect=AssertionError("artifact access during backoff")):
+                self.assertFalse(refresh_spectrum_tool_snapshot(restarted_cache, self.storage, **scheduled))
+                card = self.client.get("/api/site/tools").get_json()["spectrum"]
+            with patch.object(Path, "stat", side_effect=OSError("manual check reached disk")):
+                with self.assertRaisesRegex(OSError, "manual check reached disk"):
+                    refresh_spectrum_tool_snapshot(restarted_cache, self.storage)
+            self.assertTrue(refresh_spectrum_tool_snapshot(restarted_cache, alternate_storage, **scheduled))
+        self.assertEqual(card["latest"]["version"], parts["version"])
+
+        with patch("services.spectrum_release.now_ts", return_value=retry_at):
+            self.assertTrue(refresh_spectrum_tool_snapshot(restarted_cache, self.storage, **scheduled))
+        with closing(restarted_cache.get_read_db()) as db:
+            self.assertEqual(db.execute("SELECT MAX(checked_at) FROM spectrum_tool_snapshot").fetchone()[0], retry_at)
+            self.assertIsNone(db.execute("SELECT 1 FROM spectrum_tool_verification_retry").fetchone())
+
+    def test_signed_publication_clears_failed_verification_delay(self):
+        product = self.storage / "Spectrum"
+        product.mkdir()
+        pointer = product / "LATEST_RELEASE"
+        pointer.write_text("invalid", encoding="utf-8")
+        cache = marketplace_app._cache
+        with self.assertRaises(SpectrumReleaseError):
+            refresh_spectrum_tool_snapshot(cache, self.storage, minimum_interval=TOOL_SNAPSHOT_VERIFY_INTERVAL_SECONDS)
+        with closing(cache.get_read_db()) as db:
+            self.assertIsNotNone(db.execute("SELECT 1 FROM spectrum_tool_verification_retry").fetchone())
+
+        pointer.unlink()
+        self.assertEqual(self._publish(self._release_parts()).status_code, 201)
+        with closing(cache.get_read_db()) as db:
+            self.assertIsNone(db.execute("SELECT 1 FROM spectrum_tool_verification_retry").fetchone())
+
+    def test_publication_retry_repairs_sqlite_card_after_recording_failure(self):
+        parts = self._release_parts()
+        refresh_tool_index(marketplace_app._cache, self.storage)
+        with patch("services.spectrum_release._store_tool_snapshot", side_effect=sqlite3.OperationalError("busy")):
+            self.assertEqual(self._publish(parts).status_code, 503)
+
+        self.assertIsNone(self.client.get("/api/site/tools").get_json()["spectrum"]["latest"])
+        self.assertEqual(self.client.get("/api/tool/spectrum/latest-version").get_json(), {"version": parts["version"]})
+        self.assertEqual(self._publish(parts).status_code, 200)
+        self.assertEqual(self.client.get("/api/site/tools").get_json()["spectrum"]["latest"]["version"], parts["version"])
 
     def test_same_signed_package_is_idempotent(self):
         parts = self._release_parts()

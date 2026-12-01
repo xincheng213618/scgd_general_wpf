@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import os
 import re
 import shutil
+import stat
 import time
 import logging
+from collections.abc import Iterable
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -202,13 +205,41 @@ def _same_file_size(first_path: Path, second_path: Path) -> bool:
         return False
 
 
-def _find_equivalent_release_copy(target_dir: Path, source_path: Path) -> Path | None:
+def _same_archive_contents(first_path: Path, second_path: Path) -> bool:
+    try:
+        sizes = []
+        for path in (first_path, second_path):
+            metadata = path.lstat()
+            if (
+                not stat.S_ISREG(metadata.st_mode)
+                or metadata.st_nlink > 1
+                or getattr(metadata, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+            ):
+                return False
+            sizes.append(metadata.st_size)
+        if sizes[0] != sizes[1]:
+            return False
+        with first_path.open("rb") as first, second_path.open("rb") as second:
+            while chunk := first.read(1024 * 1024):
+                if second.read(len(chunk)) != chunk:
+                    return False
+            return not second.read(1)
+    except OSError:
+        return False
+
+
+def _find_equivalent_release_copy(
+    target_dir: Path, source_path: Path, *, verify_contents: bool = False,
+) -> Path | None:
     exact_target = target_dir / source_path.name
+    if verify_contents and not exact_target.exists():
+        return None
     candidates = [exact_target]
     candidates.extend(sorted(target_dir.glob(f"{source_path.stem}-*{source_path.suffix}")))
+    matches = _same_archive_contents if verify_contents else _same_file_size
 
     for candidate in candidates:
-        if _same_file_size(candidate, source_path):
+        if matches(candidate, source_path):
             return candidate
     return None
 
@@ -251,13 +282,15 @@ def build_release_artifact(
     storage: Path,
     file_path: Path,
     source: str,
+    *,
+    file_stat: os.stat_result | None = None,
 ) -> dict[str, Any] | None:
     version = extract_release_version(file_path.name)
     if not version:
         return None
 
     try:
-        stat = file_path.stat()
+        stat = file_stat if file_stat is not None else file_path.stat()
         relative_path = file_path.relative_to(storage).as_posix()
     except (OSError, ValueError):
         return None
@@ -525,13 +558,22 @@ def reconcile_app_release_history(
     *,
     keep_latest: int,
     on_changed: OnChanged = None,
+    registered_filenames: Iterable[str] | None = None,
+    before_move: Callable[[Path, Path], None] | None = None,
+    after_move: Callable[[Path, Path], None] | None = None,
 ) -> list[dict[str, str]]:
     keep_latest = max(int(keep_latest), 1)
     if not storage.is_dir():
         return []
 
+    registered_only = registered_filenames is not None
+    entries = storage.iterdir() if registered_filenames is None else (
+        storage / filename
+        for filename in dict.fromkeys(registered_filenames)
+        if filename and _APP_RELEASE_CANONICAL_RE.fullmatch(filename)
+    )
     candidates: list[tuple[tuple[int, ...], Path, str]] = []
-    for entry in storage.iterdir():
+    for entry in entries:
         if not is_root_release_file(storage, entry):
             continue
         version = extract_release_version(entry.name)
@@ -544,19 +586,18 @@ def reconcile_app_release_history(
     moved: list[dict[str, str]] = []
     for _, source_path, version in candidates[keep_latest:]:
         target_dir = app_release_history_dir(storage, version)
+        if registered_only:
+            if target_dir.resolve() != storage.resolve() / target_dir.relative_to(storage):
+                raise OSError(f"Release archive directory is an alias: {target_dir}")
         target_dir.mkdir(parents=True, exist_ok=True)
         target_path = target_dir / source_path.name
 
-        existing_copy = _find_equivalent_release_copy(target_dir, source_path)
+        existing_copy = _find_equivalent_release_copy(target_dir, source_path, verify_contents=registered_only)
         if existing_copy:
+            if before_move:
+                before_move(source_path, existing_copy)
             try:
                 source_path.unlink(missing_ok=True)
-                moved.append(
-                    {
-                        "from": source_path.name,
-                        "to": existing_copy.relative_to(storage).as_posix(),
-                    }
-                )
             except OSError as exc:
                 _logger.warning(
                     "Archived release already exists but source cleanup failed: %s -> %s (%s)",
@@ -564,22 +605,27 @@ def reconcile_app_release_history(
                     existing_copy,
                     exc,
                 )
+            else:
+                if after_move:
+                    after_move(source_path, existing_copy)
+                moved.append({"from": source_path.name, "to": existing_copy.relative_to(storage).as_posix()})
             continue
 
-        if target_path.exists():
+        if target_path.exists() or (registered_only and target_path.is_symlink()):
             stamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
             target_path = target_dir / f"{source_path.stem}-{stamp}{source_path.suffix}"
+            if registered_only:
+                serial = 1
+                while target_path.exists() or target_path.is_symlink():
+                    target_path = target_dir / f"{source_path.stem}-{stamp}-{serial}{source_path.suffix}"
+                    serial += 1
 
+        if before_move:
+            before_move(source_path, target_path)
         try:
             _move_file_with_retry(source_path, target_path)
-            moved.append(
-                {
-                    "from": source_path.name,
-                    "to": target_path.relative_to(storage).as_posix(),
-                }
-            )
         except OSError as exc:
-            existing_copy = _find_equivalent_release_copy(target_dir, source_path)
+            existing_copy = _find_equivalent_release_copy(target_dir, source_path, verify_contents=registered_only)
             if existing_copy:
                 _logger.warning(
                     "Release archive copy exists but source cleanup failed: %s -> %s (%s)",
@@ -596,6 +642,10 @@ def reconcile_app_release_history(
                 )
                 continue
             raise
+        else:
+            if after_move:
+                after_move(source_path, target_path)
+            moved.append({"from": source_path.name, "to": target_path.relative_to(storage).as_posix()})
 
     if moved and on_changed:
         on_changed("History")

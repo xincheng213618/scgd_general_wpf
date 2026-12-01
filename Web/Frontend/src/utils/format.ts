@@ -27,6 +27,11 @@ export function downloadPath(relativePath?: string) {
   return relativePath ? `/download/${relativePath}` : '#'
 }
 
+export function exactInstallerDownloadPath(relativePath?: string, reportedVersion?: string) {
+  const version = /^ColorVision-([0-9]+(?:\.[0-9]+)+)\.exe$/i.exec(relativePath ?? '')?.[1]
+  return version && version === reportedVersion ? `/api/app/releases/${version}/download` : undefined
+}
+
 export function fileIconName(isDir?: boolean) {
   return isDir ? '目录' : '文件'
 }

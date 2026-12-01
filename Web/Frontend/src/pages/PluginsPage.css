@@ -1,0 +1,154 @@
+.plugins-panel {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 24px;
+  border: 1px solid var(--cv-border);
+  border-radius: 8px;
+  background: var(--cv-surface-strong);
+}
+
+.plugins-intro h2 {
+  margin: 0.83em 0 0.5em;
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 1.27;
+}
+
+.plugins-intro p {
+  margin: 0 0 1em;
+}
+
+.plugins-secondary {
+  color: var(--cv-muted-text);
+}
+
+.plugin-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+.plugin-grid .plugin-card {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+}
+
+.plugin-grid .plugin-card:hover {
+  box-shadow: var(--cv-shadow-soft);
+}
+
+.plugin-card-title {
+  color: inherit;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+
+.plugin-card-title:hover {
+  color: var(--cv-primary-strong);
+}
+
+.plugin-card-description {
+  display: -webkit-box;
+  margin: 0 0 1em;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.plugins-search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+@media (min-width: 768px) {
+  .plugin-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1200px) {
+  .plugin-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.plugins-search :is(input, select),
+.plugins-pager select {
+  min-height: 32px;
+  min-width: 0;
+  padding: 4px 9px;
+  border: 1px solid var(--cv-border-strong);
+  border-radius: 6px;
+  color: var(--cv-text);
+  background: var(--cv-surface-strong);
+  font: inherit;
+}
+
+.plugins-search input {
+  flex: 1 1 150px;
+}
+
+.plugins-search select {
+  flex: 0 1 140px;
+}
+
+.plugins-search-actions,
+.plugins-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.plugins-pager label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.plugins-search :is(input, select):focus-visible,
+.plugins-pager select:focus-visible {
+  outline: 2px solid var(--cv-primary);
+  outline-offset: 2px;
+}
+
+.plugin-list-icon {
+  position: relative;
+  display: grid;
+  width: 48px;
+  height: 48px;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 8px;
+  color: var(--cv-primary-strong);
+  background: var(--cv-primary-soft);
+  font-size: 20px;
+}
+
+.plugin-list-icon img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  object-fit: cover;
+  opacity: 0;
+}
+
+.plugin-list-icon img[data-loaded="true"] {
+  background: var(--cv-surface-strong);
+  opacity: 1;
+}
+
+@media (max-width: 640px) {
+  .plugins-search {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .plugins-search-actions > button {
+    flex: 1;
+  }
+}

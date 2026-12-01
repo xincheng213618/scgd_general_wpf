@@ -112,67 +112,6 @@ def build_breadcrumbs(subpath: str, *, root_label: str = "Home") -> list[tuple[s
     return breadcrumbs
 
 
-def scan_storage_overview(
-    storage: Path,
-    *,
-    get_cache_entry: Callable[..., dict[str, Any] | None],
-    set_cache_entry: Callable[..., None],
-    overview_cache_key: str,
-    overview_cache_ttl_seconds: int,
-    directory_count_cache_ttl_seconds: int,
-) -> list[dict[str, Any]]:
-    cached = get_cache_entry(overview_cache_key)
-    if cached:
-        return cached["value"]
-
-    if not storage.is_dir():
-        return []
-
-    items: list[dict[str, Any]] = []
-    for entry in sorted(storage.iterdir()):
-        if entry.name.startswith("."):
-            continue
-        if entry.is_dir():
-            cache_key = f"dir_file_count:{storage_relative(storage, entry)}"
-            count_cache = get_cache_entry(cache_key)
-            estimated = False
-            if count_cache:
-                file_count = count_cache["value"].get("file_count", 0)
-            else:
-                file_count = _fast_directory_file_count(entry)
-                estimated = True
-            items.append(
-                {
-                    "name": entry.name,
-                    "type": "dir",
-                    "file_count": file_count,
-                    "file_count_estimated": estimated,
-                    "modified": datetime.fromtimestamp(
-                        entry.stat().st_mtime, tz=timezone.utc
-                    ).isoformat(),
-                }
-            )
-        elif entry.is_file():
-            items.append(
-                {
-                    "name": entry.name,
-                    "type": "file",
-                    "size": entry.stat().st_size,
-                    "modified": datetime.fromtimestamp(
-                        entry.stat().st_mtime, tz=timezone.utc
-                    ).isoformat(),
-                }
-            )
-
-    set_cache_entry(
-        overview_cache_key,
-        items,
-        ttl_seconds=overview_cache_ttl_seconds,
-        signature="storage",
-    )
-    return items
-
-
 def build_storage_summary(overview: list[dict[str, Any]]) -> dict[str, int]:
     directory_count = sum(1 for item in overview if item["type"] == "dir")
     top_level_file_count = sum(1 for item in overview if item["type"] == "file")
@@ -185,42 +124,6 @@ def build_storage_summary(overview: list[dict[str, Any]]) -> dict[str, int]:
         "total_file_count": top_level_file_count + nested_file_count,
         "top_level_size": top_level_size,
         "estimated_directory_count": sum(1 for item in overview if item.get("file_count_estimated")),
-    }
-
-
-def get_storage_overview_context(
-    storage: Path,
-    *,
-    get_cache_entry: Callable[..., dict[str, Any] | None],
-    set_cache_entry: Callable[..., None],
-    overview_cache_key: str,
-    overview_cache_ttl_seconds: int,
-    directory_count_cache_ttl_seconds: int,
-) -> tuple[list[dict[str, Any]], dict[str, int], dict[str, Any]]:
-    cached = get_cache_entry(overview_cache_key)
-    if cached:
-        overview = cached["value"]
-        return overview, build_storage_summary(overview), {
-            "cache_hit": True,
-            "updated_at": cached["updated_at"],
-            "updated_at_display": str(cached["updated_at"]).replace("T", " ")[:19],
-            "ttl_seconds": overview_cache_ttl_seconds,
-        }
-
-    overview = scan_storage_overview(
-        storage,
-        get_cache_entry=get_cache_entry,
-        set_cache_entry=set_cache_entry,
-        overview_cache_key=overview_cache_key,
-        overview_cache_ttl_seconds=overview_cache_ttl_seconds,
-        directory_count_cache_ttl_seconds=directory_count_cache_ttl_seconds,
-    )
-    now = datetime.now(timezone.utc)
-    return overview, build_storage_summary(overview), {
-        "cache_hit": False,
-        "updated_at": now.isoformat(),
-        "updated_at_display": now.strftime("%Y-%m-%d %H:%M:%S"),
-        "ttl_seconds": overview_cache_ttl_seconds,
     }
 
 
@@ -276,26 +179,3 @@ def build_storage_page_context(
         "limit": limit,
         "offset": offset,
     }
-
-
-def build_storage_preview_context(storage: Path, relative_path: str, *, limit: int = 8) -> dict[str, Any]:
-    target = storage / Path(*[part for part in relative_path.split("/") if part])
-    total_count = 0
-    if target.exists() and target.is_dir():
-        items, total_count, _ = list_directory_contents(target, relative_path, limit=limit)
-    else:
-        items = []
-    return {
-        "target": target,
-        "items": items,
-        "summary": summarize_directory_items(items),
-        "total_count": total_count,
-        "subpath": relative_path,
-        "breadcrumbs": build_breadcrumbs(relative_path),
-        "exists": target.exists(),
-        "parent_subpath": "/".join(relative_path.split("/")[:-1]) if relative_path else "",
-        "is_preview": True,
-        "preview_limit": limit,
-    }
-
-

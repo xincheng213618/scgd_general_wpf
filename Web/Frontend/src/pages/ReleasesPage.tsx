@@ -1,16 +1,19 @@
 import { BookOutlined, CloudDownloadOutlined, FileDoneOutlined, FileMarkdownOutlined, FilterOutlined, MobileOutlined } from '@ant-design/icons'
-import { Alert, Button, Card, Col, Collapse, Form, Pagination, Row, Select, Skeleton, Space, Statistic, Tag, Typography } from 'antd'
-import { useEffect, useState } from 'react'
+import { Button, Card, Col, Collapse, Form, Pagination, Row, Select, Space, Statistic, Tag, Typography } from 'antd'
+import { useCallback, useMemo } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { PublicResourceStatus } from '../components/PublicResourceStatus'
 import { WindowsDownloadActions } from '../components/WindowsDownloadActions'
+import { useAsyncResource } from '../hooks/useAsyncResource'
 import { usePhoneLayout } from '../hooks/usePhoneLayout'
 import { getReleases } from '../services/site'
-import type { ReleaseGroup, ReleasesPayload } from '../types/site'
-import { downloadPath, humanSize, shortDate } from '../utils/format'
+import type { ReleaseArtifact, ReleaseGroup } from '../types/site'
+import { downloadPath, exactInstallerDownloadPath, humanSize, shortDate } from '../utils/format'
+import { publicResourceError } from '../utils/publicResourceError'
 
 const { Text } = Typography
-const archivePageSize = 100
-const androidArchivePageSize = 100
+const archivePageSize = 25
+const androidArchivePageSize = 25
 
 function archivePage(value: string | null) {
   const page = Number(value || 1)
@@ -27,64 +30,28 @@ function releaseGroupTimeRange(group: ReleaseGroup) {
 export function ReleasesPage() {
   const isPhoneLayout = usePhoneLayout()
   const [searchParams, setSearchParams] = useSearchParams()
-  const [data, setData] = useState<ReleasesPayload | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
   const searchKey = searchParams.toString()
 
-  const params = {
+  const params = useMemo(() => ({
     major_minor: searchParams.get('major_minor') || '',
     branch: searchParams.get('branch') || '',
     kind: searchParams.get('kind') || '',
     era: searchParams.get('era') || '',
-  }
+  }), [searchParams])
+  const load = useCallback((signal: AbortSignal) => getReleases({
+    ...params,
+    page: archivePage(searchParams.get('page')),
+    page_size: archivePageSize,
+    android_page: archivePage(searchParams.get('android_page')),
+    android_page_size: androidArchivePageSize,
+  }, signal), [params, searchParams])
+  const { data, loading, error, reload } = useAsyncResource(true, load, {
+    requestKey: searchKey,
+    describeError: publicResourceError,
+  })
 
-  useEffect(() => {
-    let mounted = true
-    const controller = new AbortController()
-    queueMicrotask(() => {
-      if (!mounted) return
-      setLoading(true)
-      setError('')
-    })
-    const nextParams = new URLSearchParams(searchKey)
-    const requestParams = {
-      major_minor: nextParams.get('major_minor') || '',
-      branch: nextParams.get('branch') || '',
-      kind: nextParams.get('kind') || '',
-      era: nextParams.get('era') || '',
-      page: archivePage(nextParams.get('page')),
-      page_size: archivePageSize,
-      android_page: archivePage(nextParams.get('android_page')),
-      android_page_size: androidArchivePageSize,
-    }
-    getReleases(requestParams, controller.signal)
-      .then((payload) => {
-        if (mounted) setData(payload)
-      })
-      .catch((err) => {
-        if (mounted) setError(err instanceof Error ? err.message : '版本数据加载失败')
-      })
-      .finally(() => {
-        if (mounted) setLoading(false)
-      })
-    return () => {
-      mounted = false
-      controller.abort()
-    }
-  }, [searchKey])
-
-  if (loading) return <Skeleton active paragraph={{ rows: 8 }} />
-  if (error) return <Alert type="error" message={error} />
-  if (!data) return null
-  const androidReleases = data.app_info.android_releases || []
-  const desktopReleases = data.app_info.current_releases || []
-  const currentAndroidReleases = data.app_info.current_android_releases ?? androidReleases
-  const archivedAndroidReleases = data.app_info.archived_android_releases || []
-
-  return (
-    <Space direction="vertical" size={16} className="page-stack">
-      <Card>
+  const header = (
+    <Card>
         <Row gutter={[16, 16]} align="middle">
           <Col flex="auto">
             <Tag color="blue">版本中心</Tag>
@@ -93,10 +60,12 @@ export function ReleasesPage() {
           </Col>
           <Col>
             <Space wrap>
-              <Statistic title="桌面端" value={data.app_info.current_count || 0} />
-              {isPhoneLayout && <Statistic title="Android APK" value={data.app_info.android_count || 0} />}
-              <Statistic title="桌面历史" value={data.app_info.archive_count || 0} />
-              <Statistic title="历史阶段" value={data.app_info.archive_timeline_count || 0} />
+              {data && <>
+                <Statistic title="桌面端" value={data.app_info.current_count || 0} />
+                {isPhoneLayout && <Statistic title="Android APK" value={data.app_info.android_count || 0} />}
+                <Statistic title="桌面历史" value={data.app_info.archive_count || 0} />
+                <Statistic title="历史阶段" value={data.app_info.archive_timeline_count || 0} />
+              </>}
               <Button icon={<FileMarkdownOutlined />} href="/changelog">
                 发布说明
               </Button>
@@ -106,8 +75,29 @@ export function ReleasesPage() {
             </Space>
           </Col>
         </Row>
-      </Card>
+    </Card>
+  )
+  const status = <PublicResourceStatus loading={loading} error={error} onRetry={reload} />
+  if (!data) return <Space direction="vertical" size={16} className="page-stack">{header}{status}</Space>
+  const androidReleases = data.app_info.android_releases || []
+  const desktopReleases = data.app_info.current_releases || []
+  const primaryInstaller = data.app_info.latest_release ?? undefined
+  const currentAndroidReleases = data.app_info.current_android_releases ?? androidReleases
+  const archivedAndroidReleases = data.app_info.archived_android_releases || []
 
+  function currentInstallerHref(release?: ReleaseArtifact) {
+    if (!release) return undefined
+    const exactPath = exactInstallerDownloadPath(release.relative_path, release.version)
+    if (!exactPath) return undefined
+    // The exact-version endpoint picks the highest-ranked current EXE for this version.
+    const selected = desktopReleases.find((item) => item.version === release.version && item.relative_path.toLowerCase().endsWith('.exe'))
+    return selected?.relative_path === release.relative_path ? exactPath : undefined
+  }
+
+  return (
+    <Space direction="vertical" size={16} className="page-stack">
+      {header}
+      {status}
       <Row gutter={[16, 16]} className="release-platform-grid">
         <Col xs={24}>
           <Card
@@ -120,7 +110,7 @@ export function ReleasesPage() {
               <div className="release-platform-copy">
                 <Typography.Title level={4}>Windows 下载</Typography.Title>
                 <Typography.Paragraph type="secondary">直接下载最新版完整安装包，也可使用下载助手（需要 .NET Framework 4.8）联网获取最新版。</Typography.Paragraph>
-                <WindowsDownloadActions assistant={data.download_assistant} installer={desktopReleases[0] ?? data.app_info.latest_release} />
+                <WindowsDownloadActions assistant={data.download_assistant} installer={primaryInstaller} installerHref={currentInstallerHref(primaryInstaller)} />
               </div>
             </div>
             <Space direction="vertical" className="wide-space release-platform-list">
@@ -132,7 +122,7 @@ export function ReleasesPage() {
                       {release.filename} · {release.kind_label} · {humanSize(release.size)} · {shortDate(release.modified || release.modified_display)}
                     </div>
                   </div>
-                  <Button type="primary" icon={<CloudDownloadOutlined />} href={downloadPath(release.relative_path)}>
+                  <Button type="primary" icon={<CloudDownloadOutlined />} href={currentInstallerHref(release) ?? downloadPath(release.relative_path)}>
                     完整安装包
                   </Button>
                 </div>

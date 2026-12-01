@@ -4,7 +4,7 @@ knowledge_type: "topic"
 status: "current"
 summary: "React 页面和 VitePress 文档的托管、开发代理、缓存、Brotli/gzip 与 Range 协商、旧分块恢复及文档索引；后台索引刷新不构建网页，也不证明已部署内容最新。"
 aliases: ["Web 页面托管", "前端白屏", "静态文件压缩", "Brotli", "SPA", "Vite 开发代理", "vite:preloadError", "installChunkRecovery", "colorvision-web-chunk-reload-at", "FrontendSpaContext", "_send_static_file", "Documentation site has not been built", "Web frontend has not been built", "文档中心", "文档索引", "docs/status", "index/docs/refresh", "resolve_docs_site_file", "docs_index_signature", "get_docs_index_snapshot"]
-code_paths: ["Web/Backend/routes/frontend_spa.py", "Web/Backend/routes/docs_site.py", "Web/Backend/services/docs_site.py", "Web/Backend/routes/admin_api.py", "Web/Backend/app_setup.py", "Web/Backend/page_contexts.py", "Web/Backend/services/http_security.py", "Web/Frontend/vite.config.ts", "Web/Frontend/package.json", "Web/Frontend/src/main.tsx", "Web/Frontend/src/utils/chunkRecovery.ts", "Web/Frontend/scripts/precompress-static.mjs"]
+code_paths: ["Web/Backend/routes/frontend_spa.py", "Web/Backend/routes/docs_site.py", "Web/Backend/services/docs_site.py", "Web/Backend/routes/admin_api.py", "Web/Backend/app_setup.py", "Web/Backend/page_contexts.py", "Web/Backend/services/http_security.py", "Web/Frontend/vite.config.ts", "Web/Frontend/package.json", "Web/Frontend/src/main.tsx", "Web/Frontend/src/utils/chunkRecovery.ts", "Web/Frontend/scripts/precompress-static.mjs", "Web/Frontend/scripts/prepare-route-entrypoints.mjs"]
 related: ["delivery.backend", "delivery.web-deployment", "platform.web-architecture", "delivery.artifact-delivery", "delivery.backend-public-data", "delivery.backend-auth", "governance.maintenance"]
 ---
 
@@ -31,14 +31,14 @@ Flask 分别托管 React 应用和 VitePress 文档。两者使用不同的构�
 | --- | --- |
 | `npm run lint` | ESLint 检查 |
 | `npm run test` | Node 类型擦除模式运行 package.json 中显式列出的测试；需要支持该模式的 Node |
-| `npm run build` | TypeScript 项目编译、Vite 带 manifest 构建、静态预压缩、管理首页包体预算检查 |
+| `npm run build` | TypeScript 项目编译、Vite 带 manifest 构建、公共入口预加载、静态预压缩、管理首页包体预算检查 |
 | `npm run preview` | Vite 预览入口；不能替代 Flask 路由、鉴权和压缩协商验收 |
 
 版本和运行时要求以 package.json、lockfile 及已安装工具的声明为准。构建成功不表示 lint、测试或真实浏览器流程都已运行；具体包体预算见 [Web 架构](../../03-architecture/components/web.md#性能预算与现有检查)。
 
 ## React 入口和静态资源
 
-Flask 只为明确注册的应用路径返回 `index.html`，不会将所有 404 改成 React 首页：
+Flask 只为明确注册的应用路径返回 React 入口 HTML：
 
 | 路径 | 行为 |
 | --- | --- |
@@ -49,6 +49,14 @@ Flask 只为明确注册的应用路径返回 `index.html`，不会将所有 404
 | `/brand/<路径>`、`/media/<路径>`、`/favicon.svg`、`/favicon.ico` | 普通静态资源，max_age 为 3600 秒；ico 映射到 `brand/colorvision.ico` |
 
 管理入口能返回 HTML 不代表所有管理 API 都已授权。Flask 返回某个子路径的 React 入口，也不表示 React Router 一定定义了该页面。
+
+预压缩步骤根据 Vite manifest 为 `/`、`/plugins`、`/releases`、`/tools`、`/updates` 生成各自的入口 HTML。浏览器读取 HTML 后即可并行获取该页面的模块及样式。每个入口沿用公共分块，并为该路由的静态依赖补充模块和样式预加载。其它路径及缺少对应入口的构建使用 `index.html`。所有入口沿用相同的压缩协商、条件请求与 Range 规则。
+
+首页入口 HTML 直接呈现品牌、“查看下载”和“插件市场”链接。浏览器可在 JavaScript 完成前使用这两个入口。React 启动后渲染完整首页。
+
+这五个入口的 GET 200 和 304 响应通过 `Link: rel=preload; as=fetch; crossorigin=anonymous` 提前请求当前页面的公共 JSON。请求保留同源凭据，支持该提示的浏览器可将结果交给页面的正常请求。带查询串的插件市场和版本中心由页面按实际筛选和分页参数取数。通用入口、HEAD、206 和账户或管理页面均不发此提示。
+
+插件市场、版本中心、工具下载和增量更新在请求数据时显示标题和可用的页面入口。目录请求在 15 秒后超时，网络错误、服务错误或无效 JSON 会在当前页显示重试按钮。查询条件变化时，新结果只用于对应的筛选和分页。首页下载区使用 8 秒超时。
 
 普通运行中 `dist` 不存在时返回 503 和 `Web frontend has not been built...`；`TESTING` 模式在这个条件下可返回合成的空 root HTML。已有目录中缺少选中的文件走文件缺失处理，不能一概按 503 排查。React 入口 HTML 使用 `no-cache, must-revalidate`，让下次导航重新验证引用的分块名称。
 
@@ -100,7 +108,7 @@ HTML 响应设置 no-cache，其它资源设置 public 和 3600 秒缓存；这�
 
 Backend 文档索引从 Markdown 取得标题、首段摘要、路径、分类、语言、大小和修改时间，并按语言、分类、路径排序，另外保留最近 8 项。它不是 Markdown 全文搜索，也不读取知识 frontmatter 的 status/search 来决定可见性；扫描只排除 `.vitepress` 和 `node_modules`，因而数量可能包含说明文件、历史主题或兼容入口，不等于当前知识主题数或构建 HTML 数。
 
-索引签名对相对路径、文件大小和纳秒修改时间做 SHA-256，不是文档内容哈希。缓存键为 `docs_index:v2`，TTL 30 天；`get_docs_index` 每次先计算源码签名，未命中时可重建缓存。`get_docs_index_snapshot` 默认只读既有缓存，不校验源码签名；首页使用这条快照路径，详见[公共站点数据](./public-data.md)。
+索引签名对相对路径、文件大小和纳秒修改时间做 SHA-256，不是文档内容哈希。缓存键为 `docs_index:v2`，TTL 30 天。后台调度线程在启动索引检查后调用 `get_docs_index`，该查询先计算源码签名，未命中时可重建缓存。后台文档状态和手动刷新也可填充缓存。旧首页聚合接口通过 `get_docs_index_snapshot` 只读既有快照，尚无缓存时返回空文档摘要。详见[公共站点数据](./public-data.md)。
 
 | 接口 | 权限 | 当前行为 |
 | --- | --- | --- |

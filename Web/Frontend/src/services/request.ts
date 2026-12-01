@@ -18,12 +18,14 @@ export class ApiRequestError extends Error {
   readonly retryAfter: number | null
   readonly attemptsRemaining: number | null
 
-  constructor(message: string, status: number, payload: unknown) {
+  constructor(message: string, status: number, payload: unknown, retryAfterHeader?: string | null) {
     super(message)
     this.name = 'ApiRequestError'
     this.status = status
     this.payload = payload
+    const retryAfterSeconds = Number(retryAfterHeader)
     this.retryAfter = payloadNumber(payload, 'retry_after')
+      ?? (retryAfterHeader && Number.isFinite(retryAfterSeconds) ? retryAfterSeconds : null)
     this.attemptsRemaining = payloadNumber(payload, 'attempts_remaining')
   }
 }
@@ -111,13 +113,13 @@ export async function parseResponse<T>(response: Response, options: ResponseOpti
   return payload as T
 }
 
-export async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
+export async function getJson<T>(url: string, signal?: AbortSignal, options: ResponseOptions = {}): Promise<T> {
   const response = await fetch(url, {
     credentials: 'same-origin',
     headers: { ...webClientHeader, Accept: 'application/json' },
     signal,
   })
-  return parseResponse<T>(response)
+  return parseResponse<T>(response, options)
 }
 
 export async function postJson<T = unknown>(

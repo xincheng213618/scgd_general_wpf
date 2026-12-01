@@ -52,6 +52,8 @@ status/source按去空白、小写后的精确值过滤；缺status按unknown，
 
 ## 部署投影的敏感字段限制
 
+ZIP 发布记录以 `zip_package` 为来源，管理页展示 `release_id` 和 `previous_release_id`。仅符合发布 ID 格式的值会返回，历史 Git 部署仍显示提交。
+
 正常记录投影不返回server、runtime_log_path、原始error等字段；backup_path仅取最后文件名。status恰为failed才把error映射为粗略failure_reason，按source_control、frontend_build、tests、service_health、backup、deployment顺序进行关键词归类，不是结构化异常原因分析。recovery只保留每项第一个冒号前的文本，保留摘要只挑约定键。
 
 这些是字段投影规则，不是任意历史内容的通用隐私净化：timestamp/source/commit等通过 `_text` 转成字符串，retention摘要的允许字段值直接保留，recovery前缀也非固定枚举校验。损坏或非标准记录若把敏感内容放进允许字段，不能沿用“绝不返回任何路径/秘密”的保证。历史文件只能由受信流程维护，不能把这个API当成任意JSON的安全发布器。

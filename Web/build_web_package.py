@@ -1,12 +1,14 @@
-"""Build and verify a NAS Web runtime ZIP without using the live checkout or server."""
+"""Build and verify a NAS Web runtime ZIP from an isolated source snapshot."""
 
 from __future__ import annotations
 
 import argparse
+from collections.abc import Mapping
 import hashlib
 import json
 from datetime import datetime, timezone
 from email.parser import BytesParser
+from os import stat_result
 from pathlib import Path, PurePosixPath
 import re
 import shutil
@@ -36,10 +38,10 @@ PINNED_REQUIREMENT = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]*==[A-Za-z0-9][A-Za-z
 
 def arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--git', required=True)
+    parser.add_argument('--git')
     parser.add_argument('--npm', required=True)
     parser.add_argument('--source-path', type=Path, required=True)
-    parser.add_argument('--revision', default='HEAD')
+    parser.add_argument('--revision')
     parser.add_argument('--source-commit')
     parser.add_argument('--output-directory', type=Path, required=True)
     parser.add_argument('--python-requirements-lock', type=Path)
@@ -54,7 +56,6 @@ def git_output(options: argparse.Namespace, *command: str) -> bytes:
 
 
 def resolve_source(options: argparse.Namespace) -> tuple[str, str, int]:
-    options.source_path = options.source_path.resolve(strict=True)
     root = Path(git_output(options, 'rev-parse', '--show-toplevel').decode('utf-8').strip()).resolve()
     if root != options.source_path:
         raise ValueError('--source-path must be the Git worktree root.')
@@ -80,20 +81,78 @@ def safe_archive_path(path: str) -> None:
         raise ValueError(f'Invalid Windows archive path: {path!r}')
 
 
-def should_export(path: str) -> bool:
+def should_export(path: str, *, directory: bool = False) -> bool:
     if path.startswith(BACKEND_PREFIX):
         parts = path[len(BACKEND_PREFIX):].split('/')
+        if any(part.startswith(('.', 'test_', 'tests')) or part == '__pycache__' for part in parts):
+            return False
+        if directory:
+            return parts[0] in BACKEND_SOURCE_DIRS
         if len(parts) == 1 and parts[0] in BACKEND_SOURCE_REQUIREMENTS:
             return True
-        return (len(parts) == 1 or parts[0] in BACKEND_SOURCE_DIRS) and parts[-1].endswith('.py') \
-            and not any(part.startswith(('.', 'test_', 'tests')) or part == '__pycache__' for part in parts)
+        return (len(parts) == 1 or parts[0] in BACKEND_SOURCE_DIRS) and parts[-1].endswith('.py')
 
     if path.startswith(FRONTEND_PREFIX):
         parts = path[len(FRONTEND_PREFIX):].split('/')
-        return (len(parts) == 1 and parts[0] in FRONTEND_ROOT_FILES) or (
-            parts[0] in FRONTEND_SOURCE_DIRS and not any(part.startswith('.') or part == 'node_modules' for part in parts)
-        )
+        if parts[0] in FRONTEND_SOURCE_DIRS:
+            return not any(part.startswith('.') or part == 'node_modules' for part in parts)
+        return not directory and len(parts) == 1 and parts[0] in FRONTEND_ROOT_FILES
     return False
+
+
+def require_source_files(sources: Mapping[str, object]) -> None:
+    required = {f'{FRONTEND_PREFIX}{filename}' for filename in ('package.json', 'package-lock.json', 'index.html')}
+    required.update(f'{BACKEND_PREFIX}{filename}' for filename in ('app.py', 'app_setup.py', 'config_loader.py', 'requirements.txt'))
+    if missing := required - sources.keys():
+        raise ValueError(f'Missing required Web sources: {", ".join(sorted(missing))}')
+
+
+def is_link(metadata: stat_result) -> bool:
+    return stat.S_ISLNK(metadata.st_mode) or bool(getattr(metadata, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+def directory_sources(root: Path) -> dict[str, Path]:
+    web = root / 'Web'
+    if is_link(web.lstat()) or not web.is_dir():
+        raise ValueError('Web must be a regular source directory.')
+
+    sources: dict[str, Path] = {}
+    seen: set[str] = set()
+    pending = [root / BACKEND_PREFIX, root / FRONTEND_PREFIX]
+    while pending:
+        parent = pending.pop()
+        if is_link(parent.lstat()) or not parent.is_dir():
+            raise ValueError(f'Selected source directory is not a regular directory: {parent.name!r}')
+        for entry in parent.iterdir():
+            name = entry.relative_to(root).as_posix()
+            allowed_file = should_export(name)
+            allowed_directory = should_export(name, directory=True)
+            if not allowed_file and not allowed_directory:
+                continue
+            safe_archive_path(name)
+            metadata = entry.lstat()
+            if is_link(metadata) or name.casefold() in seen:
+                raise ValueError(f'Selected source is a link or conflicting path: {name!r}')
+            seen.add(name.casefold())
+            if allowed_directory and stat.S_ISDIR(metadata.st_mode):
+                pending.append(entry)
+            elif allowed_file and stat.S_ISREG(metadata.st_mode):
+                sources[name] = entry
+            else:
+                raise ValueError(f'Selected source has an unexpected type: {name!r}')
+    require_source_files(sources)
+    return dict(sorted(sources.items()))
+
+
+def export_directory_sources(root: Path, stage: Path) -> str:
+    hashes = {}
+    for name, source in directory_sources(root).items():
+        data = source.read_bytes()
+        output = stage / name
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(data)
+        hashes[name] = hashlib.sha256(data).hexdigest()
+    return hashlib.sha256(json_bytes(hashes)).hexdigest()
 
 
 def tracked_sources(options: argparse.Namespace, source_tree: str) -> dict[str, str]:
@@ -113,10 +172,7 @@ def tracked_sources(options: argparse.Namespace, source_tree: str) -> dict[str, 
             raise ValueError(f'Selected source is not a unique regular file: {path!r}')
         seen.add(path.casefold())
         sources[path] = blob
-    required = {f'{FRONTEND_PREFIX}{filename}' for filename in ('package.json', 'package-lock.json', 'index.html')}
-    required.update(f'{BACKEND_PREFIX}{filename}' for filename in ('app.py', 'app_setup.py', 'config_loader.py', 'requirements.txt'))
-    if missing := required - sources.keys():
-        raise ValueError(f'Revision is missing required Web sources: {", ".join(sorted(missing))}')
+    require_source_files(sources)
     return dict(sorted(sources.items()))
 
 
@@ -238,7 +294,7 @@ def package_files(backend: Path, dist: Path) -> dict[str, Path]:
     for prefix, root in (('Backend', backend), ('Frontend/dist', dist)):
         for entry in root.rglob('*'):
             metadata = entry.lstat()
-            if stat.S_ISLNK(metadata.st_mode) or getattr(metadata, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            if is_link(metadata):
                 raise ValueError(f'The package cannot contain links: {entry.name!r}')
             if not entry.is_file():
                 continue
@@ -309,14 +365,31 @@ def publish_file(source: Path, destination: Path) -> None:
 
 
 def build(options: argparse.Namespace) -> dict[str, object]:
-    commit, source_tree, stamp = resolve_source(options)
+    options.source_path = options.source_path.resolve(strict=True)
+    if options.revision and not options.git:
+        raise ValueError('A Git revision requires --git.')
+    if options.source_commit and not options.revision:
+        raise ValueError('--source-commit requires --revision.')
     temporary_root = Path(tempfile.gettempdir()).resolve(strict=True)
     stage = Path(tempfile.mkdtemp(prefix='ColorVision-WebPackage-', dir=temporary_root)).resolve(strict=True)
     try:
-        export_sources(options, source_tree, stage)
+        if options.revision:
+            commit, source_tree, stamp = resolve_source(options)
+            export_sources(options, source_tree, stage)
+            timestamp = datetime.fromtimestamp(stamp, timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+            release_prefix = f'{timestamp}-{commit[:12]}'
+            source_metadata = {'commit': commit, 'sourceTree': source_tree}
+            identity_source = {'sourceTree': source_tree}
+            schema_version = 1
+        else:
+            source_sha256 = export_directory_sources(options.source_path, stage)
+            release_prefix = f'snapshot-{source_sha256[:16]}'
+            source_metadata = {'sourceKind': 'directory', 'sourceSha256': source_sha256}
+            identity_source = source_metadata
+            schema_version = 2
         backend, frontend = stage / 'Web' / 'Backend', stage / 'Web' / 'Frontend'
         if 'COLORVISION_WEB_DATA_DIR' not in (backend / 'config_loader.py').read_text(encoding='utf-8-sig'):
-            raise ValueError('Revision does not support the packaged backend runtime (COLORVISION_WEB_DATA_DIR).')
+            raise ValueError('Web sources do not support the packaged backend runtime (COLORVISION_WEB_DATA_DIR).')
         locked_requirements = use_backend_lock(options, backend)
         requirements_path = BACKEND_LOCK if locked_requirements else BACKEND_REQUIREMENTS
         wheel_count = wheel_bytes = 0
@@ -328,14 +401,12 @@ def build(options: argparse.Namespace) -> dict[str, object]:
         phase_seconds['backendWheelDownloadSeconds'] = wheel_seconds
         files = package_files(backend, frontend / 'dist')
         hashes = {name: sha256_file(path) for name, path in files.items()}
-        identity = hashlib.sha256(json_bytes({'sourceTree': source_tree, 'files': hashes})).hexdigest()
-        timestamp = datetime.fromtimestamp(stamp, timezone.utc).strftime('%Y%m%dT%H%M%SZ')
-        release_id = f'{timestamp}-{commit[:12]}-{identity[:16]}'
+        identity = hashlib.sha256(json_bytes({**identity_source, 'files': hashes})).hexdigest()
+        release_id = f'{release_prefix}-{identity[:16]}'
         manifest = json_bytes({
-            'schemaVersion': 1,
+            'schemaVersion': schema_version,
             'releaseId': release_id,
-            'commit': commit,
-            'sourceTree': source_tree,
+            **source_metadata,
             'backendRequirementsSha256': hashes[requirements_path],
             'files': [{'path': name, 'sha256': sha256} for name, sha256 in hashes.items()],
         })
@@ -351,7 +422,7 @@ def build(options: argparse.Namespace) -> dict[str, object]:
         publish_file(zip_path, target_zip)
         publish_file(manifest_path, target_manifest)
         result = {
-            'releaseId': release_id, 'commit': commit, 'sourceTree': source_tree,
+            'releaseId': release_id, 'schemaVersion': schema_version, **source_metadata,
             'zipPath': str(target_zip), 'manifestPath': str(target_manifest), 'sha256': sha256_file(target_zip),
             'fileCount': len(files), 'bytes': target_zip.stat().st_size, 'phaseSeconds': phase_seconds,
             'backendRequirementsPath': requirements_path, 'wheelCount': wheel_count, 'wheelBytes': wheel_bytes,

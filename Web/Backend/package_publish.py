@@ -14,13 +14,6 @@ class PackageUploadRequest:
     safe_filename: str
 
 
-@dataclass(frozen=True)
-class PackageSaveResult:
-    plugin_dir: Path
-    save_path: Path
-    moved_packages: list[dict[str, str]]
-
-
 class PackageValidationError(ValueError):
     pass
 
@@ -52,19 +45,6 @@ def extract_package_version(
     return version if validate_version(version) else None
 
 
-def ensure_plugin_dir(
-    storage: Path,
-    plugin_id: str,
-    *,
-    validate_plugin_id: Callable[[str], bool],
-) -> Path:
-    if not validate_plugin_id(plugin_id):
-        raise PackageValidationError("PluginId contains invalid characters")
-    plugin_dir = storage / "Plugins" / plugin_id
-    plugin_dir.mkdir(parents=True, exist_ok=True)
-    return plugin_dir
-
-
 def load_manifest(manifest_path: Path) -> dict[str, Any]:
     if not manifest_path.exists():
         return {}
@@ -81,14 +61,16 @@ def update_latest_release_file(
     *,
     read_text_file: Callable[[Path], str | None],
     version_tuple: Callable[[str], tuple],
-) -> None:
+) -> str:
     latest_path = plugin_dir / "LATEST_RELEASE"
-    existing = read_text_file(latest_path) or "0.0.0.0"
+    existing = read_text_file(latest_path)
     try:
-        if version_tuple(version) >= version_tuple(existing):
-            latest_path.write_text(version, encoding="utf-8")
+        if existing and version_tuple(version) < version_tuple(existing):
+            return existing
     except ValueError:
-        latest_path.write_text(version, encoding="utf-8")
+        pass
+    latest_path.write_text(version, encoding="utf-8")
+    return version
 
 
 def validate_html_upload_request(
@@ -158,37 +140,6 @@ def validate_api_publish_request(
     )
 
 
-def save_package_file(
-    storage: Path,
-    package_file: Any,
-    upload_request: PackageUploadRequest,
-    *,
-    validate_plugin_id: Callable[[str], bool],
-    read_text_file: Callable[[Path], str | None],
-    version_tuple: Callable[[str], tuple],
-    reconcile_plugin_package_history: Callable[[str], list[dict[str, str]]],
-) -> PackageSaveResult:
-    plugin_dir = ensure_plugin_dir(
-        storage,
-        upload_request.plugin_id,
-        validate_plugin_id=validate_plugin_id,
-    )
-    save_path = plugin_dir / upload_request.safe_filename
-    package_file.save(str(save_path))
-    update_latest_release_file(
-        plugin_dir,
-        upload_request.version,
-        read_text_file=read_text_file,
-        version_tuple=version_tuple,
-    )
-    moved_packages = reconcile_plugin_package_history(upload_request.plugin_id)
-    return PackageSaveResult(
-        plugin_dir=plugin_dir,
-        save_path=save_path,
-        moved_packages=moved_packages,
-    )
-
-
 def persist_plugin_metadata(
     plugin_dir: Path,
     *,
@@ -226,33 +177,3 @@ def persist_plugin_metadata(
 
     if icon_file and getattr(icon_file, "filename", ""):
         icon_file.save(str(plugin_dir / "PackageIcon.png"))
-
-
-def finalize_plugin_publish(
-    storage: Path,
-    *,
-    plugin_id: str,
-    version: str,
-    refresh_related_caches: Callable[..., None],
-    prewarm_plugin_metadata: Callable[..., None],
-    get_download_counts: Callable[[], dict[str, int]],
-    get_cache_entry: Callable[..., dict[str, Any] | None],
-    set_cache_entry: Callable[..., None],
-    ttl_seconds: int,
-) -> None:
-    refresh_related_caches(
-        plugin_id=plugin_id,
-        relative_path=f"Plugins/{plugin_id}",
-        invalidate_plugin_catalog=False,
-    )
-    prewarm_plugin_metadata(
-        storage,
-        plugin_id,
-        version,
-        download_counts=get_download_counts(),
-        get_cache_entry=get_cache_entry,
-        set_cache_entry=set_cache_entry,
-        ttl_seconds=ttl_seconds,
-    )
-
-

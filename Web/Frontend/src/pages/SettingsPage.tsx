@@ -12,8 +12,6 @@ import type {
   AccountSettingsValues,
   RetentionSettingsResponse,
   RetentionSettingsValues,
-  ThemeMode,
-  ThemeSettingsFormValues,
   UiDensity,
 } from '../types/admin'
 import {
@@ -22,13 +20,9 @@ import {
 } from '../utils/operationalSettings'
 
 export function SettingsPage({
-  mode,
-  setMode,
   density,
   setDensity,
 }: {
-  mode: ThemeMode
-  setMode: (mode: ThemeMode) => void
   density: UiDensity
   setDensity: (density: UiDensity) => void
 }) {
@@ -183,30 +177,20 @@ export function SettingsPage({
   return (
     <Space direction="vertical" size={16} className="page-stack">
       <Card title="外观设置">
-        <ProForm<ThemeSettingsFormValues>
-          key={`${mode}-${density}`}
+        <ProForm<{ density: UiDensity }>
+          key={density}
           layout="horizontal"
           submitter={{
             searchConfig: { submitText: '保存偏好' },
             resetButtonProps: false,
           }}
-          initialValues={{ themeMode: mode, density }}
+          initialValues={{ density }}
           onFinish={async (values) => {
-            setMode(values.themeMode)
             setDensity(values.density)
             message.success('外观偏好已保存')
             return true
           }}
         >
-          <ProFormRadio.Group
-            name="themeMode"
-            label="主题"
-            options={[
-              { label: '跟随系统', value: 'system' },
-              { label: '浅色', value: 'light' },
-              { label: '深色', value: 'dark' },
-            ]}
-          />
           <ProFormRadio.Group
             name="density"
             label="信息密度"
@@ -344,7 +328,7 @@ export function SettingsPage({
       </Card>
       <Card title="生效范围">
         <Typography.Paragraph type="secondary">
-          主题和信息密度保存在当前浏览器中，并统一应用到前台发布站和管理端。账号访问策略和运维保留策略保存在服务端配置中，对所有访客、管理员和后台任务统一生效。
+          信息密度保存在当前浏览器中，并统一应用到前台发布站和管理端。账号访问策略和运维保留策略保存在服务端配置中，对所有访客、管理员和后台任务统一生效。
         </Typography.Paragraph>
       </Card>
     </Space>

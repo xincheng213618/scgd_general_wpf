@@ -3,7 +3,9 @@ import copy
 import io
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 import app as marketplace_app
 
@@ -216,11 +218,20 @@ class CVWSUploadPageTests(unittest.TestCase):
         self.assertNotIn("WWW-Authenticate", resp.headers)
 
     def test_publish_context_api_returns_cvwindowsservice_state(self):
+        from services.artifact_index import refresh_tool_index
+        self.assertFalse(refresh_tool_index(marketplace_app._cache, self.storage)["errors"])
         resp = self.client.get("/api/tool/cvwindowsservice/context")
         self.assertEqual(resp.status_code, 200)
         payload = resp.get_json()
         self.assertEqual(payload["package_count"], 0)
         self.assertIn("tool_dir_display", payload)
+
+    def test_publish_rejects_conflicting_version_and_official_package_name(self):
+        response = self.client.post("/api/tool/cvwindowsservice/publish", data={
+            "package": (io.BytesIO(b"PKdata"), "CVWindowsService[1.0.0.0].zip"), "version": "2.0.0.0",
+        }, content_type="multipart/form-data")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(list((self.storage / "Tool" / "CVWindowsService").iterdir()), [])
 
     def test_upload_valid_zip_with_official_name(self):
         data = {
@@ -343,6 +354,62 @@ class CVWSUploadPageTests(unittest.TestCase):
         self.assertTrue((self.storage / "Tool" / "CVWindowsService" / "CVWindowsService[1.0.0.0].zip").exists())
         self.assertTrue((self.storage / "Tool" / "CVWindowsService" / "CVWindowsService[1.0.0.0]-1.zip").exists())
 
+    def test_tool_catalog_failure_restores_previous_publication_and_retry_creates_one_suffix(self):
+        from services.artifact_index import _REFRESH_LOCKS, get_tool_index_snapshot
+
+        cache = marketplace_app._cache
+        target_dir = self.storage / "Tool" / "CVWindowsService"
+        latest = target_dir / "LATEST_RELEASE"
+
+        def publish(version, payload):
+            return self.client.post("/api/tool/cvwindowsservice/publish", data={
+                "package": (io.BytesIO(payload), "test.zip"), "version": version, "set_latest": "on",
+            }, content_type="multipart/form-data")
+
+        self.assertEqual(publish("1.0.0.0", b"existing older zip").status_code, 201)
+        self.assertEqual(publish("2.0.0.0", b"existing newer zip").status_code, 201)
+        prior_files = {path.name: path.read_bytes() for path in target_dir.iterdir()}
+        prior_snapshot = get_tool_index_snapshot(cache, self.storage)
+        releases_url = "/api/tool/cvwindowsservice/releases"
+        prior_releases = self.client.get(releases_url).get_json()
+
+        busy_lock = Mock()
+        busy_lock.acquire.return_value = False
+        with patch.dict(_REFRESH_LOCKS, {"tools": busy_lock}):
+            busy = publish("1.0.0.0", b"distinct bytes for earlier version")
+        self.assertEqual(busy.status_code, 503)
+        self.assertTrue(busy.get_json()["retryable"])
+        busy_lock.acquire.assert_called_once_with(timeout=5)
+        self.assertEqual({path.name: path.read_bytes() for path in target_dir.iterdir()}, prior_files)
+
+        with closing(cache.get_db()) as db, db:
+            db.execute("""
+                CREATE TRIGGER reject_cvws_catalog BEFORE INSERT ON cvws_package_index
+                WHEN NEW.file_name = 'CVWindowsService[1.0.0.0]-1.zip'
+                BEGIN SELECT RAISE(ABORT, 'test fixture service package catalog failure'); END
+            """)
+        try:
+            denied = publish("1.0.0.0", b"distinct bytes for earlier version")
+            self.assertEqual(denied.status_code, 503)
+            self.assertTrue(denied.get_json()["retryable"])
+            self.assertEqual(denied.headers["Retry-After"], "5")
+            self.assertEqual({path.name: path.read_bytes() for path in target_dir.iterdir()}, prior_files)
+            self.assertEqual(get_tool_index_snapshot(cache, self.storage), prior_snapshot)
+            self.assertEqual(self.client.get(releases_url).get_json(), prior_releases)
+        finally:
+            with closing(cache.get_db()) as db, db:
+                db.execute("DROP TRIGGER reject_cvws_catalog")
+
+        retried = publish("1.0.0.0", b"distinct bytes for earlier version")
+        self.assertEqual(retried.status_code, 201)
+        filename = "CVWindowsService[1.0.0.0]-1.zip"
+        self.assertEqual(retried.get_json()["result"]["savedFilename"], filename)
+        self.assertEqual((target_dir / filename).read_bytes(), b"distinct bytes for earlier version")
+        self.assertEqual(latest.read_text(encoding="utf-8"), "1.0.0.0")
+        self.assertEqual({path.name for path in target_dir.iterdir()}, set(prior_files) | {filename})
+        root_tools = self.client.get("/api/site/tools").get_json()["items"]
+        self.assertEqual(next(row["file_count"] for row in root_tools if row["relative_path"] == "Tool/CVWindowsService"), 4)
+
     def test_upload_without_set_latest_does_not_write_latest(self):
         data = {
             "package": (io.BytesIO(b"PKdata"), "test.zip"),
@@ -419,6 +486,8 @@ class CVWSAPICompatTests(unittest.TestCase):
         marketplace_app.init_db()
 
         self.client = marketplace_app.app.test_client()
+        from services.artifact_index import refresh_tool_index
+        self.assertFalse(refresh_tool_index(marketplace_app._cache, self.storage)["errors"])
 
     def tearDown(self):
         marketplace_app.STORAGE = self.original_storage
@@ -451,6 +520,47 @@ class CVWSAPICompatTests(unittest.TestCase):
             self.assertEqual(resp.headers["Accept-Ranges"], "bytes")
             self.assertEqual(resp.headers["X-Content-Type-Options"], "nosniff")
 
+    def test_metadata_queries_use_the_committed_snapshot_when_artifacts_are_unavailable(self):
+        cvws = self.storage / "Tool" / "CVWindowsService"
+        (cvws / "LATEST_RELEASE").write_text("9.0.0.0", encoding="utf-8")
+        (cvws / "CVWindowsService[1.0.0.0].zip").unlink()
+        with (
+            patch("services.cvws_catalog.scan_cvws_catalog", side_effect=AssertionError("metadata scanned storage")),
+            patch.object(Path, "read_text", side_effect=AssertionError("metadata read a marker")),
+            patch.object(marketplace_app._cache, "get_db", side_effect=AssertionError("metadata opened a writer")),
+        ):
+            latest = self.client.get("/api/tool/cvwindowsservice/latest-version")
+            releases = self.client.get("/api/tool/cvwindowsservice/releases")
+            context = self.client.get("/api/tool/cvwindowsservice/context")
+        self.assertEqual(latest.get_json(), {"version": "1.0.0.0"})
+        self.assertEqual(releases.get_json()["packages"][0]["size"], len(b"PKdata"))
+        self.assertEqual(context.get_json()["packages"], releases.get_json()["packages"])
+
+    def test_uninitialized_catalog_returns_retryable_failure_without_loading_artifacts(self):
+        with closing(marketplace_app._cache.get_db()) as db, db:
+            db.execute("DELETE FROM cvws_package_index")
+            db.execute("DELETE FROM cvws_catalog_state")
+        with patch("services.cvws_catalog.scan_cvws_catalog", side_effect=AssertionError("request scanned storage")):
+            for endpoint in ("latest-version", "releases", "context", "download/1.0.0.0"):
+                response = self.client.get(f"/api/tool/cvwindowsservice/{endpoint}")
+                self.assertEqual(response.status_code, 503)
+                self.assertEqual(response.headers["Retry-After"], "5")
+
+    def test_indexed_download_selects_numeric_suffix_without_enumerating_artifacts(self):
+        from services.artifact_index import refresh_tool_index
+
+        cvws = self.storage / "Tool" / "CVWindowsService"
+        (cvws / "CVWindowsService[1.0.0.0]-009.zip").write_bytes(b"older archive")
+        (cvws / "CVWindowsService[1.0.0.0]-10.rar").write_bytes(b"larger suffix")
+        self.assertFalse(refresh_tool_index(marketplace_app._cache, self.storage, only_if_changed=True)["errors"])
+        with (
+            patch.object(Path, "iterdir", side_effect=AssertionError("download iterated storage")),
+            patch("services.cvws_catalog.os.scandir", side_effect=AssertionError("download enumerated storage")),
+            self.client.get("/api/tool/cvwindowsservice/download/1.0.0.0", headers={"Range": "bytes=0-5"}) as response,
+        ):
+            self.assertEqual(response.status_code, 206)
+            self.assertEqual(response.get_data(), b"larger")
+
     def test_basic_auth_legacy_upload_still_works(self):
         auth = base64.b64encode(b"tester:secret123").decode()
         resp = self.client.put(
@@ -461,6 +571,18 @@ class CVWSAPICompatTests(unittest.TestCase):
         self.assertIn(resp.status_code, [200, 201])
         saved = self.storage / "Tool" / "CVWindowsService" / "CVWindowsService[2.0.0.0].zip"
         self.assertTrue(saved.exists())
+        releases = self.client.get("/api/tool/cvwindowsservice/releases").get_json()
+        self.assertEqual(releases["packages"][0]["size"], len(b"PKnew"))
+        response = self.client.put(
+            "/upload/Tool/CVWindowsService/CVWindowsService[2.0.0.0].zip",
+            data=b"PKreplacement",
+            headers={"Authorization": f"Basic {auth}"},
+        )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(
+            self.client.get("/api/tool/cvwindowsservice/releases").get_json()["packages"][0]["size"],
+            len(b"PKreplacement"),
+        )
 
 
 if __name__ == "__main__":

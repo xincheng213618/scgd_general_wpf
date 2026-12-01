@@ -37,6 +37,7 @@ import {
 } from '../utils/publishIntegrity'
 import { UploadProgress } from '../components/UploadProgress'
 import { canOpenAdminRoute, getAdminPublishCapabilities } from '../utils/permissions'
+import { publishRequestError } from '../utils/publishRequestError'
 
 const integrityStatusText = {
   ok: '发布资料齐全',
@@ -182,6 +183,7 @@ function PluginPublishPanel({ draft, onClearDraft, onPublished }: PluginPublishP
   const [icon, setIcon] = useState<File | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [uploadProgress, setUploadProgress] = useState(0)
+  const [publishError, setPublishError] = useState('')
 
   useEffect(() => {
     getUploadContext().then(setContext).catch(() => undefined)
@@ -219,7 +221,9 @@ function PluginPublishPanel({ draft, onClearDraft, onPublished }: PluginPublishP
         <Form
           form={form}
           layout="vertical"
+          disabled={submitting}
           onFinish={async (values) => {
+            if (submitting) return
             if (!file) {
               message.error('请选择插件包')
               return
@@ -234,6 +238,7 @@ function PluginPublishPanel({ draft, onClearDraft, onPublished }: PluginPublishP
             })
             setSubmitting(true)
             setUploadProgress(0)
+            setPublishError('')
             try {
               const result = await publishPluginPackage(data, setUploadProgress)
               message.success(`已发布 ${result.pluginId} ${result.version}`)
@@ -243,7 +248,8 @@ function PluginPublishPanel({ draft, onClearDraft, onPublished }: PluginPublishP
               onClearDraft()
               onPublished()
             } catch (error) {
-              message.error(error instanceof Error ? error.message : '发布失败')
+              setUploadProgress(0)
+              setPublishError(publishRequestError(error))
             } finally {
               setSubmitting(false)
             }
@@ -253,6 +259,7 @@ function PluginPublishPanel({ draft, onClearDraft, onPublished }: PluginPublishP
             <input
               type="file"
               accept=".cvxp,.zip"
+              disabled={submitting}
               onChange={(event) => {
                 setFile(event.target.files?.[0] || null)
                 setUploadProgress(0)
@@ -284,8 +291,9 @@ function PluginPublishPanel({ draft, onClearDraft, onPublished }: PluginPublishP
             <Input.TextArea rows={4} />
           </Form.Item>
           <Form.Item label="图标">
-            <input type="file" accept="image/*" onChange={(event) => setIcon(event.target.files?.[0] || null)} />
+            <input type="file" accept="image/*" disabled={submitting} onChange={(event) => setIcon(event.target.files?.[0] || null)} />
           </Form.Item>
+          {publishError && <Alert type="error" showIcon message={publishError} />}
           <UploadProgress active={submitting} file={file} percent={uploadProgress} />
           <Button type="primary" htmlType="submit" loading={submitting}>
             发布插件包
@@ -304,6 +312,7 @@ function CvwsPublishPanel() {
   const [setLatest, setSetLatest] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [uploadProgress, setUploadProgress] = useState(0)
+  const [publishError, setPublishError] = useState('')
 
   const load = useCallback(() => getCvwsContext().then(setContext).catch(() => undefined), [])
 
@@ -331,17 +340,20 @@ function CvwsPublishPanel() {
           <input
             type="file"
             accept=".zip"
+            disabled={submitting}
             onChange={(event) => {
               setFile(event.target.files?.[0] || null)
               setUploadProgress(0)
             }}
           />
-          <Input placeholder="版本号，可留空从文件名推断" value={version} onChange={(event) => setVersion(event.target.value)} />
-          <Checkbox checked={setLatest} onChange={(event) => setSetLatest(event.target.checked)}>设为最新版本</Checkbox>
+          <Input placeholder="版本号，可留空从文件名推断" value={version} disabled={submitting} onChange={(event) => setVersion(event.target.value)} />
+          <Checkbox checked={setLatest} disabled={submitting} onChange={(event) => setSetLatest(event.target.checked)}>设为最新版本</Checkbox>
+          {publishError && <Alert type="error" showIcon message={publishError} />}
           <Button
             type="primary"
             loading={submitting}
             onClick={async () => {
+              if (submitting) return
               if (!file) {
                 message.error('请选择服务包')
                 return
@@ -352,6 +364,7 @@ function CvwsPublishPanel() {
               data.append('set_latest', String(setLatest))
               setSubmitting(true)
               setUploadProgress(0)
+              setPublishError('')
               try {
                 await publishCvwsPackage(data, setUploadProgress)
                 message.success('服务包已发布')
@@ -359,7 +372,8 @@ function CvwsPublishPanel() {
                 setVersion('')
                 await load()
               } catch (error) {
-                message.error(error instanceof Error ? error.message : '发布失败')
+                setUploadProgress(0)
+                setPublishError(publishRequestError(error))
               } finally {
                 setSubmitting(false)
               }

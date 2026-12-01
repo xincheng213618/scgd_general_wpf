@@ -368,6 +368,10 @@ def build_plugin_search_api_result(
     return payload
 
 
+def _package_requirement(info: PluginItem, package: dict[str, Any]) -> str:
+    return info.get("package_requirements", {}).get(package.get("relative_path"), info["requires"])
+
+
 def build_plugin_detail_api_result(
     info: PluginItem,
     *,
@@ -383,19 +387,10 @@ def build_plugin_detail_api_result(
     changelog_html = _render_plugin_markdown(info["id"], "changelog", changelog, render_markdown)
     historical_packages = info["historical_packages"]
     archive_total_count = len(historical_packages)
-    archive_total_pages = (
-        (archive_total_count + archive_page_size - 1) // archive_page_size
-        if archive_page_size else 0
-    )
-    normalized_archive_page = min(
-        max(archive_page or 1, 1),
-        max(archive_total_pages, 1),
-    )
     if archive_page is not None:
-        archive_start = (normalized_archive_page - 1) * archive_page_size
-        historical_packages = historical_packages[
-            archive_start : archive_start + archive_page_size
-        ]
+        historical_packages, _, archive_total_pages, normalized_archive_page = paginate_plugin_summaries(
+            historical_packages, page=archive_page, page_size=archive_page_size,
+        )
 
     payload = {
         "pluginId": info["id"],
@@ -417,7 +412,7 @@ def build_plugin_detail_api_result(
         "versions": [
             {
                 "version": pkg["version"],
-                "requiresVersion": info["requires"],
+                "requiresVersion": _package_requirement(info, pkg),
                 # The same complete changelog is already present at the plugin
                 # level. Keep the legacy fields without duplicating a large
                 # document once for every package version.
@@ -435,7 +430,7 @@ def build_plugin_detail_api_result(
         "archivedVersions": [
             {
                 "version": pkg["version"],
-                "requiresVersion": info["requires"],
+                "requiresVersion": _package_requirement(info, pkg),
                 "changeLog": None,
                 "changeLogHtml": None,
                 "fileSize": pkg["size"],
@@ -468,7 +463,7 @@ def build_plugin_update_metadata_api_result(info: PluginItem) -> dict[str, Any]:
     def build_version(pkg: dict[str, Any], default_source: str) -> dict[str, Any]:
         return {
             "version": pkg["version"],
-            "requiresVersion": info["requires"],
+            "requiresVersion": _package_requirement(info, pkg),
             "fileSize": pkg["size"],
             "fileHash": pkg.get("fileHash"),
             "hashPending": bool(pkg.get("hashPending")),

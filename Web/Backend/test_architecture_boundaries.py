@@ -199,7 +199,7 @@ class ArchitectureBoundaryTests(unittest.TestCase):
 
     def test_marketplace_route_context_is_a_small_typed_bundle(self):
         self.assertEqual(
-            ["services", "require_upload_auth", "request_context_factory"],
+            ["services", "authorize_upload", "request_context_factory"],
             [field.name for field in fields(MarketplaceApiRouteContext)],
         )
 

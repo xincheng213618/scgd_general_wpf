@@ -4,8 +4,44 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Callable
-from datetime import datetime, timezone
+from contextlib import closing
+from datetime import datetime, timedelta, timezone
 from typing import Any
+
+
+def _stored_job_time(value: str) -> datetime:
+    timestamp = datetime.fromisoformat(value)
+    if timestamp.tzinfo is None:
+        return timestamp.replace(tzinfo=timezone.utc)
+    return timestamp.astimezone(timezone.utc)
+
+
+def _rebased_default_deadline(
+    db: sqlite3.Connection, job_id: str, deadline: str | None, old_interval: int, new_interval: int,
+) -> str | None:
+    latest = db.execute(
+        """SELECT status, finished_at, summary, error FROM job_runs
+           WHERE job_id = ? ORDER BY id DESC LIMIT 1""",
+        (job_id,),
+    ).fetchone()
+    if deadline is None or not latest or latest["status"] != "success" or latest["error"]:
+        return deadline
+
+    # Older checks could report partial or skipped work as successful.
+    summary = str(latest["summary"] or "").strip().lower()
+    unverified = ("changes queued", "in progress", "backfill deferred", "kept previous")
+    if not summary or any(marker in summary for marker in unverified):
+        return deadline
+
+    try:
+        finished_at = _stored_job_time(latest["finished_at"])
+        old_offset = (_stored_job_time(deadline) - finished_at).total_seconds()
+        # Existing jobs record finished_at just before calculating the next deadline.
+        if abs(old_offset - old_interval) <= 1:
+            return (finished_at + timedelta(seconds=new_interval)).isoformat()
+    except (TypeError, ValueError, OverflowError):
+        pass
+    return deadline
 
 
 class SqliteJobRepository:
@@ -22,7 +58,8 @@ class SqliteJobRepository:
                        VALUES (?, ?, ?, 1, ?, ?, ?, ?)
                        ON CONFLICT(id) DO UPDATE SET
                            name = excluded.name,
-                           job_type = excluded.job_type""",
+                           job_type = excluded.job_type
+                       WHERE scheduled_jobs.name IS NOT excluded.name OR scheduled_jobs.job_type IS NOT excluded.job_type""",
                     (
                         job["id"],
                         job["name"],
@@ -33,12 +70,32 @@ class SqliteJobRepository:
                         now,
                     ),
                 )
+                legacy_interval = job.get("legacy_default_interval_seconds")
+                if legacy_interval is not None:
+                    self._adopt_default_interval(db, job, legacy_interval)
             db.commit()
         except Exception as exc:
             db.rollback()
             print(f"[scheduler] ensure_default_jobs failed: {exc}")
         finally:
             db.close()
+
+    @staticmethod
+    def _adopt_default_interval(db: sqlite3.Connection, job: dict[str, Any], old_interval: int) -> None:
+        row = db.execute(
+            """SELECT next_run_at FROM scheduled_jobs
+               WHERE id = ? AND enabled = 1 AND interval_seconds = ? AND config = '{}'""",
+            (job["id"], old_interval),
+        ).fetchone()
+        if row is None:
+            return
+
+        new_interval = job["interval_seconds"]
+        deadline = _rebased_default_deadline(db, job["id"], row["next_run_at"], old_interval, new_interval)
+        db.execute(
+            "UPDATE scheduled_jobs SET interval_seconds = ?, next_run_at = ?, config = ? WHERE id = ?",
+            (new_interval, deadline, job["config"], job["id"]),
+        )
 
     def list_with_latest_runs(self) -> list[dict[str, Any]]:
         db = self._connection_factory()
@@ -98,6 +155,25 @@ class SqliteJobRepository:
         finally:
             db.close()
 
+    def schedule_earlier(self, job_id: str, deadline: str) -> None:
+        with closing(self._connection_factory()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            job = db.execute(
+                """SELECT next_run_at FROM scheduled_jobs WHERE id = ? AND enabled = 1
+                   AND typeof(interval_seconds) IN ('integer', 'real') AND interval_seconds > 0
+                   AND next_run_at IS NOT NULL""",
+                (job_id,),
+            ).fetchone()
+            if job is None:
+                return
+            try:
+                if _stored_job_time(job["next_run_at"]) <= _stored_job_time(deadline):
+                    return
+            except (TypeError, ValueError, OverflowError):
+                # The scheduler treats an unreadable deadline as due.
+                return
+            db.execute("UPDATE scheduled_jobs SET next_run_at = ? WHERE id = ?", (deadline, job_id))
+
     def start_run(self, job_id: str, started_at: str) -> int | None:
         db = self._connection_factory()
         try:
@@ -133,6 +209,7 @@ class SqliteJobRepository:
         summary: str,
         error: str,
         now_epoch_seconds: float,
+        retry_interval_seconds: int | None = None,
     ) -> None:
         db = self._connection_factory()
         try:
@@ -146,9 +223,12 @@ class SqliteJobRepository:
                 "SELECT interval_seconds FROM scheduled_jobs WHERE id = ?",
                 (job_id,),
             ).fetchone()
-            if job and job["interval_seconds"] and job["interval_seconds"] > 0:
+            interval = job["interval_seconds"] if job else None
+            if interval and interval > 0:
+                if retry_interval_seconds is not None and retry_interval_seconds > 0:
+                    interval = min(interval, retry_interval_seconds)
                 next_run_at = datetime.fromtimestamp(
-                    now_epoch_seconds + job["interval_seconds"],
+                    now_epoch_seconds + interval,
                     tz=timezone.utc,
                 ).isoformat()
                 db.execute(

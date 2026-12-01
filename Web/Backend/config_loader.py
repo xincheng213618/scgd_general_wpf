@@ -15,6 +15,7 @@ BASE_DIR = Path(__file__).resolve().parent
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "storage_path": str(BASE_DIR / "storage"),
+    "app_download_replica_path": "",
     "host": "0.0.0.0",
     "port": 9998,
     "debug": False,

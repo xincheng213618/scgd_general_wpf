@@ -65,11 +65,22 @@ export function DeploymentHistoryPage() {
       width: 120,
       valueType: 'select',
       valueEnum: {
+        zip_package: { text: 'ZIP 发布包' },
         origin: { text: 'Git 远端' },
         git_bundle: { text: 'Git Bundle' },
         legacy: { text: '早期记录' },
       },
       renderText: (value: string | null) => deploymentSourceDisplay(value),
+    },
+    {
+      title: '发布版本',
+      dataIndex: 'release_id',
+      search: false,
+      width: 200,
+      ellipsis: true,
+      render: (_, record) => record.release_id ? (
+        <Typography.Text copyable={{ text: record.release_id }} code>{record.release_id}</Typography.Text>
+      ) : '-',
     },
     {
       title: '提交',
@@ -153,7 +164,7 @@ export function DeploymentHistoryPage() {
         cardBordered
         headerTitle="部署历史"
         toolBarRender={() => [<Typography.Text type="secondary" key="privacy">详情保留诊断结论，但不暴露服务器路径与原始错误</Typography.Text>]}
-        scroll={{ x: 1380 }}
+        scroll={{ x: 1580 }}
       />
 
       <Drawer
@@ -177,6 +188,12 @@ export function DeploymentHistoryPage() {
               <Descriptions.Item label="状态"><Tag color={selectedStatus.color}>{selectedStatus.text}</Tag></Descriptions.Item>
               <Descriptions.Item label="时间">{selected.timestamp ? shortDate(selected.timestamp) : '未记录'}</Descriptions.Item>
               <Descriptions.Item label="来源">{deploymentSourceDisplay(selected.source)}</Descriptions.Item>
+              {selected.release_id && (
+                <Descriptions.Item label="发布版本"><Typography.Text code copyable>{selected.release_id}</Typography.Text></Descriptions.Item>
+              )}
+              {selected.previous_release_id && (
+                <Descriptions.Item label="上一版本"><Typography.Text code copyable>{selected.previous_release_id}</Typography.Text></Descriptions.Item>
+              )}
               <Descriptions.Item label="部署提交">
                 <Typography.Text code copyable={Boolean(selected.commit)}>{selected.commit || '未记录'}</Typography.Text>
               </Descriptions.Item>

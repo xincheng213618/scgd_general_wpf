@@ -2,13 +2,18 @@ from __future__ import annotations
 
 import hashlib
 import os
+import sqlite3
 import threading
+from contextlib import closing
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from db_cache import CacheManager
 
 _lock = threading.RLock()
 _latest_cache: dict[str, str] = {}
-_plugin_cache: dict[str, dict[str, str]] = {}
+_PLUGIN_LOOKUP_BATCH_SIZE = 500
 
 
 def _key(storage: Path) -> str:
@@ -53,79 +58,37 @@ def latest_version_etag(storage: Path, version: str) -> str:
     return hashlib.sha1(raw).hexdigest()
 
 
-def _load_plugin_versions_from_index(cache_manager: Any) -> dict[str, str]:
-    versions: dict[str, str] = {}
-    if cache_manager is None:
-        return versions
-
-    db = cache_manager.get_db()
-    try:
-        rows = db.execute(
-            """SELECT plugin_id, latest_version
-               FROM plugin_index
-               WHERE is_deleted = 0
-                 AND latest_version IS NOT NULL
-                 AND latest_version != ''"""
-        ).fetchall()
-        for row in rows:
-            plugin_id = (row["plugin_id"] or "").strip()
-            latest = (row["latest_version"] or "").strip()
-            if plugin_id and latest:
-                versions[plugin_id] = latest
-    except Exception:
-        return {}
-    finally:
-        db.close()
-    return versions
-
-
-def _load_plugin_versions_from_disk(storage: Path) -> dict[str, str]:
-    versions: dict[str, str] = {}
-    plugins_dir = storage / "Plugins"
-    if not plugins_dir.is_dir():
-        return versions
-
-    for entry in plugins_dir.iterdir():
-        if not entry.is_dir():
-            continue
-        latest = _read_latest_version(entry)
-        if latest:
-            versions[entry.name] = latest
-    return versions
-
-
-def warm_plugin_latest_versions_cache(storage: Path, cache_manager: Any = None) -> dict[str, str]:
-    versions = _load_plugin_versions_from_index(cache_manager)
-    if not versions:
-        versions = _load_plugin_versions_from_disk(storage)
-    with _lock:
-        _plugin_cache[_key(storage)] = dict(versions)
-    return versions
-
-
-def set_plugin_latest_version_cache(storage: Path, plugin_id: str, version: str | None) -> None:
-    clean_id = (plugin_id or "").strip()
-    if not clean_id:
-        return
-    clean_version = (version or "").strip()
-    with _lock:
-        versions = _plugin_cache.setdefault(_key(storage), {})
-        if clean_version:
-            versions[clean_id] = clean_version
-        else:
-            versions.pop(clean_id, None)
-
-
-def get_plugin_latest_versions_cached(
+def read_plugin_latest_versions(
     storage: Path,
     plugin_ids: list[str],
-    cache_manager: Any = None,
+    cache: CacheManager,
 ) -> dict[str, str]:
-    cache_key = _key(storage)
-    with _lock:
-        versions = _plugin_cache.get(cache_key)
-        if versions is not None:
-            return {plugin_id: versions[plugin_id] for plugin_id in plugin_ids if plugin_id in versions}
+    """Read requested plugin versions from a completed catalog in one SQLite snapshot."""
+    if not plugin_ids:
+        return {}
 
-    versions = warm_plugin_latest_versions_cache(storage, cache_manager)
-    return {plugin_id: versions[plugin_id] for plugin_id in plugin_ids if plugin_id in versions}
+    from services.plugin_index import PluginCatalogUnavailable, _has_plugin_catalog_snapshot
+
+    versions: dict[str, str] = {}
+    try:
+        with closing(cache.get_read_db()) as db:
+            db.execute("BEGIN")
+            if not _has_plugin_catalog_snapshot(db, storage):
+                raise PluginCatalogUnavailable("Plugin catalog is being initialized")
+
+            # Keep the endpoint compatible with large batches on SQLite builds with low variable limits.
+            for start in range(0, len(plugin_ids), _PLUGIN_LOOKUP_BATCH_SIZE):
+                batch = plugin_ids[start:start + _PLUGIN_LOOKUP_BATCH_SIZE]
+                placeholders = ",".join("?" for _ in batch)
+                rows = db.execute(
+                    f"""SELECT plugin_id, latest_version FROM plugin_index
+                        WHERE is_deleted = 0 AND plugin_id IN ({placeholders})""",
+                    batch,
+                )
+                for row in rows:
+                    version = (row["latest_version"] or "").strip()
+                    if version:
+                        versions[row["plugin_id"]] = version
+    except (OSError, sqlite3.Error) as exc:
+        raise PluginCatalogUnavailable("Plugin catalog is temporarily unavailable") from exc
+    return versions

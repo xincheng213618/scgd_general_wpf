@@ -752,6 +752,8 @@ class AccessAnalyticsApiTests(unittest.TestCase):
         return {"Authorization": f"Basic {token}"}
 
     def test_request_hook_uses_route_template_and_excludes_sensitive_values(self):
+        from services.plugin_index import refresh_all_plugin_index
+        refresh_all_plugin_index(marketplace_app._cache, self.storage)
         raw_address = "203.0.113.77"
         raw_agent = "PrivateBrowser/7.7 (iPhone; DeviceSerial=ABC123) Mobile"
         response = self.client.get(

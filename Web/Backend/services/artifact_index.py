@@ -12,13 +12,17 @@ from __future__ import annotations
 
 import hashlib
 import os
+import sqlite3
+import stat
 import threading
 import time
+from contextlib import closing, nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, ContextManager
 
 from db_cache import CacheManager, now_iso
+from services.cvws_catalog import CVWSCatalog, has_cvws_catalog, scan_cvws_catalog, store_cvws_catalog
 
 
 _REFRESH_LOCKS = {
@@ -87,38 +91,9 @@ def _refresh_failure_result(
 # ---------------------------------------------------------------------------
 
 def _scan_release_artifacts(storage: Path) -> list[dict[str, Any]]:
-    """Scan storage for release artifacts (current + History/)."""
-    from app_releases import build_release_artifact, is_app_release_history_bucket
+    from services.release_catalog import scan_release_catalog
 
-    artifacts: list[dict[str, Any]] = []
-    if not storage.is_dir():
-        return artifacts
-
-    for entry in storage.iterdir():
-        if not entry.is_file():
-            continue
-        artifact = build_release_artifact(storage, entry, "current")
-        if artifact:
-            artifacts.append(artifact)
-
-    history_dir = storage / "History"
-    if history_dir.is_dir():
-        for major_dir in history_dir.iterdir():
-            if not major_dir.is_dir() or not is_app_release_history_bucket(major_dir.name):
-                continue
-            for branch_dir in major_dir.iterdir():
-                if not branch_dir.is_dir():
-                    continue
-                for entry in branch_dir.iterdir():
-                    if not entry.is_file():
-                        continue
-                    artifact = build_release_artifact(storage, entry, "archive")
-                    if artifact:
-                        artifacts.append(artifact)
-
-    from app_releases import release_sort_key
-    artifacts.sort(key=release_sort_key, reverse=True)
-    return artifacts
+    return scan_release_catalog(storage)
 
 
 def _release_signature(storage: Path) -> str:
@@ -171,10 +146,11 @@ def _release_signature(storage: Path) -> str:
     return _dir_signature_hash(entries)
 
 
-def refresh_release_index(cache: CacheManager, storage: Path) -> dict[str, Any]:
+def refresh_release_index(cache: CacheManager, storage: Path, *, wait_for_running: bool = False) -> dict[str, Any]:
     """Refresh the release index once per process without blocking duplicate runs."""
     lock = _REFRESH_LOCKS["releases"]
-    if not lock.acquire(blocking=False):
+    acquired = lock.acquire(timeout=5) if wait_for_running else lock.acquire(blocking=False)
+    if not acquired:
         return {
             "indexed_count": 0,
             "duration_ms": 0,
@@ -188,8 +164,12 @@ def refresh_release_index(cache: CacheManager, storage: Path) -> dict[str, Any]:
         lock.release()
 
 
-def _refresh_release_index_unlocked(cache: CacheManager, storage: Path) -> dict[str, Any]:
-    """Refresh release_index from one pre-scan filesystem snapshot signature."""
+def _refresh_release_index_unlocked(
+    cache: CacheManager, storage: Path, *, exclude_relative_path: str | None = None,
+) -> dict[str, Any]:
+    """Commit a complete release import from one pre-scan signature."""
+    from services.release_catalog import CATALOG_SIGNATURE_PREFIX, replace_release_catalog
+
     started = time.monotonic()
     now = _now_iso()
     cache.index_states.update("releases", status="refreshing", started_at=now)
@@ -203,75 +183,11 @@ def _refresh_release_index_unlocked(cache: CacheManager, storage: Path) -> dict[
         # sees a mismatch instead of accepting an old snapshot under a new sig.
         sig = _release_signature(storage)
         artifacts = _scan_release_artifacts(storage)
+        if exclude_relative_path is not None:
+            artifacts = [item for item in artifacts if item["relative_path"] != exclude_relative_path]
+        replace_release_catalog(cache, storage, artifacts, now)
     except Exception as exc:
         errors.append(str(exc))
-        return _refresh_failure_result(
-            cache, scope="releases", table="release_index", started=started, errors=errors,
-        )
-
-    db = cache.get_db()
-    try:
-        # Mark all existing as deleted first
-        db.execute("UPDATE release_index SET is_deleted = 1, indexed_at = ?", (now,))
-
-        for item in artifacts:
-            relative_path = item.get("relative_path", "")
-            if not relative_path:
-                continue
-            db.execute(
-                """INSERT INTO release_index
-                   (relative_path, version, filename, size, kind, kind_label,
-                    era, era_label, source, major_minor, branch,
-                    modified, modified_display, display_title, file_signature,
-                    indexed_at, is_deleted)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
-                   ON CONFLICT(relative_path) DO UPDATE SET
-                       version = excluded.version,
-                       filename = excluded.filename,
-                       size = excluded.size,
-                       kind = excluded.kind,
-                       kind_label = excluded.kind_label,
-                       era = excluded.era,
-                       era_label = excluded.era_label,
-                       source = excluded.source,
-                       major_minor = excluded.major_minor,
-                       branch = excluded.branch,
-                       modified = excluded.modified,
-                       modified_display = excluded.modified_display,
-                       display_title = excluded.display_title,
-                       file_signature = excluded.file_signature,
-                       indexed_at = excluded.indexed_at,
-                       is_deleted = 0
-                """,
-                (
-                    relative_path,
-                    item.get("version", ""),
-                    item.get("filename", ""),
-                    item.get("size", 0),
-                    item.get("kind", ""),
-                    item.get("kind_label", ""),
-                    item.get("era", ""),
-                    item.get("era_label", ""),
-                    item.get("source", ""),
-                    item.get("major_minor", ""),
-                    item.get("branch", ""),
-                    item.get("modified", ""),
-                    item.get("modified_display", ""),
-                    item.get("display_title", ""),
-                    sig,
-                    now,
-                ),
-            )
-
-        db.execute("DELETE FROM release_index WHERE is_deleted = 1")
-        db.commit()
-    except Exception as exc:
-        db.rollback()
-        errors.append(str(exc))
-    finally:
-        db.close()
-
-    if errors:
         return _refresh_failure_result(
             cache, scope="releases", table="release_index", started=started, errors=errors,
         )
@@ -282,7 +198,7 @@ def _refresh_release_index_unlocked(cache: CacheManager, storage: Path) -> dict[
     cache.index_states.update(
         "releases",
         status="ready",
-        signature=sig,
+        signature=CATALOG_SIGNATURE_PREFIX + sig,
         finished_at=finished_at,
         item_count=len(artifacts),
         duration_ms=elapsed_ms,
@@ -338,9 +254,14 @@ def _prepare_release_read_db(db) -> None:
     db.create_function("release_version_key", 1, _release_version_sql_key)
 
 
-def _release_index_ready(cache: CacheManager) -> bool:
-    state = cache.index_states.get("releases")
-    return bool(state and state["status"] == "ready")
+def _release_snapshot_available(cache: CacheManager, db: sqlite3.Connection, storage: Path | None) -> bool:
+    from services.release_catalog import CATALOG_SIGNATURE_PREFIX, release_catalog_state
+
+    state = cache.index_states.get("releases", connection=db)
+    signature = str(state["signature"] or "") if state else ""
+    return bool(signature and (
+        storage is None or not signature.startswith(CATALOG_SIGNATURE_PREFIX) or release_catalog_state(db, storage) is not None
+    ))
 
 
 def _release_row_payload(row: Any) -> dict[str, Any]:
@@ -411,42 +332,111 @@ def _latest_release(db, *, android: bool) -> dict[str, Any] | None:
     return items[0] if items else None
 
 
+def _published_desktop_release(db, version: str | None, default: dict[str, Any] | None) -> dict[str, Any] | None:
+    if version is None:
+        return default
+    if not version:
+        return None
+    if default and default["version"] == version and default.get("kind") == "EXE":
+        return default
+    candidates = _select_release_rows(db, "version = ? AND UPPER(kind) = 'EXE'", (version,), limit=1, prefer_current=True)
+    if not candidates:
+        candidates = _select_release_rows(db, "version = ? AND UPPER(kind) != 'APK'", (version,), limit=1, prefer_current=True)
+    return candidates[0] if candidates else None
+
+
+def get_home_downloads_from_index(
+    cache: CacheManager, storage: Path,
+) -> dict[str, dict[str, Any] | None] | None:
+    """Read the three homepage choices from one committed database snapshot."""
+    from services.app_publication import read_published_app_version
+    from services.setup_download import get_indexed_download_assistant
+
+    try:
+        with closing(cache.get_read_db()) as db:
+            db.execute("BEGIN")
+            if not _release_snapshot_available(cache, db, storage):
+                return None
+            _prepare_release_read_db(db)
+            version = read_published_app_version(db, storage)
+            legacy_latest = _latest_release(db, android=False) if version is None else None
+            return {
+                "latest_release": _published_desktop_release(db, version, legacy_latest),
+                "latest_android_release": _latest_release(db, android=True),
+                "download_assistant": get_indexed_download_assistant(db, storage),
+            }
+    except Exception as exc:
+        print(f"[release_index] latest downloads read failed: {exc}")
+        return None
+
+
+def get_full_releases_from_index(
+    cache: CacheManager, storage: Path, *, select_published_desktop: bool = True,
+) -> tuple[dict[str, Any], dict | None] | None:
+    """Read the full legacy release payload without a filesystem fallback."""
+    from app_releases import build_app_release_context
+    from services.app_publication import read_published_app_version
+    from services.setup_download import get_indexed_download_assistant
+
+    try:
+        with closing(cache.get_read_db()) as db:
+            db.execute("BEGIN")
+            if not _release_snapshot_available(cache, db, storage):
+                return None
+            records = db.execute(f"SELECT {_RELEASE_SELECT_COLUMNS} FROM release_index WHERE is_deleted = 0").fetchall()
+            app_info = build_app_release_context([_release_row_payload(row) for row in records])
+            version = read_published_app_version(db, storage)
+            app_info["latest_version"] = version or ""
+            if select_published_desktop:
+                _prepare_release_read_db(db)
+                app_info["latest_release"] = _published_desktop_release(db, version, app_info["latest_release"])
+            return app_info, get_indexed_download_assistant(db, storage)
+    except Exception as exc:
+        print(f"[release_index] full releases read failed: {exc}")
+        return None
+
+
 def get_compact_home_releases_from_index(
     cache: CacheManager,
+    *,
+    storage: Path | None = None,
 ) -> dict[str, Any] | None:
     """Return the bounded release read-model consumed by the compact home API."""
-    db = cache.get_db()
-    try:
-        _prepare_release_read_db(db)
-        if not _release_index_ready(cache):
-            return None
+    from services.app_publication import read_published_app_version
 
-        counts = _release_counts(db)
-        current_releases = _select_release_rows(
-            db,
-            "source = 'current' AND UPPER(COALESCE(kind, '')) != 'APK'",
-            (),
-            limit=6,
-        )
-        archive_recent = _select_release_rows(
-            db,
-            "source = 'archive' AND UPPER(COALESCE(kind, '')) != 'APK'",
-            (),
-            limit=4,
-        )
-        return {
-            "latest_release": _latest_release(db, android=False),
-            "latest_android_release": _latest_release(db, android=True),
-            "current_releases": current_releases,
-            "archive_recent": archive_recent,
-            "current_preview": current_releases,
-            **counts,
-        }
+    try:
+        with closing(cache.get_read_db()) as db:
+            db.execute("BEGIN")
+            if not _release_snapshot_available(cache, db, storage):
+                return None
+            _prepare_release_read_db(db)
+            counts = _release_counts(db)
+            current_releases = _select_release_rows(
+                db,
+                "source = 'current' AND UPPER(COALESCE(kind, '')) != 'APK'",
+                (),
+                limit=6,
+            )
+            archive_recent = _select_release_rows(
+                db,
+                "source = 'archive' AND UPPER(COALESCE(kind, '')) != 'APK'",
+                (),
+                limit=4,
+            )
+            payload = {
+                "latest_release": current_releases[0] if current_releases else _latest_release(db, android=False),
+                "latest_android_release": _latest_release(db, android=True),
+                "current_releases": current_releases,
+                "archive_recent": archive_recent,
+                "current_preview": current_releases,
+                **counts,
+            }
+            if storage is not None:
+                payload["latest_version"] = read_published_app_version(db, storage) or ""
+            return payload
     except Exception as exc:
         print(f"[release_index] compact home read failed: {exc}")
         return None
-    finally:
-        db.close()
 
 
 def _release_archive_where(
@@ -578,6 +568,7 @@ def _time_range_display(earliest: str, latest: str) -> str:
 def get_compact_releases_from_index(
     cache: CacheManager,
     *,
+    storage: Path | None = None,
     major_minor: str = "",
     branch: str = "",
     kind: str = "",
@@ -598,10 +589,15 @@ def get_compact_releases_from_index(
     android_page_size = max(1, int(android_page_size))
     has_filters = any((major_minor, branch, kind, era))
 
-    db = cache.get_db()
+    from services.app_publication import read_published_app_version
+    from services.setup_download import get_indexed_download_assistant
+
+    db = None
     try:
+        db = cache.get_read_db()
+        db.execute("BEGIN")
         _prepare_release_read_db(db)
-        if not _release_index_ready(cache):
+        if not _release_snapshot_available(cache, db, storage):
             return None
 
         counts = _release_counts(db)
@@ -611,14 +607,18 @@ def get_compact_releases_from_index(
             kind=kind,
             era=era,
         )
-        visible_row = db.execute(
-            f"""SELECT COUNT(*) AS item_count,
-                    COUNT(DISTINCT COALESCE(major_minor, '') || CHAR(31) || COALESCE(branch, '')) AS group_count
-                FROM release_index WHERE is_deleted = 0 AND ({filtered_where})""",
-            filtered_params,
-        ).fetchone()
-        visible_item_count = int(visible_row["item_count"] or 0)
-        visible_group_count = int(visible_row["group_count"] or 0)
+        if has_filters:
+            visible_row = db.execute(
+                f"""SELECT COUNT(*) AS item_count,
+                        COUNT(DISTINCT COALESCE(major_minor, '') || CHAR(31) || COALESCE(branch, '')) AS group_count
+                    FROM release_index WHERE is_deleted = 0 AND ({filtered_where})""",
+                filtered_params,
+            ).fetchone()
+            visible_item_count = int(visible_row["item_count"] or 0)
+            visible_group_count = int(visible_row["group_count"] or 0)
+        else:
+            visible_item_count = counts["archive_count"]
+            visible_group_count = counts["archive_timeline_count"]
         total_pages = (
             (visible_item_count + page_size - 1) // page_size if visible_item_count else 0
         )
@@ -701,10 +701,17 @@ def get_compact_releases_from_index(
             limit=100,
         )
 
+        version = read_published_app_version(db, storage) if storage is not None else None
         return {
             "app_info": {
-                "latest_release": _latest_release(db, android=False),
-                "latest_android_release": _latest_release(db, android=True),
+                "latest_version": version or "",
+                "latest_release": _published_desktop_release(
+                    db, version, dict(current_releases[0]) if current_releases else _latest_release(db, android=False),
+                ),
+                "latest_android_release": (
+                    dict(current_android_releases[0])
+                    if current_android_releases else _latest_release(db, android=True)
+                ),
                 "current_releases": current_releases,
                 "current_android_releases": current_android_releases,
                 "archived_android_releases": archived_android_releases,
@@ -727,6 +734,7 @@ def get_compact_releases_from_index(
             "android_has_next": effective_android_page < android_total_pages,
             "android_page_item_count": len(archived_android_releases),
             "android_total_item_count": android_total_item_count,
+            "download_assistant": get_indexed_download_assistant(db, storage) if storage is not None else None,
             "release_filters": {
                 "major_minor": major_minor,
                 "branch": branch,
@@ -747,44 +755,18 @@ def get_compact_releases_from_index(
         print(f"[release_index] compact releases read failed: {exc}")
         return None
     finally:
-        db.close()
+        if db is not None:
+            db.close()
 
 
 # ---------------------------------------------------------------------------
 # Update index
 # ---------------------------------------------------------------------------
 
-def _scan_update_packages(storage: Path) -> list[dict[str, Any]]:
-    """Scan Update/ directory for incremental update packages."""
-    from update_retention import parse_update_filename
+def _scan_update_packages(storage: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    from services.update_catalog import scan_update_catalog
 
-    update_dir = storage / "Update"
-    items: list[dict[str, Any]] = []
-    if not update_dir.is_dir():
-        return items
-
-    for entry in update_dir.iterdir():
-        if entry.name.startswith(".") or not entry.is_file():
-            continue
-        parsed = parse_update_filename(entry.name)
-        if not parsed:
-            continue
-        try:
-            stat = entry.stat()
-        except OSError:
-            continue
-        items.append({
-            "filename": entry.name,
-            "version": parsed["version"],
-            "branch": parsed["branch"],
-            "fix": parsed["fix"],
-            "size": stat.st_size,
-            "modified": datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc).isoformat(),
-            "relative_path": entry.relative_to(storage).as_posix(),
-        })
-
-    items.sort(key=_update_sort_key, reverse=True)
-    return items
+    return scan_update_catalog(storage)
 
 
 def _update_signature(storage: Path) -> str:
@@ -801,10 +783,11 @@ def _update_signature(storage: Path) -> str:
     return _dir_signature_hash(entries)
 
 
-def refresh_update_index(cache: CacheManager, storage: Path) -> dict[str, Any]:
+def refresh_update_index(cache: CacheManager, storage: Path, *, wait_for_running: bool = False) -> dict[str, Any]:
     """Refresh the update index once per process without blocking duplicates."""
     lock = _REFRESH_LOCKS["updates"]
-    if not lock.acquire(blocking=False):
+    acquired = lock.acquire(timeout=5) if wait_for_running else lock.acquire(blocking=False)
+    if not acquired:
         return {
             "indexed_count": 0,
             "duration_ms": 0,
@@ -819,7 +802,10 @@ def refresh_update_index(cache: CacheManager, storage: Path) -> dict[str, Any]:
 
 
 def _refresh_update_index_unlocked(cache: CacheManager, storage: Path) -> dict[str, Any]:
-    """Refresh update_index from one pre-scan filesystem signature."""
+    """Import canonical and other Update files as one catalog snapshot."""
+    from services.update_catalog import CATALOG_SIGNATURE_PREFIX, replace_update_catalog
+    from update_retention import repair_update_storage_layout
+
     started = time.monotonic()
     now = _now_iso()
     cache.index_states.update("updates", status="refreshing", started_at=now)
@@ -828,57 +814,12 @@ def _refresh_update_index_unlocked(cache: CacheManager, storage: Path) -> dict[s
     try:
         if not storage.is_dir():
             raise OSError(f"Storage root unavailable: {storage}")
+        repair_update_storage_layout(storage)
         sig = _update_signature(storage)
-        items = _scan_update_packages(storage)
+        packages, other = _scan_update_packages(storage)
+        replace_update_catalog(cache, storage, packages, other, now)
     except Exception as exc:
         errors.append(str(exc))
-        return _refresh_failure_result(
-            cache, scope="updates", table="update_index", started=started, errors=errors,
-        )
-
-    db = cache.get_db()
-    try:
-        db.execute("UPDATE update_index SET is_deleted = 1, indexed_at = ?", (now,))
-
-        for item in items:
-            db.execute(
-                """INSERT INTO update_index
-                   (filename, version, branch, fix, size, modified, relative_path,
-                    file_signature, indexed_at, is_deleted)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
-                   ON CONFLICT(filename) DO UPDATE SET
-                       version = excluded.version,
-                       branch = excluded.branch,
-                       fix = excluded.fix,
-                       size = excluded.size,
-                       modified = excluded.modified,
-                       relative_path = excluded.relative_path,
-                       file_signature = excluded.file_signature,
-                       indexed_at = excluded.indexed_at,
-                       is_deleted = 0
-                """,
-                (
-                    item["filename"],
-                    item["version"],
-                    item["branch"],
-                    item["fix"],
-                    item["size"],
-                    item["modified"],
-                    item["relative_path"],
-                    sig,
-                    now,
-                ),
-            )
-
-        db.execute("DELETE FROM update_index WHERE is_deleted = 1")
-        db.commit()
-    except Exception as exc:
-        db.rollback()
-        errors.append(str(exc))
-    finally:
-        db.close()
-
-    if errors:
         return _refresh_failure_result(
             cache, scope="updates", table="update_index", started=started, errors=errors,
         )
@@ -889,16 +830,16 @@ def _refresh_update_index_unlocked(cache: CacheManager, storage: Path) -> dict[s
     cache.index_states.update(
         "updates",
         status="ready",
-        signature=sig,
+        signature=CATALOG_SIGNATURE_PREFIX + sig,
         finished_at=finished_at,
-        item_count=len(items),
+        item_count=len(packages),
         duration_ms=elapsed_ms,
         error="; ".join(errors[-3:]) if errors else "",
     )
 
     post_scan_signature = _update_signature(storage)
     return {
-        "indexed_count": len(items),
+        "indexed_count": len(packages),
         "duration_ms": elapsed_ms,
         "errors": errors,
         "changed_during_refresh": post_scan_signature != sig,
@@ -927,66 +868,95 @@ def get_updates_from_index(cache: CacheManager) -> list[dict[str, Any]] | None:
 # Tool index
 # ---------------------------------------------------------------------------
 
-def _scan_tool_entries(storage: Path) -> list[dict[str, Any]]:
-    """Scan Tool/ directory for files and subdirectories."""
+_TOOL_PRESENT_SIGNATURE_PREFIX = "tools-v2:present:"
+_TOOL_MISSING_SIGNATURE = "tools-v2:missing"
+
+
+def _tool_directory(storage: Path) -> Path | None:
+    if not stat.S_ISDIR(storage.stat().st_mode):
+        raise NotADirectoryError(storage)
     tool_dir = storage / "Tool"
+    try:
+        metadata = tool_dir.lstat()
+    except FileNotFoundError:
+        # An unreachable storage root must not replace a committed snapshot.
+        if not stat.S_ISDIR(storage.stat().st_mode):
+            raise NotADirectoryError(storage)
+        return None
+    if stat.S_ISLNK(metadata.st_mode):
+        metadata = tool_dir.stat()
+    if not stat.S_ISDIR(metadata.st_mode):
+        raise NotADirectoryError(tool_dir)
+    return tool_dir
+
+
+_ToolInventory = list[tuple[str, os.stat_result]] | None
+
+
+def _read_tool_inventory(storage: Path) -> _ToolInventory:
+    tool_dir = _tool_directory(storage)
+    if tool_dir is None:
+        return None
+    with os.scandir(tool_dir) as entries:
+        # Windows directory enumeration can return a stale child directory mtime.
+        return [(entry.name, Path(entry.path).stat()) for entry in entries if not entry.name.startswith(".")]
+
+
+def _scan_tool_entries(
+    storage: Path, inventory: _ToolInventory, cvws_catalog: CVWSCatalog | None = None,
+) -> tuple[list[dict[str, Any]], bool]:
+    if inventory is None:
+        return [], False
+
     items: list[dict[str, Any]] = []
-    if not tool_dir.is_dir():
-        return items
+    for name, metadata in inventory:
+        is_dir = stat.S_ISDIR(metadata.st_mode)
+        modified = datetime.fromtimestamp(metadata.st_mtime, tz=timezone.utc)
+        file_count = 0
+        if is_dir and cvws_catalog is not None and os.path.normcase(name) == os.path.normcase("CVWindowsService"):
+            file_count = cvws_catalog.direct_file_count
+        elif is_dir:
+            with os.scandir(storage / "Tool" / name) as children:
+                file_count = sum(1 for child in children if stat.S_ISREG(Path(child.path).stat().st_mode))
+        items.append({
+            "name": name,
+            "relative_path": f"Tool/{name}",
+            "filename": name,
+            "modified": modified.isoformat(),
+            "modified_display": modified.strftime("%Y-%m-%d %H:%M"),
+            "is_dir": is_dir,
+            "size": 0 if is_dir else metadata.st_size,
+            "file_count": file_count,
+        })
 
-    for entry in sorted(tool_dir.iterdir(), key=lambda e: (e.is_file(), e.name.lower())):
-        if entry.name.startswith("."):
-            continue
-        try:
-            stat = entry.stat()
-        except OSError:
-            continue
+    return items, True
 
-        relative_path = entry.relative_to(storage).as_posix()
-        modified_iso = datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc).isoformat()
-        modified_display = datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc).strftime("%Y-%m-%d %H:%M")
 
-        item: dict[str, Any] = {
-            "name": entry.name,
-            "relative_path": relative_path,
-            "filename": entry.name,
-            "modified": modified_iso,
-            "modified_display": modified_display,
-            "is_dir": entry.is_dir(),
-        }
-
-        if entry.is_dir():
-            try:
-                item["file_count"] = sum(1 for c in entry.iterdir() if c.is_file())
-            except OSError:
-                item["file_count"] = 0
-            item["size"] = 0
-        else:
-            item["size"] = stat.st_size
-            item["file_count"] = 0
-
-        items.append(item)
-
-    return items
+def _tool_inventory_signature(inventory: _ToolInventory) -> str:
+    if inventory is None:
+        return _TOOL_MISSING_SIGNATURE
+    entries = [
+        (name, metadata.st_size if stat.S_ISREG(metadata.st_mode) else 0, metadata.st_mtime_ns)
+        for name, metadata in inventory
+    ]
+    return _TOOL_PRESENT_SIGNATURE_PREFIX + _dir_signature_hash(entries)
 
 
 def _tool_signature(storage: Path) -> str:
-    tool_dir = storage / "Tool"
-    entries: list[tuple[str, int, int]] = []
-    if tool_dir.is_dir():
-        for entry in tool_dir.iterdir():
-            try:
-                st = entry.stat()
-                entries.append((entry.name, st.st_size if entry.is_file() else 0, st.st_mtime_ns))
-            except OSError:
-                pass
-    return _dir_signature_hash(entries)
+    return _tool_inventory_signature(_read_tool_inventory(storage))
 
 
-def refresh_tool_index(cache: CacheManager, storage: Path) -> dict[str, Any]:
-    """Refresh the tool index once per process without blocking duplicates."""
+def refresh_tool_index(
+    cache: CacheManager,
+    storage: Path,
+    *,
+    wait_for_running: bool = False,
+    only_if_changed: bool = False,
+) -> dict[str, Any]:
+    """Refresh the tool index once per process, optionally skipping an unchanged snapshot."""
     lock = _REFRESH_LOCKS["tools"]
-    if not lock.acquire(blocking=False):
+    acquired = lock.acquire(timeout=5) if wait_for_running else lock.acquire(blocking=False)
+    if not acquired:
         return {
             "indexed_count": 0,
             "duration_ms": 0,
@@ -995,23 +965,68 @@ def refresh_tool_index(cache: CacheManager, storage: Path) -> dict[str, Any]:
             "skip_reason": "refresh already running",
         }
     try:
-        return _refresh_tool_index_unlocked(cache, storage)
+        return _refresh_tool_index_unlocked(cache, storage, only_if_changed=only_if_changed, verify_cvws=True)
     finally:
         lock.release()
 
 
-def _refresh_tool_index_unlocked(cache: CacheManager, storage: Path) -> dict[str, Any]:
-    """Refresh tool_index from one pre-scan filesystem signature."""
+class ToolCatalogUnavailable(OSError):
+    pass
+
+
+def require_tool_catalog_refresh(
+    cache: CacheManager, storage: Path, publication: ContextManager[Any] | None = None,
+    *, register_cvws: bool = False,
+) -> tuple[Any, CVWSCatalog | None]:
+    """Commit a tool index refresh, optionally holding its lock across a file publication."""
+    lock = _REFRESH_LOCKS["tools"]
+    if not lock.acquire(timeout=5):
+        raise ToolCatalogUnavailable("Tool catalog refresh already running")
+    try:
+        with publication if publication is not None else nullcontext() as published:
+            try:
+                catalog = scan_cvws_catalog(storage) if register_cvws else None
+                result = _refresh_tool_index_unlocked(cache, storage, only_if_changed=False, cvws_catalog=catalog)
+            except (OSError, ValueError, sqlite3.Error) as exc:
+                raise ToolCatalogUnavailable("Unable to refresh the tool catalog") from exc
+            if result["errors"]:
+                raise ToolCatalogUnavailable("; ".join(result["errors"]))
+            return published, catalog
+    finally:
+        lock.release()
+
+
+def _refresh_tool_index_unlocked(
+    cache: CacheManager, storage: Path, *, only_if_changed: bool,
+    verify_cvws: bool = False, cvws_catalog: CVWSCatalog | None = None,
+) -> dict[str, Any]:
+    """Refresh tool_index using the same observations for its rows and fingerprint."""
     started = time.monotonic()
     now = _now_iso()
-    cache.index_states.update("tools", status="refreshing", started_at=now)
 
     errors: list[str] = []
     try:
-        if not storage.is_dir():
-            raise OSError(f"Storage root unavailable: {storage}")
-        sig = _tool_signature(storage)
-        items = _scan_tool_entries(storage)
+        inventory = _read_tool_inventory(storage)
+        sig = _tool_inventory_signature(inventory)
+        if verify_cvws:
+            cvws_catalog = scan_cvws_catalog(storage)
+        if only_if_changed:
+            state = get_index_state(cache, "tools")
+            if (
+                state and state["status"] == "ready" and state["signature"] == sig
+                and has_tool_index_snapshot(cache, storage)
+            ):
+                if cvws_catalog is not None:
+                    with closing(cache.get_db()) as db, db:
+                        store_cvws_catalog(db, storage, cvws_catalog)
+                return {
+                    "indexed_count": state["item_count"],
+                    "duration_ms": int((time.monotonic() - started) * 1000),
+                    "errors": [],
+                    "unchanged": True,
+                }
+        cache.index_states.update("tools", status="refreshing", started_at=now)
+        items, directory_exists = _scan_tool_entries(storage, inventory, cvws_catalog)
     except Exception as exc:
         errors.append(str(exc))
         return _refresh_failure_result(
@@ -1055,6 +1070,14 @@ def _refresh_tool_index_unlocked(cache: CacheManager, storage: Path) -> dict[str
             )
 
         db.execute("DELETE FROM tool_index WHERE is_deleted = 1")
+        db.execute(
+            """INSERT INTO tool_catalog_state (id, storage_key, directory_exists)
+               VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET
+                   storage_key = excluded.storage_key, directory_exists = excluded.directory_exists""",
+            (_tool_storage_key(storage), directory_exists),
+        )
+        if cvws_catalog is not None:
+            store_cvws_catalog(db, storage, cvws_catalog)
         db.commit()
     except Exception as exc:
         db.rollback()
@@ -1070,46 +1093,89 @@ def _refresh_tool_index_unlocked(cache: CacheManager, storage: Path) -> dict[str
     elapsed_ms = int((time.monotonic() - started) * 1000)
     finished_at = _now_iso()
 
-    cache.index_states.update(
-        "tools",
-        status="ready",
-        signature=sig,
-        finished_at=finished_at,
-        item_count=len(items),
-        duration_ms=elapsed_ms,
-        error="; ".join(errors[-3:]) if errors else "",
-    )
+    try:
+        cache.index_states.update(
+            "tools",
+            status="ready",
+            signature=sig,
+            finished_at=finished_at,
+            item_count=len(items),
+            duration_ms=elapsed_ms,
+        )
+    except (OSError, sqlite3.Error) as exc:
+        # Rows and the snapshot marker are already committed.
+        print(f"[tool_index] Unable to record refresh status: {exc}")
 
     cache.invalidate_cache_prefix("home_tool_preview:")
 
-    post_scan_signature = _tool_signature(storage)
+    try:
+        changed_during_refresh = _tool_signature(storage) != sig
+    except OSError:
+        changed_during_refresh = True
     return {
         "indexed_count": len(items),
         "duration_ms": elapsed_ms,
         "errors": errors,
-        "changed_during_refresh": post_scan_signature != sig,
+        "changed_during_refresh": changed_during_refresh,
     }
 
 
-def get_tools_from_index(cache: CacheManager) -> list[dict[str, Any]] | None:
-    """Read tools from tool_index. Returns None if empty."""
-    db = cache.get_db()
+def _tool_storage_key(storage: Path) -> str:
+    return os.path.normcase(os.path.abspath(storage))
+
+
+def _read_tool_snapshot_state(db: sqlite3.Connection) -> sqlite3.Row | None:
+    return db.execute("SELECT storage_key, directory_exists FROM tool_catalog_state WHERE id = 1").fetchone()
+
+
+def _has_legacy_tool_snapshot(cache: CacheManager) -> bool:
+    state = cache.index_states.get("tools")
+    signature = str(state.get("signature") or "") if state else ""
+    return bool(signature and signature != _TOOL_MISSING_SIGNATURE and not signature.startswith(_TOOL_PRESENT_SIGNATURE_PREFIX))
+
+
+def has_tool_index_snapshot(cache: CacheManager, storage: Path) -> bool:
     try:
-        rows = db.execute(
-            "SELECT * FROM tool_index WHERE is_deleted = 0 ORDER BY is_dir DESC, name"
-        ).fetchall()
-        if not rows:
-            return None
-        items = []
-        for r in rows:
-            item = dict(r)
-            item["is_dir"] = bool(item.get("is_dir", 0))
-            items.append(item)
-        return items
-    except Exception:
+        with closing(cache.get_read_db()) as db:
+            state = _read_tool_snapshot_state(db)
+        return state["storage_key"] == _tool_storage_key(storage) if state is not None else _has_legacy_tool_snapshot(cache)
+    except sqlite3.Error:
+        return False
+
+
+def _select_tool_rows(db: sqlite3.Connection, limit: int = -1) -> list[dict[str, Any]]:
+    rows = db.execute("SELECT * FROM tool_index WHERE is_deleted = 0 ORDER BY is_dir DESC, name LIMIT ?", (limit,))
+    return [{**dict(row), "is_dir": bool(row["is_dir"])} for row in rows]
+
+
+def get_tool_index_snapshot(
+    cache: CacheManager, storage: Path, *, limit: int = -1,
+) -> tuple[list[dict[str, Any]], bool] | None:
+    """Return committed Tool rows and directory presence, even while refreshing."""
+    try:
+        with closing(cache.get_read_db()) as db:
+            db.execute("BEGIN")
+            state = _read_tool_snapshot_state(db)
+            if state is not None:
+                if state["storage_key"] != _tool_storage_key(storage):
+                    return None
+                return _select_tool_rows(db, limit), bool(state["directory_exists"])
+            if not _has_legacy_tool_snapshot(cache):
+                return None
+            items = _select_tool_rows(db, limit)
+            # Former fingerprints did not distinguish empty and missing directories.
+            return items, bool(items)
+    except sqlite3.Error:
         return None
-    finally:
-        db.close()
+
+
+def get_tools_from_index(cache: CacheManager) -> list[dict[str, Any]] | None:
+    """Read tools for legacy consumers that treat an empty result as absent."""
+    try:
+        with closing(cache.get_read_db()) as db:
+            return _select_tool_rows(db) or None
+    except sqlite3.Error:
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -1176,27 +1242,6 @@ def get_all_index_states_summary(cache: CacheManager) -> dict[str, Any]:
 # Index state helpers (shared with plugin_index)
 # ---------------------------------------------------------------------------
 
-def is_index_populated(cache: CacheManager, scope: str) -> bool:
-    """Check if a given index table has any entries."""
-    table_map = {
-        "plugins": "plugin_index",
-        "releases": "release_index",
-        "updates": "update_index",
-        "tools": "tool_index",
-    }
-    table = table_map.get(scope)
-    if not table:
-        return False
-    db = cache.get_db()
-    try:
-        row = db.execute(f"SELECT COUNT(*) AS cnt FROM {table}").fetchone()
-        return bool(row and row["cnt"] > 0)
-    except Exception:
-        return False
-    finally:
-        db.close()
-
-
 def get_index_state(cache: CacheManager, scope: str) -> dict[str, Any] | None:
     """Get the index_state for a given scope."""
     return cache.index_states.get(scope)
@@ -1207,14 +1252,27 @@ def get_index_state(cache: CacheManager, scope: str) -> dict[str, Any] | None:
 # ---------------------------------------------------------------------------
 
 def startup_check_all_indexes(cache: CacheManager, storage: Path) -> str:
-    """If any index is empty, refresh it. Returns summary string."""
+    """Build only artifact indexes without a successful committed snapshot."""
+    from services.update_catalog import has_update_catalog
+    from services.release_catalog import has_release_catalog, recover_recorded_release_archives
+
     results = []
     for scope, refresh_fn in [
         ("releases", refresh_release_index),
         ("updates", refresh_update_index),
         ("tools", refresh_tool_index),
     ]:
-        if not is_index_populated(cache, scope):
+        state = cache.index_states.get(scope)
+        initialized = state and state["signature"]
+        if scope == "releases":
+            initialized = initialized and has_release_catalog(cache, storage)
+            if initialized:
+                recover_recorded_release_archives(cache, storage)
+        elif scope == "updates":
+            initialized = initialized and has_update_catalog(cache, storage)
+        elif scope == "tools":
+            initialized = has_tool_index_snapshot(cache, storage) and has_cvws_catalog(cache, storage)
+        if not initialized:
             result = refresh_fn(cache, storage)
             results.append(f"{scope}: {result['indexed_count']} indexed")
 

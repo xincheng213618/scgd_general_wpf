@@ -8,7 +8,7 @@ import {
   TeamOutlined,
 } from '@ant-design/icons'
 import { Alert, Badge, Button, Card, Col, Descriptions, Row, Space, Statistic, Tag, Typography } from 'antd'
-import { useDashboardResource } from '../hooks/useDashboardResource'
+import { useAsyncResource } from '../hooks/useAsyncResource'
 import { AdminLinkButton } from '../components/AdminLinkButton'
 import {
   getAdminStats,
@@ -61,17 +61,17 @@ export function Dashboard({ session }: DashboardProps) {
 function DashboardContent({ session }: DashboardProps) {
   const { readCache, readDeployments, readStats, readUsers, readFeedback, readJobs, readBackups, readOperations } = getAdminDashboardCapabilities(session)
   const hasDashboardDataAccess = readCache || readDeployments || readStats || readUsers || readFeedback || readJobs || readBackups || readOperations
-  const statsResource = useDashboardResource(readStats, getAdminStats)
-  const trafficResource = useDashboardResource(readStats, getTrafficHealth)
-  const cacheResource = useDashboardResource(readCache, getCacheStatus)
-  const docsResource = useDashboardResource(readCache, getDocsStatus)
-  const indexesResource = useDashboardResource(readCache, getIndexStatus)
-  const deploymentsResource = useDashboardResource(readDeployments, loadDeployment)
-  const usersResource = useDashboardResource(readUsers, loadUsers)
-  const feedbackResource = useDashboardResource(readFeedback, getFeedbackSummary)
-  const jobsResource = useDashboardResource(readJobs, listJobs)
-  const backupsResource = useDashboardResource(readBackups, listDatabaseBackups)
-  const operationsResource = useDashboardResource(readOperations, loadOperations)
+  const statsResource = useAsyncResource(readStats, getAdminStats)
+  const trafficResource = useAsyncResource(readStats, getTrafficHealth)
+  const cacheResource = useAsyncResource(readCache, getCacheStatus)
+  const docsResource = useAsyncResource(readCache, getDocsStatus)
+  const indexesResource = useAsyncResource(readCache, getIndexStatus)
+  const deploymentsResource = useAsyncResource(readDeployments, loadDeployment)
+  const usersResource = useAsyncResource(readUsers, loadUsers)
+  const feedbackResource = useAsyncResource(readFeedback, getFeedbackSummary)
+  const jobsResource = useAsyncResource(readJobs, listJobs)
+  const backupsResource = useAsyncResource(readBackups, listDatabaseBackups)
+  const operationsResource = useAsyncResource(readOperations, loadOperations)
   const stats = statsResource.data
   const traffic = trafficResource.data
   const cache = cacheResource.data

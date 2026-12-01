@@ -129,18 +129,18 @@ _original_stderr: TextIO | None = None
 
 
 def install_runtime_logging(
-    storage: Path,
+    log_root: Path,
     *,
     max_bytes: int = DEFAULT_MAX_BYTES,
     backup_count: int = DEFAULT_BACKUP_COUNT,
 ) -> Path:
-    """Tee process stdout/stderr into a bounded log under the storage root."""
+    """Tee process stdout/stderr into a bounded log under the chosen root."""
     global _original_stderr, _original_stdout, _runtime_log_path, _runtime_sink
 
     if _runtime_log_path is not None:
         return _runtime_log_path
 
-    log_path = Path(storage) / RUNTIME_LOG_RELATIVE_PATH
+    log_path = Path(log_root) / RUNTIME_LOG_RELATIVE_PATH
     sink = _RotatingTextSink(
         log_path,
         max_bytes=max_bytes,

@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -36,7 +37,7 @@ class CacheManager:
         from db.repositories.index_state import SqliteIndexStateRepository
         from db.repositories.jobs import SqliteJobRepository
 
-        self._index_states: IndexStateRepository = SqliteIndexStateRepository(self.get_db)
+        self._index_states: IndexStateRepository = SqliteIndexStateRepository(self.get_db, self.get_read_db)
         self._jobs: JobRepository = SqliteJobRepository(self.get_db)
 
     @property
@@ -59,6 +60,12 @@ class CacheManager:
         db.execute("PRAGMA journal_mode=WAL")
         db.execute("PRAGMA busy_timeout=5000")
         db.execute("PRAGMA foreign_keys=ON")
+        return db
+
+    def get_read_db(self) -> sqlite3.Connection:
+        uri = self._db_path.absolute().as_uri() + "?mode=ro"
+        db = sqlite3.connect(uri, uri=True, timeout=5)
+        db.row_factory = sqlite3.Row
         return db
 
     def init_db(self):
@@ -108,6 +115,17 @@ class CacheManager:
                 is_deleted              INTEGER DEFAULT 0
             );
 
+            CREATE TABLE IF NOT EXISTS plugin_icon_snapshot (
+                storage_key     TEXT NOT NULL,
+                plugin_id       TEXT NOT NULL,
+                file_signature  TEXT NOT NULL,
+                payload         BLOB,
+                etag            TEXT NOT NULL,
+                last_modified   INTEGER NOT NULL,
+                oversized       INTEGER NOT NULL,
+                PRIMARY KEY (storage_key, plugin_id)
+            );
+
             -- Package index: persistent read-model for plugin package versions
             CREATE TABLE IF NOT EXISTS package_index (
                 id              INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -125,6 +143,32 @@ class CacheManager:
             );
             CREATE INDEX IF NOT EXISTS idx_pkg_plugin ON package_index(plugin_id);
             CREATE INDEX IF NOT EXISTS idx_pkg_deleted ON package_index(is_deleted);
+            CREATE INDEX IF NOT EXISTS idx_pkg_plugin_deleted ON package_index(plugin_id, is_deleted);
+
+            CREATE TABLE IF NOT EXISTS plugin_catalog_state (
+                singleton       INTEGER PRIMARY KEY CHECK (singleton = 1),
+                storage_key     TEXT NOT NULL,
+                completed_at    TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS plugin_publication_recovery (
+                transaction_id TEXT PRIMARY KEY,
+                storage_key    TEXT NOT NULL,
+                plugin_id      TEXT NOT NULL COLLATE NOCASE,
+                owner          TEXT NOT NULL,
+                state          TEXT NOT NULL CHECK(state IN ('staging', 'pending', 'committed', 'rolled_back')),
+                undo_json      TEXT NOT NULL DEFAULT '[]'
+            );
+            CREATE INDEX IF NOT EXISTS idx_plugin_publication_recovery
+                ON plugin_publication_recovery(storage_key, state, plugin_id);
+
+            CREATE TABLE IF NOT EXISTS plugin_package_requirements (
+                storage_key    TEXT NOT NULL,
+                relative_path  TEXT NOT NULL,
+                file_signature TEXT NOT NULL,
+                requires_text  TEXT,
+                PRIMARY KEY (storage_key, relative_path)
+            );
 
             -- Release index: persistent read-model for app release artifacts
             CREATE TABLE IF NOT EXISTS release_index (
@@ -148,6 +192,58 @@ class CacheManager:
             );
             CREATE INDEX IF NOT EXISTS idx_rel_deleted ON release_index(is_deleted);
             CREATE INDEX IF NOT EXISTS idx_rel_version ON release_index(version);
+            CREATE INDEX IF NOT EXISTS idx_rel_current_android ON release_index(is_deleted, version DESC, modified DESC, relative_path DESC)
+                WHERE is_deleted = 0 AND UPPER(kind) = 'APK' AND LOWER(source) = 'current';
+
+            CREATE TABLE IF NOT EXISTS release_catalog_state (
+                id          INTEGER PRIMARY KEY CHECK (id = 1),
+                storage_key TEXT NOT NULL,
+                checked_at  INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS android_release_integrity (
+                storage_key    TEXT NOT NULL,
+                relative_path  TEXT NOT NULL,
+                file_signature TEXT NOT NULL,
+                sha256         TEXT NOT NULL,
+                PRIMARY KEY (storage_key, relative_path)
+            );
+            CREATE TABLE IF NOT EXISTS app_changelog_snapshot (
+                id               INTEGER PRIMARY KEY CHECK (id = 1),
+                storage_key      TEXT NOT NULL,
+                source_signature TEXT NOT NULL,
+                checked_at       INTEGER NOT NULL,
+                has_text         INTEGER NOT NULL,
+                markdown         TEXT NOT NULL,
+                preamble         TEXT NOT NULL,
+                total_entries    INTEGER NOT NULL,
+                full_html        TEXT NOT NULL,
+                preview_html     TEXT NOT NULL,
+                analysis_json    TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS app_changelog_section (
+                ordinal  INTEGER PRIMARY KEY,
+                markdown TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS release_archive_move (
+                storage_key      TEXT NOT NULL,
+                source_path      TEXT NOT NULL,
+                destination_path TEXT NOT NULL,
+                destination_signature TEXT NOT NULL,
+                PRIMARY KEY (storage_key, source_path)
+            );
+
+            CREATE TABLE IF NOT EXISTS app_download_replicas (
+                storage_key   TEXT NOT NULL,
+                replica_key   TEXT NOT NULL,
+                relative_path TEXT NOT NULL,
+                sha256        TEXT NOT NULL,
+                size          INTEGER NOT NULL,
+                modified_ns   INTEGER NOT NULL,
+                source_modified_ns INTEGER NOT NULL,
+                updated_at    INTEGER NOT NULL,
+                PRIMARY KEY (storage_key, replica_key, relative_path)
+            );
+            CREATE INDEX IF NOT EXISTS idx_app_download_replica_blob ON app_download_replicas(replica_key, sha256);
 
             -- Update index: persistent read-model for incremental update packages
             CREATE TABLE IF NOT EXISTS update_index (
@@ -165,6 +261,20 @@ class CacheManager:
             CREATE INDEX IF NOT EXISTS idx_upd_deleted ON update_index(is_deleted);
             CREATE INDEX IF NOT EXISTS idx_upd_version ON update_index(version);
 
+            CREATE TABLE IF NOT EXISTS update_catalog_state (
+                id          INTEGER PRIMARY KEY CHECK (id = 1),
+                storage_key TEXT NOT NULL,
+                checked_at  INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS update_other_file_index (
+                relative_path TEXT PRIMARY KEY,
+                filename      TEXT NOT NULL,
+                size          INTEGER NOT NULL,
+                modified      TEXT NOT NULL,
+                file_signature TEXT NOT NULL,
+                is_deleted    INTEGER NOT NULL DEFAULT 0
+            );
+
             -- Tool index: persistent read-model for Tool directory contents
             CREATE TABLE IF NOT EXISTS tool_index (
                 relative_path   TEXT PRIMARY KEY,
@@ -180,6 +290,57 @@ class CacheManager:
                 is_deleted      INTEGER DEFAULT 0
             );
             CREATE INDEX IF NOT EXISTS idx_tool_deleted ON tool_index(is_deleted);
+
+            CREATE TABLE IF NOT EXISTS tool_catalog_state (
+                id               INTEGER PRIMARY KEY CHECK (id = 1),
+                storage_key      TEXT NOT NULL,
+                directory_exists INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS cvws_catalog_state (
+                storage_key       TEXT PRIMARY KEY NOT NULL,
+                latest_version    TEXT NOT NULL,
+                direct_file_count INTEGER NOT NULL,
+                directory_exists  INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS cvws_package_index (
+                storage_key      TEXT NOT NULL REFERENCES cvws_catalog_state(storage_key) ON DELETE CASCADE,
+                file_name        TEXT NOT NULL,
+                version          TEXT NOT NULL,
+                suffix           TEXT NOT NULL,
+                suffix_rank      TEXT NOT NULL,
+                size             INTEGER NOT NULL,
+                modified         TEXT NOT NULL,
+                modified_display TEXT NOT NULL,
+                ordinal          INTEGER NOT NULL,
+                PRIMARY KEY (storage_key, file_name)
+            );
+            CREATE INDEX IF NOT EXISTS idx_cvws_package_version ON cvws_package_index(storage_key, version);
+
+            CREATE TABLE IF NOT EXISTS home_overview_snapshot (
+                storage_key TEXT PRIMARY KEY NOT NULL,
+                items_json  TEXT NOT NULL,
+                checked_at  INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS spectrum_tool_snapshot (
+                storage_key TEXT PRIMARY KEY,
+                latest_json TEXT NOT NULL,
+                checked_at  INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS spectrum_tool_verification_retry (
+                storage_key      TEXT PRIMARY KEY,
+                retry_not_before INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS setup_download_snapshot (
+                storage_key TEXT PRIMARY KEY,
+                size        INTEGER NOT NULL,
+                modified_ns INTEGER NOT NULL,
+                available   INTEGER NOT NULL
+            );
 
             -- Index state: tracks refresh status per scope
             CREATE TABLE IF NOT EXISTS index_state (
@@ -513,12 +674,11 @@ class CacheManager:
 
     def get_cache_entry(self, key: str, *, signature: str | None = None) -> dict | None:
         try:
-            db = self.get_db()
-            row = db.execute(
-                "SELECT value, signature, expires_at, updated_at FROM cache_entry WHERE key = ?",
-                (key,),
-            ).fetchone()
-            db.close()
+            with closing(self.get_read_db()) as db:
+                row = db.execute(
+                    "SELECT value, signature, expires_at, updated_at FROM cache_entry WHERE key = ?",
+                    (key,),
+                ).fetchone()
         except Exception as exc:
             print(f"[cache] get_cache_entry failed for '{key}': {exc}")
             return None
@@ -822,18 +982,7 @@ class CacheManager:
 # Cache key constants and TTL values
 # ---------------------------------------------------------------------------
 
-OVERVIEW_CACHE_KEY = "storage_overview:v2"
 APP_RELEASES_CACHE_KEY = "app_releases:v1"
-OVERVIEW_CACHE_TTL_SECONDS = 300          # 5 min
 APP_RELEASES_CACHE_TTL_SECONDS = 300      # 5 min
-DIRECTORY_COUNT_CACHE_TTL_SECONDS = 300   # 5 min
 PLUGIN_INFO_CACHE_TTL_SECONDS = 86400     # 24 h
-CHANGELOG_ANALYSIS_CACHE_KEY = "app_changelog:v2"
-CHANGELOG_ANALYSIS_CACHE_TTL_SECONDS = 3600  # 1 h
 MARKDOWN_RENDER_CACHE_TTL_SECONDS = 3600     # 1 h
-HOME_RELEASES_SNAPSHOT_CACHE_KEY = "home_release_snapshot:v1"
-HOME_RELEASES_SNAPSHOT_TTL_SECONDS = 300     # 5 min
-HOME_TOOL_PREVIEW_CACHE_KEY = "home_tool_preview:v1"
-HOME_TOOL_PREVIEW_TTL_SECONDS = 300          # 5 min
-RELEASE_TIMELINE_CACHE_KEY = "release_timeline:v1"
-RELEASE_TIMELINE_CACHE_TTL_SECONDS = 3600    # 1 h

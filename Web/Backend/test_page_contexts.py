@@ -237,12 +237,10 @@ class PageContextsTests(unittest.TestCase):
 
         context = build_index_page_context(
             storage=self.storage,
-            get_app_info=self._sample_app_info,
-            get_storage_overview_context=lambda: (
-                overview,
-                {"directory_count": 2, "total_file_count": 8, "top_level_size": 0},
-                {"cache_hit": True, "updated_at_display": "2026-03-31 10:00", "ttl_seconds": 300},
-            ),
+            app_info=self._sample_app_info(),
+            overview=overview,
+            overview_meta={"cache_hit": True, "updated_at_display": "2026-03-31 10:00", "ttl_seconds": 86400},
+            tools_context={"items": [], "summary": {}},
         )
 
         self.assertTrue(context["recent_change_dashboard"])

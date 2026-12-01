@@ -1,4 +1,8 @@
 import io
+import json
+import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -50,8 +54,6 @@ class RuntimeLoggingTests(unittest.TestCase):
         self.assertIn("third-entry", combined)
 
     def test_install_and_close_restore_streams_and_release_log(self):
-        import sys
-
         original_stdout = sys.stdout
         original_stderr = sys.stderr
         try:
@@ -67,6 +69,29 @@ class RuntimeLoggingTests(unittest.TestCase):
         self.assertIn("process_start pid=", text)
         self.assertIn("stdout-probe", text)
         self.assertIn("stderr-probe", text)
+
+    def test_package_cli_keeps_runtime_log_in_its_data_directory(self):
+        root = Path(self.temp_dir.name)
+        data = root / "data"
+        storage = root / "artifacts"
+        data.mkdir()
+        storage.mkdir()
+        (data / "config.json").write_text(json.dumps({
+            "storage_path": str(storage),
+            "secret_key": "isolated-test",
+            "upload_auth": {"username": "test", "password": "test-only"},
+            "access_analytics_enabled": False,
+        }), encoding="utf-8")
+        result = subprocess.run(
+            [sys.executable, str(Path(__file__).with_name("app.py")), "--cleanup-cache"],
+            env={**os.environ, "COLORVISION_WEB_DATA_DIR": str(data), "COLORVISION_WEB_DOCS_DIR": str(root)},
+            capture_output=True, text=True, timeout=30,
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        log_path = data / "Logs" / "Web" / "ColorVisionWeb.log"
+        self.assertIn("Cleaned up", log_path.read_text(encoding="utf-8"))
+        self.assertFalse((storage / "Logs").exists())
 
 
 if __name__ == "__main__":

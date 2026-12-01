@@ -4,10 +4,10 @@ from pathlib import Path
 from typing import Any, Callable
 
 import storage_browser
-from update_retention import build_update_summary, scan_update_packages, scan_update_preview_fast
+from update_retention import build_update_summary
 
 
-RETENTION_NOTE = "保留最新增量包，以及每个小版本的 .1 增量包。"
+RETENTION_NOTE = "保留版本最高的增量包、已发布版本范围内最新的两个增量包，以及每个版本系列的 .1 增量包。"
 
 FILESYSTEM_SPOTLIGHT = {
     "History": {
@@ -375,15 +375,14 @@ def _build_recent_change_dashboard(
 def build_index_page_context(
     storage: Path,
     *,
-    get_app_info: Callable[[], dict[str, Any]],
-    get_storage_overview_context: Callable[[], tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any]]],
-    get_tool_preview: Callable[[], dict[str, Any]] | None = None,
+    app_info: dict[str, Any],
+    overview: list[dict[str, Any]],
+    overview_meta: dict[str, Any],
+    tools_context: dict[str, Any],
     cache_manager=None,
 ) -> dict[str, Any]:
     from services.public_storage import is_public_storage_path
 
-    app_info = get_app_info()
-    overview, overview_summary, overview_meta = get_storage_overview_context()
     overview = [
         item
         for item in overview
@@ -392,33 +391,24 @@ def build_index_page_context(
     overview_summary = storage_browser.build_storage_summary(overview)
 
     # Try update_index first (fast, no disk scan)
-    update_packages = None
-    update_summary = None
-    if cache_manager is not None:
-        try:
-            from services.artifact_index import get_updates_from_index
-            indexed_updates = get_updates_from_index(cache_manager)
-            if indexed_updates is not None:
-                update_packages = []
-                for item in indexed_updates[:8]:
-                    update_packages.append({
-                        "filename": item["filename"],
-                        "version": item["version"],
-                        "branch": item.get("branch", ""),
-                        "fix": item.get("fix", 0),
-                        "size": item.get("size", 0),
-                        "modified": (item.get("modified", "") or "")[:19],
-                        "relative_path": item.get("relative_path", f"Update/{item['filename']}"),
-                    })
-                from update_retention import build_update_summary
-                update_summary = build_update_summary(update_packages, [])
-        except Exception as exc:
-            print(f"[update_index] home preview fallback: {exc}")
+    from services.update_catalog import read_update_catalog
 
-    if update_packages is None:
-        update_packages, update_summary = scan_update_preview_fast(storage)
+    update_catalog = read_update_catalog(cache_manager, storage) if cache_manager is not None else None
+    indexed_updates, _, published_version = update_catalog or ([], [], None)
+    update_packages = [
+        {
+            "filename": item["filename"],
+            "version": item["version"],
+            "branch": item.get("branch", ""),
+            "fix": item.get("fix", 0),
+            "size": item.get("size", 0),
+            "modified": (item.get("modified", "") or "")[:19],
+            "relative_path": item.get("relative_path", f"Update/{item['filename']}"),
+        }
+        for item in indexed_updates[:8]
+    ]
+    update_summary = build_update_summary(indexed_updates, [], published_version=published_version)
 
-    tools_context = get_tool_preview() if get_tool_preview is not None else storage_browser.build_storage_page_context(storage, "Tool")
     filesystem_spotlight = _build_filesystem_spotlight(overview)
     recent_change_dashboard, recent_change_summary = _build_recent_change_dashboard(
         app_info,
@@ -508,9 +498,13 @@ def _build_docs_home_summary(cache_manager) -> dict[str, Any]:
     }
 
 
-def build_updates_page_context(storage: Path, *, cache_manager=None) -> dict[str, Any]:
-    def public_update_package(item: dict[str, Any]) -> dict[str, Any]:
-        return {
+def build_updates_page_context(
+    canonical_packages: list[dict[str, Any]],
+    other_files: list[dict[str, Any]],
+    published_version: str | None,
+) -> dict[str, Any]:
+    public_packages = [
+        {
             "filename": item.get("filename", ""),
             "version": item.get("version", ""),
             "branch": item.get("branch", ""),
@@ -519,39 +513,8 @@ def build_updates_page_context(storage: Path, *, cache_manager=None) -> dict[str
             "modified": item.get("modified", ""),
             "relative_path": item.get("relative_path", f"Update/{item.get('filename', '')}"),
         }
-
-    # Try reading from update_index first (fast, no disk scan)
-    if cache_manager is not None:
-        try:
-            from services.artifact_index import get_updates_from_index
-            indexed = get_updates_from_index(cache_manager)
-            if indexed is not None:
-                # Map index rows to template-expected format
-                canonical_packages = []
-                for item in indexed:
-                    canonical_packages.append({
-                        "filename": item["filename"],
-                        "version": item["version"],
-                        "branch": item.get("branch", ""),
-                        "fix": item.get("fix", 0),
-                        "size": item.get("size", 0),
-                        "modified": item.get("modified", ""),
-                        "relative_path": item.get("relative_path", f"Update/{item['filename']}"),
-                    })
-                other_files = []
-                other_update_items = []
-                return {
-                    "update_packages": canonical_packages,
-                    "other_update_files": other_files,
-                    "other_update_items": other_update_items,
-                    "update_summary": build_update_summary(canonical_packages, other_files),
-                    "retention_note": RETENTION_NOTE,
-                }
-        except Exception as exc:
-            print(f"[update_index] page read fallback: {exc}")
-
-    canonical_packages, other_files = scan_update_packages(storage)
-    public_packages = [public_update_package(item) for item in canonical_packages]
+        for item in canonical_packages
+    ]
     other_update_items = [
         {
             "name": item["filename"],
@@ -567,65 +530,39 @@ def build_updates_page_context(storage: Path, *, cache_manager=None) -> dict[str
         "update_packages": public_packages,
         "other_update_files": other_files,
         "other_update_items": other_update_items,
-        "update_summary": build_update_summary(canonical_packages, other_files),
+        "update_summary": build_update_summary(canonical_packages, other_files, published_version=published_version),
         "retention_note": RETENTION_NOTE,
     }
 
 
-def build_tools_page_context(storage: Path, *, cache_manager=None) -> dict[str, Any]:
-    from services.spectrum_release import build_spectrum_tool_card
-
-    spectrum = build_spectrum_tool_card(storage)
-    # Try reading from tool_index first (fast, no disk scan)
-    if cache_manager is not None:
-        try:
-            from services.artifact_index import get_tools_from_index
-            indexed = get_tools_from_index(cache_manager)
-            if indexed is not None:
-                items = []
-                for item in indexed:
-                    items.append({
-                        "name": item["name"],
-                        "is_dir": bool(item.get("is_dir", 0)),
-                        "path": item["relative_path"],
-                        "relative_path": item["relative_path"],
-                        "modified": (item.get("modified_display") or item.get("modified", ""))[:19],
-                        "modified_iso": item.get("modified", ""),
-                        "modified_display": item.get("modified_display", ""),
-                        "size": item.get("size", 0),
-                        "file_count": item.get("file_count", 0),
-                    })
-                total_size = sum(i.get("size", 0) for i in items)
-                dir_count = sum(1 for i in items if i.get("is_dir"))
-                file_count = len(items) - dir_count
-                summary = {
-                    "total_items": len(items),
-                    "dir_count": dir_count,
-                    "directory_count": dir_count,
-                    "file_count": file_count,
-                    "total_size": total_size,
-                }
-                return {
-                    "items": items,
-                    "summary": summary,
-                    "spectrum": spectrum,
-                    "subpath": "Tool",
-                    "breadcrumbs": [{"name": "Tool", "path": "Tool"}],
-                    "exists": True,
-                    "parent_subpath": "",
-                }
-        except Exception as exc:
-            print(f"[tool_index] page read fallback: {exc}")
-
-    context = storage_browser.build_storage_page_context(storage, "Tool")
+def build_tools_page_context(
+    indexed: list[dict[str, Any]], spectrum: dict[str, Any], *, exists: bool,
+) -> dict[str, Any]:
+    items = [
+        {
+            "name": item["name"],
+            "is_dir": bool(item.get("is_dir", 0)),
+            "path": item["relative_path"],
+            "relative_path": item["relative_path"],
+            "modified": (item.get("modified_display") or item.get("modified", ""))[:19],
+            "modified_iso": item.get("modified", ""),
+            "modified_display": item.get("modified_display", ""),
+            "size": item.get("size", 0),
+            "file_count": item.get("file_count", 0),
+        }
+        for item in indexed
+    ]
+    summary = storage_browser.summarize_directory_items(items)
+    summary["total_items"] = summary["item_count"]
+    summary["dir_count"] = summary["directory_count"]
     return {
-        "items": context["items"],
-        "summary": context["summary"],
+        "items": items,
+        "summary": summary,
         "spectrum": spectrum,
         "subpath": "Tool",
-        "breadcrumbs": context["breadcrumbs"],
-        "exists": context["exists"],
-        "parent_subpath": context["parent_subpath"],
+        "breadcrumbs": [{"name": "Tool", "path": "Tool"}],
+        "exists": exists,
+        "parent_subpath": "",
     }
 
 

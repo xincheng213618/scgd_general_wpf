@@ -2,12 +2,12 @@
 Public REST API routes — supplementary endpoints.
 
 Routes in marketplace_api_routes.py handle /api/plugins/* and /api/packages/*.
-This module handles /api/stats, /api/feedback, and legacy file serving.
+This module handles /api/stats, /api/feedback, and analytics.
 """
 
 from __future__ import annotations
 
-from flask import Blueprint, abort, current_app, jsonify, request, session
+from flask import Blueprint, current_app, jsonify, request, session
 
 from context import MarketplaceContext
 from routes.artifact_delivery import deliver_artifact
@@ -278,61 +278,3 @@ def api_web_experience_event():
     if not accepted:
         return jsonify({"error": "Analytics recorder is busy"}), 503
     return jsonify({"accepted": True, "recorded": True}), 202
-
-
-@public_api.route("/D%3A/ColorVision/Plugins/<path:filepath>", methods=["GET"])
-def legacy_plugin_files(filepath):
-    ctx = _get_ctx()
-    target = ctx.storage / "Plugins" / filepath
-    try:
-        target.resolve().relative_to(ctx.storage.resolve())
-    except ValueError:
-        abort(403)
-    if not target.exists():
-        abort(404)
-    if target.is_file():
-        return deliver_artifact(
-            ctx.artifact_delivery,
-            target,
-            request_method=request.method,
-            event=ArtifactDownloadEvent(
-                artifact_type="plugin",
-                artifact_id=filepath,
-                relative_path=f"Plugins/{filepath}",
-            ),
-            as_attachment=False,
-        )
-    abort(404)
-
-
-@public_api.route("/D%3A/ColorVision/<path:filepath>", methods=["GET"])
-def legacy_files(filepath):
-    ctx = _get_ctx()
-    from services.public_storage import is_public_storage_path
-    from update_retention import repair_update_storage_layout
-    normalized = ctx.normalize_relative_path(filepath)
-    if not is_public_storage_path(normalized):
-        abort(404)
-    full_path = ctx.storage_target(normalized)
-    if normalized.startswith("Update/") and not full_path.exists():
-        repair_update_storage_layout(ctx.storage)
-        full_path = ctx.storage_target(normalized)
-    try:
-        full_path.resolve().relative_to(ctx.storage.resolve())
-    except ValueError:
-        abort(403)
-    if not full_path.exists():
-        abort(404)
-    if full_path.is_file():
-        return deliver_artifact(
-            ctx.artifact_delivery,
-            full_path,
-            request_method=request.method,
-            event=ArtifactDownloadEvent(
-                artifact_type="storage",
-                artifact_id=normalized,
-                relative_path=normalized,
-            ),
-            as_attachment=False,
-        )
-    abort(404)

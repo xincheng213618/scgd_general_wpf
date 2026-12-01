@@ -8,18 +8,35 @@ Provides periodic background jobs for:
   - job_history_retention: bound completed scheduler history
   - admin_data_retention: bound audit rows and recognized database snapshots
   - database_backup: create a daily privacy-cleaned database snapshot
+  - setup_download_check: verify the published download assistant
+  - app_download_replica_check: maintain the opt-in desktop package replicas
   - startup_index_check: ensure plugin_index is populated
 """
 
 from __future__ import annotations
 
+import json
+import sqlite3
 import threading
 import time
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from db_cache import CacheManager, now_iso
+from db_cache import CacheManager
+
+
+CATALOG_VERIFY_INTERVAL_SECONDS = 86400
+CATALOG_RETRY_SECONDS = 3600
+CATALOG_CHANGED_RETRY_SECONDS = 300
+_CATALOG_DEFAULT_CONFIG = json.dumps({"default_interval_seconds": CATALOG_VERIFY_INTERVAL_SECONDS})
+
+
+@dataclass(frozen=True)
+class _CatalogCheck:
+    summary: str
+    retry_interval_seconds: int | None = None
 
 
 def _now_iso() -> str:
@@ -35,28 +52,44 @@ DEFAULT_JOBS = [
         "id": "plugin_index_check",
         "name": "Plugin Index Check",
         "job_type": "index_check",
-        "interval_seconds": 300,
-        "config": "{}",
+        "interval_seconds": CATALOG_VERIFY_INTERVAL_SECONDS,
+        "legacy_default_interval_seconds": 300,
+        "config": _CATALOG_DEFAULT_CONFIG,
     },
     {
         "id": "release_index_check",
         "name": "Release Index Check",
         "job_type": "index_check",
-        "interval_seconds": 600,
+        "interval_seconds": 86400,
         "config": "{}",
     },
     {
         "id": "update_index_check",
         "name": "Update Index Check",
         "job_type": "index_check",
-        "interval_seconds": 600,
+        "interval_seconds": 86400,
         "config": "{}",
     },
     {
         "id": "tool_index_check",
         "name": "Tool Index Check",
         "job_type": "index_check",
-        "interval_seconds": 600,
+        "interval_seconds": CATALOG_VERIFY_INTERVAL_SECONDS,
+        "legacy_default_interval_seconds": 600,
+        "config": _CATALOG_DEFAULT_CONFIG,
+    },
+    {
+        "id": "setup_download_check",
+        "name": "Setup Download Check",
+        "job_type": "index_check",
+        "interval_seconds": 86400,
+        "config": "{}",
+    },
+    {
+        "id": "app_download_replica_check",
+        "name": "Desktop Package Replica Check",
+        "job_type": "index_check",
+        "interval_seconds": 86400,
         "config": "{}",
     },
     {
@@ -112,7 +145,7 @@ DEFAULT_JOBS = [
 
 
 def ensure_default_jobs(cache: CacheManager):
-    """Register default scheduled jobs if they don't exist."""
+    """Register scheduled jobs and update known legacy defaults."""
     cache.jobs.ensure_defaults(DEFAULT_JOBS, _now_iso())
 
 
@@ -126,6 +159,8 @@ def run_job_now(
     config_getter: Callable[[], dict[str, Any]],
     get_db: Callable[[], Any],
     job_id: str,
+    *,
+    scheduled: bool = False,
 ) -> dict[str, Any]:
     """Execute a job immediately and record the run."""
     started = time.monotonic()
@@ -146,16 +181,43 @@ def run_job_now(
     status = "success"
     summary = ""
     error = ""
+    retry_interval_seconds = None
 
     try:
         if job_id == "plugin_index_check":
-            summary = _run_plugin_index_check(cache, storage, get_db)
+            check = _run_plugin_index_check(cache, storage, get_db)
+            summary, retry_interval_seconds = check.summary, check.retry_interval_seconds
         elif job_id == "release_index_check":
-            summary = _run_artifact_index_check(cache, storage, "releases")
+            from services.changelog_publication import refresh_changelog_catalog
+            from services.home_overview import refresh_home_overview
+            from services.release_catalog import VERIFY_INTERVAL_SECONDS
+
+            summary = _run_artifact_index_check(cache, storage, "releases", scheduled=scheduled).summary
+            if refresh_changelog_catalog(cache, storage, minimum_interval=VERIFY_INTERVAL_SECONDS if scheduled else 0):
+                summary += ". Updated the changelog catalog"
+            try:
+                if refresh_home_overview(cache, storage, minimum_interval=CATALOG_VERIFY_INTERVAL_SECONDS if scheduled else 0):
+                    summary += ". Verified the Home overview"
+            except (OSError, sqlite3.Error) as exc:
+                summary += f". Kept the previous Home overview ({exc})"
+                retry_interval_seconds = CATALOG_RETRY_SECONDS
         elif job_id == "update_index_check":
-            summary = _run_artifact_index_check(cache, storage, "updates")
+            summary = _run_artifact_index_check(cache, storage, "updates", scheduled=scheduled).summary
         elif job_id == "tool_index_check":
-            summary = _run_artifact_index_check(cache, storage, "tools")
+            tools = _run_artifact_index_check(cache, storage, "tools")
+            spectrum = _check_spectrum_tool_snapshot(cache, storage, scheduled=scheduled)
+            summary = f"{tools.summary}. {spectrum.summary}"
+            retry_interval_seconds = min(
+                (check.retry_interval_seconds for check in (tools, spectrum) if check.retry_interval_seconds is not None),
+                default=None,
+            )
+        elif job_id == "setup_download_check":
+            from services.setup_download import verify_download_assistant
+            available = verify_download_assistant(cache, storage)
+            summary = "Published download assistant verified" if available else "No verified download assistant available"
+        elif job_id == "app_download_replica_check":
+            from services.app_download_replicas import maintain_app_download_replicas
+            summary = maintain_app_download_replicas(cache, storage, config_getter())
         elif job_id == "cache_cleanup":
             summary = _run_cache_cleanup(cache)
         elif job_id == "password_recovery_cleanup":
@@ -180,6 +242,8 @@ def run_job_now(
         status = "error"
         error = str(exc)
         summary = f"Job failed: {exc}"
+        if job_id in {"plugin_index_check", "tool_index_check"}:
+            retry_interval_seconds = CATALOG_RETRY_SECONDS
         print(f"[scheduler] job {job_id} failed: {exc}")
 
     elapsed_ms = int((time.monotonic() - started) * 1000)
@@ -195,6 +259,7 @@ def run_job_now(
         summary=summary,
         error=error,
         now_epoch_seconds=time.time(),
+        retry_interval_seconds=retry_interval_seconds,
     )
 
     return {
@@ -207,21 +272,50 @@ def run_job_now(
     }
 
 
-def _run_plugin_index_check(cache: CacheManager, storage: Path, get_db: Callable) -> str:
-    """Lightweight check: compare plugin directory signature with index state."""
-    from plugin_marketplace import plugin_catalog_signature
+def _backfill_plugin_metadata(cache: CacheManager, storage: Path) -> _CatalogCheck:
+    from services.plugin_icon_snapshot import backfill_plugin_icons
+    from services.plugin_package_requirements import backfill_package_requirements
 
-    current_sig = plugin_catalog_signature(storage)
+    messages = []
+    retry_interval_seconds = None
+    for label, backfill in (("plugin icons", backfill_plugin_icons), ("package host requirements", backfill_package_requirements)):
+        try:
+            count = backfill(cache, storage)
+        except (OSError, sqlite3.Error) as exc:
+            messages.append(f"{label}: backfill deferred ({exc})")
+            retry_interval_seconds = CATALOG_RETRY_SECONDS
+        else:
+            if count:
+                messages.append(f"{label}: {count} backfilled")
+    return _CatalogCheck(". ".join(messages), retry_interval_seconds)
+
+
+def _run_plugin_index_check(cache: CacheManager, storage: Path, get_db: Callable) -> _CatalogCheck:
+    """Verify the plugin inventory and refresh changed entries."""
+    from plugin_marketplace import scan_plugin_catalog
+    from services.plugin_index import has_active_packages_missing_file_metadata, has_plugin_catalog_snapshot, refresh_all_plugin_index
+    from services.plugin_package_requirements import has_pending_package_requirements
+    from services.plugin_publication_recovery import has_unrecovered_plugin_publications
+
+    if has_unrecovered_plugin_publications(cache, storage):
+        raise OSError("Plugin publication recovery is pending")
 
     state = cache.index_states.get("plugins")
+    try:
+        inventory = scan_plugin_catalog(storage)
+    except OSError as exc:
+        cache.index_states.update("plugins", status="error", item_count=state["item_count"] if state else 0, error=str(exc))
+        raise
     stored_sig = state["signature"] if state else ""
     stored_status = state["status"] if state else ""
 
-    if current_sig == stored_sig and stored_status == "ready":
-        return "No changes detected"
+    if (inventory.signature == stored_sig and stored_status == "ready" and has_plugin_catalog_snapshot(cache, storage)
+            and not has_active_packages_missing_file_metadata(cache)):
+        metadata = _backfill_plugin_metadata(cache, storage)
+        summary = f"No changes detected; {metadata.summary}" if metadata.summary else "No changes detected"
+        retry = CATALOG_RETRY_SECONDS if has_pending_package_requirements(cache, storage) else metadata.retry_interval_seconds
+        return _CatalogCheck(summary, retry)
 
-    # Signatures differ - trigger full refresh
-    from services.plugin_index import refresh_all_plugin_index
     download_counts: dict[str, int] = {}
     try:
         from download_stats import get_download_counts
@@ -229,57 +323,75 @@ def _run_plugin_index_check(cache: CacheManager, storage: Path, get_db: Callable
     except Exception:
         pass
 
-    result = refresh_all_plugin_index(cache, storage, download_counts=download_counts)
+    result = refresh_all_plugin_index(cache, storage, download_counts=download_counts, patrol_inventory=inventory)
     if result.get("status") == "skipped":
-        return "Plugin refresh already in progress"
-    suffix = "; changes queued for next check" if result.get("changed_during_refresh") else ""
-    return f"Refreshed: {result['indexed_count']} indexed, {result['deleted_count']} deleted{suffix}"
+        return _CatalogCheck("Plugin refresh already in progress", CATALOG_CHANGED_RETRY_SECONDS)
+    if result.get("status") == "error":
+        raise OSError("; ".join(result["errors"]))
+    summary = f"Refreshed: {result['indexed_count']} indexed, {result['deleted_count']} deleted"
+    if result.get("changed_during_refresh"):
+        return _CatalogCheck(f"{summary}. Changes queued for next check", CATALOG_CHANGED_RETRY_SECONDS)
+    pending = has_active_packages_missing_file_metadata(cache) or has_pending_package_requirements(cache, storage)
+    return _CatalogCheck(summary, CATALOG_RETRY_SECONDS if pending else None)
 
 
-def _run_artifact_index_check(cache: CacheManager, storage: Path, scope: str) -> str:
-    """Lightweight check: compare artifact directory signature with index state."""
+def _run_artifact_index_check(cache: CacheManager, storage: Path, scope: str, *, scheduled: bool = False) -> _CatalogCheck:
+    """Verify registered releases/updates or check the tools directory signature."""
     from services.artifact_index import (
         get_index_state,
         refresh_release_index,
         refresh_update_index,
         refresh_tool_index,
-        _release_signature,
-        _update_signature,
-        _tool_signature,
     )
 
-    sig_fn_map = {
-        "releases": _release_signature,
-        "updates": _update_signature,
-        "tools": _tool_signature,
-    }
-    refresh_fn_map = {
-        "releases": refresh_release_index,
-        "updates": refresh_update_index,
-        "tools": refresh_tool_index,
-    }
+    if scope in {"releases", "updates"}:
+        from services import release_catalog, update_catalog
 
-    sig_fn = sig_fn_map.get(scope)
-    refresh_fn = refresh_fn_map.get(scope)
-    if not sig_fn or not refresh_fn:
-        return f"Unknown scope: {scope}"
+        if scope == "releases":
+            has_catalog = release_catalog.has_release_catalog
+            verify = release_catalog.verify_release_catalog
+            refresh = refresh_release_index
+            interval = release_catalog.VERIFY_INTERVAL_SECONDS
+        else:
+            has_catalog = update_catalog.has_update_catalog
+            verify = update_catalog.verify_update_catalog
+            refresh = refresh_update_index
+            interval = update_catalog.VERIFY_INTERVAL_SECONDS
+        if not has_catalog(cache, storage):
+            result = refresh(cache, storage)
+            if result.get("errors"):
+                raise OSError("; ".join(result["errors"]))
+            if result.get("skipped"):
+                return _CatalogCheck(f"{scope}: Refresh already in progress")
+            return _CatalogCheck(f"{scope}: Imported {result['indexed_count']} artifacts")
+        try:
+            changed = verify(cache, storage, minimum_interval=interval if scheduled else 0)
+        except OSError as exc:
+            state = get_index_state(cache, scope) or {}
+            cache.index_states.update(scope, status="error", item_count=state.get("item_count", 0), error=str(exc))
+            raise
+        if changed is None:
+            summary = f"{scope}: Next verification is not due"
+        else:
+            summary = f"{scope}: Verified {changed} availability changes" if changed else f"{scope}: No changes detected"
+        if scope == "releases" and release_catalog.backfill_android_release_integrity(cache, storage):
+            summary += ". Registered Android update digest"
+        return _CatalogCheck(summary)
 
-    current_sig = sig_fn(storage)
-    state = get_index_state(cache, scope)
-    stored_sig = state.get("signature", "") if state else ""
-    stored_status = state.get("status", "") if state else ""
+    if scope != "tools":
+        return _CatalogCheck(f"Unknown scope: {scope}")
 
-    if current_sig == stored_sig and stored_status == "ready":
-        return f"{scope}: No changes detected"
-
-    result = refresh_fn(cache, storage)
+    result = refresh_tool_index(cache, storage, only_if_changed=True)
+    if result["errors"]:
+        raise OSError("; ".join(result["errors"]))
     if result.get("skipped"):
-        return f"{scope}: Refresh already in progress"
-    suffix = "; changes queued for next check" if result.get("changed_during_refresh") else ""
-    return (
-        f"{scope}: Refreshed {result['indexed_count']} items "
-        f"in {result['duration_ms']}ms{suffix}"
-    )
+        return _CatalogCheck(f"{scope}: Refresh already in progress", CATALOG_CHANGED_RETRY_SECONDS)
+    if result.get("unchanged"):
+        return _CatalogCheck(f"{scope}: No changes detected")
+    summary = f"{scope}: Refreshed {result['indexed_count']} items in {result['duration_ms']}ms"
+    if result.get("changed_during_refresh"):
+        return _CatalogCheck(f"{summary}. Changes queued for next check", CATALOG_CHANGED_RETRY_SECONDS)
+    return _CatalogCheck(summary)
 
 
 def _run_cache_cleanup(cache: CacheManager) -> str:
@@ -399,17 +511,53 @@ def _run_database_backup(
     )
 
 
+def _check_spectrum_tool_snapshot(
+    cache: CacheManager, storage: Path, *, scheduled: bool, initialize_only: bool = False,
+) -> _CatalogCheck:
+    from services.spectrum_release import (
+        TOOL_SNAPSHOT_VERIFY_INTERVAL_SECONDS,
+        TOOL_SNAPSHOT_RETRY_INTERVAL_SECONDS,
+        SpectrumReleaseError,
+        refresh_spectrum_tool_snapshot,
+        spectrum_tool_retry_interval,
+    )
+
+    try:
+        refreshed = refresh_spectrum_tool_snapshot(
+            cache, storage, minimum_interval=TOOL_SNAPSHOT_VERIFY_INTERVAL_SECONDS if scheduled else 0,
+            initialize_only=initialize_only,
+        )
+    except (OSError, SpectrumReleaseError) as exc:
+        return _CatalogCheck(f"Spectrum: kept previous snapshot ({exc})", TOOL_SNAPSHOT_RETRY_INTERVAL_SECONDS)
+    if refreshed:
+        return _CatalogCheck("Spectrum: verified snapshot")
+    retry = spectrum_tool_retry_interval(cache, storage)
+    return _CatalogCheck("Spectrum: verification retry pending" if retry else "Spectrum: next verification is not due", retry)
+
+
 def _run_startup_check(cache: CacheManager, storage: Path, get_db: Callable) -> str:
     """If plugin_index is empty, do a full refresh. Also check artifact indexes."""
-    from services.plugin_index import has_active_packages_missing_hash, is_plugin_index_populated
-    from services.artifact_index import startup_check_all_indexes
+    from services.android_update import AndroidUpdateUnavailable
+    from services.artifact_index import has_tool_index_snapshot, startup_check_all_indexes
+    from services.changelog_catalog import has_changelog_catalog
+    from services.changelog_publication import refresh_changelog_catalog
+    from services.cvws_catalog import has_cvws_catalog
+    from services.home_overview import has_home_overview, refresh_home_overview
+    from services.plugin_index import has_active_packages_missing_file_metadata, has_plugin_catalog_snapshot
+    from services.plugin_package_requirements import has_pending_package_requirements
+    from services.plugin_publication_recovery import has_unrecovered_plugin_publications
+    from services.release_catalog import backfill_android_release_integrity, has_release_catalog
 
     parts = []
+    retries: dict[str, int] = {}
 
     # Plugin index
-    plugin_index_missing = not is_plugin_index_populated(cache)
-    package_hashes_missing = has_active_packages_missing_hash(cache)
-    if plugin_index_missing or package_hashes_missing:
+    plugin_index_missing = not has_plugin_catalog_snapshot(cache, storage)
+    package_metadata_missing = has_active_packages_missing_file_metadata(cache)
+    if has_unrecovered_plugin_publications(cache, storage):
+        parts.append("plugins: kept previous index (publication recovery pending)")
+        retries["plugin_index_check"] = CATALOG_CHANGED_RETRY_SECONDS
+    elif plugin_index_missing or package_metadata_missing:
         from services.plugin_index import refresh_all_plugin_index
         download_counts: dict[str, int] = {}
         try:
@@ -418,14 +566,52 @@ def _run_startup_check(cache: CacheManager, storage: Path, get_db: Callable) -> 
         except Exception:
             pass
         result = refresh_all_plugin_index(cache, storage, download_counts=download_counts)
-        action = "hashes backfilled" if package_hashes_missing and not plugin_index_missing else "indexed"
-        parts.append(f"plugins: {result['indexed_count']} {action}")
+        if result.get("status") == "error":
+            parts.append(f"plugins: kept previous index ({'; '.join(result['errors'])})")
+            retries["plugin_index_check"] = CATALOG_RETRY_SECONDS
+        else:
+            action = "hashes backfilled" if package_metadata_missing and not plugin_index_missing else "indexed"
+            parts.append(f"plugins: {result['indexed_count']} {action}")
+            if result.get("status") == "skipped" or result.get("changed_during_refresh"):
+                retries["plugin_index_check"] = CATALOG_CHANGED_RETRY_SECONDS
+            elif has_active_packages_missing_file_metadata(cache) or has_pending_package_requirements(cache, storage):
+                retries["plugin_index_check"] = CATALOG_RETRY_SECONDS
     else:
         parts.append("plugins: already populated")
+        metadata = _backfill_plugin_metadata(cache, storage)
+        if metadata.summary:
+            parts.append(metadata.summary)
+        if metadata.retry_interval_seconds or has_pending_package_requirements(cache, storage):
+            retries["plugin_index_check"] = CATALOG_RETRY_SECONDS
 
     # Artifact indexes
     artifact_summary = startup_check_all_indexes(cache, storage)
     parts.append(artifact_summary)
+    try:
+        if has_release_catalog(cache, storage) and backfill_android_release_integrity(cache, storage):
+            parts.append("Android: registered published update digest")
+    except (OSError, sqlite3.Error, AndroidUpdateUnavailable) as exc:
+        parts.append(f"Android: update digest preparation deferred ({exc})")
+    try:
+        if not has_changelog_catalog(cache, storage) and refresh_changelog_catalog(cache, storage):
+            parts.append("Changelog: registered snapshot")
+    except (OSError, ValueError, sqlite3.Error, RuntimeError) as exc:
+        parts.append(f"Changelog: snapshot preparation deferred ({exc})")
+    try:
+        if not has_home_overview(cache, storage) and refresh_home_overview(cache, storage):
+            parts.append("Home: registered directory overview")
+    except (OSError, sqlite3.Error) as exc:
+        parts.append(f"Home: directory overview preparation deferred ({exc})")
+        retries["release_index_check"] = CATALOG_RETRY_SECONDS
+    spectrum = _check_spectrum_tool_snapshot(cache, storage, scheduled=True, initialize_only=True)
+    parts.append(spectrum.summary)
+    if not has_tool_index_snapshot(cache, storage) or not has_cvws_catalog(cache, storage):
+        retries["tool_index_check"] = CATALOG_RETRY_SECONDS
+    if spectrum.retry_interval_seconds is not None:
+        retries["tool_index_check"] = min(retries.get("tool_index_check", spectrum.retry_interval_seconds), spectrum.retry_interval_seconds)
+    for job_id, delay in retries.items():
+        deadline = datetime.now(timezone.utc) + timedelta(seconds=delay)
+        cache.jobs.schedule_earlier(job_id, deadline.isoformat())
 
     return "; ".join(parts)
 
@@ -471,17 +657,21 @@ class SchedulerThread(threading.Thread):
         except Exception as exc:
             print(f"[scheduler] startup check failed: {exc}")
 
+        if not self._stop_event.is_set():
+            try:
+                from services.docs_site import get_docs_index
+                get_docs_index(self._cache, refresh_if_missing=True)
+            except Exception as exc:
+                print(f"[scheduler] docs index warm failed: {exc}")
+
         while not self._stop_event.is_set():
             try:
                 self._tick()
             except Exception as exc:
                 print(f"[scheduler] tick error: {exc}")
 
-            # Sleep in small increments so we can stop quickly
-            for _ in range(30):
-                if self._stop_event.is_set():
-                    return
-                time.sleep(1)
+            if self._stop_event.wait(30):
+                return
 
     def _tick(self):
         now = datetime.now(timezone.utc)
@@ -512,6 +702,7 @@ class SchedulerThread(threading.Thread):
                     self._config_getter,
                     self._get_db,
                     job["id"],
+                    scheduled=True,
                 )
             except Exception as exc:
                 print(f"[scheduler] job {job['id']} failed: {exc}")

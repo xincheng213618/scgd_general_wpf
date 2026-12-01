@@ -2,9 +2,9 @@
 knowledge_id: "delivery.web-deployment"
 knowledge_type: "guide"
 status: "current"
-summary: "Web 本地启动与 Windows NAS 部署的前提、参数、构建和健康检查、Git bundle 交付、备份保留及失败恢复；SkipTests 仍运行前端测试，失败不保证回退代码或数据库。"
-aliases: ["Web 部署", "NAS 部署", "本地启动 Web", "Run-Web", "Deploy-Nas", "SkipInstall", "SkipBuild", "SkipDocsBuild", "SkipTests", "RemoteGitBundle", "GitNetworkTimeoutSeconds", "DRY_RUN_ERROR", "DEPLOYMENT_ERROR", "already_current", "web-deploy-backups", "web-deploy-bundles", "ColorVisionWeb.log", "Invoke-WebDeployBackupRetention", "Invoke-WebGitBundleRetention", "New-WebRemotePowerShellTransport"]
-code_paths: ["Web/Run-Web.ps1", "Web/Run-Web.bat", "Web/Deploy-Nas.ps1", "Web/Deploy-Nas.bat", "Web/RemotePowerShellTransport.psm1", "Web/NativeProcess.psm1", "Web/DeploymentRetention.psm1", "Web/GitBundleRetention.psm1", "Web/DeploymentHistory.psm1", "Web/Backend/services/runtime_logging.py", "Web/Frontend/package.json", "Web/Frontend/scripts/precompress-static.mjs", "Web/Frontend/scripts/check-dashboard-bundle.mjs"]
+summary: "Web 本地启动与 Windows NAS 部署。源码目录构建可验证 ZIP，测试环境和生产复用同一制品，记录版本、健康检查与回退结果。"
+aliases: ["Web 部署", "NAS 部署", "本地启动 Web", "Run-Web", "Build-WebPackage", "Publish-Web", "Install-WebPackage", "Update-WebPackageInstaller", "SourcePath", "PackagePath", "UpdateInstaller", "源码目录发布", "ZIP 发布包", "Deploy-Nas", "SkipInstall", "SkipBuild", "SkipDocsBuild", "SkipTests", "RemoteGitBundle", "GitNetworkTimeoutSeconds", "DRY_RUN_ERROR", "DEPLOYMENT_ERROR", "already_current", "web-deploy-backups", "web-deploy-bundles", "ColorVisionWeb.log", "Invoke-WebDeployBackupRetention", "Invoke-WebGitBundleRetention", "New-WebRemotePowerShellTransport"]
+code_paths: ["Web/Run-Web.ps1", "Web/Run-Web.bat", "Web/Build-WebPackage.ps1", "Web/build_web_package.py", "Web/Publish-Web.ps1", "Web/Install-WebPackage.ps1", "Web/Update-WebPackageInstaller.ps1", "Web/Initialize-WebPackageTarget.ps1", "Web/Start-WebPackage.ps1", "Web/Deploy-Nas.ps1", "Web/Deploy-Nas.bat", "Web/RemotePowerShellTransport.psm1", "Web/NativeProcess.psm1", "Web/DeploymentRetention.psm1", "Web/GitBundleRetention.psm1", "Web/DeploymentHistory.psm1", "Web/Backend/services/runtime_logging.py", "Web/Frontend/package.json", "Web/Frontend/scripts/precompress-static.mjs", "Web/Frontend/scripts/check-dashboard-bundle.mjs"]
 related: ["delivery.backend", "delivery.backend-records", "delivery.backend-observability", "delivery.deployment", "delivery.artifact-delivery", "platform.web-architecture", "delivery.web-performance-baseline"]
 ---
 
@@ -16,21 +16,43 @@ related: ["delivery.backend", "delivery.backend-records", "delivery.backend-obse
 
 ## NAS 发布包
 
-从仓库根运行一条命令。先用 `-Test` 验证候选版本。确认后，对同一份 ZIP 运行 `-PackagePath` 可直接交付已经验收的制品。
+从含 `Web/` 的本地源码目录构建一次。先用 `-Test` 验证候选版本，再向生产发布同一份 ZIP。以下发布命令会在目标安装版本和重启相应服务。
 
 ```powershell
-.\Web\Publish-Web.ps1 -Revision '<commit>'
-.\Web\Publish-Web.ps1 -Revision '<commit>' -Test
-.\Web\Publish-Web.ps1 -PackagePath '<zip-path>'
+$package = .\Web\Build-WebPackage.ps1
+.\Web\Publish-Web.ps1 -PackagePath $package.zipPath -ExpectedSha256 $package.sha256 -Test
+.\Web\Publish-Web.ps1 -PackagePath $package.zipPath -ExpectedSha256 $package.sha256
 .\Web\Publish-Web.ps1 -Rollback -Test
 .\Web\Publish-Web.ps1 -Rollback
 ```
 
-默认打包 `HEAD`。指定 Git 源码树时同时传入 `-SourceCommit`，清单记录两者。构建器从选定版本提取源码，测试并构建前端，下载锁定的 Windows Python 3.10 x64 wheels。ZIP 包含后端、静态文件、依赖和哈希清单。配置、数据库和业务文件由 NAS 本地维护。
+`Build-WebPackage.ps1` 默认快照当前源码目录，支持 `-SourcePath` 选择另一个包含 `Web/` 的目录。本地未提交的源码会纳入构建，构建机和 NAS 均无需 Git。构建器只复制允许的后端源码、依赖锁、前端源码和构建输入，在临时目录运行前端测试和构建，并下载锁定的 Windows Python 3.10 x64 wheels。ZIP 和独立清单默认输出到 `.artifacts/WebPackages/`，包括发布 ID、源快照 SHA-256、逐文件 SHA-256 和依赖锁摘要。晋级时用 `-ExpectedSha256` 固定通过测试的 ZIP，摘要失配会在上传前停止。配置、数据库、制品和文档站点由 NAS 维护。
 
-NAS 通过 `cv-publish` 接收 ZIP，校验外层 SHA-256 和包内清单，再准备依赖。依赖已准备时可复用。部署器备份共享 SQLite，启停目标计划任务，通过监听进程、版本响应头、`/api/health` 和 `/api/ready` 验收。输出分别记录构建、传输、NAS 安装和服务切换耗时。切换前的校验失败会保持当前服务。切换失败时，若共享库 schema 未变，恢复上一包并再次验收。
+需要复现历史 Git 版本时可显式传入 `-Revision`。指定 Git 源码树时同时传入 `-SourceCommit`。Git 版本继续输出受旧安装器支持的清单格式。
 
-首次接入用 `Web/Initialize-WebPackageTarget.ps1` 预备目标。测试使用独立计划任务、独立配置及数据库，监听 `127.0.0.1:19998`。正式任务保留原来的服务端口和共享数据。正式首切保留原启动动作供验收失败时恢复，第二个包上线后可用日常回退命令切回上一包。涉及向前迁移时，回退前检查 SQLite schema，备份留给人工恢复。
+NAS 通过 `cv-publish` 接收 ZIP，校验外层 SHA-256 和包内清单，再准备依赖。依赖已准备时可复用。切换前在隔离数据目录中用候选包运行 Flask 预检，验证健康、就绪、五个公开页面及其 HTML 引用的本地脚本、样式和预加载资源。旧包可用通用入口 HTML 通过该检查。部署器在旧服务可用时完成预检及共享 SQLite 备份。启停计划任务后，通过监听进程、版本响应头、`/api/health` 和对应的就绪接口验收。支持目录准备的包还需通过实际监听器的首页、最新版、首页下载、紧凑版本列表及增量更新接口验收。使用 SQLite 工具目录的包另验收 `/api/site/tools` 的 `items` 数组和 `summary`、`spectrum` 对象。切换前的校验失败会保持当前服务。切换失败后，共享库 schema 和待恢复记录都符合旧目标的启动条件时，部署器恢复上一包或原计划任务动作并再次验收。
+
+支持公开目录就绪检查的 ZIP 在隔离预检、切换、回滚和当前版本复核时使用 `/api/ready?scope=public`。安装器核验响应的 `scope` 为 `public` 且 `ready` 为布尔值 `true`。该检查读取 SQLite 目录，制品读取和上传仍需各自验收。旧包和原计划任务使用 `/api/ready`，继续检查上传所需目录及依赖。
+
+支持 Android 更新索引和更新日志目录的包会验收 `/api/android/update` 与 `/api/site/changelog`。对已建公开目录的目标，安装器先备份 SQLite，再在停止旧进程前补齐缺失的当前 APK 摘要或更新日志快照。已准备的数据直接复用，补齐失败会终止切换。后台启动检查也能补齐旧记录。基础公开网页的就绪检查独立于这两项元数据的准备状态。
+
+从仍直接写 `CHANGELOG.md` 的旧进程切换时，停旧进程后用候选包复核这一个文件，收录预检后完成的旧发布。复核最多等待 5 秒，异常时切换可继续使用已提交快照并记录延后原因。
+
+目标首次接收公开目录只读 SQLite 的 ZIP 前，先通过 `-UpdateInstaller` 更新该目标的安装器。新版预检按候选包能力在隔离数据目录中准备发行索引、助手记录、增量目录、工具索引和插件目录，再验证界面使用的 JSON 响应。脚本使用发布锁校验并替换安装器，保留按 SHA-256 命名的上一份。新安装器继续支持历史 Git 包和源码目录包。`-PackagePath ... -StageOnly` 执行上传、校验、依赖准备和隔离预检，供只预置制品时使用。
+
+候选包支持纯 SQLite 插件目录或逐包兼容信息时，部署器先校验 SQLite 备份，再准备插件目录及已登记包的最低宿主版本。已有服务支持插件发布恢复时，插件数据准备移至停服之后，避免扫描正在发布的文件。已验证为空的新目标在启动前初始化公开目录，即使禁用后台任务也能通过验收。向前迁移由候选包启动流程处理，部署记录以 `plugin_requirements_deferred` 标明补齐留给后台。`timings_ms.plugin_requirements_prepare` 记录插件数据准备耗时。启用纯 SQLite 插件目录的候选包还需通过实际监听器的 `/api/plugins` 验收。`StageOnly` 仅在隔离数据目录预检。
+
+切换前、停服后及自动回退前，部署器只读检查共享 SQLite 的 `plugin_publication_recovery`。存在 `pending` 记录时，仅允许启动包含发布恢复模块的包，并将文件恢复交给该包的启动流程。部署器跳过此时可能读取制品的共享目录准备。手动回滚和自动恢复原启动动作也受此检查约束，恢复完成后可重新尝试切换。首次部署支持插件发布恢复的包之前，先用 `-UpdateInstaller` 更新目标安装器。
+
+切换阶段通过 Windows TCP 表获取 IPv4 和 IPv6 监听进程，确认脚本路径、目标端口和响应中的进程 ID。若共享数据库 schema 与候选包相同且缺少新目录快照，部署器在停旧服务后初始化候选包需要的发布版本、版本索引、更新目录或工具索引。更新首次导入沿用旧目录归并规则，SQLite 备份的恢复范围仅覆盖数据库。日常切换沿用已经提交的快照。目录已准备且进程通过就绪检查后，公开接口连续三次验收失败会触发恢复。`timings_ms.catalog_prepare` 单独记录首次目录准备，`switch_stop`、`switch_pointer` 和 `switch_start` 分别记录停服务、更新启动配置，以及启动并验收。测量访问中断时，从切换前持续探测 HTTP，记录上一版最后一次成功到新版第一次成功的时间。
+
+停止计划任务后，部署器同时检查任务状态和端口。如果任务已停而原 Python 仍存活，复核启动时间、可执行文件和命令行后，通过停止前持有的进程句柄结束原进程。任务仍在运行时保留原有六秒等待窗口。端口换主、进程身份变化或状态不明会终止切换。此流程使用单一监听端口，强制停止可能中断在途请求。
+
+ZIP 服务的运行日志写入共享 `DataDir` 下的 `Logs/Web/ColorVisionWeb.log`。把数据目录放在快盘上，可同时让 SQLite 查询和运行日志避开制品盘。
+
+首次接入用 `Web/Initialize-WebPackageTarget.ps1` 预备目标。测试使用 `D:\ColorVision\web-package-test` 下的独立计划任务、独立配置及数据库，监听 `127.0.0.1:19998`。生产版本安装到 `D:\ColorVision\web-package\releases\<releaseId>`，由 `active.json` 选定运行版本。现有部署继续从 `C:\Users\Administrator\Desktop\scgd_general_wpf\Web\Backend` 读取共享配置和数据库，文档从该旧目录根下的 `docs` 提供。正式首切保留原启动动作供验收失败时恢复。第二个包上线后可用日常回退命令切回上一包。涉及向前迁移时，回退前检查 SQLite schema，备份留给人工恢复。
+
+缩短桌面包首字节等待时，可在目标独立配置中设置 `app_download_replica_path` 指向服务账号可读写的本机 SSD 专用目录。SQLite 路径由启动任务的 `DataDir` 决定。接入已有版本后可在任务页运行 `app_download_replica_check`，从主存储复制当前发布的安装包和适用的增量包，再验证指定版本入口的 HEAD 与 Range。测试和生产分别配置目录。该任务写入快盘副本并回收旧副本，无需移动原发布物。 [制品交付](../backend/artifact-delivery.md#head-与指定版本下载的查找流程)
 
 ## 本地启动
 
@@ -208,7 +230,7 @@ bundle 只扫描根目录的直接 `.bundle` 文件，要求名称匹配 `ColorV
 
 ## 实现与验证
 
-部署顺序和恢复条件以 `Web/Deploy-Nas.ps1` 内嵌远端模板为准；它会读取本机的传输模块和 NativeProcess 源码，再在远端使用相应仓库模块。`Run-Web.ps1` 是另一条本地入口，不能把 NAS 的测试或健康检查推广到本地启动。
+ZIP 发布顺序和恢复条件见 `Web/Publish-Web.ps1` 及 `Web/Install-WebPackage.ps1`。旧工作树部署顺序见 `Web/Deploy-Nas.ps1` 内嵌远端模板。`Run-Web.ps1` 是本地入口，其验收范围由本地环境决定。
 
 在目标 NAS 验证远程进程与 PowerShell 传输、保留策略、部署历史、日志和静态制品。
 

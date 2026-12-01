@@ -10,8 +10,13 @@ from typing import Any
 class SqliteIndexStateRepository:
     """Own all SQL and transaction behavior for ``index_state``."""
 
-    def __init__(self, connection_factory: Callable[[], sqlite3.Connection]):
+    def __init__(
+        self,
+        connection_factory: Callable[[], sqlite3.Connection],
+        read_connection_factory: Callable[[], sqlite3.Connection] | None = None,
+    ):
         self._connection_factory = connection_factory
+        self._read_connection_factory = read_connection_factory or connection_factory
 
     def update(
         self,
@@ -58,8 +63,8 @@ class SqliteIndexStateRepository:
         finally:
             db.close()
 
-    def get(self, scope: str) -> dict[str, Any] | None:
-        db = self._connection_factory()
+    def get(self, scope: str, *, connection: sqlite3.Connection | None = None) -> dict[str, Any] | None:
+        db = connection if connection is not None else self._read_connection_factory()
         try:
             row = db.execute(
                 "SELECT * FROM index_state WHERE scope = ?",
@@ -70,11 +75,12 @@ class SqliteIndexStateRepository:
             print(f"[index_state] read failed for {scope}: {exc}")
             return None
         finally:
-            db.close()
+            if connection is None:
+                db.close()
 
     def get_many(self, scopes: tuple[str, ...]) -> dict[str, dict[str, Any]]:
         states: dict[str, dict[str, Any]] = {}
-        db = self._connection_factory()
+        db = self._read_connection_factory()
         try:
             for scope in scopes:
                 row = db.execute(
@@ -87,7 +93,7 @@ class SqliteIndexStateRepository:
             db.close()
 
     def get_all(self) -> dict[str, dict[str, Any]]:
-        db = self._connection_factory()
+        db = self._read_connection_factory()
         try:
             rows = db.execute("SELECT * FROM index_state").fetchall()
             return {row["scope"]: dict(row) for row in rows}

@@ -1,10 +1,13 @@
-import { AppstoreOutlined, CloudDownloadOutlined, SearchOutlined } from '@ant-design/icons'
-import { Alert, Avatar, Button, Card, Col, Empty, Form, Input, Pagination, Row, Select, Skeleton, Space, Tag, Typography } from 'antd'
-import { useEffect, useState } from 'react'
+import { AppstoreOutlined, CloudDownloadOutlined } from '@ant-design/icons'
+import { Button, Empty, Space, Tag } from 'antd'
+import { type FormEvent, useCallback, useMemo } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { getPlugins } from '../services/site'
-import type { PluginListResponse } from '../types/site'
+import { PublicResourceStatus } from '../components/PublicResourceStatus'
+import { useAsyncResource } from '../hooks/useAsyncResource'
+import { getPlugins, indexedPluginIconUrl } from '../services/site'
 import { shortDate } from '../utils/format'
+import { publicResourceError } from '../utils/publicResourceError'
+import './PluginsPage.css'
 
 const pluginPageSizes = [12, 24, 48]
 
@@ -25,194 +28,196 @@ function sortParam(value: string | null) {
 export function PluginsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const navigate = useNavigate()
-  const [data, setData] = useState<PluginListResponse | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
   const searchKey = searchParams.toString()
 
-  const query = {
+  const query = useMemo(() => ({
     keyword: searchParams.get('q') || '',
     category: searchParams.get('category') || '',
     author: searchParams.get('author') || '',
     sort: sortParam(searchParams.get('sort')),
     page: positiveIntegerParam(searchParams.get('page'), 1),
     pageSize: pageSizeParam(searchParams.get('pageSize')),
-  }
+  }), [searchParams])
+  const load = useCallback((signal: AbortSignal) => getPlugins({
+    ...query,
+    sortOrder: query.sort === 'name' ? 'asc' : 'desc',
+  }, signal), [query])
+  const { data, loading, error, reload } = useAsyncResource(true, load, {
+    requestKey: searchKey,
+    describeError: publicResourceError,
+  })
 
-  useEffect(() => {
-    let mounted = true
-    const controller = new AbortController()
-    queueMicrotask(() => {
-      if (!mounted) return
-      setLoading(true)
-      setError('')
-    })
-    const nextParams = new URLSearchParams(searchKey)
-    const requestQuery = {
-      keyword: nextParams.get('q') || '',
-      category: nextParams.get('category') || '',
-      author: nextParams.get('author') || '',
-      sort: sortParam(nextParams.get('sort')),
-      page: positiveIntegerParam(nextParams.get('page'), 1),
-      pageSize: pageSizeParam(nextParams.get('pageSize')),
-    }
-    getPlugins({
-      ...requestQuery,
-      sortOrder: requestQuery.sort === 'name' ? 'asc' : 'desc',
-    }, controller.signal)
-      .then((plugins) => {
-        if (mounted) setData(plugins)
-      })
-      .catch((err) => {
-        if (mounted) setError(err instanceof Error ? err.message : '插件市场加载失败')
-      })
-      .finally(() => {
-        if (mounted) setLoading(false)
-      })
-    return () => {
-      mounted = false
-      controller.abort()
-    }
-  }, [searchKey])
-
-  const applyQuery = (values: typeof query) => {
+  const applyQuery = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const values = new FormData(event.currentTarget)
     const next = new URLSearchParams()
-    if (values.keyword) next.set('q', values.keyword)
-    if (values.category) next.set('category', values.category)
-    if (values.author) next.set('author', values.author)
-    if (values.sort && values.sort !== 'updated') next.set('sort', values.sort)
+    for (const name of ['q', 'category', 'author']) {
+      const value = values.get(name)
+      if (typeof value === 'string' && value) next.set(name, value)
+    }
+    const sort = values.get('sort')
+    if (sort === 'name' || sort === 'downloads') next.set('sort', sort)
     if (query.pageSize !== 12) next.set('pageSize', String(query.pageSize))
     setSearchParams(next)
   }
 
-  if (loading && !data) return <Skeleton active paragraph={{ rows: 8 }} />
-  if (error && !data) return <Alert type="error" message={error} />
-  if (!data) return null
+  const changePage = (page: number, pageSize: number) => {
+    const next = new URLSearchParams(searchParams)
+    next.set('page', String(page))
+    next.set('pageSize', String(pageSize))
+    setSearchParams(next)
+  }
+
+  const categories = data?.categories ?? []
+  const categoryOptions = query.category && !categories.includes(query.category)
+    ? [query.category, ...categories]
+    : categories
+
+  const header = (
+    <>
+      <section className="plugins-panel plugins-intro">
+        <Tag icon={<AppstoreOutlined />} color="blue">插件市场</Tag>
+        <h2>插件市场</h2>
+        <p className="plugins-secondary">浏览、搜索、下载插件扩展。</p>
+      </section>
+      <div className="plugins-panel">
+        <form
+          key={searchKey}
+          className="plugins-search"
+          onSubmit={applyQuery}
+        >
+          <input type="search" name="q" aria-label="搜索插件" placeholder="名称、ID、描述" defaultValue={query.keyword} />
+          <select name="category" aria-label="插件分类" defaultValue={query.category}>
+            <option value="">全部分类</option>
+            {categoryOptions.map((category) => <option key={category} value={category}>{category}</option>)}
+          </select>
+          <input type="search" name="author" aria-label="插件作者" placeholder="作者" defaultValue={query.author} />
+          <select name="sort" aria-label="插件排序" defaultValue={query.sort}>
+            <option value="updated">最近更新</option>
+            <option value="name">名称</option>
+            <option value="downloads">下载量</option>
+          </select>
+          <div className="plugins-search-actions">
+            <Button type="primary" htmlType="submit">搜索</Button>
+            <Button htmlType="reset" onClick={() => setSearchParams({})}>清除</Button>
+          </div>
+        </form>
+      </div>
+      {(loading || error) && <PublicResourceStatus loading={loading && !data} error={error} onRetry={reload} />}
+    </>
+  )
+
+  if (!data) return <Space direction="vertical" size={16} className="page-stack">{header}</Space>
+
+  const pageCount = Math.max(1, data.totalPages)
 
   return (
     <Space direction="vertical" size={16} className="page-stack">
-      {error && <Alert type="error" message={error} showIcon />}
-      <Card>
-        <Tag icon={<AppstoreOutlined />} color="blue">插件市场</Tag>
-        <Typography.Title level={2}>插件市场</Typography.Title>
-        <Typography.Paragraph type="secondary">浏览、搜索、下载插件扩展。</Typography.Paragraph>
-      </Card>
-      <Card className="plugin-filter-card">
-        <Form
-          key={searchKey}
-          className="plugin-filter-form"
-          layout="inline"
-          initialValues={{ ...query, category: query.category || undefined }}
-          onFinish={applyQuery}
-        >
-          <Form.Item name="keyword">
-            <Input aria-label="搜索插件" prefix={<SearchOutlined />} placeholder="名称、ID、描述" allowClear />
-          </Form.Item>
-          <Form.Item name="category">
-            <Select
-              aria-label="插件分类"
-              allowClear
-              placeholder="分类"
-              style={{ width: 150 }}
-              options={data.categories.map((category) => ({ label: category, value: category }))}
-            />
-          </Form.Item>
-          <Form.Item name="author">
-            <Input aria-label="插件作者" placeholder="作者" allowClear />
-          </Form.Item>
-          <Form.Item name="sort">
-            <Select
-              aria-label="插件排序"
-              style={{ width: 140 }}
-              options={[
-                { label: '最近更新', value: 'updated' },
-                { label: '名称', value: 'name' },
-                { label: '下载量', value: 'downloads' },
-              ]}
-            />
-          </Form.Item>
-          <Form.Item>
-            <Space>
-              <Button type="primary" htmlType="submit">搜索</Button>
-              <Button onClick={() => setSearchParams({})}>清除</Button>
-            </Space>
-          </Form.Item>
-        </Form>
-      </Card>
+      {header}
       <div className="plugin-results-bar" role="status" aria-live="polite">
-        <Typography.Text>
+        <span>
           共 <strong>{data.totalCount}</strong> 个插件
-        </Typography.Text>
-        {loading && <Typography.Text type="secondary">正在更新…</Typography.Text>}
+        </span>
+        {loading && <span className="plugins-secondary">正在更新…</span>}
       </div>
       {data.items.length === 0 ? (
         <Empty description="暂无匹配插件" />
       ) : (
-        <Row gutter={[16, 16]}>
+        <div className="plugin-grid">
           {data.items.map((plugin) => (
-            <Col xs={24} md={12} xl={8} key={plugin.pluginId}>
-              <Card hoverable className="plugin-card">
-                <Space align="start">
-                  <Avatar shape="square" size={48} src={plugin.iconUrl || undefined} icon={<AppstoreOutlined />} />
-                  <div className="plugin-card-main">
-                    <Link to={`/plugins/${plugin.pluginId}`}>
-                      <Typography.Text strong>{plugin.name}</Typography.Text>
-                    </Link>
-                    <div className="muted-line">{plugin.pluginId}</div>
-                    <Typography.Paragraph ellipsis={{ rows: 2 }} type="secondary">
-                      {plugin.description || '暂无描述'}
-                    </Typography.Paragraph>
-                    <Space wrap>
-                      {plugin.latestVersion && <Tag color="blue">v{plugin.latestVersion}</Tag>}
-                      {plugin.category && <Tag>{plugin.category}</Tag>}
-                      {plugin.author && <Tag>{plugin.author}</Tag>}
-                      <Tag>下载 {plugin.totalDownloads || 0}</Tag>
-                    </Space>
-                    <div className="card-footer-link">
-                      <Typography.Text type="secondary">{shortDate(plugin.updatedAt)}</Typography.Text>
-                      <Space wrap>
-                        <Button
-                          aria-label={`查看 ${plugin.name} 详情`}
-                          onClick={() => navigate(`/plugins/${plugin.pluginId}`)}
-                        >
-                          详情
-                        </Button>
-                        <Button
-                          type="primary"
-                          icon={<CloudDownloadOutlined />}
-                          aria-label={`下载 ${plugin.name} 最新版${plugin.latestVersion ? ` v${plugin.latestVersion}` : ''}`}
-                          href={plugin.latestVersion ? `/api/packages/${encodeURIComponent(plugin.pluginId)}/${encodeURIComponent(plugin.latestVersion)}` : undefined}
-                          download
-                          disabled={!plugin.latestVersion}
-                        >
-                          下载最新版
-                        </Button>
-                      </Space>
-                    </div>
-                  </div>
+            <article className="plugins-panel plugin-card" key={plugin.pluginId}>
+              <span className="plugin-list-icon" aria-hidden>
+                <AppstoreOutlined />
+                {plugin.iconUrl && (
+                  <img
+                    key={plugin.iconUrl}
+                    src={indexedPluginIconUrl(plugin.pluginId, plugin.iconUrl)}
+                    alt=""
+                    width={48}
+                    height={48}
+                    loading="lazy"
+                    decoding="async"
+                    fetchPriority="low"
+                    onLoad={(event) => { event.currentTarget.dataset.loaded = 'true' }}
+                  />
+                )}
+              </span>
+              <div className="plugin-card-main">
+                <Link className="plugin-card-title" to={`/plugins/${plugin.pluginId}`}>
+                  <strong>{plugin.name}</strong>
+                </Link>
+                <div className="muted-line">{plugin.pluginId}</div>
+                <p className="plugin-card-description plugins-secondary">{plugin.description || '暂无描述'}</p>
+                <Space wrap>
+                  {plugin.latestVersion && <Tag color="blue">v{plugin.latestVersion}</Tag>}
+                  {plugin.category && <Tag>{plugin.category}</Tag>}
+                  {plugin.author && <Tag>{plugin.author}</Tag>}
+                  <Tag>下载 {plugin.totalDownloads || 0}</Tag>
                 </Space>
-              </Card>
-            </Col>
+                <div className="card-footer-link">
+                  <span className="plugins-secondary">{shortDate(plugin.updatedAt)}</span>
+                  <Space wrap>
+                    <Button
+                      aria-label={`查看 ${plugin.name} 详情`}
+                      onClick={() => navigate(`/plugins/${plugin.pluginId}`)}
+                    >
+                      详情
+                    </Button>
+                    <Button
+                      type="primary"
+                      icon={<CloudDownloadOutlined />}
+                      aria-label={`下载 ${plugin.name} 最新版${plugin.latestVersion ? ` v${plugin.latestVersion}` : ''}`}
+                      href={plugin.latestVersion ? `/api/packages/${encodeURIComponent(plugin.pluginId)}/${encodeURIComponent(plugin.latestVersion)}` : undefined}
+                      download
+                      disabled={!plugin.latestVersion}
+                    >
+                      下载最新版
+                    </Button>
+                  </Space>
+                </div>
+              </div>
+            </article>
           ))}
-        </Row>
+        </div>
       )}
-      <Card>
-        <Pagination
-          disabled={loading}
-          current={data.page}
-          pageSize={data.pageSize}
-          total={data.totalCount}
-          showSizeChanger
-          pageSizeOptions={[12, 24, 48]}
-          showTotal={(total, range) => `${range[0]}-${range[1]} / 共 ${total} 个插件`}
-          onChange={(page, pageSize) => {
-            const next = new URLSearchParams(searchParams)
-            next.set('page', String(page))
-            next.set('pageSize', String(pageSize))
-            setSearchParams(next)
-          }}
-        />
-      </Card>
+      <div className="plugins-panel">
+        <nav className="plugins-pager" aria-label="插件列表分页">
+          <span className="plugins-secondary">
+            {data.totalCount ? (data.page - 1) * data.pageSize + 1 : 0}
+            –{Math.min(data.page * data.pageSize, data.totalCount)} / 共 {data.totalCount} 个插件
+          </span>
+          <Button disabled={loading || data.page <= 1} onClick={() => changePage(data.page - 1, data.pageSize)}>
+            上一页
+          </Button>
+          <select
+            aria-label="插件列表页码"
+            disabled={loading}
+            value={data.page}
+            onChange={(event) => changePage(Number(event.target.value), data.pageSize)}
+          >
+            {Array.from({ length: pageCount }, (_, index) => (
+              <option key={index + 1} value={index + 1}>第 {index + 1} / {pageCount} 页</option>
+            ))}
+          </select>
+          <Button disabled={loading || data.page >= pageCount} onClick={() => changePage(data.page + 1, data.pageSize)}>
+            下一页
+          </Button>
+          <label>
+            每页
+            <select
+              aria-label="每页插件数"
+              disabled={loading}
+              value={data.pageSize}
+              onChange={(event) => {
+                const pageSize = Number(event.target.value)
+                changePage(Math.min(data.page, Math.max(1, Math.ceil(data.totalCount / pageSize))), pageSize)
+              }}
+            >
+              {pluginPageSizes.map((size) => <option key={size} value={size}>{size} 个</option>)}
+            </select>
+          </label>
+        </nav>
+      </div>
     </Space>
   )
 }

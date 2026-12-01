@@ -2,17 +2,22 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import shutil
+import uuid
 import zipfile
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
 _SAFE_ID_RE = re.compile(r"^[A-Za-z0-9_\-]+$")
 _PACKAGE_HASH_CACHE_TTL_SECONDS = 7 * 24 * 60 * 60
+_MAX_PACKAGE_MANIFEST_BYTES = 1024 * 1024
 _PLUGIN_CATALOG_CACHE_KEY = "plugin_catalog:v1"
 _PLUGIN_CATALOG_CACHE_TTL_SECONDS = 30 * 24 * 60 * 60
+_PLUGIN_CATALOG_SIGNATURE_PREFIX = "plugin-catalog:v2:"
 
 
 def is_safe_plugin_id(value: str) -> bool:
@@ -91,7 +96,7 @@ def plugin_package_from_file(
     if file_path.suffix.lower() != ".cvxp":
         return None
 
-    match = re.match(rf"^{re.escape(plugin_id)}-(.+)\.cvxp$", file_path.name)
+    match = re.match(rf"^{re.escape(plugin_id)}-(.+)\.cvxp$", file_path.name, re.IGNORECASE)
     version = match.group(1) if match else file_path.stem
     try:
         stat = file_path.stat()
@@ -224,7 +229,32 @@ def plugin_signature(storage: Path, plugin_id: str) -> str:
     return "|".join(parts)
 
 
-def plugin_summary_signature(storage: Path, plugin_id: str) -> str:
+def _signature_directory_entries(directory: Path, *, strict: bool, required: bool = False) -> list[os.DirEntry] | None:
+    try:
+        with os.scandir(directory) as entries:
+            return list(entries)
+    except FileNotFoundError:
+        if required:
+            raise
+    except OSError:
+        if strict:
+            raise
+    return None
+
+
+def _signature_entry_stat(entry: os.DirEntry, *, strict: bool) -> os.stat_result | None:
+    try:
+        # NTFS directory enumeration can lag a just-completed same-name overwrite.
+        return Path(entry.path).stat()
+    except FileNotFoundError:
+        return None
+    except OSError:
+        if strict:
+            raise
+        return None
+
+
+def plugin_summary_signature(storage: Path, plugin_id: str, *, strict: bool = False) -> str:
     """Return a metadata-only signature for every summary input.
 
     Package contents are intentionally never opened or hashed here.  The
@@ -233,6 +263,8 @@ def plugin_summary_signature(storage: Path, plugin_id: str) -> str:
     """
     plugin_dir = storage / "Plugins" / plugin_id
     history_dir = plugin_history_dir(storage, plugin_id)
+    current_entries = _signature_directory_entries(plugin_dir, strict=strict, required=strict) or []
+    entries_by_name = {os.path.normcase(entry.name): entry for entry in current_entries}
     parts: list[str] = []
     for name in (
         "LATEST_RELEASE",
@@ -241,53 +273,61 @@ def plugin_summary_signature(storage: Path, plugin_id: str) -> str:
         "README.md",
         "CHANGELOG.md",
     ):
-        candidate = plugin_dir / name
-        try:
-            stat = candidate.stat()
-            parts.append(f"{name}:{stat.st_size}:{stat.st_mtime_ns}")
-        except OSError:
-            parts.append(f"{name}:missing")
+        entry = entries_by_name.get(os.path.normcase(name))
+        metadata = _signature_entry_stat(entry, strict=strict) if entry is not None else None
+        parts.append(f"{name}:{metadata.st_size}:{metadata.st_mtime_ns}" if metadata is not None else f"{name}:missing")
 
-    try:
-        current_entries = sorted(plugin_dir.glob("*.cvxp"), key=lambda item: item.name.lower())
-    except OSError:
-        current_entries = []
-    for entry in current_entries:
-        try:
-            stat = entry.stat()
-        except OSError:
-            continue
-        parts.append(f"current:{entry.name}:{stat.st_size}:{stat.st_mtime_ns}")
-
-    try:
-        history_entries = sorted(history_dir.glob("*.cvxp"), key=lambda item: item.name.lower())
-    except OSError:
-        history_entries = []
-
-    if not history_dir.is_dir():
+    history_entries = _signature_directory_entries(history_dir, strict=strict)
+    for label, entries in (("current", current_entries), ("history", history_entries or [])):
+        packages = sorted(
+            (entry for entry in entries if os.path.normcase(entry.name).endswith(".cvxp")),
+            key=lambda entry: entry.name.lower(),
+        )
+        for entry in packages:
+            metadata = _signature_entry_stat(entry, strict=strict)
+            if metadata is not None:
+                parts.append(f"{label}:{entry.name}:{metadata.st_size}:{metadata.st_mtime_ns}")
+    if history_entries is None:
         parts.append("history:missing")
-    else:
-        for entry in history_entries:
-            try:
-                stat = entry.stat()
-            except OSError:
-                continue
-            parts.append(f"history:{entry.name}:{stat.st_size}:{stat.st_mtime_ns}")
 
     return "|".join(parts)
 
 
-def plugin_catalog_signature(storage: Path) -> str:
-    plugins_dir = storage / "Plugins"
-    if not plugins_dir.is_dir():
-        return "missing"
+@dataclass(frozen=True)
+class PluginCatalogInventory:
+    signatures: dict[str, str]
+    digests: dict[str, str]
+    signature: str
 
-    parts: list[str] = []
-    for entry in sorted(plugins_dir.iterdir(), key=lambda item: item.name.lower()):
-        if not entry.is_dir():
-            continue
-        parts.append(f"{entry.name}:{plugin_summary_signature(storage, entry.name)}")
-    return "|".join(parts) if parts else "empty"
+
+def scan_plugin_catalog(storage: Path) -> PluginCatalogInventory:
+    """Capture a complete metadata inventory without opening package or sidecar contents."""
+    with os.scandir(storage / "Plugins") as entries:
+        plugin_ids = sorted((entry.name for entry in entries if entry.is_dir()), key=str.lower)
+    signatures = {plugin_id: plugin_summary_signature(storage, plugin_id, strict=True) for plugin_id in plugin_ids}
+    digests = {plugin_id: hashlib.sha256(signature.encode()).hexdigest() for plugin_id, signature in signatures.items()}
+    signature = _PLUGIN_CATALOG_SIGNATURE_PREFIX + json.dumps(digests, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
+    return PluginCatalogInventory(signatures, digests, signature)
+
+
+def read_plugin_catalog_signature(signature: str | None) -> dict[str, str] | None:
+    """Read the verified inventory digests, or request a full refresh for old signatures."""
+    if not isinstance(signature, str) or not signature.startswith(_PLUGIN_CATALOG_SIGNATURE_PREFIX):
+        return None
+    try:
+        value = json.loads(signature[len(_PLUGIN_CATALOG_SIGNATURE_PREFIX):])
+    except ValueError:
+        return None
+    if not isinstance(value, dict) or not all(isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest) for digest in value.values()):
+        return None
+    return value
+
+
+def plugin_catalog_signature(storage: Path) -> str:
+    try:
+        return scan_plugin_catalog(storage).signature
+    except FileNotFoundError:
+        return "missing"
 
 
 def _apply_download_counts(
@@ -322,36 +362,6 @@ def _set_plugin_catalog_cache(
         items,
         ttl_seconds=_PLUGIN_CATALOG_CACHE_TTL_SECONDS,
     )
-
-
-def _upsert_cached_plugin_catalog_summary(
-    plugin_id: str,
-    summary: dict[str, Any] | None,
-    *,
-    get_cache_entry: Callable[..., dict[str, Any] | None],
-    set_cache_entry: Callable[..., None],
-) -> None:
-    if not summary:
-        return
-
-    items = _cached_catalog_items(get_cache_entry(_PLUGIN_CATALOG_CACHE_KEY))
-    if items is None:
-        return
-
-    summary_item = dict(summary)
-    summary_id = str(summary_item.get("id") or plugin_id)
-    replaced = False
-    for index, item in enumerate(items):
-        item_id = str(item.get("id") or "")
-        if item_id in {plugin_id, summary_id}:
-            items[index] = summary_item
-            replaced = True
-            break
-
-    if not replaced:
-        items.append(summary_item)
-
-    _set_plugin_catalog_cache(items, set_cache_entry=set_cache_entry)
 
 
 def _iter_package_files(directory: Path) -> list[Path]:
@@ -450,6 +460,75 @@ def _archive_member_map(archive: zipfile.ZipFile) -> dict[str, str]:
         basename = Path(name).name.lower()
         member_map.setdefault(basename, name)
     return member_map
+
+
+def read_package_manifest_requirement(archive: zipfile.ZipFile) -> str | None:
+    manifest_name = _archive_member_map(archive).get("manifest.json")
+    if manifest_name is None or archive.getinfo(manifest_name).file_size > _MAX_PACKAGE_MANIFEST_BYTES:
+        return None
+    manifest_text = _read_zip_text_file(archive, manifest_name)
+    manifest = json.loads(manifest_text) if manifest_text else None
+    if not isinstance(manifest, dict):
+        return None
+    requirement = _normalize_manifest_keys(manifest).get("requires")
+    return requirement.strip() if isinstance(requirement, str) else None
+
+
+def _read_package_requirement(package_path: Path) -> str | None:
+    try:
+        with zipfile.ZipFile(package_path) as archive:
+            return read_package_manifest_requirement(archive)
+    except (OSError, RuntimeError, zipfile.BadZipFile, json.JSONDecodeError):
+        return None
+
+
+def get_plugin_package_requirements(
+    storage: Path,
+    plugin_id: str,
+    detail: dict[str, Any],
+    *,
+    get_cache_entry: Callable[..., dict[str, Any] | None],
+    set_cache_entry: Callable[..., None],
+) -> dict[str, str]:
+    # The current release's sidecar may supply the publisher's requirement.
+    # Historical packages have to carry their own requirement.
+    packages = [
+        package for package in detail["all_packages"]
+        if package["version"] != detail["version"] or not detail["requires"]
+    ]
+    if not packages:
+        return {}
+
+    signature_fields = [
+        (package["relative_path"], package["modified"], package["size"], package.get("fileHash"))
+        for package in packages
+    ]
+    signature = hashlib.sha256(json.dumps(signature_fields).encode("utf-8")).hexdigest()
+    cache_key = f"plugin_package_requires:v1:{plugin_id}"
+    cached = get_cache_entry(cache_key, signature=signature)
+    if cached is not None:
+        return dict(cached["value"])
+
+    root = storage.resolve()
+    parents = {Path("Plugins") / plugin_id, Path("History") / "Plugins" / plugin_id}
+    requirements: dict[str, str] = {}
+    for package in packages:
+        relative_path = package["relative_path"]
+        path = Path(relative_path)
+        if path.parent not in parents or path.suffix.lower() != ".cvxp":
+            continue
+        package_path = root / path
+        try:
+            if package_path.resolve() != package_path:
+                continue
+        except (OSError, RuntimeError):
+            continue
+        requirement = _read_package_requirement(package_path)
+        if requirement is not None:
+            requirements[relative_path] = requirement
+
+    set_cache_entry(cache_key, requirements, ttl_seconds=86400, signature=signature)
+    return requirements
 
 
 def _select_preferred_package_path(storage: Path, plugin_id: str, latest_version: str) -> Path | None:
@@ -747,46 +826,14 @@ def get_plugin_detail(
     return detail
 
 
-def prewarm_plugin_metadata(
-    storage: Path,
-    plugin_id: str,
-    version: str,
-    *,
-    download_counts: dict[str, int],
-    get_cache_entry: Callable[..., dict[str, Any] | None],
-    set_cache_entry: Callable[..., None],
-    ttl_seconds: int,
-) -> None:
-    summary = get_plugin_summary(
-        storage,
-        plugin_id,
-        download_counts=download_counts,
-        get_cache_entry=get_cache_entry,
-        set_cache_entry=set_cache_entry,
-        ttl_seconds=ttl_seconds,
-    )
-    get_plugin_detail(
-        storage,
-        plugin_id,
-        download_counts=download_counts,
-        get_cache_entry=get_cache_entry,
-        set_cache_entry=set_cache_entry,
-        ttl_seconds=ttl_seconds,
-    )
-    _upsert_cached_plugin_catalog_summary(
-        plugin_id,
-        summary,
-        get_cache_entry=get_cache_entry,
-        set_cache_entry=set_cache_entry,
-    )
-
-
 def reconcile_plugin_package_history(
     storage: Path,
     plugin_id: str,
     *,
     keep_latest: int,
     on_changed: Callable[[str], None] | None = None,
+    move_package: Callable[[Path, Path], None] | None = None,
+    remove_duplicate: Callable[[Path], None] | None = None,
 ) -> list[dict[str, str]]:
     plugin_dir = storage / "Plugins" / plugin_id
     if not plugin_dir.is_dir():
@@ -803,27 +850,39 @@ def reconcile_plugin_package_history(
     candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
     moved: list[dict[str, str]] = []
     history_dir = plugin_history_dir(storage, plugin_id)
-    history_dir.mkdir(parents=True, exist_ok=True)
+    if move_package is None:
+        history_dir.mkdir(parents=True, exist_ok=True)
+    published_version = read_text_file(plugin_dir / "LATEST_RELEASE")
+    published_filename = os.path.normcase(f"{plugin_id}-{published_version}.cvxp")
 
     for _, _, source_path in candidates[keep_latest:]:
+        if published_version and os.path.normcase(source_path.name) == published_filename:
+            continue
         target_path = history_dir / source_path.name
         if target_path.exists():
+            duplicate = False
             try:
                 if target_path.stat().st_size == source_path.stat().st_size:
+                    archive_hash = _compute_file_hash(target_path)
+                    duplicate = bool(archive_hash and archive_hash == _compute_file_hash(source_path))
+                if duplicate and remove_duplicate is None:
                     source_path.unlink(missing_ok=True)
-                    moved.append(
-                        {
-                            "from": source_path.name,
-                            "to": target_path.relative_to(storage).as_posix(),
-                        }
-                    )
-                    continue
             except OSError:
-                pass
+                duplicate = False
+            if duplicate:
+                if remove_duplicate is not None:
+                    remove_duplicate(source_path)
+                moved.append({"from": source_path.name, "to": target_path.relative_to(storage).as_posix()})
+                continue
             stamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
             target_path = history_dir / f"{source_path.stem}-{stamp}{source_path.suffix}"
+            if target_path.exists():
+                target_path = history_dir / f"{source_path.stem}-{stamp}-{uuid.uuid4().hex}{source_path.suffix}"
 
-        shutil.move(str(source_path), str(target_path))
+        if move_package is None:
+            shutil.move(str(source_path), str(target_path))
+        else:
+            move_package(source_path, target_path)
         moved.append(
             {
                 "from": source_path.name,
