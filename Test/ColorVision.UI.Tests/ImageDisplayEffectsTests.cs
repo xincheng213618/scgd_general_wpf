@@ -5,6 +5,7 @@ using ColorVision.ImageEditor.Presentation;
 using ColorVision.ImageEditor.Presentation.PseudoColor;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -53,6 +54,48 @@ public sealed class ImageDisplayEffectsTests
             }
         }
         Assert.Equal(expected, actual);
+    }
+
+    [Fact]
+    public async Task LargeRgb48RenderProxyKeepsPixelsAfterClosingTheSectionHandle()
+    {
+        const int width = 4097, height = 4096;
+        int[] rows = [0, height / 2, height - 1];
+        byte[][] input = new byte[rows.Length][];
+        WriteableBitmap source = WpfTestHost.Invoke(() =>
+        {
+            WriteableBitmap bitmap = new(width, height, 96, 96, PixelFormats.Rgb48, null);
+            for (int i = 0; i < rows.Length; i++)
+            {
+                byte[] packed = new byte[width * 6];
+                new Random(269 + i).NextBytes(packed);
+                input[i] = packed;
+                bitmap.WritePixels(new Int32Rect(0, rows[i], width, 1), packed, packed.Length, 0);
+            }
+            bitmap.Freeze();
+            return bitmap;
+        });
+
+        var proxy = Assert.IsType<InteropBitmap>(await Task.Run(() => ImageRenderProxy.TryCreate(source)));
+        Assert.True(proxy.IsFrozen);
+        Assert.Equal(PixelFormats.Bgr32, proxy.Format);
+        Assert.Equal((width, height, 96d, 96d), (proxy.PixelWidth, proxy.PixelHeight, proxy.DpiX, proxy.DpiY));
+
+        byte[] pixels = new byte[width * 4];
+        for (int i = 0; i < rows.Length; i++)
+        {
+            byte[] expected = new byte[pixels.Length];
+            byte[] packed = input[i];
+            for (int x = 0; x < width; x++)
+            {
+                expected[4 * x] = packed[6 * x + 5];
+                expected[4 * x + 1] = packed[6 * x + 3];
+                expected[4 * x + 2] = packed[6 * x + 1];
+                expected[4 * x + 3] = 255;
+            }
+            proxy.CopyPixels(new Int32Rect(0, rows[i], width, 1), pixels, pixels.Length, 0);
+            Assert.Equal(expected, pixels);
+        }
     }
 
     [Fact]

@@ -1,11 +1,14 @@
 using log4net;
 using System;
+using System.IO;
+using System.IO.MemoryMappedFiles;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
@@ -43,6 +46,16 @@ internal static class ImageRenderProxy
                 return cached;
             }
 
+            if (format == PixelFormats.Rgb48 && HasFrozenBackBuffer(source)
+                && source.DpiX == 96 && source.DpiY == 96 && (long)width * height >= 16 * 1024 * 1024)
+            {
+                try { return CreateRgb48SectionProxy(source, width, height); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or COMException)
+                {
+                    // Preserve the existing renderer when a section cannot be created.
+                }
+            }
+
             WriteableBitmap proxy = new(width, height, source.DpiX, source.DpiY, PixelFormats.Bgr32, null);
             Int32Rect all = new(0, 0, width, height);
             proxy.Lock();
@@ -50,7 +63,7 @@ internal static class ImageRenderProxy
             {
                 if (format == PixelFormats.Bgr24 || (format == PixelFormats.Rgb24 && source.IsFrozen))
                     Copy24(source, proxy, sourceIsRgb: format == PixelFormats.Rgb24);
-                else if (format == PixelFormats.Rgb48 && HasFrozenBackBuffer(source)) CopyRgb48(source, proxy);
+                else if (format == PixelFormats.Rgb48 && HasFrozenBackBuffer(source)) CopyRgb48(source, proxy.BackBuffer, proxy.BackBufferStride);
                 else if (format == PixelFormats.Gray16 && HasFrozenBackBuffer(source)) CopyGray16(source, proxy);
                 else new FormatConvertedBitmap(source, PixelFormats.Bgr32, null, 0).CopyPixels(all, proxy.BackBuffer, proxy.BackBufferStride * height, proxy.BackBufferStride);
                 proxy.AddDirtyRect(all);
@@ -129,14 +142,33 @@ internal static class ImageRenderProxy
             to[x] = 0xFF000000u | (uint)from[redOffset] << 16 | (uint)from[1] << 8 | from[blueOffset];
     }
 
-    private static unsafe void CopyRgb48(WriteableBitmap source, WriteableBitmap target)
+    private static unsafe BitmapSource CreateRgb48SectionProxy(WriteableBitmap source, int width, int height)
+    {
+        int stride = checked(width * 4);
+        using MemoryMappedFile section = MemoryMappedFile.CreateNew(null, (long)stride * height);
+        using (MemoryMappedViewAccessor view = section.CreateViewAccessor())
+        {
+            byte* pixels = null;
+            view.SafeMemoryMappedViewHandle.AcquirePointer(ref pixels);
+            try { CopyRgb48(source, (nint)(pixels + view.PointerOffset), stride); }
+            finally { view.SafeMemoryMappedViewHandle.ReleasePointer(); }
+        }
+
+        // The WIC bitmap maps its own read view. The writer and section handle can close before publication.
+        BitmapSource proxy = Imaging.CreateBitmapSourceFromMemorySection(section.SafeMemoryMappedFileHandle.DangerousGetHandle(),
+            width, height, PixelFormats.Bgr32, stride, 0);
+        proxy.Freeze();
+        return proxy;
+    }
+
+    private static void CopyRgb48(WriteableBitmap source, nint target, int targetStride)
     {
         int width = source.PixelWidth;
         int height = source.PixelHeight;
         if ((long)width * height >= 1024 * 1024 && height > 1 && Environment.ProcessorCount > 1)
-            CopyRgb48InTwoBands(source.BackBuffer, source.BackBufferStride, target.BackBuffer, target.BackBufferStride, width, height);
+            CopyRgb48InTwoBands(source.BackBuffer, source.BackBufferStride, target, targetStride, width, height);
         else
-            CopyRgb48Rows(source.BackBuffer, source.BackBufferStride, target.BackBuffer, target.BackBufferStride, width, 0, height);
+            CopyRgb48Rows(source.BackBuffer, source.BackBufferStride, target, targetStride, width, 0, height);
         GC.KeepAlive(source);
     }
 
