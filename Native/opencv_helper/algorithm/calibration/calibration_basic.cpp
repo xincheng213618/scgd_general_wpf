@@ -264,13 +264,26 @@ class SparseDsnu {
 public:
     static std::unique_ptr<SparseDsnu> create(const std::vector<std::uint16_t>& values)
     {
+        auto result = begin(values.size(), [&](std::size_t index, std::uint16_t& value) {
+            value = values[index];
+            return true;
+        });
+        if (!result || !result->append(values, 0)) return nullptr;
+        return result;
+    }
+
+    template<typename ReadSample>
+    static std::unique_ptr<SparseDsnu> begin(std::size_t count, const ReadSample& read)
+    {
         constexpr std::size_t minimumSamples = 4 * 1024 * 1024;
         constexpr std::size_t probeCount = 64;
-        if (values.size() < minimumSamples || values.size() > UINT32_MAX) return nullptr;
+        if (count < minimumSamples || count > UINT32_MAX) return nullptr;
 
         std::array<std::uint16_t, probeCount> probes;
-        const auto probeStep = values.size() / probes.size();
-        for (std::size_t i = 0; i < probes.size(); ++i) probes[i] = values[i * probeStep + probeStep / 2];
+        const auto probeStep = count / probes.size();
+        for (std::size_t i = 0; i < probes.size(); ++i) {
+            if (!read(i * probeStep + probeStep / 2, probes[i])) return nullptr;
+        }
         auto middle = probes.begin() + probes.size() / 2;
         std::nth_element(probes.begin(), middle, probes.end());
         const auto common = *middle;
@@ -279,35 +292,49 @@ public:
 
         auto result = std::make_unique<SparseDsnu>();
         result->common_ = common;
-        result->count_ = values.size();
-        const auto maxExceptions = values.size() / 128;
-        const auto append = [&](std::size_t index) {
-            if (result->exceptions_.size() == maxExceptions) return false;
-            result->exceptions_.push_back({static_cast<std::uint32_t>(index), values[index]});
+        result->count_ = count;
+        return result;
+    }
+
+    bool append(std::span<const std::uint16_t> values, std::size_t first)
+    {
+        const auto maxExceptions = count_ / 128;
+        const auto appendException = [&](std::size_t index) {
+            if (exceptions_.size() == maxExceptions) return false;
+            exceptions_.push_back({static_cast<std::uint32_t>(first + index), values[index]});
             return true;
         };
         std::size_t i = 0;
 #if defined(_M_X64) && !defined(_M_ARM64EC)
-        const auto expected = _mm_set1_epi16(std::bit_cast<std::int16_t>(common));
+        const auto expected = _mm_set1_epi16(std::bit_cast<std::int16_t>(common_));
         for (; values.size() - i >= 16; i += 16) {
-            const auto first = _mm_cmpeq_epi16(expected,
+            const auto firstSamples = _mm_cmpeq_epi16(expected,
                 _mm_loadu_si128(reinterpret_cast<const __m128i*>(values.data() + i)));
-            const auto second = _mm_cmpeq_epi16(expected,
+            const auto secondSamples = _mm_cmpeq_epi16(expected,
                 _mm_loadu_si128(reinterpret_cast<const __m128i*>(values.data() + i + 8)));
-            if (_mm_movemask_epi8(_mm_and_si128(first, second)) == 0xFFFF) continue;
+            if (_mm_movemask_epi8(_mm_and_si128(firstSamples, secondSamples)) == 0xFFFF) continue;
 
             // Keep one bit per changed 16-bit lane across the two vectors.
-            auto changed = static_cast<unsigned>(~_mm_movemask_epi8(first)) & 0x5555U;
-            changed |= (static_cast<unsigned>(~_mm_movemask_epi8(second)) & 0x5555U) << 16;
+            auto changed = static_cast<unsigned>(~_mm_movemask_epi8(firstSamples)) & 0x5555U;
+            changed |= (static_cast<unsigned>(~_mm_movemask_epi8(secondSamples)) & 0x5555U) << 16;
             for (; changed != 0; changed &= changed - 1) {
-                if (!append(i + std::countr_zero(changed) / 2)) return nullptr;
+                if (!appendException(i + std::countr_zero(changed) / 2)) return false;
             }
         }
 #endif
         for (; i < values.size(); ++i) {
-            if (values[i] != common && !append(i)) return nullptr;
+            if (values[i] != common_ && !appendException(i)) return false;
         }
-        return result;
+        return true;
+    }
+
+    void copyPrefix(std::uint16_t* destination, std::size_t count) const
+    {
+        std::fill_n(destination, count, common_);
+        for (const auto& entry : exceptions_) {
+            if (entry.index >= count) break;
+            destination[entry.index] = entry.value;
+        }
     }
 
     std::size_t size() const noexcept { return count_; }
@@ -2318,21 +2345,8 @@ bool offsetsFitByte(const std::vector<std::uint16_t>& values)
     return std::all_of(values.cbegin() + index, values.cend(), [](auto value) { return value <= 255; });
 }
 
-std::unique_ptr<CalibrationItem> makeDsnu(const MapHeader& header, std::vector<std::uint16_t> values)
+std::unique_ptr<CalibrationItem> makeDenseDsnu(const MapHeader& header, std::vector<std::uint16_t> values)
 {
-    if (header.version == 1 && header.sourceBitsPerChannel == 16 && header.channels == 3) {
-        std::unique_ptr<SparseDsnu> sparse;
-        try {
-            sparse = SparseDsnu::create(values);
-        }
-        catch (const std::bad_alloc&) {
-            // The original dense map is still available.
-        }
-        if (sparse) {
-            return std::make_unique<MapCalibration<std::uint16_t, DsnuOperation>>(
-                CalibrationType::Dsnu, header, std::vector<std::uint16_t>{}, std::move(sparse));
-        }
-    }
     // Small dark offsets need only one byte in the shared cache and in the per-frame memory stream.
     if (offsetsFitByte(values)) {
         std::vector<std::uint8_t> compact(values.size());
@@ -2353,6 +2367,24 @@ std::unique_ptr<CalibrationItem> makeDsnu(const MapHeader& header, std::vector<s
     }
     return std::make_unique<MapCalibration<std::uint16_t, DsnuOperation>>(
         CalibrationType::Dsnu, header, std::move(values));
+}
+
+std::unique_ptr<CalibrationItem> makeDsnu(const MapHeader& header, std::vector<std::uint16_t> values)
+{
+    if (header.version == 1 && header.sourceBitsPerChannel == 16 && header.channels == 3) {
+        std::unique_ptr<SparseDsnu> sparse;
+        try {
+            sparse = SparseDsnu::create(values);
+        }
+        catch (const std::bad_alloc&) {
+            // The original dense map is still available.
+        }
+        if (sparse) {
+            return std::make_unique<MapCalibration<std::uint16_t, DsnuOperation>>(
+                CalibrationType::Dsnu, header, std::vector<std::uint16_t>{}, std::move(sparse));
+        }
+    }
+    return makeDenseDsnu(header, std::move(values));
 }
 
 std::unique_ptr<CalibrationItem> loadDsnu(
@@ -2378,50 +2410,72 @@ std::unique_ptr<CalibrationItem> loadUniformity(
         CalibrationType::Uniformity, header, std::move(values));
 }
 
+class MapSourceHash {
+public:
+    bool begin(const MapFileLayout& layout, std::string& error)
+    {
+        BCRYPT_ALG_HANDLE provider = nullptr;
+        if (BCryptOpenAlgorithmProvider(&provider, BCRYPT_SHA256_ALGORITHM, nullptr, 0) != 0) {
+            error = "Unable to open calibration SHA-256 provider";
+            return false;
+        }
+        algorithm_.reset(provider);
+        BCRYPT_HASH_HANDLE hash = nullptr;
+        if (BCryptCreateHash(provider, &hash, nullptr, 0, nullptr, 0, 0) != 0) {
+            error = "Unable to initialize calibration SHA-256";
+            return false;
+        }
+        hash_.reset(hash);
+        if (!feed(layout.originalPrefix.data(), static_cast<ULONG>(layout.dataOffset))) {
+            error = "Unable to hash calibration file header";
+            return false;
+        }
+        return true;
+    }
+
+    bool update(const void* bytes, ULONG count, std::string& error)
+    {
+        if (feed(bytes, count)) return true;
+        error = "Unable to hash calibration file payload";
+        return false;
+    }
+
+    bool finish(CalibrationFileDigest& digest, std::string& error)
+    {
+        if (BCryptFinishHash(hash_.get(), digest.data(), static_cast<ULONG>(digest.size()), 0) == 0)
+            return true;
+        error = "Unable to finish calibration SHA-256";
+        return false;
+    }
+
+private:
+    bool feed(const void* bytes, ULONG count) const
+    {
+        auto* data = const_cast<std::uint8_t*>(static_cast<const std::uint8_t*>(bytes));
+        return BCryptHashData(hash_.get(), data, count, 0) == 0;
+    }
+
+    std::unique_ptr<void, decltype([](void* handle) { BCryptCloseAlgorithmProvider(handle, 0); })> algorithm_;
+    std::unique_ptr<void, decltype([](void* handle) { BCryptDestroyHash(handle); })> hash_;
+};
+
 bool hashMapSource(
     const MapFileLayout& layout,
     const void* values,
     CalibrationFileDigest& digest,
     std::string& error)
 {
-    BCRYPT_ALG_HANDLE provider = nullptr;
-    if (BCryptOpenAlgorithmProvider(&provider, BCRYPT_SHA256_ALGORITHM, nullptr, 0) != 0) {
-        error = "Unable to open calibration SHA-256 provider";
-        return false;
-    }
-    const std::unique_ptr<void, decltype([](void* handle) { BCryptCloseAlgorithmProvider(handle, 0); })> algorithm(provider);
-    BCRYPT_HASH_HANDLE hash = nullptr;
-    if (BCryptCreateHash(provider, &hash, nullptr, 0, nullptr, 0, 0) != 0) {
-        error = "Unable to initialize calibration SHA-256";
-        return false;
-    }
-    const std::unique_ptr<void, decltype([](void* handle) { BCryptDestroyHash(handle); })> hashing(hash);
-
-    auto update = [&](const void* data, ULONG count) {
-        auto* bytes = const_cast<std::uint8_t*>(static_cast<const std::uint8_t*>(data));
-        return BCryptHashData(hash, bytes, count, 0) == 0;
-    };
-    if (!update(layout.originalPrefix.data(), static_cast<ULONG>(layout.dataOffset))) {
-        error = "Unable to hash calibration file header";
-        return false;
-    }
-
+    MapSourceHash hash;
+    if (!hash.begin(layout, error)) return false;
     constexpr std::uint64_t chunkBytes = 32 * 1024 * 1024;
     const auto* bytes = static_cast<const std::uint8_t*>(values);
     for (std::uint64_t remaining = layout.byteCount; remaining != 0;) {
         const auto count = static_cast<ULONG>((std::min)(remaining, chunkBytes));
-        if (!update(bytes, count)) {
-            error = "Unable to hash calibration file payload";
-            return false;
-        }
+        if (!hash.update(bytes, count, error)) return false;
         bytes += count;
         remaining -= count;
     }
-    if (BCryptFinishHash(hash, digest.data(), static_cast<ULONG>(digest.size()), 0) != 0) {
-        error = "Unable to finish calibration SHA-256";
-        return false;
-    }
-    return true;
+    return hash.finish(digest, error);
 }
 
 class OpenedMapSource final : public VerifiedMapSource {
@@ -2462,6 +2516,16 @@ public:
         error.clear();
         try {
             if (type_ == CalibrationType::Dsnu) {
+                if (layout_.header.version == 1 && layout_.header.sourceBitsPerChannel == 16
+                    && layout_.header.channels == 3) {
+                    try {
+                        if (auto item = tryLoadSparseDsnu(digest, error)) return item;
+                    }
+                    catch (const std::bad_alloc&) {
+                        // The dense loader can still use the original representation.
+                    }
+                    if (!error.empty()) return nullptr;
+                }
                 std::vector<std::uint16_t> values;
                 CalibrationFileDigest current{};
                 if (!loadAndHash(values, current, error)) return nullptr;
@@ -2488,6 +2552,62 @@ public:
     }
 
 private:
+    std::unique_ptr<CalibrationItem> tryLoadSparseDsnu(CalibrationFileDigest& digest, std::string& error)
+    {
+        if (layout_.byteCount > static_cast<std::uint64_t>((std::numeric_limits<std::ptrdiff_t>::max)())) return nullptr;
+        constexpr std::size_t sampleBytes = sizeof(std::uint16_t);
+        auto sparse = SparseDsnu::begin(layout_.valueCount, [&](std::size_t index, std::uint16_t& value) {
+            return seekAndRead(stream_, layout_.dataOffset + index * sampleBytes, &value, sampleBytes, error);
+        });
+        if (!sparse) return nullptr;
+        if (_fseeki64(stream_.get(), static_cast<std::int64_t>(layout_.dataOffset), SEEK_SET) != 0) {
+            error = "Unable to seek in calibration file";
+            return nullptr;
+        }
+
+        // Build the exceptions and hash the original bytes from one reusable buffer.
+        constexpr std::size_t chunkBytes = 4 * 1024 * 1024;
+        const auto capacity = (std::min)(layout_.valueCount, chunkBytes / sampleBytes);
+        auto scratch = std::make_unique_for_overwrite<std::uint16_t[]>(capacity);
+        MapSourceHash hash;
+        if (!hash.begin(layout_, error)) return nullptr;
+        std::vector<std::uint16_t> dense;
+        for (std::size_t first = 0; first < layout_.valueCount;) {
+            const auto count = (std::min)(capacity, layout_.valueCount - first);
+            const auto bytes = count * sampleBytes;
+            auto* chunk = sparse ? scratch.get() : dense.data() + first;
+            if (std::fread(chunk, 1, bytes, stream_.get()) != bytes) {
+                error = "Calibration file ended before all data was read";
+                return nullptr;
+            }
+            if (sparse && !sparse->append({chunk, count}, first)) {
+                // The prefix is already lossless. Recover it from the exceptions
+                // and continue reading the remaining samples into the dense map.
+                dense.resize(layout_.valueCount);
+                sparse->copyPrefix(dense.data(), first);
+                std::memcpy(dense.data() + first, chunk, bytes);
+                chunk = dense.data() + first;
+                sparse.reset();
+                scratch.reset();
+            }
+            if (!hash.update(chunk, static_cast<ULONG>(bytes), error)) return nullptr;
+            first += count;
+        }
+        const auto end = checkEnd(error);
+        if (end == MapSourceMatch::Different) {
+            error = "Calibration map length/header does not match V0 or V1 format";
+        }
+        CalibrationFileDigest current{};
+        if (end != MapSourceMatch::Equal || !hash.finish(current, error)) return nullptr;
+
+        auto item = sparse
+            ? std::make_unique<MapCalibration<std::uint16_t, DsnuOperation>>(
+                CalibrationType::Dsnu, layout_.header, std::vector<std::uint16_t>{}, std::move(sparse))
+            : makeDenseDsnu(layout_.header, std::move(dense));
+        digest = current;
+        return item;
+    }
+
     MapSourceMatch checkEnd(std::string& error) const
     {
         if (std::fgetc(stream_.get()) != EOF) return MapSourceMatch::Different;
