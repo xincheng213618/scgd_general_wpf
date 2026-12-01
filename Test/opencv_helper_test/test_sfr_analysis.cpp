@@ -400,6 +400,11 @@ bool RunBmwLocalizationTests()
         require(supported>0 && unsupported>0, "narrow off-center crop reports per-edge support instead of losing all four edges");
         auto largeBoard=locateChart(large,{120,120,1680,1680},1);
         require(largeBoard["located"] && std::abs(largeBoard["centerX"].get<double>()-960)<3 && std::abs(largeBoard["centerY"].get<double>()-960)<3,"downsampled detection maps checkerboard center back to original pixels");
+        cv::Mat floatBoard;
+        large.convertTo(floatBoard, CV_32F);
+        floatBoard.at<float>(125, 125) = std::numeric_limits<float>::quiet_NaN();
+        auto nonFiniteBoard = locateChart(floatBoard, {120,120,1680,1680}, 1);
+        require(!nonFiniteBoard["located"] && nonFiniteBoard["reason"] == "checkerboard_corner_not_found", "checkerboard rejects non-finite float data inside a padded crop");
         for(auto e:largeBoard["edges"]) {
             auto r=e["roi"], s=e["supportRoi"];
             cv::Rect roi(r["x"],r["y"],r["width"],r["height"]), support(s["x"],s["y"],s["width"],s["height"]);
