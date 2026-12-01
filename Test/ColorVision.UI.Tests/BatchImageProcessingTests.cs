@@ -917,6 +917,66 @@ public class BatchImageProcessingTests
         }
     }
 
+    [Fact]
+    public void BatchCieMapsLargeEmbeddedFloatAndKeepsOwnedPixelsAfterClosingFile()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("ColorVision-BatchMappedCie-");
+        string path = Path.Combine(directory.FullName, "capture.CVCIE");
+        string associatedName = directory.Name + ".tiff";
+        string associatedPath = Path.Combine(directory.FullName, associatedName);
+        const int width = 2049, height = 2048;
+        const long payloadBytes = (long)width * height * sizeof(double);
+        try
+        {
+            using CVCIEFile file = new()
+            {
+                Version = 3, FileExtType = CVType.CIE, Cols = width, Rows = height, Bpp = 64, Channels = 1,
+                SrcFileName = associatedName, Exp = [1], Gain = 1
+            };
+            Assert.True(CVFileUtil.WriteCIEFile(path, file, payloadBytes, stream =>
+            {
+                using BinaryWriter writer = new(stream, System.Text.Encoding.UTF8, leaveOpen: true);
+                writer.Write(-3d);
+                writer.Write(5d);
+                stream.Seek(payloadBytes - 2 * sizeof(double) - 1, SeekOrigin.Current);
+                stream.WriteByte(0);
+            }));
+
+            bool canMap;
+            using (FileStream stream = File.OpenRead(path))
+            {
+                int headerEnd = CVFileUtil.ReadCIEFileHeader(stream, out CVCIEFile header);
+                using (header)
+                using (var mapping = CvcieDiskPixels.TryLocate(stream, header, headerEnd, out _)?.TryMapFixedVolume(payloadBytes))
+                    canMap = mapping != null;
+            }
+            var loader = new CVRawBatchImageLoader();
+            long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+            using Mat embedded = loader.Load(path);
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+            if (canMap)
+                Assert.True(allocated < payloadBytes / 4, $"Embedded float read allocated {allocated} managed bytes.");
+
+            using Mat associated = new(2, 3, MatType.CV_8UC1, new Scalar(47));
+            Assert.True(Cv2.ImWrite(associatedPath, associated));
+            using Mat preferred = loader.Load(path);
+            File.Delete(path);
+            File.Delete(associatedPath);
+
+            Assert.Equal((height, width, MatType.CV_8UC1), (embedded.Rows, embedded.Cols, embedded.Type()));
+            Assert.Equal((byte)0, embedded.At<byte>(0, 0));
+            Assert.Equal((byte)255, embedded.At<byte>(0, 1));
+            Assert.Equal((byte)96, embedded.At<byte>(height - 1, width - 1));
+            AssertMatsEqual(associated, preferred);
+        }
+        finally
+        {
+            File.Delete(associatedPath);
+            File.Delete(path);
+            Directory.Delete(directory.FullName);
+        }
+    }
+
     private static BatchImageAlgorithmDefinition CreateBasicAdjustmentAlgorithm(
         double exposure = 0,
         double brightness = 0,

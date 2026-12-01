@@ -4,6 +4,7 @@ using OpenCvSharp;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace ColorVision.Engine.Media
@@ -14,7 +15,7 @@ namespace ColorVision.Engine.Media
     public sealed class CVRawBatchImageLoader : IBatchImageLoader
     {
         private static readonly string[] SupportedExtensions = { ".cvraw", ".cvcie" };
-        private const int ParallelCopyThreshold = 32 * 1024 * 1024;
+        private const int LargePayloadThreshold = 32 * 1024 * 1024;
 
         public IReadOnlyCollection<string> Extensions => SupportedExtensions;
 
@@ -27,16 +28,62 @@ namespace ColorVision.Engine.Media
             }
             else
             {
-                using CVCIEFile file = CVFileUtil.OpenLocalCVFileForDisplay(filePath);
-                source = TryConvert(file);
-                if (source == null && file.Data is { Length: > 0 } && !string.IsNullOrEmpty(file.SrcFileName)
-                    && string.Equals(Path.GetExtension(filePath), ".cvcie", StringComparison.OrdinalIgnoreCase))
-                {
-                    using CVCIEFile embedded = CVFileUtil.OpenLocalCVFileForDisplay(filePath, followAssociatedSource: false);
-                    source = TryConvert(embedded);
-                }
+                source = TryLoadMappedFloatCie(filePath) ?? LoadCie(filePath);
             }
             return source ?? throw new InvalidOperationException($"无法读取 ColorVision 图像：{filePath}");
+        }
+
+        private static Mat? LoadCie(string filePath)
+        {
+            using CVCIEFile file = CVFileUtil.OpenLocalCVFileForDisplay(filePath);
+            Mat? source = TryConvert(file);
+            if (source == null && file.Data is { Length: > 0 } && !string.IsNullOrEmpty(file.SrcFileName)
+                && string.Equals(Path.GetExtension(filePath), ".cvcie", StringComparison.OrdinalIgnoreCase))
+            {
+                using CVCIEFile embedded = CVFileUtil.OpenLocalCVFileForDisplay(filePath, followAssociatedSource: false);
+                source = TryConvert(embedded);
+            }
+            return source;
+        }
+
+        private static Mat? TryLoadMappedFloatCie(string filePath)
+        {
+            if (!Path.GetExtension(filePath.AsSpan()).Equals(".cvcie", StringComparison.OrdinalIgnoreCase)) return null;
+            try
+            {
+                using Stream snapshot = CVFileUtil.OpenImageRead(filePath);
+                if (snapshot is not FileStream stream || stream.Length < LargePayloadThreshold) return null;
+                int offset = CVFileUtil.ReadCIEFileHeader(stream, out CVCIEFile file);
+                using (file)
+                {
+                    if (offset <= 0 || file.Cols <= 0 || file.Rows <= 0
+                        || file.Bpp is not (32 or 64) || file.Channels is not (1 or 3))
+                        return null;
+                    // Store-relative and legacy working-directory sources both take precedence.
+                    if (!string.IsNullOrEmpty(file.SrcFileName)
+                        && (File.Exists(Path.Combine(Path.GetDirectoryName(filePath) ?? string.Empty, file.SrcFileName))
+                            || File.Exists(file.SrcFileName)))
+                        return null;
+
+                    long pixels = (long)file.Rows * file.Cols;
+                    if (pixels > Array.MaxLength / (file.Bpp / 8)) return null;
+                    long planeBytes = pixels * (file.Bpp / 8);
+                    if (planeBytes < LargePayloadThreshold
+                        || CvcieDiskPixels.TryLocate(stream, file, offset, out long declared) is not { } readable
+                        || declared != planeBytes * file.Channels)
+                        return null;
+
+                    using CvcieDiskPixels.MappedPlane? plane = readable.TryMapFixedVolume(planeBytes);
+                    if (plane == null) return null;
+                    // Batch display consumes the first embedded plane. The normalized Mat owns its output.
+                    using Mat source = Mat.FromPixelData(file.Rows, file.Cols, MatType.MakeType(file.Depth, 1), plane.Pointer);
+                    return MediaHelper.ConvertFloatToDisplayBytes(source, CancellationToken.None);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OpenCvSharpException or ArgumentException or NotSupportedException)
+            {
+                return null;
+            }
         }
 
         private static Mat? TryLoadRaw(string filePath)
@@ -77,7 +124,7 @@ namespace ColorVision.Engine.Media
             try
             {
                 nint target = image.Data;
-                if (length < ParallelCopyThreshold || Environment.ProcessorCount < 2
+                if (length < LargePayloadThreshold || Environment.ProcessorCount < 2
                     || !CVFileReadCache.TryUseCachedRange(stream, payloadStart, length, bytes => CopyCachedPixels(bytes, target)))
                     stream.ReadExactly(new Span<byte>(target.ToPointer(), length));
                 return image;
