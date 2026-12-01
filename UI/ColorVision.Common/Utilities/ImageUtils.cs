@@ -60,8 +60,14 @@ namespace ColorVision.Common.Utilities
             int workers = Math.Min(Environment.ProcessorCount, 4);
             if (workers > 1 && (long)width * height >= 2 * 1024 * 1024 && stride <= bandBufferBytes && height >= 8)
             {
-                CountHistogramBands(bitmapSource, width, height, stride, pixelBytes, isGray, isWideRgb,
-                    firstColorBins, channel2, lastColorBins, bandBufferBytes, workers);
+                if (bitmapSource is WriteableBitmap bitmap && bitmap.IsFrozen
+                    && bitmap.BackBufferStride == stride && bitmap.BackBuffer != IntPtr.Zero
+                    && (long)stride * height <= int.MaxValue)
+                    CountFrozenPackedHistogram(bitmap, height, stride, pixelBytes, isGray, isWideRgb,
+                        firstColorBins, channel2, lastColorBins, workers);
+                else
+                    CountHistogramBands(bitmapSource, width, height, stride, pixelBytes, isGray, isWideRgb,
+                        firstColorBins, channel2, lastColorBins, bandBufferBytes, workers);
             }
             else
             {
@@ -75,6 +81,46 @@ namespace ColorVision.Common.Utilities
                 channel1.CopyTo(channel3, 0);
             }
             return (channel1, channel2, channel3);
+        }
+
+        private static unsafe void CountFrozenPackedHistogram(WriteableBitmap bitmap, int height, int stride, int pixelBytes,
+            bool isGray, bool isWideRgb, int[] first, int[] green, int[] last, int workers)
+        {
+            // Freezing retains WPF's back buffer as the immutable bitmap source.
+            nint pixels = bitmap.BackBuffer;
+            var counters = new (int[] First, int[] Green, int[] Last)[workers];
+            var options = new ParallelOptions { MaxDegreeOfParallelism = workers, TaskScheduler = TaskScheduler.Default };
+            try
+            {
+                Parallel.For(0, workers, options, worker =>
+                {
+                    int from = (int)((long)height * worker / workers);
+                    int to = (int)((long)height * (worker + 1) / workers);
+                    var localFirst = new int[HistogramBinCount];
+                    var localGreen = new int[HistogramBinCount];
+                    var localLast = new int[HistogramBinCount];
+                    Span<int> scratch = stackalloc int[3 * HistogramBinCount];
+                    scratch.Clear();
+                    var packed = new ReadOnlySpan<byte>((void*)(pixels + from * stride), (to - from) * stride);
+                    CountHistogramPixels(packed, pixelBytes, isGray, isWideRgb, localFirst, localGreen, localLast, scratch);
+                    MergeHistogramScratch(localFirst, localGreen, localLast, scratch, isGray);
+                    counters[worker] = (localFirst, localGreen, localLast);
+                });
+            }
+            finally
+            {
+                GC.KeepAlive(bitmap);
+            }
+
+            foreach (var local in counters)
+            {
+                for (int i = 0; i < HistogramBinCount; i++)
+                {
+                    first[i] += local.First[i];
+                    green[i] += local.Green[i];
+                    last[i] += local.Last[i];
+                }
+            }
         }
 
         private static void CountHistogramSerial(BitmapSource bitmapSource, int width, int height, int stride, int pixelBytes,

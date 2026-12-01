@@ -197,5 +197,57 @@ public sealed class ImageHistogramTests
         });
     }
 
+    [Theory]
+    [InlineData("Gray8")]
+    [InlineData("Gray16")]
+    [InlineData("Bgr24")]
+    [InlineData("Rgb48")]
+    public void CountsFrozenPackedBitmapsAcrossWorkerRanges(string formatName)
+    {
+        StaTest.Run(() =>
+        {
+            var (format, width, redOffset, greenOffset, blueOffset) = formatName switch
+            {
+                "Gray8" => (PixelFormats.Gray8, 2052, 0, 0, 0),
+                "Gray16" => (PixelFormats.Gray16, 2050, 1, 0, 0),
+                "Bgr24" => (PixelFormats.Bgr24, 2052, 2, 1, 0),
+                _ => (PixelFormats.Rgb48, 2050, 1, 3, 5),
+            };
+            bool gray = format == PixelFormats.Gray8 || format == PixelFormats.Gray16;
+            const int height = 1025;
+            int pixelBytes = format.BitsPerPixel / 8;
+            int stride = width * pixelBytes;
+            byte[] pixels = new byte[height * stride];
+            int[] expectedRed = new int[256], expectedGreen = new int[256], expectedBlue = new int[256];
+
+            for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+            {
+                int offset = y * stride + x * pixelBytes;
+                byte red = (byte)(17 * y + x);
+                pixels[offset + redOffset] = red;
+                expectedRed[red]++;
+                if (gray) continue;
+                byte green = (byte)(7 * y + 3 * x);
+                byte blue = (byte)(y + 5 * x);
+                pixels[offset + greenOffset] = green;
+                pixels[offset + blueOffset] = blue;
+                expectedGreen[green]++;
+                expectedBlue[blue]++;
+            }
+
+            var source = new WriteableBitmap(width, height, 96, 96, format, null);
+            source.WritePixels(new Int32Rect(0, 0, width, height), pixels, stride, 0);
+            source.Freeze();
+            Assert.Equal(stride, source.BackBufferStride);
+
+            var (redBins, greenBins, blueBins) = ImageUtils.RenderHistogram(source);
+
+            Assert.Equal(expectedRed, redBins);
+            Assert.Equal(format == PixelFormats.Gray8 ? expectedRed : expectedGreen, greenBins);
+            Assert.Equal(format == PixelFormats.Gray8 ? expectedRed : expectedBlue, blueBins);
+        });
+    }
+
     private static int[] OccupiedBins(int[] histogram) => [.. histogram.SelectMany((count, bin) => Enumerable.Repeat(bin, count))];
 }
