@@ -19,6 +19,8 @@ namespace ColorVision.ImageEditor.Algorithms
     {
         private const string ResultSchema = "colorvision.analysis.roi-statistics/v1";
         private const int MaximumStackPercentiles = 32;
+        private const int MinimumParallelIntegerScanBytes = 16 * 1024 * 1024;
+        private const int MaximumIntegerScanWorkers = 4;
         private const int ParallelBadPixelThreshold = 512 * 1024;
         private const int MaximumBadPixelWorkers = 4;
         private const int ParallelCandidateCapacity = 16 * 1024;
@@ -252,13 +254,73 @@ namespace ColorVision.ImageEditor.Algorithms
             IProgress<AlgorithmProgress>? progress)
             where T : unmanaged, IBinaryInteger<T>
         {
+            int height = roi.MaximumYExclusive - roi.MinimumY;
+            int width = roi.MaximumXExclusive - roi.MinimumX;
+            int pixelBytes = image.Format.BytesPerPixel();
+            long pixelCount = roi.PreparedPolygon?.PixelCount ?? (long)height * width;
+            int workers = height >= 64 && pixelCount * pixelBytes >= MinimumParallelIntegerScanBytes
+                ? Math.Min(MaximumIntegerScanWorkers, Environment.ProcessorCount)
+                : 1;
+            if (workers == 1)
+                return ScanIntegerRowRange<T>(image, roi, circleRows, originX, originY, channels, 0, height, cancellationToken, progress);
+
+            var counters = new ChannelAccumulator[workers][];
+            counters[0] = channels;
+            for (int worker = 1; worker < workers; worker++)
+                counters[worker] = Array.ConvertAll(channels, channel => new ChannelAccumulator(channel.Index, channel.Name, image.Format, null, false));
+            long[] included = new long[workers];
+            var options = new ParallelOptions
+            {
+                MaxDegreeOfParallelism = workers,
+                TaskScheduler = TaskScheduler.Default,
+                CancellationToken = cancellationToken,
+            };
+            int bandRows = Math.Clamp((2 * 1024 * 1024) / (width * pixelBytes), 32, 256);
+            // Exact histogram counts can be combined without changing ranks or integer moments.
+            // Report progress on the caller thread between bounded batches.
+            for (int top = 0; top < height;)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                progress?.Report(new AlgorithmProgress(0.05 + 0.42 * top / height, "roi.scan"));
+                int batchRows = Math.Min(height - top, workers * bandRows);
+                int bandCount = (batchRows + bandRows - 1) / bandRows;
+                Parallel.For(0, bandCount, options, worker =>
+                {
+                    int first = top + worker * bandRows;
+                    int end = top + Math.Min(batchRows, (worker + 1) * bandRows);
+                    included[worker] += ScanIntegerRowRange<T>(image, roi, circleRows, originX, originY,
+                        counters[worker], first, end, cancellationToken, null);
+                });
+                top += batchRows;
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            for (int worker = 1; worker < workers; worker++)
+                for (int channel = 0; channel < channels.Length; channel++)
+                    channels[channel].MergeIntegerCounts(counters[worker][channel]);
+            return included.Sum();
+        }
+
+        private static long ScanIntegerRowRange<T>(
+            AlgorithmImageBuffer image,
+            AlgorithmPixelRoi roi,
+            (int Start, int End)[]? circleRows,
+            int originX,
+            int originY,
+            ChannelAccumulator[] channels,
+            int firstRow,
+            int endRow,
+            CancellationToken cancellationToken,
+            IProgress<AlgorithmProgress>? progress)
+            where T : unmanaged, IBinaryInteger<T>
+        {
             ReadOnlySpan<byte> data = image.Data.Span;
             int pixelBytes = image.Format.BytesPerPixel();
             long included = 0;
             int height = roi.MaximumYExclusive - roi.MinimumY;
             var polygon = roi.PreparedPolygon;
             Span<(int Start, int End)> singleRun = stackalloc (int, int)[1];
-            for (int row = 0; row < height; row++)
+            for (int row = firstRow; row < endRow; row++)
             {
                 if ((row & 31) == 0)
                 {
@@ -1010,6 +1072,8 @@ namespace ColorVision.ImageEditor.Algorithms
                     counts[int.CreateTruncating(samples[index])]++;
             }
 
+            public void MergeIntegerCounts(ChannelAccumulator other) => _integerCounts!.Add(other._integerCounts!);
+
             public void CompleteIntegerSummary()
             {
                 if (_integerCounts is not { } counts) return;
@@ -1304,6 +1368,16 @@ namespace ColorVision.ImageEditor.Algorithms
             {
                 start = first & ~(SegmentSize - 1);
                 return ((first ^ last) >> SegmentBits) == 0 ? _segments[first >> SegmentBits] : Span<int>.Empty;
+            }
+
+            public void Add(FrequencyTable source)
+            {
+                for (int segment = 0; segment < _segments.Length; segment++)
+                {
+                    Span<int> target = _segments[segment];
+                    ReadOnlySpan<int> values = source._segments[segment];
+                    for (int index = 0; index < target.Length; index++) target[index] += values[index];
+                }
             }
 
             public ref int this[int index]

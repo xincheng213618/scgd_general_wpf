@@ -325,6 +325,72 @@ public sealed class RoiStatisticsBadPixelTests
     }
 
     [Fact]
+    public async Task LargePaddedBgr48PolygonMergesExactChannelStatistics()
+    {
+        const int width = 2305, height = 1551, stride = width * 6 + 3;
+        const int notchX = 2048, notchTop = 512, notchBottom = 1024;
+        byte[] pixels = new byte[stride * height];
+        Array.Fill(pixels, byte.MaxValue);
+        for (int y = 0; y < height; y++)
+        {
+            ushort blue = y < height / 2 ? (ushort)0 : ushort.MaxValue;
+            ushort red = (y & 1) == 0 ? (ushort)32767 : (ushort)32768;
+            for (int x = 0; x < width; x++)
+            {
+                Span<byte> pixel = pixels.AsSpan(y * stride + x * 6, 6);
+                BinaryPrimitives.WriteUInt16LittleEndian(pixel, blue);
+                BinaryPrimitives.WriteUInt16LittleEndian(pixel[2..], x < width / 2 ? (ushort)16383 : (ushort)16384);
+                BinaryPrimitives.WriteUInt16LittleEndian(pixel[4..], red);
+            }
+        }
+
+        AlgorithmRoi roi = new PolygonAlgorithmRoi([
+            new(0, 0), new(width, 0), new(width, notchTop - 0.5), new(notchX - 0.5, notchTop - 0.5),
+            new(notchX - 0.5, notchBottom - 0.5), new(width, notchBottom - 0.5), new(width, height), new(0, height),
+        ]);
+        using AlgorithmImageBuffer image = new(width, height, stride, AlgorithmImageFormat.Bgr48, pixels);
+        using AlgorithmResult result = await ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
+        {
+            Invocation = AlgorithmInvocation.Create(StandardAlgorithmIds.RoiStatistics,
+                new RoiStatisticsParameters { HistogramBins = 4, Percentiles = [0, 50, 100], DetectBadPixelCandidates = false },
+                roi),
+            Inputs = [new AlgorithmInput { Name = "source", Image = image }],
+            RequiredCapabilities = AlgorithmHostCapabilities.Headless | AlgorithmHostCapabilities.Local | AlgorithmHostCapabilities.Roi,
+        });
+
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        const int notchWidth = width - notchX, notchHeight = notchBottom - notchTop;
+        const long count = (long)width * height - notchWidth * notchHeight;
+        // Count each channel's lower code by subtracting only pixels that fall inside the notch.
+        long blueLow = (height / 2) * width - (height / 2 - notchTop) * notchWidth;
+        long greenLow = (width / 2) * height;
+        long redLow = (height / 2 + 1) * width - (notchHeight / 2) * notchWidth;
+        var summary = result.GetArtifact<AlgorithmTableArtifact>("roi-statistics-summary")!.Rows;
+        int[] lowerCodes = [0, 16383, 32767], upperCodes = [65535, 16384, 32768];
+        long[] lowerCounts = [blueLow, greenLow, redLow];
+        Assert.Equal(3, summary.Count);
+        for (int channel = 0; channel < summary.Count; channel++)
+        {
+            var row = summary[channel];
+            int low = lowerCodes[channel], high = upperCodes[channel];
+            long lower = lowerCounts[channel], upper = count - lower;
+            Assert.Equal(count, row["IncludedCount"].GetInt64());
+            Assert.Equal(count, row["ValidCount"].GetInt64());
+            Assert.Equal(low, row["P0"].GetDouble());
+            Assert.Equal(lower > upper ? low : high, row["P50"].GetDouble());
+            Assert.Equal(high, row["P100"].GetDouble());
+            Assert.Equal((double)(low * lower + high * upper) / count, row["Mean"].GetDouble());
+            double expectedDeviation = (high - low) * Math.Sqrt((double)lower * upper) / count;
+            Assert.InRange(Math.Abs(expectedDeviation - row["StdDevPopulation"].GetDouble()), 0, 1e-10);
+        }
+        Assert.Equal(blueLow, summary[0]["LowSaturatedCount"].GetInt64());
+        Assert.Equal(count - blueLow, summary[0]["HighSaturatedCount"].GetInt64());
+        long[] expectedHistogram = [blueLow, 0, 0, count - blueLow, greenLow, count - greenLow, 0, 0, 0, redLow, count - redLow, 0];
+        Assert.Equal(expectedHistogram, result.GetArtifact<AlgorithmTableArtifact>("roi-histogram")!.Rows
+            .Select(row => row["Count"].GetInt64()));
+    }
+
+    [Fact]
     public async Task IntegerRectangleMatchesTheSamePixelsInAPolygonWithPaddedRows()
     {
         const int width = 15, height = 13, stride = width * 6 + 3;
