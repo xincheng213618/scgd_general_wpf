@@ -24,7 +24,7 @@ public sealed partial class DisplayMetrologyProvider
         if (Math.Min(width, height) <= p.BorderMargin * 2 + 8)
             throw new MeasurementException("analysis_region_too_small", "内缩后的分析区域太小，请减小边界内缩或增加分析分辨率。");
         using Mat smoothed = new();
-        using Mat mask = PrepareDustAnalysisMask(source.Mat, new Size(width, height), smoothed, p, token, out double foregroundThreshold);
+        using Mat mask = PrepareDustAnalysisMask(source.Mat, new Size(width, height), smoothed, p, token, out double foregroundThreshold, out byte[] analysisMaskData);
         int analyzedPixels = Cv2.CountNonZero(mask);
         if (analyzedPixels < 64)
             throw new MeasurementException("no_analysis_region", "没有足够的有效成像区域，请检查成像阈值与边界内缩。");
@@ -53,7 +53,8 @@ public sealed partial class DisplayMetrologyProvider
                 }
             }
         }
-        using Mat candidateMask = new(height, width, MatType.CV_8UC1, Scalar.All(0));
+        byte[] candidateMaskData = new byte[checked(width * height)];
+        using Mat candidateMask = Mat.FromPixelData(height, width, MatType.CV_8UC1, candidateMaskData, width);
         using (Mat candidateRegion = new(candidateMask, scoreBounds))
         using (Mat maskRegion = new(mask, scoreBounds))
         {
@@ -73,7 +74,8 @@ public sealed partial class DisplayMetrologyProvider
         var rows = new List<IReadOnlyDictionary<string, JsonElement>>();
         var geometry = new List<AlgorithmGeometry>();
         var overlays = new List<AlgorithmOverlayItem>();
-        using Mat acceptedMask = new(height, width, MatType.CV_8UC1, Scalar.All(0));
+        // Labeling has finished reading the candidate mask. Reuse its storage for the accepted labels.
+        candidateMask.SetTo(Scalar.All(0));
         int rejectedBoundary = 0;
         for (int label = 1; label < count; label++)
         {
@@ -95,7 +97,7 @@ public sealed partial class DisplayMetrologyProvider
             using Mat component = new();
             Cv2.Compare(localLabels, label, component, CmpTypes.EQ);
             Cv2.MinMaxLoc(localScore, out _, out double peak, out _, out _, component);
-            using Mat acceptedRoi = new(acceptedMask, box);
+            using Mat acceptedRoi = new(candidateMask, box);
             Cv2.BitwiseOr(acceptedRoi, component, acceptedRoi);
             string id = $"dust-{rows.Count + 1}";
             double x = box.X * scaleX, y = box.Y * scaleY, w = box.Width * scaleX, h = box.Height * scaleY;
@@ -117,8 +119,11 @@ public sealed partial class DisplayMetrologyProvider
             ("边界截断候选数", rejectedBoundary, "count"), ("分析图宽", width, "px"), ("分析图高", height, "px"));
         var metadata = new Dictionary<string, string> { ["sourcePixelsPerAnalysisPixelX"] = scaleX.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
             ["sourcePixelsPerAnalysisPixelY"] = scaleY.ToString("R", System.Globalization.CultureInfo.InvariantCulture) };
-        artifacts.Add(new AlgorithmImageArtifact("有效成像区域", "visualization", AlgorithmImageInterop.FromMat(mask, cancellationToken: token), metadata));
-        artifacts.Add(new AlgorithmImageArtifact("灰尘候选掩膜", "visualization", AlgorithmImageInterop.FromMat(acceptedMask, cancellationToken: token), metadata));
+        token.ThrowIfCancellationRequested();
+        artifacts.Add(new AlgorithmImageArtifact("有效成像区域", "visualization",
+            new AlgorithmImageBuffer(width, height, width, AlgorithmImageFormat.Gray8, analysisMaskData), metadata));
+        artifacts.Add(new AlgorithmImageArtifact("灰尘候选掩膜", "visualization",
+            new AlgorithmImageBuffer(width, height, width, AlgorithmImageFormat.Gray8, candidateMaskData), metadata));
         artifacts.Add(new AlgorithmGeometryArtifact("dust-regions", AlgorithmCoordinateSpace.Pixel, geometry));
         artifacts.Add(new AlgorithmOverlayArtifact("dust-candidates", AlgorithmOverlayLifetime.Transient, overlays));
         artifacts.Add(new AlgorithmStructuredDataArtifact("dust-analysis", "colorvision.dust-detection/v1", AlgorithmJson.ToElement(new
@@ -166,7 +171,7 @@ public sealed partial class DisplayMetrologyProvider
     }
 
     private static Mat PrepareDustAnalysisMask(Mat source, Size analysisSize, Mat smoothed, DustDetectionParameters p,
-        CancellationToken token, out double foregroundThreshold)
+        CancellationToken token, out double foregroundThreshold, out byte[] maskData)
     {
         using Mat signal = new();
         using (Mat? resized = source.Cols == analysisSize.Width && source.Rows == analysisSize.Height ? null : new Mat())
@@ -183,10 +188,10 @@ public sealed partial class DisplayMetrologyProvider
 
         if (p.DecodeExponent != 1) Cv2.Pow(signal, p.DecodeExponent, signal);
         Cv2.GaussianBlur(signal, smoothed, new Size(0, 0), 0.8, borderType: BorderTypes.Reflect101);
-        return BuildDustAnalysisMask(signal, p, token, out foregroundThreshold);
+        return BuildDustAnalysisMask(signal, p, token, out foregroundThreshold, out maskData);
     }
 
-    private static unsafe Mat BuildDustAnalysisMask(Mat signal, DustDetectionParameters p, CancellationToken token, out double threshold)
+    private static unsafe Mat BuildDustAnalysisMask(Mat signal, DustDetectionParameters p, CancellationToken token, out double threshold, out byte[] maskData)
     {
         int height = signal.Rows, width = signal.Cols;
         Point[][] contours;
@@ -225,7 +230,8 @@ public sealed partial class DisplayMetrologyProvider
         using Mat distance = new();
         Cv2.DistanceTransform(filled, distance, DistanceTypes.L2, DistanceTransformMasks.Mask5);
         using Mat interior = new(distance, new Rect(padding, padding, bounds.Width, bounds.Height));
-        Mat mask = new(height, width, MatType.CV_8UC1, Scalar.All(0));
+        maskData = new byte[checked(width * height)];
+        Mat mask = Mat.FromPixelData(height, width, MatType.CV_8UC1, maskData, width);
         try
         {
             using Mat target = new(mask, bounds);

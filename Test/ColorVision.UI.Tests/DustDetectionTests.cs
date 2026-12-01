@@ -36,9 +36,10 @@ public sealed class DustDetectionTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task BackgroundNearMaskBoundaryUsesTheFullImageNeighborhood(bool resizeColorInput)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task CandidateMaskReportsOnlyAcceptedSpotsWithFullImageBackground(bool resizeColorInput, bool rejectByArea)
     {
         const int width = 331, height = 273;
         const int strongX = 98, strongY = 90, weakX = 79, weakY = 150;
@@ -65,24 +66,42 @@ public sealed class DustDetectionTests
         using AlgorithmResult result = await ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
         {
             Invocation = AlgorithmInvocation.Create(DisplayMetrologyIds.Dust,
-                new DustDetectionParameters { BorderMargin = 12, ContrastPercent = 8, MaximumAnalysisDimension = width }),
+                new DustDetectionParameters
+                {
+                    BorderMargin = 12, ContrastPercent = 8, MaximumAnalysisDimension = width,
+                    MinimumArea = rejectByArea ? 1_000 : 8,
+                }),
             Inputs = [new AlgorithmInput { Name = "source", Image = image }],
             RequiredCapabilities = AlgorithmHostCapabilities.Headless | AlgorithmHostCapabilities.Local,
         });
 
         Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
-        // The dim aperture exterior lowers the full-image background around the weak spot.
-        // Reflecting at the valid mask bounds would incorrectly report both spots.
-        var row = Assert.Single(result.GetArtifact<AlgorithmTableArtifact>("灰尘候选")!.Rows);
-        double left = row["原图X_px"].GetDouble(), top = row["原图Y_px"].GetDouble();
-        Assert.True(left <= strongX * scale && strongX * scale < left + row["原图宽_px"].GetDouble());
-        Assert.True(top <= strongY * scale && strongY * scale < top + row["原图高_px"].GetDouble());
-        Assert.InRange(row["最大暗差_%"].GetDouble(), 32, 34);
-
+        var rows = result.GetArtifact<AlgorithmTableArtifact>("灰尘候选")!.Rows;
         AlgorithmImageBuffer mask = result.GetArtifact<AlgorithmImageArtifact>("灰尘候选掩膜")!.Image;
         Assert.Equal((width, height), (mask.Width, mask.Height));
-        Assert.Equal(byte.MaxValue, mask.Data.Span[strongY * mask.Stride + strongX]);
-        Assert.Equal(0, mask.Data.Span[weakY * mask.Stride + weakX]);
+        if (rejectByArea)
+        {
+            Assert.Empty(rows);
+            Assert.Equal(-1, mask.Data.Span.IndexOfAnyExcept((byte)0));
+        }
+        else
+        {
+            // The dim aperture exterior lowers the full-image background around the weak spot.
+            // Reflecting at the valid mask bounds would incorrectly report both spots.
+            var row = Assert.Single(rows);
+            double left = row["原图X_px"].GetDouble(), top = row["原图Y_px"].GetDouble();
+            Assert.True(left <= strongX * scale && strongX * scale < left + row["原图宽_px"].GetDouble());
+            Assert.True(top <= strongY * scale && strongY * scale < top + row["原图高_px"].GetDouble());
+            Assert.InRange(row["最大暗差_%"].GetDouble(), 32, 34);
+            Assert.Equal(byte.MaxValue, mask.Data.Span[strongY * mask.Stride + strongX]);
+            Assert.Equal(0, mask.Data.Span[weakY * mask.Stride + weakX]);
+        }
+
+        byte[] expected = mask.Data.ToArray();
+        using AlgorithmImageBufferLease retained = mask.AcquireReadOnlyLease();
+        result.Dispose();
+        Assert.True(mask.IsDisposed);
+        Assert.Equal(expected, retained.Data.ToArray());
 
         static bool InsideSpot(int dx, int dy) => dx * dx + dy * dy <= 25;
     }
