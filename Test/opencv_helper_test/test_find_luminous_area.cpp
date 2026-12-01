@@ -10,6 +10,7 @@
 #include <opencv2/geometry.hpp>
 #include <nlohmann/json.hpp>
 #include "../../Native/include/opencv_media_export.h"
+#include "../../Native/opencv_helper/algorithm/luminous_area/luminous_area_resize.h"
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -698,9 +699,43 @@ static bool validateLuminousV2DegradedSuccess(
     return true;
 }
 
+static bool VerifyLuminousColorAreaResize()
+{
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    if (!cv::checkHardwareSupport(CV_CPU_AVX2) || (cv::ipp::useIPP() && cv::ipp::useIPP_NotExact())) return true;
+    constexpr int width = 3457;
+    constexpr int height = 2317;
+    constexpr double scale = 1600.0 / width;
+    cv::RNG rng(0x51A8E5);
+    for (const int type : {CV_8UC3, CV_8UC4, CV_16UC3}) {
+        cv::Mat backing(height + 4, width + 7, type);
+        cv::Mat input = backing(cv::Rect(3, 2, width, height));
+        rng.fill(input, cv::RNG::UNIFORM, 0.0, type == CV_16UC3 ? 65536.0 : 256.0);
+        cv::Mat reference, actual;
+        cv::resize(input, reference, cv::Size(), scale, scale, cv::INTER_AREA);
+        if (!cvnative::luminous::area_resize::TryResizeColorArea(input, actual, scale)
+            || reference.size() != actual.size() || cv::norm(reference, actual, cv::NORM_INF) != 0.0) {
+            std::cerr << "V2 area resize changed pixels for OpenCV type " << type << std::endl;
+            return false;
+        }
+
+        const unsigned int previousControl = _mm_getcsr();
+        _mm_setcsr((previousControl & ~_MM_ROUND_MASK) | _MM_ROUND_DOWN);
+        const bool accepted = cvnative::luminous::area_resize::TryResizeColorArea(input, actual, scale);
+        _mm_setcsr(previousControl);
+        if (accepted) {
+            std::cerr << "V2 area resize must defer directed rounding to OpenCV" << std::endl;
+            return false;
+        }
+    }
+#endif
+    return true;
+}
+
 bool RunLuminousAreaV2SyntheticTests()
 {
     std::cout << "M_FindLuminousAreaV2 synthetic regression..." << std::endl;
+    if (!VerifyLuminousColorAreaResize()) return false;
     const std::array<cv::Point2f, 4> expected{
         cv::Point2f(153.0f, 126.0f),
         cv::Point2f(746.0f, 96.0f),

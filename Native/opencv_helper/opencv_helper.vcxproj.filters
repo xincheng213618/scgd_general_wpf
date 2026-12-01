@@ -106,6 +106,9 @@
     <ClInclude Include="algorithm\luminous_area\luminous_area_v2.h">
       <Filter>算法\LuminousArea</Filter>
     </ClInclude>
+    <ClInclude Include="algorithm\luminous_area\luminous_area_resize.h">
+      <Filter>算法\LuminousArea</Filter>
+    </ClInclude>
     <ClInclude Include="algorithm\find_cross\find_cross.h">
       <Filter>算法\FindCross</Filter>
     </ClInclude>
