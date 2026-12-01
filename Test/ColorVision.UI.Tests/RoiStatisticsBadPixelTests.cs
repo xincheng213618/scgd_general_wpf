@@ -363,7 +363,7 @@ public sealed class RoiStatisticsBadPixelTests
     [InlineData("clipped polygon")]
     public async Task DisplayRegionKeepsStatisticsAndBadPixelCoordinatesInTheFullImage(string shape)
     {
-        const int width = 13, height = 9, stride = width * 6 + 2;
+        const int width = 67, height = 9, stride = width * 6 + 2;
         const double dpiX = 120, dpiY = 144;
         byte[] pixels = new byte[stride * height];
         for (int y = 0; y < height; y++)
@@ -378,7 +378,7 @@ public sealed class RoiStatisticsBadPixelTests
         AlgorithmRoi roi = shape switch
         {
             "rectangle" => new RectangleAlgorithmRoi(3.25, 2.25, 6, 5),
-            "integer rectangle" => new RectangleAlgorithmRoi(4, 3, 6, 5),
+            "integer rectangle" => new RectangleAlgorithmRoi(4, 3, 57, 5),
             "physical circle" => new CircleAlgorithmRoi(new(6 * 25.4 / dpiX, 4 * 25.4 / dpiY), 0.48)
                 { CoordinateSpace = AlgorithmCoordinateSpace.Physical },
             _ => new PolygonAlgorithmRoi([new(4, -1), new(10, 3), new(9, 7), new(4, 7)]),
@@ -558,6 +558,63 @@ public sealed class RoiStatisticsBadPixelTests
         var candidate = Assert.Single(candidates, row => row["X"].GetInt32() == 5 && row["Y"].GetInt32() == 1);
         Assert.Equal(40 * scale, candidate["LocalMedian"].GetDouble());
         Assert.Equal(20 * scale, candidate["Deviation"].GetDouble());
+    }
+
+    [Theory]
+    [InlineData(AlgorithmImageFormat.Gray8)]
+    [InlineData(AlgorithmImageFormat.Gray16)]
+    [InlineData(AlgorithmImageFormat.Bgr24)]
+    [InlineData(AlgorithmImageFormat.Bgr48)]
+    [InlineData(AlgorithmImageFormat.Bgra32)]
+    [InlineData(AlgorithmImageFormat.Bgra64)]
+    public async Task IntegerRectangleRetainsNearThresholdCandidatesAcrossPackedRows(AlgorithmImageFormat format)
+    {
+        const int width = 107, height = 9;
+        int channels = format.Channels();
+        int sampleBytes = format.BytesPerPixel() / channels;
+        int scale = sampleBytes == 1 ? 1 : 257;
+        int stride = width * format.BytesPerPixel() + 3;
+        byte[] samples = new byte[stride * height];
+        int[] background = [240, 12, 160, 100];
+        for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+        for (int channel = 0; channel < channels; channel++)
+            Write(x, y, channel, 0);
+
+        (int X, int Y, int Channel, int Delta)[] spikes =
+        [
+            (6, 3, 0, 5),
+            (22, 3, channels - 1, 5),
+            (38, 4, channels / 2, -5),
+            (55, 4, 0, 4),
+            (70, 4, channels - 1, 5),
+            (99, 5, channels - 1, -5),
+        ];
+        foreach (var (x, y, channel, delta) in spikes)
+            Write(x, y, channel, delta);
+
+        using AlgorithmImageBuffer image = new(width, height, stride, format, samples);
+        using AlgorithmResult result = await ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
+        {
+            Invocation = AlgorithmInvocation.Create(StandardAlgorithmIds.RoiStatistics,
+                new RoiStatisticsParameters { BadPixelMinimumDeviationFraction = 4.5 / (255 * scale) },
+                new RectangleAlgorithmRoi(5, 1, 95, 7)),
+            Inputs = [new AlgorithmInput { Name = "source", Image = image }],
+            RequiredCapabilities = AlgorithmHostCapabilities.Headless | AlgorithmHostCapabilities.Local,
+        });
+
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        var candidates = result.GetArtifact<AlgorithmTableArtifact>("bad-pixel-candidates")!;
+        Assert.Equal(spikes.Where(spike => Math.Abs(spike.Delta) == 5).Select(spike => (spike.X, spike.Y, spike.Channel)).Order(),
+            candidates.Rows.Select(row => (row["X"].GetInt32(), row["Y"].GetInt32(), row["Channel"].GetInt32())).Order());
+
+        void Write(int x, int y, int channel, int delta)
+        {
+            int offset = y * stride + (x * channels + channel) * sampleBytes;
+            int value = background[channel] * scale + delta;
+            if (sampleBytes == 1) samples[offset] = (byte)value;
+            else BinaryPrimitives.WriteUInt16LittleEndian(samples.AsSpan(offset, 2), (ushort)value);
+        }
     }
 
     [Theory]

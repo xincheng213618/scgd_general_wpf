@@ -401,6 +401,27 @@ namespace ColorVision.ImageEditor.Algorithms
             int firstRow, int endRow, CancellationToken cancellationToken, IProgress<AlgorithmProgress>? progress)
             where TMembership : struct, IRoiMembership
         {
+            double minimumDeviation = parameters.BadPixelMinimumDeviationFraction * channels[0].NominalMaximum;
+            if (typeof(TMembership) == typeof(FullBounds) && parameters.BadPixelNeighborhoodRadius == 1
+                && Vector.IsHardwareAccelerated && BitConverter.IsLittleEndian
+                && HasScreenableBadPixelBlock(image, roi, originX, originY, channels.Length, firstRow, endRow, minimumDeviation))
+            {
+                ScanBadPixelRows<TMembership, VectorBlockScreen>(image, roi, originX, originY, channels, parameters,
+                    scan, firstRow, endRow, cancellationToken, progress);
+            }
+            else
+            {
+                ScanBadPixelRows<TMembership, NoBlockScreen>(image, roi, originX, originY, channels, parameters,
+                    scan, firstRow, endRow, cancellationToken, progress);
+            }
+        }
+
+        private static void ScanBadPixelRows<TMembership, TBlockScreen>(AlgorithmImageBuffer image, AlgorithmPixelRoi roi,
+            int originX, int originY, ChannelAccumulator[] channels, RoiStatisticsParameters parameters, BadPixelScan scan,
+            int firstRow, int endRow, CancellationToken cancellationToken, IProgress<AlgorithmProgress>? progress)
+            where TMembership : struct, IRoiMembership
+            where TBlockScreen : struct
+        {
             int radius = parameters.BadPixelNeighborhoodRadius;
             double[] neighbors = scan.Neighbors;
             ReadOnlySpan<byte> data = image.Data.Span;
@@ -409,6 +430,11 @@ namespace ColorVision.ImageEditor.Algorithms
             int channelBytes = pixelBytes / channels.Length;
             double minimumDeviation = parameters.BadPixelMinimumDeviationFraction * channels[0].NominalMaximum;
             bool useInteriorNeighborhood = typeof(TMembership) == typeof(FullBounds) && radius == 1 && channelBytes is 1 or 2;
+            int screenPixels = typeof(TBlockScreen) == typeof(VectorBlockScreen)
+                ? Vector<byte>.Count / channelBytes : 0;
+            var byteLimit = screenPixels != 0 && channelBytes == 1 ? new Vector<byte>((byte)minimumDeviation) : default;
+            var wordLimit = screenPixels != 0 && channelBytes == 2 ? new Vector<ushort>((ushort)minimumDeviation) : default;
+            ref byte imageStart = ref MemoryMarshal.GetReference(data);
             int height = Math.Max(1, roi.MaximumYExclusive - roi.MinimumY);
             for (int y = firstRow; y < endRow; y++)
             {
@@ -418,12 +444,36 @@ namespace ColorVision.ImageEditor.Algorithms
                     progress?.Report(new AlgorithmProgress(0.55 + 0.22 * (y - roi.MinimumY) / height, "roi.bad-pixels"));
                 }
                 bool interiorRow = useInteriorNeighborhood && y > roi.MinimumY && y < roi.MaximumYExclusive - 1;
+                int nextScreenX = interiorRow && screenPixels != 0 ? roi.MinimumX + 1 : -1;
+                int screenMisses = 0;
+                int rowOffset = (y - originY) * stride;
                 for (int x = roi.MinimumX; x < roi.MaximumXExclusive; x++)
                 {
                     if (((x - roi.MinimumX) & 255) == 0) cancellationToken.ThrowIfCancellationRequested();
                     if (!TMembership.Contains(roi, x, y)) continue;
+                    int pixelOffset = rowOffset + (x - originX) * pixelBytes;
+                    if (typeof(TBlockScreen) == typeof(VectorBlockScreen)
+                        && x == nextScreenX && roi.MaximumXExclusive - x > screenPixels)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        nextScreenX += screenPixels;
+                        bool skip = channelBytes == 1
+                            ? CanSkipBadPixelBlock(ref imageStart, pixelOffset, stride, pixelBytes, channels.Length, byteLimit)
+                            : CanSkipBadPixelBlock(ref imageStart, pixelOffset, stride, pixelBytes, channels.Length, wordLimit);
+                        if (skip)
+                        {
+                            screenMisses = 0;
+                            x += screenPixels - 1;
+                            continue;
+                        }
+                        // Limit screening overhead on textured areas, then try again farther along the row.
+                        if (++screenMisses == 4)
+                        {
+                            nextScreenX = x + Math.Min(16 * screenPixels, roi.MaximumXExclusive - x);
+                            screenMisses = 0;
+                        }
+                    }
                     bool pixelIsCandidate = false;
-                    int pixelOffset = (y - originY) * stride + (x - originX) * pixelBytes;
                     bool interior = interiorRow && x > roi.MinimumX && x < roi.MaximumXExclusive - 1;
                     for (int channelIndex = 0; channelIndex < channels.Length; channelIndex++)
                     {
@@ -489,6 +539,67 @@ namespace ColorVision.ImageEditor.Algorithms
                 }
             }
         }
+
+        private readonly struct VectorBlockScreen { }
+        private readonly struct NoBlockScreen { }
+
+        private static bool HasScreenableBadPixelBlock(AlgorithmImageBuffer image, AlgorithmPixelRoi roi,
+            int originX, int originY, int channels, int firstRow, int endRow, double minimumDeviation)
+        {
+            int pixelBytes = image.Format.BytesPerPixel();
+            int channelBytes = pixelBytes / channels;
+            if (channelBytes is not (1 or 2)) return false;
+
+            int left = roi.MinimumX + 1;
+            int right = roi.MaximumXExclusive - 1 - Vector<byte>.Count / channelBytes;
+            int top = Math.Max(firstRow, roi.MinimumY + 1);
+            int bottom = Math.Min(endRow, roi.MaximumYExclusive - 1) - 1;
+            if (left > right || top > bottom) return false;
+
+            // High-texture bands can use the scalar loop without a per-pixel screening check.
+            ref byte data = ref MemoryMarshal.GetReference(image.Data.Span);
+            var byteLimit = channelBytes == 1 ? new Vector<byte>((byte)minimumDeviation) : default;
+            var wordLimit = channelBytes == 2 ? new Vector<ushort>((ushort)minimumDeviation) : default;
+            for (int sample = 0; sample < 4; sample++)
+            {
+                int x = left + (int)((long)(right - left) * sample / 3);
+                int y = (sample & 1) == 0 ? top : bottom;
+                int offset = (y - originY) * image.Stride + (x - originX) * pixelBytes;
+                bool clear = channelBytes == 1
+                    ? CanSkipBadPixelBlock(ref data, offset, image.Stride, pixelBytes, channels, byteLimit)
+                    : CanSkipBadPixelBlock(ref data, offset, image.Stride, pixelBytes, channels, wordLimit);
+                if (clear) return true;
+            }
+            return false;
+        }
+
+        private static bool CanSkipBadPixelBlock<T>(ref byte data, int center, int stride, int pixelBytes,
+            int channels, Vector<T> limit) where T : unmanaged
+        {
+            // A block of Vector<T>.Count pixels occupies one vector per channel,
+            // including when the channels are interleaved.
+            int end = center + channels * Vector<byte>.Count;
+            for (; center < end; center += Vector<byte>.Count)
+            {
+                int above = center - stride;
+                Vector<T> value = ReadVector<T>(ref data, center);
+                Vector<T> topLeft = ReadVector<T>(ref data, above - pixelBytes);
+                Vector<T> top = ReadVector<T>(ref data, above);
+                Vector<T> topRight = ReadVector<T>(ref data, above + pixelBytes);
+                Vector<T> left = ReadVector<T>(ref data, center - pixelBytes);
+                Vector<T> right = ReadVector<T>(ref data, center + pixelBytes);
+                Vector<T> minimum = Vector.Min(value, Vector.Min(Vector.Min(topLeft, top), Vector.Min(topRight, Vector.Min(left, right))));
+                Vector<T> maximum = Vector.Max(value, Vector.Max(Vector.Max(topLeft, top), Vector.Max(topRight, Vector.Max(left, right))));
+                // Five close neighbors keep both middle ranks within the deviation limit.
+                if (Vector.GreaterThanAny(value - minimum, limit) || Vector.GreaterThanAny(maximum - value, limit))
+                    return false;
+            }
+            return true;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static Vector<T> ReadVector<T>(ref byte data, int offset) where T : unmanaged
+            => Unsafe.ReadUnaligned<Vector<T>>(ref Unsafe.Add(ref data, offset));
 
         private static bool TryCollectInteriorNeighborhood(ReadOnlySpan<byte> data, int center, int stride, int pixelBytes,
             int channelBytes, double value, double minimumDeviation, double[] neighbors)
