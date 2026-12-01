@@ -29,6 +29,16 @@ namespace Conoscope.Core
                 Mat? heldReferenceY = Retain(referenceY);
                 int width = heldY.Width;
                 int height = heldY.Height;
+                var readX = CreatePlaneReader(heldX);
+                var readY = CreatePlaneReader(heldY);
+                var readZ = CreatePlaneReader(heldZ);
+                var readU = CreatePlaneReader(heldU);
+                var readV = CreatePlaneReader(heldV);
+                var readReferenceY = CreatePlaneReader(heldReferenceY);
+                int referenceWidth = heldU?.Width ?? 0;
+                int referenceHeight = heldU?.Height ?? 0;
+                bool hasContrastReference = heldReferenceY != null
+                    && heldReferenceY.Width == width && heldReferenceY.Height == height;
                 Context = new()
                 {
                     ModelName = model, Center = center, MaxAngle = maxAngle, PixelsPerDegree = pixelsPerDegree,
@@ -40,24 +50,43 @@ namespace Conoscope.Core
                         if (differenceMode == ColorDifferenceReferenceMode.ReferenceImage)
                         {
                             if (heldU == null || heldV == null) return 0;
-                            int sx = Math.Clamp(ix, 0, heldU.Width - 1);
-                            int sy = Math.Clamp(iy, 0, heldU.Height - 1);
-                            return ConoscopeColorimetry.CalculateColorDifference(xyz.X, xyz.Y, xyz.Z, heldU.At<float>(sy, sx), heldV.At<float>(sy, sx));
+                            int sx = Math.Clamp(ix, 0, referenceWidth - 1);
+                            int sy = Math.Clamp(iy, 0, referenceHeight - 1);
+                            return ConoscopeColorimetry.CalculateColorDifference(xyz.X, xyz.Y, xyz.Z, readU(sx, sy), readV(sx, sy));
                         }
                         return pointReference is { } reference
                             ? ConoscopeColorimetry.CalculateColorDifference(xyz.X, xyz.Y, xyz.Z, reference.U, reference.V) : 0;
                     },
-                    ReadContrast = (ix, iy) => heldReferenceY == null || heldReferenceY.Width != width || heldReferenceY.Height != height
-                        ? double.NaN : ConoscopeColorimetry.CalculateContrast(heldY.At<float>(iy, ix), heldReferenceY.At<float>(iy, ix), contrastKind)
+                    ReadContrast = (ix, iy) => !hasContrastReference
+                        ? double.NaN : ConoscopeColorimetry.CalculateContrast(readY(ix, iy), readReferenceY(ix, iy), contrastKind)
                 };
 
-                ConoscopeXyzValue ReadXyz(int ix, int iy) => new(heldX?.At<float>(iy, ix) ?? 0, heldY.At<float>(iy, ix), heldZ?.At<float>(iy, ix) ?? 0);
+                ConoscopeXyzValue ReadXyz(int ix, int iy) => new(readX(ix, iy), readY(ix, iy), readZ(ix, iy));
             }
             catch
             {
                 Dispose();
                 throw;
             }
+        }
+
+        private static Func<int, int, float> CreatePlaneReader(Mat? mat)
+        {
+            if (mat == null) return static (_, _) => 0f;
+            if (mat.Empty() || mat.Dims != 2 || mat.Type() != MatType.CV_32FC1)
+                return (x, y) => mat.At<float>(y, x);
+
+            int width = mat.Cols, height = mat.Rows;
+            var indexer = mat.GetUnsafeGenericIndexer<float>();
+            return (x, y) =>
+            {
+                if (mat.IsDisposed || (uint)x >= (uint)width || (uint)y >= (uint)height)
+                    return mat.At<float>(y, x);
+
+                float value = indexer[y, x];
+                GC.KeepAlive(mat);
+                return value;
+            };
         }
 
         private Mat? Retain(Mat? source)

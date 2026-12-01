@@ -10,25 +10,9 @@ namespace Conoscope.Core
     {
         public static ConoscopeChromaticity Calculate(double X, double Y, double Z)
         {
-            double x = 0;
-            double y = 0;
-            double u = 0;
-            double v = 0;
+            var (x, y) = CalculateXy(X, Y, Z);
+            var (u, v) = CalculateUv(X, Y, Z);
             double cct = 0;
-
-            double xyzSum = X + Y + Z;
-            if (Math.Abs(xyzSum) > double.Epsilon)
-            {
-                x = X / xyzSum;
-                y = Y / xyzSum;
-            }
-
-            double uvDenominator = X + 15 * Y + 3 * Z;
-            if (Math.Abs(uvDenominator) > double.Epsilon)
-            {
-                u = 4 * X / uvDenominator;
-                v = 9 * Y / uvDenominator;
-            }
 
             if (Math.Abs(0.1858 - y) > double.Epsilon)
             {
@@ -44,6 +28,18 @@ namespace Conoscope.Core
             return new ConoscopeChromaticity(x, y, u, v, cct);
         }
 
+        private static (double X, double Y) CalculateXy(double X, double Y, double Z)
+        {
+            double sum = X + Y + Z;
+            return Math.Abs(sum) > double.Epsilon ? (X / sum, Y / sum) : (0.0, 0.0);
+        }
+
+        private static (double U, double V) CalculateUv(double X, double Y, double Z)
+        {
+            double denominator = X + 15 * Y + 3 * Z;
+            return Math.Abs(denominator) > double.Epsilon ? (4 * X / denominator, 9 * Y / denominator) : (0.0, 0.0);
+        }
+
         public static double GetChannelValue(double X, double Y, double Z, ExportChannel channel)
         {
             if (channel is ExportChannel.ColorDifference or ExportChannel.Contrast)
@@ -53,17 +49,15 @@ namespace Conoscope.Core
                     : Properties.Resources.Conoscope_ContrastNeedsReference);
             }
 
-            if (channel is ExportChannel.CieX or ExportChannel.CieY or ExportChannel.CieU or ExportChannel.CieV)
+            if (channel is ExportChannel.CieX or ExportChannel.CieY)
             {
-                ConoscopeChromaticity chromaticity = Calculate(X, Y, Z);
-                return channel switch
-                {
-                    ExportChannel.CieX => chromaticity.x,
-                    ExportChannel.CieY => chromaticity.y,
-                    ExportChannel.CieU => chromaticity.u,
-                    ExportChannel.CieV => chromaticity.v,
-                    _ => Y
-                };
+                var (x, y) = CalculateXy(X, Y, Z);
+                return channel == ExportChannel.CieX ? x : y;
+            }
+            if (channel is ExportChannel.CieU or ExportChannel.CieV)
+            {
+                var (u, v) = CalculateUv(X, Y, Z);
+                return channel == ExportChannel.CieU ? u : v;
             }
 
             return channel switch
@@ -94,9 +88,9 @@ namespace Conoscope.Core
 
         public static double CalculateColorDifference(double X, double Y, double Z, double referenceU, double referenceV)
         {
-            ConoscopeChromaticity chromaticity = Calculate(X, Y, Z);
-            double deltaU = chromaticity.u - referenceU;
-            double deltaV = chromaticity.v - referenceV;
+            var (u, v) = CalculateUv(X, Y, Z);
+            double deltaU = u - referenceU;
+            double deltaV = v - referenceV;
             return Math.Sqrt(deltaU * deltaU + deltaV * deltaV);
         }
 

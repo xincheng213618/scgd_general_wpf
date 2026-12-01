@@ -10,13 +10,22 @@ public sealed class ConoscopeExportSourceTests
     [Fact]
     public void NativeHeadersSurviveSourceDisposalWithoutCopyingLargeBuffers()
     {
-        using Mat x = new(3, 3, MatType.CV_32FC1, Scalar.All(1));
-        using Mat y = new(3, 3, MatType.CV_32FC1, Scalar.All(2));
-        using Mat z = new(3, 3, MatType.CV_32FC1, Scalar.All(3));
-        using Mat reference = new(3, 3, MatType.CV_32FC1, Scalar.All(10));
+        using Mat xStorage = new(6, 9, MatType.CV_32FC1, Scalar.All(-1));
+        using Mat yStorage = new(6, 11, MatType.CV_32FC1, Scalar.All(-2));
+        using Mat zStorage = new(6, 13, MatType.CV_32FC1, Scalar.All(-3));
+        using Mat referenceStorage = new(7, 14, MatType.CV_32FC1, Scalar.All(-10));
+        using Mat x = xStorage.SubMat(new Rect(2, 1, 3, 3));
+        using Mat y = yStorage.SubMat(new Rect(3, 2, 3, 3));
+        using Mat z = zStorage.SubMat(new Rect(4, 1, 3, 3));
+        using Mat reference = referenceStorage.SubMat(new Rect(5, 3, 3, 3));
+        x.SetTo(Scalar.All(1));
+        y.SetTo(Scalar.All(2));
+        z.SetTo(Scalar.All(3));
+        reference.SetTo(Scalar.All(10));
         using var source = new ConoscopeExportSource("VA60", new(1, 1), 60, 1, x, y, z,
             ColorDifferenceReferenceMode.D65, new(.2, .4), null, null, ContrastReferenceKind.White, reference);
         x.Dispose(); y.Dispose(); z.Dispose(); reference.Dispose();
+        xStorage.Dispose(); yStorage.Dispose(); zStorage.Dispose(); referenceStorage.Dispose();
         Assert.Equal(new ConoscopeXyzValue(1, 2, 3), source.Context.ReadXyz(1, 1));
         Assert.Equal(ConoscopeColorimetry.CalculateContrast(2, 10, ContrastReferenceKind.White), source.Context.ReadContrast!(1, 1));
         Assert.Equal(ConoscopeColorimetry.CalculateColorDifference(1, 2, 3, .2, .4), source.Context.ReadColorDifference!(1, 1));

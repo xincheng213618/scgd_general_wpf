@@ -82,6 +82,29 @@ public class ConoscopeColorimetryTests
         Assert.True(float.IsNaN(result.At<float>(0, 2)));
     }
 
+    [Theory]
+    [InlineData(2, 3, 4)]
+    [InlineData(1, 1, -2)]
+    [InlineData(-16, 1, 0)]
+    [InlineData(0, -0.0, 0)]
+    [InlineData(double.NaN, 1, 2)]
+    [InlineData(double.PositiveInfinity, 1, 2)]
+    public void ScalarCoordinatesAndDifferenceKeepFullCalculationSemantics(double x, double y, double z)
+    {
+        const double referenceU = 0.1978, referenceV = 0.4684;
+        ConoscopeChromaticity expected = ConoscopeColorimetry.Calculate(x, y, z);
+        AssertBits(expected.x, ConoscopeColorimetry.GetChannelValue(x, y, z, ExportChannel.CieX));
+        AssertBits(expected.y, ConoscopeColorimetry.GetChannelValue(x, y, z, ExportChannel.CieY));
+        AssertBits(expected.u, ConoscopeColorimetry.GetChannelValue(x, y, z, ExportChannel.CieU));
+        AssertBits(expected.v, ConoscopeColorimetry.GetChannelValue(x, y, z, ExportChannel.CieV));
+        double deltaU = expected.u - referenceU, deltaV = expected.v - referenceV;
+        AssertBits(Math.Sqrt(deltaU * deltaU + deltaV * deltaV),
+            ConoscopeColorimetry.CalculateColorDifference(x, y, z, referenceU, referenceV));
+
+        static void AssertBits(double expected, double actual)
+            => Assert.Equal(BitConverter.DoubleToInt64Bits(expected), BitConverter.DoubleToInt64Bits(actual));
+    }
+
     [Fact]
     public void ImageReferenceColorDifferenceAcceptsConvertibleReferenceType()
     {
