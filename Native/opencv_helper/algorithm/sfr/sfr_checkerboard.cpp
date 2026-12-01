@@ -43,17 +43,20 @@ BmwLocatedTarget locateCheckerboardTarget(const cv::Mat& crop)
     if (crop.empty()) return failure;
     const bool unsignedInput = crop.depth() == CV_8U || crop.depth() == CV_16U;
     if (!unsignedInput && !cv::checkRange(crop)) return failure;
-    cv::Mat gray, converted = crop;
-    if (crop.depth() == CV_64F) crop.convertTo(converted, CV_32F);
-    if (converted.channels() == 1) gray = converted;
-    else if (converted.channels() == 3) cv::cvtColor(converted, gray, cv::COLOR_BGR2GRAY);
-    else return failure;
     cv::Mat gray8;
-    cv::normalize(gray, gray8, 0, 255, cv::NORM_MINMAX, CV_8U);
-    const double scale = std::min(1.0, 1024.0 / std::max(gray.cols, gray.rows));
+    {
+        cv::Mat gray, converted = crop;
+        if (crop.depth() == CV_64F) crop.convertTo(converted, CV_32F);
+        if (converted.channels() == 1) gray = converted;
+        else if (converted.channels() == 3) cv::cvtColor(converted, gray, cv::COLOR_BGR2GRAY);
+        else return failure;
+        cv::normalize(gray, gray8, 0, 255, cv::NORM_MINMAX, CV_8U);
+    }
+    const double scale = std::min(1.0, 1024.0 / std::max(crop.cols, crop.rows));
     cv::Mat detection;
     if (scale < 1.0) cv::resize(gray8, detection, {}, scale, scale, cv::INTER_AREA);
     else detection = gray8;
+    gray8.release();
     const double sx = detection.cols / static_cast<double>(crop.cols), sy = detection.rows / static_cast<double>(crop.rows);
     auto original = [&](cv::Point2d p) { return cv::Point2d((p.x + .5) / sx - .5, (p.y + .5) / sy - .5); };
     std::vector<cv::Point2f> corners;
