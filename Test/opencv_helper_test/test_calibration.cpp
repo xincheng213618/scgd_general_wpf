@@ -523,6 +523,28 @@ void verifyLargeDistortion(const std::filesystem::path& directory)
         context.get(), "execute large distortion");
     if (actual != expected) throw std::runtime_error("Large 16-bit distortion changed fixed-map interpolation");
 
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    if (cv::getNumThreads() >= 4 && cv::checkHardwareSupport(CV_CPU_AVX2) && cv::getVersionString() == "5.0.0") {
+        std::uint64_t retainedBytes = 0;
+        requireResult(M_CalibrationGetItemEstimatedBytesV1(context.get(), 0, &retainedBytes),
+            context.get(), "measure large pinhole map");
+        if (retainedBytes >= static_cast<std::uint64_t>(width) * height * 3)
+            throw std::runtime_error("Large pinhole map did not retain its regular coordinate runs");
+    }
+#endif
+    for (const auto& [bits, channels] : std::array{std::pair{8, 1}, std::pair{8, 3}, std::pair{16, 1}}) {
+        const auto byteCount = static_cast<std::size_t>(width) * height * channels * (bits / 8);
+        const std::vector<std::uint8_t> input(source.begin(), source.begin() + byteCount);
+        const auto reference = referenceDistortion(input, width, height, centerX, centerY, bits, channels,
+            false, 0, 0, focalLength);
+        std::vector<std::uint8_t> output(byteCount);
+        requireResult(M_CalibrationExecuteToV1(context.get(), width, height, bits, channels,
+            input.data(), input.size(), output.data(), output.size(), nullptr, 0, &options),
+            context.get(), "execute large pinhole format");
+        if (output != reference) throw std::runtime_error("Large pinhole format changed fixed-map interpolation");
+    }
+    std::cout << "calibration_pinhole_run_exact_layouts,4" << std::endl;
+
     const auto dsnu = directory / "large_distortion_dsnu.dat";
     const auto uniformity = directory / "large_distortion_uniformity.dat";
     const std::size_t samples = source.size() / sizeof(std::uint16_t);

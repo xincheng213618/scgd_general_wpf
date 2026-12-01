@@ -18,6 +18,7 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <new>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -224,6 +225,12 @@ struct FixedMatMaps {
     }
 };
 
+bool supportsFixedMapRemap()
+{
+    static const bool supported = cv::getVersionString() == "5.0.0";
+    return supported;
+}
+
 // Narrow groups retain exactly seven bits for X relative to the anchor and its
 // column, seven for Y relative to the anchor, and ten for the fraction.
 // Irregular bands retain the original two 11-bit offsets and 10-bit fraction.
@@ -232,6 +239,12 @@ class PackedFixedMaps {
     static constexpr int wideColumns = 256;
     static constexpr std::size_t padding = sizeof(std::uint32_t);
     static_assert(cv::INTER_TAB_SIZE2 == 1024);
+
+    struct Run {
+        std::uint16_t end;
+        cv::Vec2s origin;
+    };
+    static_assert(sizeof(Run) == 6);
 
     struct Band {
         std::unique_ptr<std::uint8_t[]> words;
@@ -248,18 +261,68 @@ class PackedFixedMaps {
 public:
     static constexpr int bandRows = 16;
 
-    explicit PackedFixedMaps(cv::Size size)
+    explicit PackedFixedMaps(cv::Size size, bool allocateBands = true)
         : size_(size)
-        , bands_(static_cast<std::size_t>(1 + (size.height - 1) / bandRows))
+        , bands_(allocateBands ? static_cast<std::size_t>(1 + (size.height - 1) / bandRows) : 0)
         , allowNarrow_(cv::checkHardwareSupport(CV_CPU_AVX2))
     {
     }
 
     cv::Size size() const noexcept { return size_; }
     bool validFor(cv::Size size) const noexcept { return size_ == size; }
+    bool hasRuns() const noexcept { return !runs_.empty(); }
+    const cv::Mat& runFractions() const noexcept { return runFractions_; }
+
+    static std::shared_ptr<const PackedFixedMaps> tryCreateRuns(const cv::Mat& coordinates,
+        const cv::Mat& interpolation)
+    {
+        constexpr std::size_t minimumPixels = 5'000'000;
+        constexpr int limit = (std::numeric_limits<short>::max)();
+        const auto size = coordinates.size();
+        if (coordinates.total() < minimumPixels || size.width >= limit || size.height >= limit
+            || coordinates.type() != CV_16SC2 || interpolation.type() != CV_16UC1 || interpolation.size() != size
+            || !supportsFixedMapRemap() || !cv::checkHardwareSupport(CV_CPU_AVX2) || cv::getNumThreads() < 4) {
+            return {};
+        }
+        // Prefer the dense renderer for models without long regular coordinates.
+        const auto maximumRuns = coordinates.total() / 32;
+        try {
+            std::vector<std::vector<Run>> rowRuns(size.height);
+            std::atomic<std::size_t> count = 0;
+            cv::parallel_for_(cv::Range(0, size.height), [&](const cv::Range& range) {
+                for (int y = range.start; y < range.end && count.load(std::memory_order_relaxed) < maximumRuns; ++y) {
+                    auto& runs = rowRuns[y];
+                    describeRuns(coordinates.ptr<cv::Vec2s>(y), size.width, runs);
+                    count.fetch_add(runs.size(), std::memory_order_relaxed);
+                }
+            }, 2.0 * cv::getNumThreads());
+            if (count.load(std::memory_order_relaxed) >= maximumRuns) return {};
+            auto result = std::make_shared<PackedFixedMaps>(size, false);
+            result->runs_.reserve(count.load(std::memory_order_relaxed));
+            result->runOffsets_.reserve(static_cast<std::size_t>(size.height) + 1);
+            for (const auto& row : rowRuns) {
+                result->runOffsets_.push_back(static_cast<std::uint32_t>(result->runs_.size()));
+                result->runs_.insert(result->runs_.end(), row.begin(), row.end());
+            }
+            result->runOffsets_.push_back(static_cast<std::uint32_t>(result->runs_.size()));
+            result->runFractions_ = interpolation;
+            return result;
+        }
+        catch (const std::bad_alloc&) {
+            return {};
+        }
+        catch (const cv::Exception& ex) {
+            if (ex.code != cv::Error::StsNoMem) throw;
+            return {};
+        }
+    }
 
     std::uint64_t footprintBytes() const noexcept
     {
+        if (hasRuns()) {
+            return sizeof(*this) + runs_.capacity() * sizeof(Run) + runOffsets_.capacity() * sizeof(std::uint32_t)
+                + static_cast<std::uint64_t>(runFractions_.total()) * runFractions_.elemSize();
+        }
         std::uint64_t bytes = sizeof(*this) + bands_.capacity() * sizeof(Band);
         for (std::size_t i = 0; i < bands_.size(); ++i) {
             const int rows = (std::min)(bandRows, size_.height - static_cast<int>(i) * bandRows);
@@ -323,9 +386,39 @@ public:
         FixedMapPixel at(int column) const noexcept { return data.at<Narrow>(column); }
     };
 
+    struct RunRow {
+        const Run* first;
+        const Run* limit;
+        const std::uint16_t* fractions;
+        mutable const Run* active;
+        mutable int start = 0;
+
+        FixedMapPixel at(int column) const noexcept
+        {
+            if (column < start || column >= active->end) {
+                if (column == active->end && active + 1 < limit) ++active;
+                else active = std::upper_bound(first, limit, column,
+                    [](int x, const Run& run) { return x < run.end; });
+                start = active == first ? 0 : (active - 1)->end;
+            }
+            return {active->origin[0] + column - start, active->origin[1], fractions[column]};
+        }
+    };
+
+    RunRow runRow(int y) const noexcept
+    {
+        const auto* first = runs_.data() + runOffsets_[y];
+        const auto* end = runs_.data() + runOffsets_[y + 1];
+        return {first, end, runFractions_.ptr<std::uint16_t>(y), first};
+    }
+
     template<typename Callback>
     void visitRow(int y, const Callback& apply) const
     {
+        if (hasRuns()) {
+            apply(runRow(y));
+            return;
+        }
         const auto values = row(y);
         if (values.narrow) apply(TypedRow<true>{values});
         else apply(TypedRow<false>{values});
@@ -342,7 +435,62 @@ public:
         }
     }
 
+    void restoreRunCoordinates(int y, cv::Vec2s* output) const noexcept
+    {
+        const auto row = runRow(y);
+        int column = 0;
+        for (const auto* run = row.first; run != row.limit; ++run) {
+            int x = run->origin[0];
+#if defined(_M_X64)
+            const int first = column;
+            const auto ramp = _mm_setr_epi32(0, 1, 2, 3);
+            const auto step = _mm_set1_epi32(4);
+            const auto yBits = _mm_set1_epi32(std::bit_cast<std::int32_t>(
+                static_cast<std::uint32_t>(static_cast<std::uint16_t>(run->origin[1])) << 16));
+            const auto low = _mm_set1_epi32(0xffff);
+            auto samples = _mm_add_epi32(_mm_set1_epi32(x), ramp);
+            for (; column + 4 <= run->end; column += 4) {
+                _mm_storeu_si128(reinterpret_cast<__m128i*>(output + column),
+                    _mm_or_si128(_mm_and_si128(samples, low), yBits));
+                samples = _mm_add_epi32(samples, step);
+            }
+            x += column - first;
+#endif
+            for (; column < run->end; ++column, ++x)
+                output[column] = cv::Vec2s(static_cast<short>(x), run->origin[1]);
+        }
+    }
+
 private:
+    static void describeRuns(const cv::Vec2s* coordinates, int width, std::vector<Run>& runs)
+    {
+        int start = 0, column = 1;
+        const auto endRun = [&](int end) {
+            runs.push_back({static_cast<std::uint16_t>(end), coordinates[start]});
+            start = end;
+        };
+#if defined(_M_X64)
+        const auto low = _mm_set1_epi32(0xffff);
+        const auto highest = _mm_set1_epi32((std::numeric_limits<short>::max)());
+        const auto step = _mm_set1_epi32(1);
+        for (; column + 4 <= width; column += 4) {
+            const auto previous = _mm_loadu_si128(reinterpret_cast<const __m128i*>(coordinates + column - 1));
+            const auto next = _mm_loadu_si128(reinterpret_cast<const __m128i*>(coordinates + column));
+            const auto consecutive = _mm_cmpeq_epi32(_mm_add_epi16(previous, step), next);
+            const auto wrap = _mm_cmpeq_epi32(_mm_and_si128(previous, low), highest);
+            auto changes = static_cast<unsigned>(~_mm_movemask_ps(_mm_castsi128_ps(_mm_andnot_si128(wrap, consecutive)))) & 15U;
+            for (; changes; changes &= changes - 1)
+                endRun(column + std::countr_zero(changes));
+        }
+#endif
+        for (; column < width; ++column) {
+            if (coordinates[column][0] != coordinates[column - 1][0] + 1
+                || coordinates[column][1] != coordinates[column - 1][1])
+                endRun(column);
+        }
+        endRun(width);
+    }
+
     template<bool Narrow>
     bool pack(Band& result, const cv::Mat& coordinates, const cv::Mat& interpolation)
     {
@@ -475,6 +623,9 @@ private:
     cv::Size size_;
     std::vector<Band> bands_;
     bool allowNarrow_;
+    std::vector<Run> runs_;
+    std::vector<std::uint32_t> runOffsets_;
+    cv::Mat runFractions_;
 };
 
 void remapPackedBands(const cv::Mat& source, cv::Mat& destination, const PackedFixedMaps& packed)
@@ -508,10 +659,9 @@ template<typename Maps>
 bool canRemapFixedBgr16(cv::Size source, cv::Size result, const Maps& maps)
 {
     // Keep the fixed-map interpolation and float rounding verified against OpenCV 5.0.0.
-    static const bool supportedVersion = cv::getVersionString() == "5.0.0";
     constexpr auto maximumDimension = (std::numeric_limits<short>::max)();
     constexpr std::size_t minimumPixels = 5'000'000;
-    return supportedVersion && cv::useOptimized() && source.width >= 3 && source.height >= 2
+    return supportsFixedMapRemap() && cv::useOptimized() && source.width >= 3 && source.height >= 2
         && source.width < maximumDimension && source.height < maximumDimension
         && result.width < maximumDimension && result.height < maximumDimension
         && static_cast<std::size_t>(result.area()) >= minimumPixels
@@ -532,6 +682,177 @@ const auto& fixedRemapWeights()
     }();
     return weights;
 }
+
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+template<typename Sample, int Channels>
+void remapRunBorderPixel(const cv::Mat& source, Sample* output, int x, int y, std::uint16_t fraction)
+{
+    fraction &= cv::INTER_TAB_SIZE2 - 1;
+    static constexpr Sample zero[Channels]{};
+    const auto pixel = [&](int column, int row) -> const Sample* {
+        return static_cast<unsigned>(column) < static_cast<unsigned>(source.cols)
+                && static_cast<unsigned>(row) < static_cast<unsigned>(source.rows)
+            ? source.ptr<Sample>(row) + column * Channels : zero;
+    };
+    const auto* a = pixel(x, y);
+    const auto* b = pixel(x + 1, y);
+    const auto* c = pixel(x, y + 1);
+    const auto* d = pixel(x + 1, y + 1);
+    if constexpr (sizeof(Sample) == 2) {
+        const auto& f = fixedRemapWeights()[fraction];
+        output[0] = cv::saturate_cast<Sample>(a[0] * f[0] + b[0] * f[1] + c[0] * f[2] + d[0] * f[3]);
+    }
+    else {
+        const int u = fraction & 31, v = fraction >> 5;
+        const int w00 = (32 - u) * (32 - v), w01 = u * (32 - v), w10 = (32 - u) * v, w11 = u * v;
+        // Float fractions are exact multiples of 1/1024. OpenCV's 15-bit
+        // table adjustment at an integer location cannot change 8-bit rounding.
+        for (int channel = 0; channel < Channels; ++channel)
+            output[channel] = static_cast<Sample>((a[channel] * w00 + b[channel] * w01
+                + c[channel] * w10 + d[channel] * w11 + 512) >> 10);
+    }
+}
+
+template<typename Sample>
+void remapRunMonoEight(const Sample* top, const Sample* bottom, const std::uint16_t* indices, Sample* destination)
+{
+    const auto weights = _mm256_cvtepu16_epi32(_mm_loadu_si128(reinterpret_cast<const __m128i*>(indices)));
+    const auto ix = _mm256_and_si256(weights, _mm256_set1_epi32(31));
+    const auto iy = _mm256_and_si256(_mm256_srli_epi32(weights, 5), _mm256_set1_epi32(31));
+    if constexpr (sizeof(Sample) == 2) {
+        const auto bin = _mm256_set1_ps(1.0F / 32);
+        const auto one = _mm256_set1_ps(1.0F);
+        const auto mx = _mm256_mul_ps(_mm256_cvtepi32_ps(ix), bin);
+        const auto my = _mm256_mul_ps(_mm256_cvtepi32_ps(iy), bin);
+        const auto rx = _mm256_sub_ps(one, mx);
+        const auto ry = _mm256_sub_ps(one, my);
+        const auto load = [](const Sample* p) {
+            return _mm256_cvtepi32_ps(_mm256_cvtepu16_epi32(_mm_loadu_si128(reinterpret_cast<const __m128i*>(p))));
+        };
+        const auto a = _mm256_mul_ps(load(top), _mm256_mul_ps(rx, ry));
+        const auto b = _mm256_mul_ps(load(top + 1), _mm256_mul_ps(mx, ry));
+        const auto c = _mm256_mul_ps(load(bottom), _mm256_mul_ps(rx, my));
+        const auto d = _mm256_mul_ps(load(bottom + 1), _mm256_mul_ps(mx, my));
+        const auto values = _mm256_cvtps_epi32(_mm256_add_ps(_mm256_add_ps(_mm256_add_ps(a, b), c), d));
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(destination),
+            _mm_packus_epi32(_mm256_castsi256_si128(values), _mm256_extracti128_si256(values, 1)));
+    }
+    else {
+        const auto steps = _mm256_set1_epi32(32);
+        const auto rx = _mm256_sub_epi32(steps, ix);
+        const auto ry = _mm256_sub_epi32(steps, iy);
+        const auto load = [](const Sample* p) {
+            return _mm256_cvtepu8_epi32(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(p)));
+        };
+        const auto a = _mm256_mullo_epi32(load(top), _mm256_mullo_epi32(rx, ry));
+        const auto b = _mm256_mullo_epi32(load(top + 1), _mm256_mullo_epi32(ix, ry));
+        const auto c = _mm256_mullo_epi32(load(bottom), _mm256_mullo_epi32(rx, iy));
+        const auto d = _mm256_mullo_epi32(load(bottom + 1), _mm256_mullo_epi32(ix, iy));
+        const auto values = _mm256_srli_epi32(_mm256_add_epi32(_mm256_add_epi32(_mm256_add_epi32(a, b),
+            _mm256_add_epi32(c, d)), _mm256_set1_epi32(512)), 10);
+        const auto narrow = _mm_packus_epi32(_mm256_castsi256_si128(values), _mm256_extracti128_si256(values, 1));
+        _mm_storel_epi64(reinterpret_cast<__m128i*>(destination), _mm_packus_epi16(narrow, narrow));
+    }
+}
+
+void remapRunBgrFour(const std::uint8_t* top, const std::uint8_t* bottom, const std::uint16_t* indices,
+    std::uint8_t* destination)
+{
+    const auto upper = _mm_loadu_si128(reinterpret_cast<const __m128i*>(top));
+    const auto lower = _mm_loadu_si128(reinterpret_cast<const __m128i*>(bottom));
+    const auto evenPick = _mm_setr_epi8(0, 3, 1, 4, 2, 5, -1, -1, 6, 9, 7, 10, 8, 11, -1, -1);
+    const auto oddPick = _mm_setr_epi8(3, 6, 4, 7, 5, 8, -1, -1, 9, 12, 10, 13, 11, 14, -1, -1);
+    const auto weights = _mm_cvtepu16_epi32(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(indices)));
+    const auto ix = _mm_and_si128(weights, _mm_set1_epi32(31));
+    const auto iy = _mm_and_si128(_mm_srli_epi32(weights, 5), _mm_set1_epi32(31));
+    const auto steps = _mm_set1_epi32(32);
+    const auto hx = _mm_or_si128(_mm_sub_epi32(steps, ix), _mm_slli_epi32(ix, 16));
+    const auto topWeights = _mm256_broadcastsi128_si256(_mm_mullo_epi32(hx, _mm_sub_epi32(steps, iy)));
+    const auto bottomWeights = _mm256_broadcastsi128_si256(_mm_mullo_epi32(hx, iy));
+    const auto twoPixels = [&](const __m128i pick, const __m256i weightIndex) {
+        const auto a = _mm256_madd_epi16(_mm256_cvtepu8_epi16(_mm_shuffle_epi8(upper, pick)),
+            _mm256_permutevar8x32_epi32(topWeights, weightIndex));
+        const auto b = _mm256_madd_epi16(_mm256_cvtepu8_epi16(_mm_shuffle_epi8(lower, pick)),
+            _mm256_permutevar8x32_epi32(bottomWeights, weightIndex));
+        return _mm256_srli_epi32(_mm256_add_epi32(_mm256_add_epi32(a, b), _mm256_set1_epi32(512)), 10);
+    };
+    const auto even = twoPixels(evenPick, _mm256_setr_epi32(0, 0, 0, 0, 2, 2, 2, 2));
+    const auto odd = twoPixels(oddPick, _mm256_setr_epi32(1, 1, 1, 1, 3, 3, 3, 3));
+    const auto narrow = _mm256_packs_epi32(even, odd);
+    const auto bytes = _mm256_packus_epi16(narrow, narrow);
+    const auto combined = _mm_unpacklo_epi64(_mm256_castsi256_si128(bytes), _mm256_extracti128_si256(bytes, 1));
+    const auto output = _mm_shuffle_epi8(combined, _mm_setr_epi8(
+        0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, -1, -1, -1, -1));
+    _mm_storel_epi64(reinterpret_cast<__m128i*>(destination), output);
+    const auto tail = _mm_cvtsi128_si32(_mm_srli_si128(output, 8));
+    std::memcpy(destination + 8, &tail, sizeof(tail));
+}
+
+template<typename Sample, int Channels>
+__declspec(noinline) bool remapFixedRuns(const cv::Mat& source, cv::Mat& result, const PackedFixedMaps& maps)
+{
+    constexpr unsigned controlMask = 0xffc0U, defaultControls = 0x1f80U;
+    constexpr int vectorPixels = Channels == 3 ? 4 : 8;
+    // Four BGR24 outputs use five source pixels. The 16-byte load needs
+    // one byte beyond those 15, so keep one additional source pixel in range.
+    constexpr int extraPixel = Channels == 3 ? 1 : 0;
+    std::atomic<bool> compatible = true;
+    cv::parallel_for_(cv::Range(0, result.rows), [&](const cv::Range& range) {
+        if ((_mm_getcsr() & controlMask) != defaultControls) {
+            compatible.store(false, std::memory_order_relaxed);
+            return;
+        }
+        for (int y = range.start; y < range.end; ++y) {
+            const auto row = maps.runRow(y);
+            auto* output = result.ptr<Sample>(y);
+            int column = 0;
+            for (const auto* run = row.first; run != row.limit; ++run) {
+                const int sourceY = run->origin[1];
+                int sourceX = run->origin[0];
+                const auto pixel = [&] {
+                    remapRunBorderPixel<Sample, Channels>(source, output + column * Channels, sourceX, sourceY, row.fractions[column]);
+                    ++column;
+                    ++sourceX;
+                };
+                if (static_cast<unsigned>(sourceY) < static_cast<unsigned>(source.rows - 1)) {
+                    while (column < run->end && sourceX < 0) pixel();
+                    const auto* top = source.ptr<Sample>(sourceY);
+                    const auto* bottom = source.ptr<Sample>(sourceY + 1);
+                    for (; column + vectorPixels <= run->end && sourceX + vectorPixels + extraPixel < source.cols;
+                        column += vectorPixels, sourceX += vectorPixels) {
+                        if constexpr (Channels == 3) {
+                            remapRunBgrFour(top + sourceX * 3, bottom + sourceX * 3,
+                                row.fractions + column, output + column * 3);
+                        }
+                        else remapRunMonoEight(top + sourceX, bottom + sourceX, row.fractions + column, output + column);
+                    }
+                }
+                while (column < run->end) pixel();
+            }
+        }
+    });
+    return compatible.load(std::memory_order_relaxed);
+}
+
+bool tryRemapFixedRuns(const cv::Mat& source, cv::Mat& result, const PackedFixedMaps& maps)
+{
+    constexpr unsigned controlMask = 0xffc0U, defaultControls = 0x1f80U;
+    if (source.rows < 2 || source.cols < 2 || (_mm_getcsr() & controlMask) != defaultControls
+        || !cv::checkHardwareSupport(CV_CPU_AVX2) || !supportsFixedMapRemap()) return false;
+    switch (source.type()) {
+    case CV_8UC1: return remapFixedRuns<std::uint8_t, 1>(source, result, maps);
+    case CV_8UC3: return remapFixedRuns<std::uint8_t, 3>(source, result, maps);
+    case CV_16UC1:
+        if (reinterpret_cast<std::uintptr_t>(source.data) % alignof(std::uint16_t) == 0
+            && reinterpret_cast<std::uintptr_t>(result.data) % alignof(std::uint16_t) == 0
+            && source.step[0] % alignof(std::uint16_t) == 0
+            && result.step[0] % alignof(std::uint16_t) == 0)
+            return remapFixedRuns<std::uint16_t, 1>(source, result, maps);
+        return false;
+    default: return false;
+    }
+}
+#endif
 
 struct OpticalRowSpan {
     int first;
@@ -565,6 +886,11 @@ __declspec(noinline) void remapFixedBgr16(const cv::Mat& source, cv::Mat& result
             ? sourcePixels + row * stride + 3 * column : border;
     };
     cv::parallel_for_(cv::Range(0, result.rows), [&](const cv::Range& rows) {
+        // Rebuild one coordinate row so BGR48 keeps the existing SIMD kernel.
+        std::unique_ptr<cv::Vec2s[]> runCoordinates;
+        if constexpr (std::is_same_v<Maps, PackedFixedMaps>) {
+            if (maps.hasRuns()) runCoordinates.reset(new (std::nothrow) cv::Vec2s[result.cols]);
+        }
         for (int y = rows.start; y < rows.end; ++y) {
             const auto renderRow = [&](const auto& row) {
                 auto* out = result.ptr<std::uint16_t>(flipRows ? result.rows - 1 - y : y);
@@ -674,7 +1000,13 @@ __declspec(noinline) void remapFixedBgr16(const cv::Mat& source, cv::Mat& result
                     }
                 }
             };
-            if constexpr (std::is_same_v<Maps, PackedFixedMaps>) maps.visitRow(y, renderRow);
+            if constexpr (std::is_same_v<Maps, PackedFixedMaps>) {
+                if (runCoordinates) {
+                    maps.restoreRunCoordinates(y, runCoordinates.get());
+                    renderRow(FixedMatMaps::Row{runCoordinates.get(), maps.runFractions().ptr<std::uint16_t>(y)});
+                }
+                else maps.visitRow(y, renderRow);
+            }
             else renderRow(maps.row(y));
         }
 #if !defined(_M_ARM64EC)
@@ -943,6 +1275,15 @@ public:
 
         try {
             buildMaps(width_, height_, 0, 0, false, coordinates_, interpolation_, &packed_);
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+            if (!useFisheye_) {
+                packed_ = PackedFixedMaps::tryCreateRuns(coordinates_, interpolation_);
+                if (packed_) {
+                    coordinates_.release();
+                    interpolation_.release();
+                }
+            }
+#endif
         }
         catch (const cv::Exception& exception) {
             error = "Unable to create distortion maps: " + std::string(exception.what());
@@ -1081,6 +1422,22 @@ public:
 #if defined(_M_X64)
                 if (tryFastRemap(*selectedPacked)) return true;
 #endif
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+                if (selectedPacked->hasRuns()) {
+                    if (!tryRemapFixedRuns(remapSource, output, *selectedPacked)) {
+                        // Match the original OpenCV call's full-frame tiling for
+                        // unusual layouts or floating-point controls.
+                        cv::Mat coordinates(output.size(), CV_16SC2);
+                        cv::parallel_for_(cv::Range(0, output.rows), [&](const cv::Range& rows) {
+                            for (int y = rows.start; y < rows.end; ++y)
+                                selectedPacked->restoreRunCoordinates(y, coordinates.ptr<cv::Vec2s>(y));
+                        });
+                        cv::remap(remapSource, output, coordinates, selectedPacked->runFractions(),
+                            cv::INTER_LINEAR, cv::BORDER_CONSTANT);
+                    }
+                }
+                else
+#endif
                 remapPackedBands(remapSource, output, *selectedPacked);
             }
             else {
@@ -1135,19 +1492,22 @@ private:
 
         cv::parallel_for_(cv::Range(0, outputSize.height), [&](const cv::Range& range) {
             for (int y = range.start; y < range.end; ++y) {
-                const auto row = maps.row(y);
-                const auto mayHaveNonzeroTap = [&](int x) {
-                    const auto pixel = row.at(x);
-                    const int sourceX = pixel.x;
-                    const auto sourceY = static_cast<std::size_t>(pixel.y + 1);
-                    if (sourceY >= sourceEnvelopes.size()) return false;
-                    const auto& envelope = sourceEnvelopes[sourceY];
-                    return sourceX >= envelope.first && sourceX < envelope.end;
+                const auto scanRow = [&](const auto& row) {
+                    const auto mayHaveNonzeroTap = [&](int x) {
+                        const auto pixel = row.at(x);
+                        const int sourceX = pixel.x;
+                        const auto sourceY = static_cast<std::size_t>(pixel.y + 1);
+                        if (sourceY >= sourceEnvelopes.size()) return false;
+                        const auto& envelope = sourceEnvelopes[sourceY];
+                        return sourceX >= envelope.first && sourceX < envelope.end;
+                    };
+                    int first = 0, end = outputSize.width;
+                    while (first < end && !mayHaveNonzeroTap(first)) ++first;
+                    while (end > first && !mayHaveNonzeroTap(end - 1)) --end;
+                    rows[y] = {first, end};
                 };
-                int first = 0, end = outputSize.width;
-                while (first < end && !mayHaveNonzeroTap(first)) ++first;
-                while (end > first && !mayHaveNonzeroTap(end - 1)) --end;
-                rows[y] = {first, end};
+                if constexpr (std::is_same_v<Maps, PackedFixedMaps>) maps.visitRow(y, scanRow);
+                else scanRow(maps.row(y));
             }
         });
         const bool hasEdges = std::any_of(rows.begin(), rows.end(), [&](const OpticalRowSpan& row) {
@@ -1352,18 +1712,46 @@ private:
             if (fixedCoordinates.data == mapX.data) {
                 cv::Mat indices(imageSize, CV_16UC1);
                 // Full bands have a multiple of the flattened converter's SIMD lanes.
-                constexpr int bandRows = 16;
+                constexpr int bandRows = PackedFixedMaps::bandRows;
+                const int bandCount = 1 + (imageSize.height - 1) / bandRows;
                 cv::Mat temporary(bandRows, imageSize.width, CV_16SC2);
-                for (int first = 0; first < imageSize.height;) {
+                const auto convertBand = [&](int band, cv::Mat& scratch) {
+                    const int first = band * bandRows;
                     const int rows = (std::min)(bandRows, imageSize.height - first);
-                    auto fixedBand = temporary.rowRange(0, rows);
+                    auto fixedBand = scratch.rowRange(0, rows);
                     auto indexBand = indices.rowRange(first, first + rows);
                     cv::convertMaps(mapX.rowRange(first, first + rows), mapY.rowRange(first, first + rows),
                         fixedBand, indexBand, CV_16SC2);
                     // The conversion has consumed these float samples. Keep their
                     // allocation for the equally sized fixed coordinate pairs.
                     std::memcpy(fixedCoordinates.ptr(first), fixedBand.data, fixedBand.total() * fixedBand.elemSize());
-                    first += rows;
+                };
+                std::vector<std::uint8_t> converted;
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+                constexpr unsigned controlMask = 0xffc0U, defaultControls = 0x1f80U;
+                if (cv::getNumThreads() >= 4 && (_mm_getcsr() & controlMask) == defaultControls) {
+                    try {
+                        converted.resize(bandCount);
+                        constexpr int maximumWorkers = 8;
+                        cv::parallel_for_(cv::Range(0, bandCount), [&](const cv::Range& range) {
+                            if ((_mm_getcsr() & controlMask) != defaultControls) return;
+                            cv::Mat workerScratch(bandRows, imageSize.width, CV_16SC2);
+                            for (int band = range.start; band < range.end; ++band) {
+                                convertBand(band, workerScratch);
+                                converted[band] = 1;
+                            }
+                        }, (std::min)(maximumWorkers, cv::getNumThreads()));
+                    }
+                    catch (const std::bad_alloc&) {
+                    }
+                    catch (const cv::Exception& ex) {
+                        if (ex.code != cv::Error::StsNoMem) throw;
+                    }
+                }
+#endif
+                // Bands left alone by the worker can still use the exact sequential conversion.
+                for (int band = 0; band < bandCount; ++band) {
+                    if (converted.empty() || !converted[band]) convertBand(band, temporary);
                 }
                 coordinates = std::move(fixedCoordinates);
                 interpolation = std::move(indices);
