@@ -33,6 +33,27 @@ namespace ColorVision.Engine.Services.POI
             UsesBackgroundProbe = true;
         }
 
+        internal bool TryGetBitmapMatrixChannel(int channel, [NotNullWhen(true)] out BitmapSource? source,
+            out (double Red, double Green, double Blue) factors)
+        {
+            lock (sync)
+            {
+                ThrowIfDisposed();
+                if ((uint)channel >= (uint)Channels) throw new ArgumentOutOfRangeException(nameof(channel));
+                if (bitmap == null || xyz != null || transform.Kind != 0)
+                {
+                    source = null;
+                    factors = default;
+                    return false;
+                }
+                // The decoded snapshot is frozen and owns its samples independently of the file handle.
+                source = bitmap;
+                int offset = channel * 3;
+                factors = (transform.Coefficients[offset], transform.Coefficients[offset + 1], transform.Coefficients[offset + 2]);
+                return true;
+            }
+        }
+
         internal void CheckActive()
         {
             lock (sync) ThrowIfDisposed();

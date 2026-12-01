@@ -621,8 +621,14 @@ namespace ColorVision.Engine.Media
             if (_rawColor != null)
             {
                 int channel = _rawColor.Channels == 1 ? 0 : index;
-                ReadOnlyMemory<byte> samples = _rawColor.TryGetCachedChannel(channel, out var cached)
-                    ? cached : _rawColor.CreateChannel(channel, token);
+                if (!_rawColor.TryGetCachedChannel(channel, out var samples))
+                {
+                    if (Rgb48MeasurementLayerRenderer.IsSupported && _rawColor.HasDeferredBitmap
+                        && _rawColor.TryGetBitmapMatrixChannel(channel, out var source, out var factors)
+                        && Rgb48MeasurementLayerRenderer.TryRender(source, factors, token) is { } preview)
+                        return preview;
+                    samples = _rawColor.CreateChannel(channel, token);
+                }
                 return MediaHelper.RenderFloatChannel(samples, _rawColor.Width, _rawColor.Height, 32, token);
             }
             if (_liveXyz == null)

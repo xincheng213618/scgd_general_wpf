@@ -221,6 +221,28 @@ public sealed class EmbeddedCalibratedImageTests
                     Assert.Equal(samples[channel], profile.Read(centerX, centerY, channel));
                 Assert.True(raw.HasDeferredBitmap);
 
+                string[] previewIds = ["cie-x", "cie-y", "cie-z"];
+                (int X, int Y)[] previewPoints = [(0, 0), (centerX, centerY), (49, 29), (width - 1, height - 1)];
+                var layers = Assert.IsAssignableFrom<IReadOnlyList<ImageLayerDescriptor>>(view.ComboBoxLayers.ItemsSource);
+                byte[] gray = new byte[1];
+                for (int channel = 0; channel < previewIds.Length; channel++)
+                {
+                    await SelectFileLayer(view, layers.Single(layer => layer.Id == previewIds[channel]));
+                    BitmapSource preview = Assert.IsAssignableFrom<BitmapSource>(view.Presentation.DisplaySource);
+                    Assert.Equal(PixelFormats.Gray8, preview.Format);
+                    Assert.Equal(width, preview.PixelWidth);
+                    Assert.Equal(height, preview.PixelHeight);
+                    foreach (var (x, y) in previewPoints)
+                    {
+                        int pattern = channel switch { 0 => x, 1 => y, _ => x + y };
+                        byte expectedGray = (byte)Math.Round((pattern & 31) / 31d * byte.MaxValue);
+                        preview.CopyPixels(new Int32Rect(x, y, 1, 1), gray, 1, 0);
+                        Assert.Equal(expectedGray, gray[0]);
+                    }
+                }
+                Assert.Equal(Rgb48MeasurementLayerRenderer.IsSupported, raw.HasDeferredBitmap);
+                Assert.Same(profileOption, Assert.Single(view.EditorContext.ProcessingContext.ProfileMeasurementSources!));
+
                 using var borrowed = new ManualResetEventSlim();
                 using var release = new ManualResetEventSlim();
                 Task borrower = Task.Run(() => raw.BorrowRaw(file =>
