@@ -2466,7 +2466,13 @@ private:
     {
     }
 
-    using IndexEntry = cv::Vec<std::int32_t, 3>;
+    using IndexEntry = std::array<std::int32_t, 3>;
+
+    struct IndexRow {
+        int first = 0;
+        int end = 0;
+        std::size_t offset = 0;
+    };
 
     struct ResizeTile {
         cv::Rect source;
@@ -2477,7 +2483,7 @@ private:
     {
         if (inputColumns_ == inputColumns && inputRows_ == inputRows
             && mapsAllowTiles_ == allowTiles
-            && !sourceIndices_.empty()) {
+            && !indexRows_.empty()) {
             return true;
         }
 
@@ -2507,29 +2513,71 @@ private:
         tiles_.clear();
         tileScratch_.clear();
         resized_.release();
-        sourceIndices_.create(targetRows_, targetColumns_, CV_32SC3);
+        sourceIndices_.reset();
+        indexRows_.resize(targetRows_);
 
+        const double maxRadius = static_cast<double>((std::min)(resizedRows_, resizedColumns_)) / 2.0;
         cv::parallel_for_(cv::Range(0, targetRows_), [&](const cv::Range& range) {
             for (int row = range.start; row < range.end; ++row) {
-                auto* indices = sourceIndices_.ptr<IndexEntry>(row);
                 const double deltaRow = row * interpolationRatio_ - opticalRow;
-                for (int column = 0; column < targetColumns_; ++column) {
+                const auto deltaAt = [&](int column) {
+                    return column * interpolationRatio_ - opticalColumn;
+                };
+                const auto radiusAt = [&](double deltaColumn) {
+                    return std::sqrt(deltaRow * deltaRow + deltaColumn * deltaColumn);
+                };
+                const auto boundary = [&](int first, const auto& before) {
+                    int end = targetColumns_;
+                    while (first < end) {
+                        const int middle = first + (end - first) / 2;
+                        if (before(deltaAt(middle))) {
+                            first = middle + 1;
+                        }
+                        else {
+                            end = middle;
+                        }
+                    }
+                    return first;
+                };
+
+                // The legacy radius grows monotonically away from the optical center.
+                // Use the same radius calculation at the two row boundaries, including
+                // samples exactly on the radius and fractional optical centers.
+                auto& indices = indexRows_[row];
+                indices.first = boundary(0, [&](double deltaColumn) {
+                    return deltaColumn < 0.0 && radiusAt(deltaColumn) > maxRadius;
+                });
+                indices.end = boundary(indices.first, [&](double deltaColumn) {
+                    return !(deltaColumn >= 0.0 && radiusAt(deltaColumn) > maxRadius);
+                });
+            }
+        });
+
+        std::size_t entries = 0;
+        for (auto& row : indexRows_) {
+            row.offset = entries;
+            entries += static_cast<std::size_t>(row.end - row.first);
+        }
+        sourceIndices_ = std::make_unique_for_overwrite<IndexEntry[]>(entries);
+        cv::parallel_for_(cv::Range(0, targetRows_), [&](const cv::Range& range) {
+            for (int row = range.start; row < range.end; ++row) {
+                const auto& indices = indexRows_[row];
+                auto* entry = sourceIndices_.get() + indices.offset;
+                const double deltaRow = row * interpolationRatio_ - opticalRow;
+                for (int column = indices.first; column < indices.end; ++column) {
                     const double deltaColumn = column * interpolationRatio_ - opticalColumn;
-                    const double radius = std::sqrt(
-                        deltaRow * deltaRow + deltaColumn * deltaColumn);
+                    const double radius = std::sqrt(deltaRow * deltaRow + deltaColumn * deltaColumn);
                     const double denominator = radius + 1.0e-12;
                     const double angleCos = deltaColumn / denominator;
                     const double angleSin = deltaRow / denominator;
 
-                    indices[column][0] = correctedIndex(
-                        coefficientsBlue_, radius, angleCos, angleSin,
+                    const int blue = correctedIndex(coefficientsBlue_, radius, angleCos, angleSin,
                         opticalColumn, opticalRow);
-                    indices[column][1] = correctedIndex(
-                        coefficientsGreen_, radius, angleCos, angleSin,
+                    const int green = correctedIndex(coefficientsGreen_, radius, angleCos, angleSin,
                         opticalColumn, opticalRow);
-                    indices[column][2] = correctedIndex(
-                        coefficientsRed_, radius, angleCos, angleSin,
+                    const int red = correctedIndex(coefficientsRed_, radius, angleCos, angleSin,
                         opticalColumn, opticalRow);
+                    *entry++ = {blue, green, red};
                 }
             }
         });
@@ -2558,10 +2606,11 @@ private:
                 tile.output = cv::Rect(x, y, (std::min)(tileSize, targetColumns_ - x), (std::min)(tileSize, targetRows_ - y));
                 int left = resizedColumns_, top = resizedRows_, right = -1, bottom = -1;
                 for (int row = y; row < y + tile.output.height; ++row) {
-                    const auto* indices = sourceIndices_.ptr<IndexEntry>(row);
-                    for (int column = x; column < x + tile.output.width; ++column) {
-                        for (int channel = 0; channel < 3; ++channel) {
-                            const int pixel = indices[column][channel];
+                    const auto& indices = indexRows_[row];
+                    const int first = (std::max)(indices.first, x);
+                    const int end = (std::min)(indices.end, x + tile.output.width);
+                    for (int column = first; column < end; ++column) {
+                        for (const int pixel : sourceIndices_[indices.offset + column - indices.first]) {
                             if (pixel < 0) continue;
                             const int sourceColumn = pixel % resizedColumns_;
                             const int sourceRow = pixel / resizedColumns_;
@@ -2604,10 +2653,11 @@ private:
             for (int index = range.start; index < range.end; ++index) {
                 const auto& tile = tiles[index];
                 for (int row = tile.output.y; row < tile.output.y + tile.output.height; ++row) {
-                    auto* indices = sourceIndices_.ptr<IndexEntry>(row);
-                    for (int column = tile.output.x; column < tile.output.x + tile.output.width; ++column) {
-                        for (int channel = 0; channel < 3; ++channel) {
-                            int& pixel = indices[column][channel];
+                    auto& indices = indexRows_[row];
+                    const int first = (std::max)(indices.first, tile.output.x);
+                    const int end = (std::min)(indices.end, tile.output.x + tile.output.width);
+                    for (int column = first; column < end; ++column) {
+                        for (int& pixel : sourceIndices_[indices.offset + column - indices.first]) {
                             if (pixel >= 0) {
                                 pixel = (pixel / resizedColumns_ - tile.source.y * scale) * scratchSize.width
                                     + pixel % resizedColumns_ - tile.source.x * scale;
@@ -2647,13 +2697,25 @@ private:
                     }
                     cv::Mat resized = buffer(cv::Rect(0, 0, tile.source.width * scale, tile.source.height * scale));
                     cv::resize(source(tile.source), resized, resized.size(), 0.0, 0.0, cv::INTER_CUBIC);
+                    const int tileEnd = tile.output.x + tile.output.width;
                     for (int row = tile.output.y; row < tile.output.y + tile.output.height; ++row) {
-                        const auto* indices = sourceIndices_.ptr<IndexEntry>(row);
+                        const auto& indices = indexRows_[row];
+                        const int first = std::clamp(indices.first, tile.output.x, tileEnd);
+                        const int end = std::clamp(indices.end, first, tileEnd);
                         auto* values = destination.ptr<std::uint16_t>(row);
-                        for (int column = tile.output.x; column < tile.output.x + tile.output.width; ++column) {
+                        auto* output = values + first * 3;
+                        if (first > tile.output.x) {
+                            std::fill(values + tile.output.x * 3, output, std::uint16_t{0});
+                        }
+                        if (end < tileEnd) {
+                            std::fill(values + end * 3, values + tileEnd * 3, std::uint16_t{0});
+                        }
+                        if (first == end) continue;
+                        const auto* entry = sourceIndices_.get() + indices.offset + (first - indices.first);
+                        for (int column = first; column < end; ++column, ++entry, output += 3) {
                             for (int channel = 0; channel < 3; ++channel) {
-                                const int pixel = indices[column][channel];
-                                values[column * 3 + channel] = pixel < 0 ? 0
+                                const int pixel = (*entry)[channel];
+                                output[channel] = pixel < 0 ? 0
                                     : samples[static_cast<std::size_t>(pixel) * 3 + channel];
                             }
                         }
@@ -2686,9 +2748,7 @@ private:
         const int sourceRow = static_cast<int>(sourceRowValue);
 
         if (sourceColumn < 0 || sourceColumn >= resizedColumns_
-            || sourceRow < 0 || sourceRow >= resizedRows_
-            || radius > static_cast<double>(resizedRows_) / 2.0
-            || radius > static_cast<double>(resizedColumns_) / 2.0) {
+            || sourceRow < 0 || sourceRow >= resizedRows_) {
             return -1;
         }
         return sourceRow * resizedColumns_ + sourceColumn;
@@ -2701,16 +2761,21 @@ private:
         auto* destination = reinterpret_cast<Sample*>(output.data);
         cv::parallel_for_(cv::Range(0, targetRows_), [&](const cv::Range& range) {
             for (int row = range.start; row < range.end; ++row) {
-                const auto* indices = sourceIndices_.ptr<IndexEntry>(row);
-                for (int column = 0; column < targetColumns_; ++column) {
-                    const std::size_t outputPixel =
-                        static_cast<std::size_t>(row) * targetColumns_ + column;
+                const auto& indices = indexRows_[row];
+                auto* outputRow = destination + static_cast<std::size_t>(row) * targetColumns_ * 3;
+                auto* values = outputRow + static_cast<std::size_t>(indices.first) * 3;
+                std::fill(outputRow, values, Sample{0});
+                std::fill(outputRow + static_cast<std::size_t>(indices.end) * 3,
+                    outputRow + static_cast<std::size_t>(targetColumns_) * 3, Sample{0});
+                auto* indicesData = sourceIndices_.get() + indices.offset;
+                for (int column = indices.first; column < indices.end; ++column) {
+                    const auto& entry = *indicesData++;
                     for (int channel = 0; channel < 3; ++channel) {
-                        const auto sourcePixel = indices[column][channel];
-                        destination[outputPixel * 3 + channel] = sourcePixel < 0
-                            ? static_cast<Sample>(0)
+                        const auto sourcePixel = entry[channel];
+                        values[channel] = sourcePixel < 0 ? Sample{0}
                             : source[static_cast<std::size_t>(sourcePixel) * 3 + channel];
                     }
+                    values += 3;
                 }
             }
         });
@@ -2735,7 +2800,8 @@ private:
     std::vector<ResizeTile> tiles_;
     cv::Size tileScratchSize_;
     std::vector<cv::Mat> tileScratch_;
-    cv::Mat sourceIndices_;
+    std::vector<IndexRow> indexRows_;
+    std::unique_ptr<IndexEntry[]> sourceIndices_;
     cv::Mat resized_;
     cv::Mat fallbackScratch_;
 };

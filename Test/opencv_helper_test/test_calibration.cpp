@@ -3129,7 +3129,9 @@ void runAngleShiftTilingCoverage()
     int number = 0;
     for (const auto size : { cv::Size(641, 479), cv::Size(131, 129), cv::Size(1, 257), cv::Size(257, 1) }) {
         for (const double ratio : { 1.0, 1.001, 1.5, 2.0, 3.0, 4.0 }) {
-            for (int variant = 0; variant < (size.width == 641 ? 3 : 1); ++variant) {
+            for (int variant = 0; variant < (size.width == 641 ? 5 : 1); ++variant) {
+                // Unit scale isolates the exact radial boundary from cubic resize rounding.
+                if (variant == 3 && ratio != 1.0) continue;
                 const auto path = directory.path / ("angle_" + std::to_string(number++) + ".json");
                 nlohmann::json config{
                     { "optical_center_x", size.width / 2.0 + 0.5 },
@@ -3144,6 +3146,19 @@ void runAngleShiftTilingCoverage()
                 if (variant == 2) {
                     // A nonlocal map exercises the bounded tiling fallback.
                     config["coeff_b"] = config["coeff_g"] = config["coeff_r"] = { -500.0, 5.0, 0.0 };
+                }
+                if (variant == 3) {
+                    // Clip the circle on the right and keep samples exactly on the
+                    // radius, including pixels with an invalid blue index only.
+                    config["optical_center_x"] = size.width - 1.0;
+                    config["optical_center_y"] = size.height / 2.0;
+                    config["coeff_b"] = { 1.0e6, 0.0, 0.0 };
+                    config["coeff_g"] = { 0.0, 0.0, 0.0 };
+                    config["rowColShift"] = { 0.0, 0.0 };
+                }
+                if (variant == 4) {
+                    // The optical circle misses the entire image.
+                    config["optical_center_x"] = -2.0 * size.width;
                 }
                 writeText(path, config.dump());
                 Context context = createContext();
