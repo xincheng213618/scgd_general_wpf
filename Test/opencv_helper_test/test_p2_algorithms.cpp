@@ -375,6 +375,55 @@ bool TestFixedGhostScalePredicates()
     return success;
 }
 
+bool TestGhostScaleMembership()
+{
+    const RoiRect roi{17, 13, 1163, 947};
+    cv::Mat image(971, 1207, CV_16UC1, cv::Scalar(0));
+    cv::Mat chart = image(cv::Rect(roi.x, roi.y, roi.width, roi.height));
+    // The two bands set the automatic cutoff to 0.2 and leave a dark corridor for the ghosts.
+    chart.colRange(0, 500).setTo(cv::Scalar(13107));
+    chart.colRange(chart.cols - 500, chart.cols).setTo(cv::Scalar(52428));
+    cv::circle(chart, {93, 92}, 31, cv::Scalar(62000), cv::FILLED, cv::LINE_8);
+
+    const HImage view = MakeImageView(image);
+    json config = {
+        { "brightThresholdMode", "fixed" }, { "brightThreshold", 0.88 },
+        { "brightOpenKernel", 1 }, { "brightCloseKernel", 1 },
+        { "ghostThresholdMode", "auto" }, { "ghostOpenKernel", 1 }, { "ghostCloseKernel", 1 },
+        { "sourceMaskPadding", 20 }, { "multiScaleLevels", 8 }, { "multiScaleFactor", 1.30 }
+    };
+    const auto run = [&](double thresholdFactor, const cv::Point2d& center, double expectedSupport) {
+        config["multiScaleThresholdFactor"] = thresholdFactor;
+        const std::string text = config.dump();
+        json output;
+        if (!InvokeJsonExport("M_DetectGhosts scale membership", [&](char** result) {
+            return M_DetectGhosts(view, roi, text.c_str(), result);
+        }, output)) {
+            return false;
+        }
+
+        bool success = true;
+        Expect(output.value("success", false) && output.value("ghostThresholdUsed", -1.0) == 0.2,
+            "Automatic ghost scale membership did not use the expected cutoff.", success);
+        const auto& candidates = output.at("candidates");
+        const auto match = std::find_if(candidates.begin(), candidates.end(), [&](const json& candidate) {
+            return PointDistance(candidate.at("centerInRoi"), center) == 0.0;
+        });
+        Expect(match != candidates.end() && match->value("scaleSupport", -1.0) == expectedSupport,
+            "Ghost scale membership did not preserve its foreground and support.", success);
+        return success;
+    };
+
+    // This circle clears only the final threshold and contributes the highest of the eight bits.
+    cv::circle(chart, {563, 341}, 40, cv::Scalar(3080), cv::FILLED, cv::LINE_8);
+    const bool finalScale = run(0.8, {563, 341}, 1.0 / 8.0);
+
+    // This spot clears the raw threshold and the two identical 5 x 5 masks.
+    cv::circle(chart, {563, 341}, 40, cv::Scalar(0), cv::FILLED, cv::LINE_8);
+    chart(cv::Rect(579, 573, 3, 2)).setTo(cv::Scalar(34078));
+    return run(1.0, {580, 573.5}, 3.0 / 8.0) && finalScale;
+}
+
 bool TestKeyboardHaloExport()
 {
     cv::Mat image = cv::Mat::zeros(160, 160, CV_8UC1);
@@ -1469,6 +1518,7 @@ bool RunP2AlgorithmTests()
     success = RunCase("EnhancedGhost", TestEnhancedGhostExport) && success;
     success = RunCase("RepeatedGhostScales", TestRepeatedGhostScales) && success;
     success = RunCase("FixedGhostScalePredicates", TestFixedGhostScalePredicates) && success;
+    success = RunCase("GhostScaleMembership", TestGhostScaleMembership) && success;
     success = RunCase("KeyboardHalo", TestKeyboardHaloExport) && success;
     success = RunCase("KeyboardHaloRegionConversion", TestKeyboardHaloRegionConversion) && success;
     success = RunCase("KeyboardHaloBulk", TestKeyboardHaloBulkExport) && success;

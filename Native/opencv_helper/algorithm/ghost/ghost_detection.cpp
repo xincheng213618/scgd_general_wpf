@@ -6,13 +6,14 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <exception>
 #include <limits>
 #include <numeric>
 #include <utility>
 
 #if defined(_M_X64) && !defined(_M_ARM64EC)
-#include <xmmintrin.h>
+#include <immintrin.h>
 #endif
 
 namespace cvcore {
@@ -26,6 +27,7 @@ constexpr int MaximumMorphologyKernel = 4095;
 constexpr int MaximumSourcePadding = (MaximumMorphologyKernel - 1) / 2;
 constexpr int MaximumBackgroundKernel = 511;
 constexpr int MaximumScaleLevels = 8;
+static_assert(MaximumScaleLevels <= std::numeric_limits<unsigned char>::digits);
 constexpr int ExposureHistogramBins = 4096;
 constexpr double Pi = 3.14159265358979323846;
 
@@ -677,13 +679,66 @@ cv::Mat prepareGhostThreshold(const cv::Mat& analysisGray, const GhostDetectionC
     return validGhostMask;
 }
 
+struct GhostScaleMasks
+{
+    cv::Mat combined;
+    std::vector<cv::Mat> individual;
+    std::array<int, MaximumScaleLevels> votesPerBit{};
+    int unique = 0;
+    bool packed = false;
+
+    void reserve(std::size_t levels)
+    {
+        if (!packed) individual.reserve(levels);
+    }
+
+    void clear()
+    {
+        combined.release();
+        individual.clear();
+        unique = 0;
+    }
+};
+
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+// Each CV_8U pixel is a set of voting scales. Nonzero pixels form the union.
+template<bool Initialize>
+__declspec(noinline) void mergeScaleVotes(cv::Mat& combined, const cv::Mat& thresholdMask,
+    const cv::Mat& validity, unsigned char bit)
+{
+    const auto vote = _mm256_set1_epi8(static_cast<char>(bit));
+    for (int y = 0; y < combined.rows; ++y) {
+        auto* result = combined.ptr<unsigned char>(y);
+        const auto* selected = thresholdMask.ptr<unsigned char>(y);
+        const auto* valid = validity.ptr<unsigned char>(y);
+        int x = 0;
+        for (; x <= combined.cols - 32; x += 32) {
+            const auto chosen = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(selected + x));
+            const auto allowed = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(valid + x));
+            auto flags = _mm256_and_si256(_mm256_and_si256(chosen, allowed), vote);
+            if constexpr (!Initialize) {
+                const auto previous = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(result + x));
+                flags = _mm256_or_si256(flags, previous);
+            }
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(result + x), flags);
+        }
+        for (; x < combined.cols; ++x) {
+            const auto flags = static_cast<unsigned char>(selected[x] & valid[x] & bit);
+            if constexpr (Initialize) result[x] = flags;
+            else result[x] |= flags;
+        }
+    }
+    _mm256_zeroupper();
+}
+#endif
+
 void appendGhostScale(cv::Mat& response, const cv::Mat& validGhostMask, const GhostDetectionConfig& config,
-    int level, double threshold, bool repeated, bool isPredicate, double& previousThreshold,
-    cv::Mat& ghostMask, std::vector<cv::Mat>& scaleMasks)
+    int level, double threshold, bool repeated, bool isPredicate, double& previousThreshold, GhostScaleMasks& masks)
 {
     if (repeated && threshold == previousThreshold) {
-        // Keep each level's vote, even when it can use the previous level's mask.
-        scaleMasks.push_back(scaleMasks.back());
+        // Equal masks still contribute one vote per level.
+        if (masks.packed) ++masks.votesPerBit[masks.unique - 1];
+        else masks.individual.push_back(masks.individual.back());
         response.release();
         return;
     }
@@ -697,17 +752,31 @@ void appendGhostScale(cv::Mat& response, const cv::Mat& validGhostMask, const Gh
         scaleMask = thresholdMask(response, threshold, config.ghostOpenKernel, config.ghostCloseKernel);
         response.release();
     }
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    if (masks.packed) {
+        const auto bit = static_cast<unsigned char>(1u << masks.unique);
+        if (masks.unique == 0) {
+            masks.combined.create(scaleMask.size(), CV_8U);
+            mergeScaleVotes<true>(masks.combined, scaleMask, validGhostMask, bit);
+        }
+        else {
+            mergeScaleVotes<false>(masks.combined, scaleMask, validGhostMask, bit);
+        }
+        masks.votesPerBit[masks.unique++] = 1;
+        return;
+    }
+#endif
     cv::bitwise_and(scaleMask, validGhostMask, scaleMask);
     if (config.multiScaleLevels == 1) {
-        ghostMask = scaleMask;
+        masks.combined = scaleMask;
     }
     else if (level == 0) {
-        scaleMask.copyTo(ghostMask);
+        scaleMask.copyTo(masks.combined);
     }
     else {
-        cv::bitwise_or(ghostMask, scaleMask, ghostMask);
+        cv::bitwise_or(masks.combined, scaleMask, masks.combined);
     }
-    scaleMasks.push_back(std::move(scaleMask));
+    masks.individual.push_back(std::move(scaleMask));
 }
 
 std::string gradeForSeverity(double severity, const GhostDetectionConfig& config)
@@ -724,11 +793,66 @@ std::string gradeForSeverity(double severity, const GhostDetectionConfig& config
     return "trace";
 }
 
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+constexpr auto voteByteMasks = [] {
+    std::array<std::uint64_t, 256> masks{};
+    for (unsigned selected = 0; selected < masks.size(); ++selected) {
+        for (unsigned pixel = 0; pixel < 8; ++pixel) {
+            if (selected & (1u << pixel)) masks[selected] |= std::uint64_t{0xff} << (8 * pixel);
+        }
+    }
+    return masks;
+}();
+
+__declspec(noinline) int countSupportedScales(const Component& component, const cv::Mat& labels,
+    const GhostScaleMasks& masks)
+{
+    constexpr std::uint64_t lowBitInEachByte = 0x0101010101010101;
+    const cv::Rect& rect = component.boundingRectInRoi;
+    const auto target = _mm256_set1_epi32(component.label);
+    std::array<int, MaximumScaleLevels> counts{};
+    for (int y = rect.y; y < rect.y + rect.height; ++y) {
+        const int* labelRow = labels.ptr<int>(y) + rect.x;
+        const auto* voteRow = masks.combined.ptr<unsigned char>(y) + rect.x;
+        int x = 0;
+        for (; x <= rect.width - 8; x += 8) {
+            const auto labelGroup = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(labelRow + x));
+            const unsigned matches = _mm256_movemask_ps(_mm256_castsi256_ps(_mm256_cmpeq_epi32(labelGroup, target)));
+            if (matches == 0) continue;
+            std::uint64_t votes = 0;
+            std::memcpy(&votes, voteRow + x, sizeof(votes));
+            votes &= voteByteMasks[matches];
+            for (int bit = 0; bit < masks.unique; ++bit)
+                counts[bit] += static_cast<int>(__popcnt64(votes & (lowBitInEachByte << bit)));
+        }
+        for (; x < rect.width; ++x) {
+            if (labelRow[x] != component.label) continue;
+            for (int bit = 0; bit < masks.unique; ++bit)
+                counts[bit] += (voteRow[x] >> bit) & 1;
+        }
+    }
+    _mm256_zeroupper();
+
+    const int minimumOverlap = std::max(1, component.area / 10);
+    int supportedScales = 0;
+    for (int bit = 0; bit < masks.unique; ++bit) {
+        if (counts[bit] >= minimumOverlap) supportedScales += masks.votesPerBit[bit];
+    }
+    return supportedScales;
+}
+#endif
+
 double componentScaleSupport(
     const Component& component,
     const cv::Mat& labels,
-    const std::vector<cv::Mat>& scaleMasks)
+    const GhostScaleMasks& masks,
+    int levelCount)
 {
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    if (masks.packed)
+        return static_cast<double>(countSupportedScales(component, labels, masks)) / static_cast<double>(levelCount);
+#endif
+    const auto& scaleMasks = masks.individual;
     // A single level contains every pixel of each union component.
     if (scaleMasks.size() <= 1) {
         return 1.0;
@@ -756,7 +880,7 @@ std::vector<GhostCandidate> makeGhostCandidates(
     double backgroundMean,
     double referenceBrightMean,
     const cv::Mat& labels,
-    const std::vector<cv::Mat>& scaleMasks,
+    const GhostScaleMasks& scaleMasks,
     const GhostDetectionConfig& config,
     bool& truncated)
 {
@@ -817,7 +941,7 @@ std::vector<GhostCandidate> makeGhostCandidates(
         candidate.distanceToNearestBright = nearestDistance;
         candidate.directionAngleDegrees = directionAngleDegrees;
         candidate.directionConfidence = directionConfidence;
-        candidate.scaleSupport = componentScaleSupport(component, labels, scaleMasks);
+        candidate.scaleSupport = componentScaleSupport(component, labels, scaleMasks, config.multiScaleLevels);
         const double signalConfidence = clamp01(relativeIntensity / 0.25);
         const double peakConfidence = clamp01(candidate.peakRelativeIntensity / 0.40);
         const double baseConfidence = 0.45 * signalConfidence + 0.25 * peakConfidence + 0.30 * candidate.scaleSupport;
@@ -1040,8 +1164,11 @@ GhostDetectionResult detectGhosts(const cv::Mat& image, const GhostDetectionConf
 
         cv::Mat analysisGray;
         cv::Mat validGhostMask;
-        cv::Mat ghostMask;
-        std::vector<cv::Mat> scaleMasks;
+        GhostScaleMasks scaleMasks;
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+        scaleMasks.packed = streamAutomatic && cv::checkHardwareSupport(CV_CPU_AVX2)
+            && cv::checkHardwareSupport(CV_CPU_POPCNT);
+#endif
         double previousThreshold = 0.0;
         GhostDetectionResult staged;
         std::exception_ptr deferredError;
@@ -1079,14 +1206,13 @@ GhostDetectionResult detectGhosts(const cv::Mat& image, const GhostDetectionConf
                                 std::pow(config.multiScaleThresholdFactor, level);
                             cv::Mat currentResponse = previousResponse;
                             appendGhostScale(currentResponse, validGhostMask, config, level, threshold, repeated, false,
-                                previousThreshold, ghostMask, scaleMasks);
+                                previousThreshold, scaleMasks);
                         }
                     }
                     catch (...) {
                         deferredError = std::current_exception();
                         analysisGray.release();
                         validGhostMask.release();
-                        ghostMask.release();
                         scaleMasks.clear();
                     }
                 }
@@ -1131,7 +1257,7 @@ GhostDetectionResult detectGhosts(const cv::Mat& image, const GhostDetectionConf
                 const auto index = static_cast<size_t>(level);
                 const double threshold = result.ghostThresholdUsed * std::pow(config.multiScaleThresholdFactor, level);
                 appendGhostScale(scaleResponses[index], validGhostMask, config, level, threshold, repeatedFilters[index],
-                    compactFixed && level > 0, previousThreshold, ghostMask, scaleMasks);
+                    compactFixed && level > 0, previousThreshold, scaleMasks);
             }
         }
         validGhostMask.release();
@@ -1143,7 +1269,7 @@ GhostDetectionResult detectGhosts(const cv::Mat& image, const GhostDetectionConf
             config.ghostMaxSize
         };
         cv::Mat ghostLabels;
-        const std::vector<Component> ghostComponents = findComponents(analysisGray, ghostMask, ghostLimits, ghostLabels);
+        const std::vector<Component> ghostComponents = findComponents(analysisGray, scaleMasks.combined, ghostLimits, ghostLabels);
         bool truncated = false;
         result.candidates = makeGhostCandidates(
             ghostComponents,
