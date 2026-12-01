@@ -18,6 +18,9 @@
 
 #if defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2) || defined(__SSE2__)
 #include <emmintrin.h>
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+#include <immintrin.h>
+#endif
 #endif
 
 namespace cvnative::luminous
@@ -455,6 +458,7 @@ cv::Rect FindBinarySupport(const cv::Mat& binary, const cv::Mat& kernel)
 }
 
 #if defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2) || defined(__SSE2__)
+template<bool useAvx2 = false>
 void MorphPackedBinary(cv::Mat& mask, const cv::Mat& kernel)
 {
     // Pad on both sides with a zero word. Erosion applies the same
@@ -512,7 +516,27 @@ void MorphPackedBinary(cv::Mat& mask, const cv::Mat& kernel)
             for (int k = first; k < last; ++k) {
                 const auto* input = row(front, y + k - ry);
                 const int radius = halfWidths[k];
-                for (int word = 0; word < words; ++word) {
+                int word = 0;
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+                if constexpr (useAvx2) {
+                    for (; word + 4 <= words; word += 4) {
+                        const auto center = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(input + word));
+                        const auto left = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(input + word - 1));
+                        const auto right = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(input + word + 1));
+                        auto combined = center;
+                        for (int shift = 1; shift <= radius; ++shift) {
+                            const auto nearCount = _mm_cvtsi32_si128(shift);
+                            const auto farCount = _mm_cvtsi32_si128(64 - shift);
+                            const auto high = _mm256_or_si256(_mm256_sll_epi64(center, nearCount), _mm256_srl_epi64(left, farCount));
+                            const auto low = _mm256_or_si256(_mm256_srl_epi64(center, nearCount), _mm256_sll_epi64(right, farCount));
+                            combined = _mm256_or_si256(combined, _mm256_or_si256(high, low));
+                        }
+                        auto* target = reinterpret_cast<__m256i*>(output + word);
+                        _mm256_storeu_si256(target, _mm256_or_si256(combined, _mm256_loadu_si256(target)));
+                    }
+                }
+#endif
+                for (; word < words; ++word) {
                     const auto center = input[word];
                     auto dilated = center;
                     for (int shift = 1; shift <= radius; ++shift) {
@@ -530,6 +554,9 @@ void MorphPackedBinary(cv::Mat& mask, const cv::Mat& kernel)
         front.swap(back);
     }
 
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    if constexpr (useAvx2) _mm256_zeroupper();
+#endif
     const auto bitPositions = _mm_set_epi8(-128, 64, 32, 16, 8, 4, 2, 1, -128, 64, 32, 16, 8, 4, 2, 1);
     for (int y = 0; y < mask.rows; ++y) {
         auto* output = mask.ptr<uchar>(y);
@@ -555,8 +582,16 @@ void MorphPackedBinary(cv::Mat& mask, const cv::Mat& kernel)
 bool TryMorphPackedBinary(cv::Mat& mask, const cv::Mat& kernel)
 {
 #if defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2) || defined(__SSE2__)
-    // Small supports fit OpenCV's existing byte path without packing overhead.
-    if (mask.total() < 3'000'000 || kernel.cols > 11) return false;
+    // The byte path avoids packing overhead on small supports.
+    if (kernel.cols > 11) return false;
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    const std::size_t vectorThreshold = kernel.cols >= 5 ? 500'000 : 1'250'000;
+    if (mask.cols >= 256 && mask.total() >= vectorThreshold && cv::checkHardwareSupport(CV_CPU_AVX2)) {
+        MorphPackedBinary<true>(mask, kernel);
+        return true;
+    }
+#endif
+    if (mask.total() < 3'000'000) return false;
     MorphPackedBinary(mask, kernel);
     return true;
 #else

@@ -770,18 +770,20 @@ bool RunLuminousAreaV2SyntheticTests()
         }
     }
 
-    // The broad support reaches packed morphology and ends in a partial word.
+    // Broad supports exercise packed morphology at both working sizes.
     const std::array<cv::Point2f, 4> packedExpected{
         cv::Point2f(73.0f, 61.0f), cv::Point2f(2201.0f, 49.0f),
         cv::Point2f(2259.0f, 1683.0f), cv::Point2f(52.0f, 1719.0f)
     };
     cv::Mat packedImage = createRobustLuminousFixture(2299, 1771, packedExpected, false);
-    json packedOutput;
-    int packedCode = 0;
-    if (!callLuminousV2(packedImage, RoiRect{}, {{"MaxProcessingSize", 4096}}, packedOutput, packedCode)
-        || !validateLuminousV2Success(packedOutput, packedExpected, 8.0)) {
-        std::cerr << "V2 large binary-support regression failed" << std::endl;
-        return false;
+    for (const int processingSize : {1600, 4096}) {
+        json packedOutput;
+        int packedCode = 0;
+        if (!callLuminousV2(packedImage, RoiRect{}, {{"MaxProcessingSize", processingSize}}, packedOutput, packedCode)
+            || !validateLuminousV2Success(packedOutput, packedExpected, 8.0)) {
+            std::cerr << "V2 large binary-support regression failed at " << processingSize << std::endl;
+            return false;
+        }
     }
 
     bool coarseRetentionRegressionsPassed = true;
