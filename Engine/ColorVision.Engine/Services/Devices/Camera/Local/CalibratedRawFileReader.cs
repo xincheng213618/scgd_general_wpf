@@ -9,9 +9,8 @@ using System.Threading;
 namespace ColorVision.Engine.Services.Devices.Camera.Local;
 
 /// <summary>
-/// Replays float channels from the saved color calibration without copying
-/// the disk RAW payload. Cache hits take an owned pixel snapshot so releasing the
-/// shared cache never waits for this document to close.
+/// Replays float channels from the saved color calibration using a mapped file or
+/// a retained cache snapshot. Releasing the cache retires the snapshot while replay holds it.
 /// </summary>
 public sealed class CalibratedRawFileReader : IDisposable
 {
@@ -42,7 +41,7 @@ public sealed class CalibratedRawFileReader : IDisposable
     public CalibratedRawFileReader(string filePath)
     {
         this.filePath = filePath;
-        stream = CVFileReadCache.OpenRead(filePath, populateCache: false);
+        stream = CVFileReadCache.OpenRetainedRead(filePath);
         try
         {
             (snapshot, payloadStart, payloadBytes) = ReadSource(stream, filePath);
@@ -53,7 +52,7 @@ public sealed class CalibratedRawFileReader : IDisposable
                 try { view = mapping.CreateViewAccessor(0, 0, MemoryMappedFileAccess.Read); }
                 catch { mapping.Dispose(); throw; }
             }
-            else
+            else if (!CVFileReadCache.TryUseCachedRange(stream, payloadStart, checked((int)payloadBytes), static _ => { }))
             {
                 cachedPixels = GC.AllocateUninitializedArray<byte>(checked((int)payloadBytes));
                 stream.ReadExactly(cachedPixels);
@@ -168,47 +167,50 @@ public sealed class CalibratedRawFileReader : IDisposable
         cancellationToken.ThrowIfCancellationRequested();
     }
 
-    private unsafe void TransformChannel(int channel, nint output, CancellationToken cancellationToken)
+    private void TransformChannel(int channel, nint output, CancellationToken cancellationToken)
     {
-        fixed (byte* cached = cachedPixels)
-        {
-            byte* raw = cached;
-            view?.SafeMemoryMappedViewHandle.AcquirePointer(ref raw);
-            try
-            {
-                CheckStatus(OpenCVMediaHelper.M_TransformRawColorV1(Width, Height, snapshot.RawBpp, RawPayload(raw),
-                    (ulong)payloadBytes, in transform, channel, output, (ulong)Width * (ulong)Height));
-            }
-            finally { view?.SafeMemoryMappedViewHandle.ReleasePointer(); }
-        }
+        WithRawPayload(raw => CheckStatus(OpenCVMediaHelper.M_TransformRawColorV1(Width, Height, snapshot.RawBpp, raw,
+            (ulong)payloadBytes, in transform, channel, output, (ulong)Width * (ulong)Height)));
         cancellationToken.ThrowIfCancellationRequested();
     }
 
-    private unsafe bool TryTransformXz(nint x, nint z, CancellationToken cancellationToken)
+    private bool TryTransformXz(nint x, nint z, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         bool available = true;
-        fixed (byte* cached = cachedPixels)
+        try
         {
-            byte* raw = cached;
-            view?.SafeMemoryMappedViewHandle.AcquirePointer(ref raw);
-            try
-            {
-                CheckStatus(OpenCVMediaHelper.M_TransformRawColorXZV1(Width, Height, snapshot.RawBpp, RawPayload(raw),
-                    (ulong)payloadBytes, in transform, x, z, (ulong)Width * (ulong)Height));
-            }
-            catch (EntryPointNotFoundException)
-            {
-                Volatile.Write(ref nativeXzUnavailable, 1);
-                available = false;
-            }
-            finally { view?.SafeMemoryMappedViewHandle.ReleasePointer(); }
+            WithRawPayload(raw => CheckStatus(OpenCVMediaHelper.M_TransformRawColorXZV1(Width, Height, snapshot.RawBpp, raw,
+                (ulong)payloadBytes, in transform, x, z, (ulong)Width * (ulong)Height)));
+        }
+        catch (EntryPointNotFoundException)
+        {
+            Volatile.Write(ref nativeXzUnavailable, 1);
+            available = false;
         }
         cancellationToken.ThrowIfCancellationRequested();
         return available;
     }
 
-    private unsafe nint RawPayload(byte* raw) => (nint)(view == null ? raw : raw + view.PointerOffset + payloadStart);
+    private unsafe void WithRawPayload(Action<nint> read)
+    {
+        if (view != null)
+        {
+            byte* raw = null;
+            view.SafeMemoryMappedViewHandle.AcquirePointer(ref raw);
+            try { read((nint)(raw + view.PointerOffset + payloadStart)); }
+            finally { view.SafeMemoryMappedViewHandle.ReleasePointer(); }
+        }
+        else if (cachedPixels != null)
+        {
+            fixed (byte* raw = cachedPixels) read((nint)raw);
+        }
+        else if (!CVFileReadCache.TryUseCachedRange(stream, payloadStart, (int)payloadBytes, bytes =>
+        {
+            fixed (byte* raw = bytes) read((nint)raw);
+        }))
+            throw new InvalidDataException("CVRAW 缓存像素数据不可用。");
+    }
 
     private static void CheckStatus(int status)
     {

@@ -127,7 +127,7 @@ public sealed class CalibratedRawDocumentTests
     }
 
     [Fact]
-    public async Task CacheOnlyRawOpensCompleteXyzWithoutDiskFile()
+    public async Task CacheOnlyRawOpensCompleteXyzFromOneSnapshotDuringReplacement()
     {
         string path = TemporaryFile("cvraw");
         bool enabled = CVFileReadCache.IsEnabled;
@@ -144,9 +144,24 @@ public sealed class CalibratedRawDocumentTests
             SaveCalibration(path, raw, transform);
             Assert.True(ConoscopeDocument.CanOpenFile(path));
             using var document = NewDocument();
+            using CVCIEFile replacement = new()
+            {
+                Version = 2, Rows = raw.Rows, Cols = raw.Cols, Bpp = raw.Bpp, Channels = raw.Channels,
+                Exp = [44, 55, 66], Data = raw.Data.Select(value => (byte)(value + 10)).ToArray()
+            };
+            bool retainedDuringReplacement = false;
+            document.Changed += (_, e) =>
+            {
+                if (e.Kind != ConoscopeDocumentChangeKind.InitialDisplayReady) return;
+                if (!CVFileUtil.WriteCVRaw(path, replacement, CVFileSaveMode.MemoryOnly)) return;
+                SaveCalibration(path, replacement, transform, json => json["Exposure"] = new JArray(44, 55, 66));
+                retainedDuringReplacement = CVFileReadCache.GetSnapshot().Entries.Any(entry => entry.FilePath == path && entry.IsRetired);
+            };
             await document.OpenAsync(path, null, NoPreprocess, false);
             Assert.Null(document.LoadError);
             Assert.True(document.HasXyzData);
+            Assert.True(retainedDuringReplacement);
+            Assert.Equal("11,22,33", document.ExposureSummary);
             float[] expected = TransformAll(raw, transform);
             for (int y = 0; y < 3; y++)
             for (int x = 0; x < 3; x++)
@@ -156,6 +171,11 @@ public sealed class CalibratedRawDocumentTests
                 Assert.Equal(expected[9 + pixel], document.Y!.At<float>(y, x));
                 Assert.Equal(expected[18 + pixel], document.Z!.At<float>(y, x));
             }
+            var published = Assert.Single(CVFileReadCache.GetSnapshot().Entries.Where(entry => entry.FilePath == path));
+            Assert.False(published.IsRetired);
+            Assert.Equal(0, published.ActiveReaders);
+            Assert.True(CVFileUtil.ReadCVRaw(path, out CVCIEFile newest));
+            using (newest) Assert.Equal(replacement.Data, newest.Data);
             Assert.False(File.Exists(path));
         }
         finally { CVFileReadCache.Release(); CVFileReadCache.IsEnabled = enabled; }

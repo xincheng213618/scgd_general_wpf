@@ -102,6 +102,34 @@ public sealed class CvRawFileCacheCapacityTests
     }
 
     [Fact]
+    public async Task ReleaseRetiresRetainedCacheSnapshotUntilItsFinalBorrowReturns()
+    {
+        using CacheFiles files = new(maximumEntries: 1);
+        files.ReadAndAssert(files.A);
+        long capacity = CVFileReadCache.GetSnapshot().CapacityBytes;
+        using Stream retained = CVFileReadCache.OpenRetainedRead(files.A);
+
+        long freed = await Task.Run(CVFileReadCache.Release).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(0, freed);
+        var pending = CVFileReadCache.GetSnapshot();
+        Assert.True(Assert.Single(pending.Entries).IsRetired);
+        Assert.Equal(capacity, pending.CapacityBytes);
+        Assert.Null(CVFileReadCache.GetCachedLength(files.A));
+        using (Stream bypass = CVFileReadCache.OpenRead(files.B)) Assert.IsType<FileStream>(bypass);
+        Assert.True(Assert.Single(CVFileReadCache.GetSnapshot().Entries).IsRetired);
+
+        Assert.True(CVFileReadCache.TryUseCachedRange(retained, 0, 1, bytes =>
+        {
+            retained.Dispose();
+            Assert.Equal(capacity, CVFileReadCache.GetSnapshot().CapacityBytes);
+            Assert.Equal((byte)'C', bytes[0]);
+        }));
+        Assert.Empty(CVFileReadCache.GetSnapshot().Entries);
+        files.ReadAndAssert(files.B);
+        AssertPaths(files.B);
+    }
+
+    [Fact]
     public void SingleEntryLimitReusesBufferWhenOpeningAnotherFile()
     {
         using CacheFiles files = new(maximumEntries: 1);
@@ -770,7 +798,7 @@ public sealed class CvRawFileCacheCapacityTests
 
     private static Stream OpenWithSource(string path, Func<Stream> openFile)
         => (Stream)typeof(CVFileReadCache).GetMethod("OpenReadCore", BindingFlags.NonPublic | BindingFlags.Static)!
-            .Invoke(null, [path, true, openFile, null, true])!;
+            .Invoke(null, [path, true, openFile, null, true, false])!;
 
     private sealed class ControlledReadStream(byte[] bytes, Action beforeCopy) : MemoryStream(bytes)
     {
