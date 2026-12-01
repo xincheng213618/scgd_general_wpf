@@ -243,6 +243,39 @@ public sealed class EmbeddedCalibratedImageTests
                 Assert.Equal(Rgb48MeasurementLayerRenderer.IsSupported, raw.HasDeferredBitmap);
                 Assert.Same(profileOption, Assert.Single(view.EditorContext.ProcessingContext.ProfileMeasurementSources!));
 
+                long contentVersion = view.ContentVersion;
+                bool rawDeferred = raw.HasDeferredBitmap;
+                await SelectFileLayer(view, layers.Single(layer => layer.Id == "red"));
+                BitmapSource redPreview = Assert.IsAssignableFrom<BitmapSource>(view.Presentation.DisplaySource);
+                Assert.Equal(PixelFormats.Gray16, redPreview.Format);
+                ushort[] redPixel = new ushort[1];
+                redPreview.CopyPixels(new Int32Rect(centerX, centerY, 1, 1), redPixel, sizeof(ushort), 0);
+                Assert.Equal((ushort)(100 + (centerX & 31)), redPixel[0]);
+                AssertRestoredColor();
+
+                await SelectFileLayer(view, layers.Single(layer => layer.Id == "cie-y"));
+                await SelectFileLayer(view, layers.Single(layer => layer.Id == "composite"));
+                AssertRestoredColor();
+                Assert.Same(view.ViewBitmapSource, view.Presentation.DisplaySource);
+                Assert.Equal(contentVersion, view.ContentVersion);
+                Assert.Equal(rawDeferred, raw.HasDeferredBitmap);
+                Assert.Same(capability, view.ImageContentCapability);
+                Assert.Same(buffer, await capability.PrepareMeasurementAsync());
+                Assert.Same(profileOption, Assert.Single(view.EditorContext.ProcessingContext.ProfileMeasurementSources!));
+
+                void AssertRestoredColor()
+                {
+                    WriteableBitmap editable = Assert.IsType<WriteableBitmap>(view.ViewBitmapSource);
+                    Assert.False(editable.IsFrozen);
+                    Assert.Equal(PixelFormats.Rgb48, editable.Format);
+                    ushort[] rgb = new ushort[3];
+                    editable.CopyPixels(new Int32Rect(centerX, centerY, 1, 1), rgb, 3 * sizeof(ushort), 0);
+                    Assert.Equal(new[]
+                    {
+                        (ushort)(100 + (centerX & 31)), (ushort)(200 + (centerY & 31)), (ushort)(300 + ((centerX + centerY) & 31)),
+                    }, rgb);
+                }
+
                 using var borrowed = new ManualResetEventSlim();
                 using var release = new ManualResetEventSlim();
                 Task borrower = Task.Run(() => raw.BorrowRaw(file =>

@@ -566,6 +566,12 @@ namespace ColorVision.Engine.Media
             if (liveSource != null)
             {
                 if (liveSource is WriteableBitmap writable) return (writable, layer);
+                if (liveSource.IsFrozen && liveSource.Format == PixelFormats.Rgb48 && EditableBitmapCopy.ShouldCopyInBackground(liveSource))
+                {
+                    WriteableBitmap editable = await _imageView.Dispatcher.InvokeAsync(
+                        () => EditableBitmapCopy.CreateAsync(liveSource, token), DispatcherPriority.Normal, token).Task.Unwrap();
+                    return (editable, layer);
+                }
                 // Decoded samples may be RGB while native calibration uses planar RGB or BGR.
                 WriteableBitmap bitmap = new(liveSource);
                 bitmap.Freeze();
