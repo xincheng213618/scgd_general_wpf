@@ -251,12 +251,25 @@ public sealed partial class DisplayMetrologyProvider
         int sourceWidth = search.Width, sourceHeight = search.Height;
         var signal = new float[width * height];
         for (int i = 0; i < signal.Length; i++) signal[i] = Math.Max(channels[0][i], Math.Max(channels[1][i], channels[2][i]));
-        var work = (float[])signal.Clone();
-        double minimum = SelectCrossUpperMedian(work, token), contrast = signal.Max() - minimum;
+        const int minimumRadixCells = 512 * 1024;
         // Median/MAD tolerate sparse highlights and hot pixels without a manual noise setting.
-        // Preserve double subtraction and float rounding without fully sorting the locator.
-        for (int i = 0; i < work.Length; i++) work[i] = (float)Math.Abs(signal[i] - minimum);
-        double locatorFloor = minimum + Math.Max(p.MinimumContrast, 6 * SelectCrossUpperMedian(work, token));
+        double minimum;
+        float deviationMedian;
+        if (signal.Length >= minimumRadixCells && input.Format.BitsPerChannel() is 8 or 16)
+        {
+            var histogram = new int[1 << 16];
+            minimum = SelectCrossLocatorMedian(signal, histogram, null, token);
+            deviationMedian = SelectCrossLocatorMedian(signal, histogram, minimum, token);
+        }
+        else
+        {
+            var deviations = (float[])signal.Clone();
+            minimum = SelectCrossUpperMedian(deviations, token);
+            for (int i = 0; i < deviations.Length; i++) deviations[i] = (float)Math.Abs(signal[i] - minimum);
+            deviationMedian = SelectCrossUpperMedian(deviations, token);
+        }
+        double contrast = signal.Max() - minimum;
+        double locatorFloor = minimum + Math.Max(p.MinimumContrast, 6 * deviationMedian);
         candidateCount = 0;
         CrossSlot[] Reject(string reason) => Enumerable.Range(0, p.Rows * p.Columns).Select(_ => new CrossSlot(default, default, reason)).ToArray();
         if (contrast < p.MinimumContrast) return Reject("low_contrast");
@@ -264,10 +277,19 @@ public sealed partial class DisplayMetrologyProvider
         // the configured signal floor, then use that footprint's own peak. A bright
         // row must not remove dimmer rows or split their arms into separate targets.
         var mask = new byte[signal.Length];
-        for (int i = 0; i < signal.Length; i++) if (signal[i] >= locatorFloor) mask[i] = 255;
+        int foregroundPixels = 0;
+        for (int i = 0; i < signal.Length; i++)
+        {
+            if (signal[i] >= locatorFloor)
+            {
+                mask[i] = 255;
+                foregroundPixels++;
+            }
+        }
         var located = new List<Rect>();
         var footprints = new List<Rect>();
-        foreach (var component in Components(mask, signal, width, height, token).Where(c => c.Area >= 5 && c.Bounds.Width >= 3 && c.Bounds.Height >= 3))
+        foreach (var component in Components(mask, signal, width, height, token, new int[foregroundPixels])
+            .Where(c => c.Area >= 5 && c.Bounds.Width >= 3 && c.Bounds.Height >= 3))
         {
             Rect footprint = component.Bounds;
             var rowScores = new double[footprint.Height]; var columnScores = new double[footprint.Width];
@@ -395,6 +417,40 @@ public sealed partial class DisplayMetrologyProvider
         roi.X += search.X; roi.Y += search.Y;
         evidence.X += search.X; evidence.Y += search.Y;
         return new(roi, evidence, reason);
+    }
+
+    private static float SelectCrossLocatorMedian(ReadOnlySpan<float> signal, int[] histogram, double? center,
+        CancellationToken token)
+    {
+        // Unsigned IEEE-754 words have the same order as nonnegative finite floats.
+        // Source intensity division and float-rounded deviations stay unchanged.
+        const int WordBits = 16;
+        const uint WordMask = (1u << WordBits) - 1;
+        const int BlockSize = 4096;
+        bool deviations = center.HasValue;
+        double middleValue = center.GetValueOrDefault();
+        int rank = signal.Length / 2;
+        uint prefix = 0;
+        for (int shift = WordBits; shift >= 0; shift -= WordBits)
+        {
+            Array.Clear(histogram);
+            for (int start = 0; start < signal.Length; start += BlockSize)
+            {
+                token.ThrowIfCancellationRequested();
+                ReadOnlySpan<float> block = signal.Slice(start, Math.Min(BlockSize, signal.Length - start));
+                foreach (float sample in block)
+                {
+                    float value = deviations ? (float)Math.Abs(sample - middleValue) : sample;
+                    uint bits = BitConverter.SingleToUInt32Bits(value);
+                    if (shift != 0 || (bits >> WordBits) == prefix)
+                        histogram[(int)((bits >> shift) & WordMask)]++;
+                }
+            }
+            int bucket = 0;
+            while (rank >= histogram[bucket]) rank -= histogram[bucket++];
+            prefix = (prefix << WordBits) | (uint)bucket;
+        }
+        return BitConverter.UInt32BitsToSingle(prefix);
     }
 
     private static float SelectCrossUpperMedian(float[] values, CancellationToken token)

@@ -55,6 +55,40 @@ public sealed class RgbCrossLocatorStatisticsTests
             }
     }
 
+    private delegate float SelectLocatorMedian(ReadOnlySpan<float> signal, int[] histogram, double? center, CancellationToken token);
+
+    [Theory]
+    [InlineData(4096)]
+    [InlineData(4097)]
+    public void IntegerLocatorRankAndNoiseMatchFullSorting(int length)
+    {
+        var select = typeof(DisplayMetrologyProvider).GetMethod("SelectCrossLocatorMedian", BindingFlags.Static | BindingFlags.NonPublic)!
+            .CreateDelegate<SelectLocatorMedian>();
+        var histogram = new int[1 << 16];
+        var random = new Random(173);
+        foreach (double exponent in new[] { 0.1, 1.0, 2.2, 5.0 })
+        {
+            float[] signal = Enumerable.Range(0, length)
+                .Select(index => (float)Math.Pow((index % 3 == 0 ? 17327 : random.Next(65536)) / 65535d, exponent))
+                .ToArray();
+            var ordered = (float[])signal.Clone();
+            Array.Sort(ordered);
+            float expectedMedian = ordered[length / 2];
+            float median = select(signal, histogram, null, CancellationToken.None);
+            Assert.Equal(BitConverter.SingleToInt32Bits(expectedMedian), BitConverter.SingleToInt32Bits(median));
+
+            double center = expectedMedian;
+            float[] deviations = signal.Select(value => (float)Math.Abs(value - center)).ToArray();
+            Array.Sort(deviations);
+            float noise = select(signal, histogram, median, CancellationToken.None);
+            Assert.Equal(BitConverter.SingleToInt32Bits(deviations[length / 2]), BitConverter.SingleToInt32Bits(noise));
+        }
+
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        Assert.Throws<OperationCanceledException>(() => select(new float[length], histogram, null, cancellation.Token));
+    }
+
     [Theory]
     [InlineData(63)]
     [InlineData(64)]
