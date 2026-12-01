@@ -6,6 +6,7 @@ using System.Buffers;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
 namespace Conoscope.Core
@@ -83,26 +84,12 @@ namespace Conoscope.Core
                 using OpenCvSharp.Mat? projectedGray8 = horizontalVerticalProjection?.RemapGray8(gray8);
                 OpenCvSharp.Mat bitmapSource = projectedGray8 ?? gray8;
 
-                WriteableBitmap bitmap;
-                if (usePseudoColor)
-                {
-                    using OpenCvSharp.Mat pseudoColor = new OpenCvSharp.Mat();
-                    OpenCvSharp.Cv2.ApplyColorMap(bitmapSource, pseudoColor, ResolveOpenCvColormap(colormap));
-                    if (horizontalVerticalProjection != null)
-                    {
-                        pseudoColor.SetTo(OpenCvSharp.Scalar.All(0), horizontalVerticalProjection.InvalidMask);
-                    }
-                    else if (effectiveOutsideMask != null)
-                    {
-                        pseudoColor.SetTo(OpenCvSharp.Scalar.All(0), effectiveOutsideMask);
-                    }
-
-                    bitmap = pseudoColor.ToWriteableBitmap();
-                }
-                else
-                {
-                    bitmap = bitmapSource.ToWriteableBitmap();
-                }
+                OpenCvSharp.Mat? outsideMask = horizontalVerticalProjection != null
+                    ? horizontalVerticalProjection.InvalidMask
+                    : effectiveOutsideMask;
+                WriteableBitmap bitmap = usePseudoColor
+                    ? CreatePseudoColorBitmap(bitmapSource, colormap, outsideMask)
+                    : bitmapSource.ToWriteableBitmap();
 
                 bitmap.Freeze();
 
@@ -115,6 +102,31 @@ namespace Conoscope.Core
                     channelMat.Dispose();
                 }
             }
+        }
+
+        private static WriteableBitmap CreatePseudoColorBitmap(OpenCvSharp.Mat indices, ColormapTypes colormap, OpenCvSharp.Mat? outsideMask)
+        {
+            int width = indices.Cols;
+            int height = indices.Rows;
+            var bitmap = new WriteableBitmap(width, height, 96, 96, PixelFormats.Bgr24, null);
+            bitmap.Lock();
+            try
+            {
+                // OpenCV writes straight into the locked, possibly padded BGR24 rows.
+                nint target = bitmap.BackBuffer;
+                int stride = bitmap.BackBufferStride;
+                using OpenCvSharp.Mat colors = OpenCvSharp.Mat.FromPixelData(height, width, OpenCvSharp.MatType.CV_8UC3, target, stride);
+                OpenCvSharp.Cv2.ApplyColorMap(indices, colors, ResolveOpenCvColormap(colormap));
+                if (outsideMask != null)
+                    colors.SetTo(OpenCvSharp.Scalar.All(0), outsideMask);
+
+                if (colors.Data != target || colors.Step() != stride)
+                    return colors.ToWriteableBitmap();
+
+                bitmap.AddDirtyRect(new Int32Rect(0, 0, width, height));
+                return bitmap;
+            }
+            finally { bitmap.Unlock(); }
         }
 
         private static void GetDisplayRange(OpenCvSharp.Mat channelMat, ExportChannel channel, OpenCvSharp.Mat? rangeMask, out double minValue, out double maxValue)

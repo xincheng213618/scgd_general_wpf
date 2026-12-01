@@ -1,5 +1,7 @@
 using Conoscope.Core;
 using OpenCvSharp;
+using System.Runtime.InteropServices;
+using System.Windows.Media;
 
 namespace Conoscope.Tests;
 
@@ -137,6 +139,50 @@ public class ConoscopePseudoColorRendererTests
                 Assert.Equal(expectedAlpha, pixels[(row * width + column) * 4 + 3]);
             }
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PseudoColorBitmapMatchesMaskedOpenCvRowsWithBgrPadding(bool projected)
+    {
+        const int width = 7, height = 9;
+        using Mat samples = new(height, width, MatType.CV_32FC1);
+        float[] values = Enumerable.Range(0, width * height).Select(i => (float)(i * 3 % 19 - 6)).ToArray();
+        Marshal.Copy(values, 0, samples.Data, values.Length);
+        using Mat area = new(height, width, MatType.CV_8UC1, Scalar.All(0));
+        Cv2.Circle(area, new OpenCvSharp.Point(3, 4), 3, Scalar.All(255), -1, LineTypes.Link8);
+        using Mat outside = new();
+        Cv2.BitwiseNot(area, outside);
+        using ConoscopeHorizontalVerticalProjection? projection = projected
+            ? ConoscopeHorizontalVerticalProjection.Create(width, height, new System.Windows.Point(3.5, 4.5),
+                0.05, 60, ConoscopeCoordinateSystem.HorizontalVertical)
+            : null;
+
+        Cv2.MinMaxLoc(samples, out double minimum, out double maximum, out _, out _, area);
+        double scale = 255.0 / (maximum - minimum);
+        using Mat indices = new();
+        samples.ConvertTo(indices, MatType.CV_8UC1, scale, -minimum * scale);
+        indices.SetTo(Scalar.All(0), outside);
+        using Mat? projectedIndices = projection?.RemapGray8(indices);
+        using Mat expected = new();
+        Cv2.ApplyColorMap(projectedIndices ?? indices, expected, OpenCvSharp.ColormapTypes.Jet);
+        expected.SetTo(Scalar.All(0), projection?.InvalidMask ?? outside);
+
+        var result = ConoscopePseudoColorRenderer.Render(samples, samples, samples, ExportChannel.Y,
+            ColorVision.Core.ColormapTypes.COLORMAP_JET, () => samples, () => samples, true, area, outside, projection);
+
+        Assert.Equal((minimum, maximum, ExportChannel.Y), (result.MinValue, result.MaxValue, result.Channel));
+        Assert.True(result.Bitmap.IsFrozen);
+        Assert.Equal(PixelFormats.Bgr24, result.Bitmap.Format);
+        Assert.Equal((96.0, 96.0), (result.Bitmap.DpiX, result.Bitmap.DpiY));
+        Assert.Equal((expected.Cols, expected.Rows), (result.Bitmap.PixelWidth, result.Bitmap.PixelHeight));
+        int stride = expected.Cols * 3;
+        byte[] expectedPixels = new byte[expected.Rows * stride];
+        byte[] bitmapPixels = new byte[expectedPixels.Length];
+        Marshal.Copy(expected.Data, expectedPixels, 0, expectedPixels.Length);
+        result.Bitmap.CopyPixels(bitmapPixels, stride, 0);
+        Assert.Equal(expectedPixels, bitmapPixels);
     }
 
     [Fact]
