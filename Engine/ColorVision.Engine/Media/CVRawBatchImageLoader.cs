@@ -16,6 +16,7 @@ namespace ColorVision.Engine.Media
     {
         private static readonly string[] SupportedExtensions = { ".cvraw", ".cvcie" };
         private const int LargePayloadThreshold = 32 * 1024 * 1024;
+        private const long MappedTiffMinimumBytes = 64L * 1024 * 1024;
 
         public IReadOnlyCollection<string> Extensions => SupportedExtensions;
 
@@ -28,7 +29,7 @@ namespace ColorVision.Engine.Media
             }
             else
             {
-                source = TryLoadMappedFloatCie(filePath) ?? LoadCie(filePath);
+                source = TryLoadMappedCie(filePath) ?? LoadCie(filePath);
             }
             return source ?? throw new InvalidOperationException($"无法读取 ColorVision 图像：{filePath}");
         }
@@ -46,23 +47,25 @@ namespace ColorVision.Engine.Media
             return source;
         }
 
-        private static Mat? TryLoadMappedFloatCie(string filePath)
+        private static Mat? TryLoadMappedCie(string filePath)
         {
             if (!Path.GetExtension(filePath.AsSpan()).Equals(".cvcie", StringComparison.OrdinalIgnoreCase)) return null;
             try
             {
                 using Stream snapshot = CVFileUtil.OpenImageRead(filePath);
-                if (snapshot is not FileStream stream || stream.Length < LargePayloadThreshold) return null;
+                if (snapshot is not FileStream stream) return null;
                 int offset = CVFileUtil.ReadCIEFileHeader(stream, out CVCIEFile file);
                 using (file)
                 {
-                    if (offset <= 0 || file.Cols <= 0 || file.Rows <= 0
-                        || file.Bpp is not (32 or 64) || file.Channels is not (1 or 3))
-                        return null;
-                    // Store-relative and legacy working-directory sources both take precedence.
-                    if (!string.IsNullOrEmpty(file.SrcFileName)
-                        && (File.Exists(Path.Combine(Path.GetDirectoryName(filePath) ?? string.Empty, file.SrcFileName))
-                            || File.Exists(file.SrcFileName)))
+                    if (offset <= 0) return null;
+                    if (!string.IsNullOrEmpty(file.SrcFileName))
+                    {
+                        // Match the association order used by CVFileUtil.
+                        string associated = Path.Combine(Path.GetDirectoryName(filePath) ?? string.Empty, file.SrcFileName);
+                        if (File.Exists(associated)) return TryDecodeMappedTiff(associated);
+                        if (File.Exists(file.SrcFileName)) return TryDecodeMappedTiff(file.SrcFileName);
+                    }
+                    if (file.Cols <= 0 || file.Rows <= 0 || file.Bpp is not (32 or 64) || file.Channels is not (1 or 3))
                         return null;
 
                     long pixels = (long)file.Rows * file.Cols;
@@ -84,6 +87,28 @@ namespace ColorVision.Engine.Media
             {
                 return null;
             }
+        }
+
+        private static Mat? TryDecodeMappedTiff(string filePath)
+        {
+            using Stream snapshot = CVFileUtil.OpenImageRead(filePath);
+            if (snapshot is not FileStream stream || stream.Length < MappedTiffMinimumBytes || stream.Length > Array.MaxLength)
+                return null;
+
+            Span<byte> signature = stackalloc byte[4];
+            stream.ReadExactly(signature);
+            if (!signature.SequenceEqual("II*\0"u8) && !signature.SequenceEqual("MM\0*"u8))
+                return null;
+
+            int encodedBytes = (int)stream.Length;
+            using CvcieDiskPixels.MappedPlane? mapping = new CvcieDiskPixels(stream.SafeFileHandle, 0).TryMapFixedVolume(encodedBytes);
+            if (mapping == null) return null;
+
+            // ImDecode reads the mapping synchronously and allocates its own pixel buffer.
+            Mat decoded = Cv2.ImDecode(mapping.GetSamples<byte>(0, encodedBytes), ImreadModes.Unchanged);
+            if (!decoded.Empty()) return decoded;
+            decoded.Dispose();
+            return null;
         }
 
         private static Mat? TryLoadRaw(string filePath)

@@ -977,6 +977,58 @@ public class BatchImageProcessingTests
         }
     }
 
+    [Fact]
+    public void BatchCieMapsLargeAssociatedTiffAndFallsBackWhenItIsCorrupt()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("ColorVision-BatchMappedTiff-");
+        string path = Path.Combine(directory.FullName, "capture.cvcie");
+        string tiffPath = Path.Combine(directory.FullName, "associated.tiff");
+        const int encodedBytes = 64 * 1024 * 1024 + 17;
+        try
+        {
+            using CVCIEFile file = new()
+            {
+                Version = 2, FileExtType = CVType.CIE, Cols = 2, Rows = 2, Bpp = 8, Channels = 1,
+                SrcFileName = Path.GetFileName(tiffPath), Exp = [1], Gain = 1, Data = [12, 34, 56, 78]
+            };
+            Assert.True(CVFileUtil.WriteCIEFile(path, file));
+            using Mat expected = new(2, 3, MatType.CV_16UC3, new Scalar(1234, 4567, 61234));
+            Assert.True(Cv2.ImWrite(tiffPath, expected));
+            using (FileStream stream = File.OpenWrite(tiffPath))
+                stream.SetLength(encodedBytes);
+
+            bool canMap;
+            using (FileStream stream = File.OpenRead(tiffPath))
+            using (var mapping = new CvcieDiskPixels(stream.SafeFileHandle, 0).TryMapFixedVolume(encodedBytes))
+                canMap = mapping != null;
+
+            var loader = new CVRawBatchImageLoader();
+            long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+            using Mat associated = loader.Load(path);
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+            if (canMap)
+                Assert.True(allocated < encodedBytes / 4, $"Associated TIFF read allocated {allocated} managed bytes.");
+
+            // Keep the classic TIFF signature but point past the end of the encoded file.
+            using (FileStream stream = File.Open(tiffPath, FileMode.Open, FileAccess.Write, FileShare.None))
+                stream.Write([0x49, 0x49, 0x2a, 0, 0xf0, 0xff, 0xff, 0xff]);
+            using Mat fallback = loader.Load(path);
+            File.Delete(tiffPath);
+            File.Delete(path);
+
+            AssertMatsEqual(expected, associated);
+            Assert.Equal((2, 2, MatType.CV_8UC1), (fallback.Rows, fallback.Cols, fallback.Type()));
+            Assert.Equal((byte)12, fallback.At<byte>(0, 0));
+            Assert.Equal((byte)78, fallback.At<byte>(1, 1));
+        }
+        finally
+        {
+            File.Delete(tiffPath);
+            File.Delete(path);
+            Directory.Delete(directory.FullName);
+        }
+    }
+
     private static BatchImageAlgorithmDefinition CreateBasicAdjustmentAlgorithm(
         double exposure = 0,
         double brightness = 0,
