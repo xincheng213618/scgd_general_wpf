@@ -306,13 +306,18 @@ public sealed class ImageStreamPresentation : IDisposable
         bitmap.Lock();
         try
         {
-            HImage input = sourcePixels;
-            using Mat? gray = NeedsRgbLuminance(source.Format, input, request.Channel) ? CreateRgbLuminance(input, out input) : null;
             using HImage output = bitmap.ForHImage();
-            int status = request.HasValidAutoRange
-                ? OpenCVMediaHelper.M_PseudoColorAutoRangeInto(input, output, request.Min, request.Max, request.ColormapTypes, request.Channel, request.DataMin, request.DataMax)
-                : OpenCVMediaHelper.M_PseudoColorInto(input, output, request.Min, request.Max, request.ColormapTypes, request.Channel);
-            if (status != 0) throw new InvalidOperationException($"Pseudo-color processing failed with status {status}.");
+            bool rgbComposite = NeedsRgbLuminance(source.Format, sourcePixels, request.Channel);
+            if (rgbComposite && sourcePixels.depth == 16 && (long)sourcePixels.cols * sourcePixels.rows >= 8 * 1024 * 1024)
+            {
+                PaintRgb48Bands(sourcePixels, output, request);
+            }
+            else
+            {
+                HImage input = sourcePixels;
+                using Mat? gray = rgbComposite ? CreateRgbLuminance(input, out input) : null;
+                PaintPseudoColor(input, output, request);
+            }
             bitmap.AddDirtyRect(new Int32Rect(0, 0, bitmap.PixelWidth, bitmap.PixelHeight));
         }
         finally
@@ -321,6 +326,39 @@ public sealed class ImageStreamPresentation : IDisposable
             bitmap.Unlock();
         }
         return bitmap;
+    }
+
+    private static void PaintRgb48Bands(HImage source, HImage output, PseudoColorFrameRequest request)
+    {
+        // Use the same frame-wide range for each band. Only the intermediate luminance is banded.
+        const int bandPixelBudget = 4 * 1024 * 1024;
+        int bandRows = Math.Max(1, bandPixelBudget / source.cols);
+        using Mat rgb = Mat.FromPixelData(source.rows, source.cols, MatType.CV_16UC3, source.pData, source.stride);
+        using Mat gray = new();
+        for (int top = 0; top < source.rows;)
+        {
+            int count = Math.Min(source.rows - top, bandRows);
+            using Mat rgbBand = rgb.RowRange(top, top + count);
+            Cv2.CvtColor(rgbBand, gray, ColorConversionCodes.RGB2GRAY);
+            HImage input = source;
+            input.rows = count;
+            input.channels = 1;
+            input.stride = checked((int)gray.Step());
+            input.pData = gray.Data;
+            HImage outputBand = output;
+            outputBand.rows = count;
+            outputBand.pData = new IntPtr(checked(output.pData.ToInt64() + (long)top * output.stride));
+            PaintPseudoColor(input, outputBand, request);
+            top += count;
+        }
+    }
+
+    private static void PaintPseudoColor(HImage input, HImage output, PseudoColorFrameRequest request)
+    {
+        int status = request.HasValidAutoRange
+            ? OpenCVMediaHelper.M_PseudoColorAutoRangeInto(input, output, request.Min, request.Max, request.ColormapTypes, request.Channel, request.DataMin, request.DataMax)
+            : OpenCVMediaHelper.M_PseudoColorInto(input, output, request.Min, request.Max, request.ColormapTypes, request.Channel);
+        if (status != 0) throw new InvalidOperationException($"Pseudo-color processing failed with status {status}.");
     }
 
     internal static bool NeedsRgbLuminance(PixelFormat format, HImage image, int channel)

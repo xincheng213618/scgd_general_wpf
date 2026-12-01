@@ -204,7 +204,8 @@ public sealed class ImageDisplayEffectsTests
     [InlineData(16, true)]
     public async Task ContinuousRgbCompositeAndAutoRangeMatchCanonicalBgrLuminance(int depth, bool autoRange)
     {
-        const int width = 5, height = 3;
+        int width = depth == 16 ? 4097 : 5;
+        int height = depth == 16 ? 2051 : 3;
         int sampleBytes = depth / 8;
         int stride = width * 3 * sampleBytes;
         byte[] rgb = new byte[stride * height];
