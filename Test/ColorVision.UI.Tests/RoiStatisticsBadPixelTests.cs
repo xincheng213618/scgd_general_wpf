@@ -560,6 +560,33 @@ public sealed class RoiStatisticsBadPixelTests
         Assert.Equal(20 * scale, candidate["Deviation"].GetDouble());
     }
 
+    [Theory]
+    [InlineData(false, 1d, 4d)]
+    [InlineData(true, 0d, 3d)]
+    public async Task CandidateThresholdUsesMiddleDeviationRanks(bool omitNeighbor, double median, double mad)
+    {
+        float[] samples = [-10, -4, -2, 0, 90, 2, 3, 6, omitNeighbor ? float.NaN : 15];
+        byte[] pixels = new byte[samples.Length * sizeof(float)];
+        for (int index = 0; index < samples.Length; index++)
+            BinaryPrimitives.WriteSingleLittleEndian(pixels.AsSpan(index * sizeof(float)), samples[index]);
+
+        using AlgorithmImageBuffer image = new(3, 3, 3 * sizeof(float), AlgorithmImageFormat.Gray32Float, pixels);
+        using AlgorithmResult result = await ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
+        {
+            Invocation = AlgorithmInvocation.Create(StandardAlgorithmIds.RoiStatistics,
+                new RoiStatisticsParameters { BadPixelMinimumDeviationFraction = 0, BadPixelSigmaThreshold = 2 },
+                new RectangleAlgorithmRoi(0, 0, 3, 3)),
+            Inputs = [new AlgorithmInput { Name = "source", Image = image }],
+            RequiredCapabilities = AlgorithmHostCapabilities.Headless | AlgorithmHostCapabilities.Local,
+        });
+
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        var candidate = Assert.Single(result.GetArtifact<AlgorithmTableArtifact>("bad-pixel-candidates")!.Rows,
+            row => row["X"].GetInt32() == 1 && row["Y"].GetInt32() == 1);
+        Assert.Equal(median, candidate["LocalMedian"].GetDouble());
+        Assert.Equal(2 * (1.4826 * mad), candidate["Threshold"].GetDouble());
+    }
+
     [Fact]
     public async Task MinimumDeviationIsExclusiveAndKeepsStrongerOutliersWithPaddedFloatRows()
     {

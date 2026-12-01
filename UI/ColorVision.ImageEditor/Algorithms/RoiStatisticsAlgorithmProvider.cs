@@ -467,9 +467,7 @@ namespace ColorVision.ImageEditor.Algorithms
                         double median = Median(neighbors, count);
                         double deviation = Math.Abs(value - median);
                         if (deviation <= minimumDeviation) continue;
-                        for (int index = 0; index < count; index++) neighbors[index] = Math.Abs(neighbors[index] - median);
-                        Array.Sort(neighbors, 0, count);
-                        double madSigma = 1.4826 * Median(neighbors, count);
+                        double madSigma = 1.4826 * MedianAbsoluteDeviation(neighbors, count, median);
                         double threshold = Math.Max(minimumDeviation, parameters.BadPixelSigmaThreshold * madSigma);
                         if (deviation <= threshold) continue;
 
@@ -760,6 +758,31 @@ namespace ColorVision.ImageEditor.Algorithms
 
         private static double Median(double[] sorted, int count)
             => count % 2 == 1 ? sorted[count / 2] : (sorted[count / 2 - 1] + sorted[count / 2]) / 2;
+
+        private static double MedianAbsoluteDeviation(double[] sorted, int count, double median)
+        {
+            // On each side of the median, values are already ordered by
+            // distance when traversed from the middle toward the edge.
+            int left = (count - 1) / 2, right = left + 1;
+            double leftDistance = Math.Abs(sorted[left] - median);
+            double rightDistance = Math.Abs(sorted[right] - median);
+            double previous = 0, current = 0;
+            for (int rank = 0; rank <= count / 2; rank++)
+            {
+                previous = current;
+                if (leftDistance <= rightDistance)
+                {
+                    current = leftDistance;
+                    leftDistance = --left >= 0 ? Math.Abs(sorted[left] - median) : double.PositiveInfinity;
+                }
+                else
+                {
+                    current = rightDistance;
+                    rightDistance = ++right < count ? Math.Abs(sorted[right] - median) : double.PositiveInfinity;
+                }
+            }
+            return count % 2 == 1 ? current : (previous + current) / 2;
+        }
 
         private static double ReadValue(ReadOnlySpan<byte> data, int offset, int channelBytes)
             => channelBytes switch
