@@ -2838,6 +2838,14 @@ std::vector<SurfaceDefectTestCase> buildSurfaceDefectEquivalenceCases()
     cases.push_back(makeSurfaceDefectBgrCase());
     cases.push_back(makeSurfaceDefectRoi16BitCase());
     cases.push_back(makeSurfaceDefectNonContiguousSelectionCase());
+    auto largeRoi = makeSurfaceDefectRoi16BitCase();
+    largeRoi.name = "large-roi-16bit-dark-border";
+    cv::Mat padded;
+    cv::copyMakeBorder(largeRoi.image, padded, 11, 211, 17, 233, cv::BORDER_CONSTANT, cv::Scalar::all(0));
+    largeRoi.image = std::move(padded);
+    // Large enough for the fused residual, with a partial vector at the end.
+    largeRoi.roi = { 7, 5, 651, 515 };
+    cases.push_back(std::move(largeRoi));
     return cases;
 }
 

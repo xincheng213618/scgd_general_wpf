@@ -2,8 +2,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <limits>
 #include <numeric>
+
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+#include <immintrin.h>
+#endif
 
 namespace cvcore {
 namespace surface_defect {
@@ -91,10 +96,45 @@ bool convertToAnalysisFloat(const cv::Mat& image, int channel, cv::Mat& gray32)
     return !gray32.empty();
 }
 
-void buildSignedRelativeDelta(const cv::Mat& source32, int scale, cv::Mat& delta)
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+#pragma float_control(precise, on, push)
+__declspec(noinline) void computeIntegerResidual(const float* source, const float* background,
+    float* delta, std::size_t count)
+{
+    const auto epsilon = _mm256_set1_ps(1e-6F);
+    std::size_t i = 0;
+    for (; count - i >= 8; i += 8) {
+        const auto input = _mm256_loadu_ps(source + i);
+        const auto local = _mm256_loadu_ps(background + i);
+        const auto difference = _mm256_sub_ps(input, local);
+        _mm256_storeu_ps(delta + i, _mm256_div_ps(difference, _mm256_max_ps(local, epsilon)));
+    }
+    for (; i < count; ++i) {
+        delta[i] = (source[i] - background[i]) / (std::max)(background[i], 1e-6F);
+    }
+    _mm256_zeroupper();
+}
+#pragma float_control(pop)
+#endif
+
+void buildSignedRelativeDelta(const cv::Mat& source32, int scale, cv::Mat& delta, [[maybe_unused]] bool integerSource)
 {
     cv::Mat background;
     cv::GaussianBlur(source32, background, cv::Size(scale, scale), 0.0, 0.0, cv::BORDER_REPLICATE);
+
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    constexpr std::size_t minimumPixels = 256 * 1024;
+    constexpr unsigned controlMask = 0xffc0U;
+    constexpr unsigned defaultControls = 0x1f80U;
+    // Integer input yields a finite, nonnegative Gaussian background. Keep the
+    // same two Float32 rounding steps without materializing a denominator image.
+    if (integerSource && source32.total() >= minimumPixels && source32.isContinuous() && background.isContinuous()
+        && cv::checkHardwareSupport(CV_CPU_AVX) && (_mm_getcsr() & controlMask) == defaultControls) {
+        delta.create(source32.size(), CV_32F);
+        computeIntegerResidual(source32.ptr<float>(), background.ptr<float>(), delta.ptr<float>(), source32.total());
+        return;
+    }
+#endif
 
     cv::Mat denominator;
     cv::absdiff(background, cv::Scalar::all(0.0), denominator);
@@ -181,6 +221,8 @@ void appendComponents(
     const SurfaceDefectConfig& config,
     std::vector<SurfaceDefectItem>& defects)
 {
+    if (!cv::hasNonZero(mask)) return;
+
     cv::Mat labels;
     cv::Mat stats;
     cv::Mat centroids;
@@ -363,9 +405,10 @@ SurfaceDefectResult detectSurfaceDefects(const cv::Mat& image, const SurfaceDefe
 
     std::vector<SurfaceDefectItem> defects;
     const std::vector<int> scales = normalizedScales(config.scales);
+    const bool integerSource = image.depth() == CV_8U || image.depth() == CV_16U;
     for (int scale : scales) {
         cv::Mat delta;
-        buildSignedRelativeDelta(source32, scale, delta);
+        buildSignedRelativeDelta(source32, scale, delta, integerSource);
 
         if (config.enableBright && config.brightThreshold > 0.0) {
             cv::Mat brightMask;
