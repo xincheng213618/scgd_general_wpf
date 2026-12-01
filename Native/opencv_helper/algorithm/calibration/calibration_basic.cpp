@@ -544,38 +544,20 @@ bool hasSparseCroppedDarkCorrection(const std::uint16_t* source, const std::uint
 // Store exact IEEE float bits as 24-bit deltas within small blocks. Blocks with
 // a wider bit range stay 32-bit; this never quantizes gains or changes arithmetic.
 class PackedUniformity {
+    static constexpr std::size_t blockSize = 256;
+    struct Block { std::uint32_t base, offset; };
+
 public:
+    static constexpr std::size_t streamSamples = 4 * 1024 * 1024 / sizeof(float);
+
     static std::unique_ptr<PackedUniformity> create(const std::vector<float>& values)
     {
-        if (values.size() < 16ULL * 1024 * 1024
-            || values.size() > (UINT32_MAX - sizeof(std::uint32_t)) / sizeof(float)) return nullptr;
+        if (!eligible(values.size())) return nullptr;
         auto result = std::make_unique<PackedUniformity>();
         result->count_ = values.size();
         result->blocks_.resize((values.size() + blockSize - 1) / blockSize);
-        const auto blockCount = static_cast<std::uint32_t>(result->blocks_.size());
-#if defined(_M_X64) && !defined(_M_ARM64EC)
-        const bool useSse41 = cv::checkHardwareSupport(CV_CPU_SSE4_1);
-        const bool useSsse3 = cv::checkHardwareSupport(CV_CPU_SSSE3);
-#else
-        constexpr bool useSse41 = false, useSsse3 = false;
-#endif
-        parallelRows(blockCount, [&](std::uint32_t first, std::uint32_t end) {
-            for (auto block = first; block < end; ++block) {
-                const auto begin = static_cast<std::size_t>(block) * blockSize;
-                const auto count = (std::min)(blockSize, values.size() - begin);
-                result->blocks_[block].base = packedBase(values.data() + begin, count, useSse41);
-            }
-        });
-        std::size_t bytes = 0;
-        for (std::size_t block = 0; block < result->blocks_.size(); ++block) {
-            auto& header = result->blocks_[block];
-            header.offset = static_cast<std::uint32_t>(bytes);
-            bytes += (std::min)(blockSize, values.size() - block * blockSize)
-                * (header.base == UINT32_MAX ? sizeof(float) : 3);
-        }
-        const auto originalBytes = values.size() * sizeof(float);
-        // Limit decoding to large maps with at least 20% less table traffic.
-        if (bytes + result->blocks_.size() * sizeof(Block) > originalBytes - originalBytes / 5) return nullptr;
+        const auto bytes = measureBlocks(values, result->blocks_);
+        if (!worthPacking(values.size(), bytes, result->blocks_.size())) return nullptr;
         result->byteCount_ = bytes + sizeof(std::uint32_t);
         if (cv::getNumThreads() >= 4) {
             // Parallel packing writes every payload byte. Initialize just the
@@ -588,35 +570,72 @@ public:
             // those workers fault in the pages while packing.
             result->bytes_ = std::make_unique<std::uint8_t[]>(result->byteCount_);
         }
-        parallelRows(blockCount, [&](std::uint32_t first, std::uint32_t end) {
-            for (auto block = first; block < end; ++block) {
-                const auto header = result->blocks_[block];
-                const auto begin = static_cast<std::size_t>(block) * blockSize;
-                const auto count = (std::min)(blockSize, values.size() - begin);
-                auto* destination = result->bytes_.get() + header.offset;
-                if (header.base == UINT32_MAX) {
-                    std::memcpy(destination, values.data() + begin, count * sizeof(float));
-                }
-                else {
-                    writeDeltas(values.data() + begin, count, header.base, destination, useSsse3);
-                }
-            }
-        });
+        encodeBlocks(values, result->blocks_, result->bytes_.get());
         return result;
+    }
+
+    template<typename ReadBlock>
+    static std::unique_ptr<PackedUniformity> beginStream(std::size_t count, const ReadBlock& read)
+    {
+        if (!eligible(count)) return nullptr;
+        const auto blocks = (count + blockSize - 1) / blockSize;
+        constexpr std::uint64_t probes = 64;
+        const auto step = blocks / probes;
+        std::array<float, blockSize> sample;
+        std::uint64_t wide = 0;
+        // Leave the original loader in charge of maps whose sampled spread
+        // suggests that the exact size test will reject streaming.
+        for (std::size_t probe = 0; probe < probes; ++probe) {
+            const auto first = (probe * step + step / 2) * blockSize;
+            if (!read(first, std::span(sample))) return nullptr;
+            if (packedBase(sample.data(), sample.size(), false) == UINT32_MAX) {
+                ++wide;
+                const auto estimate = static_cast<std::size_t>(
+                    static_cast<std::uint64_t>(count) * wide / probes);
+                if (!worthPacking(count, count * 3 + estimate, blocks)) return nullptr;
+            }
+        }
+        auto result = std::make_unique<PackedUniformity>();
+        result->count_ = count;
+        result->blocks_.resize(blocks);
+        result->chunks_.reserve((count + streamSamples - 1) / streamSamples);
+        return result;
+    }
+
+    bool append(std::span<const float> values)
+    {
+        const auto start = chunks_.size() * streamSamples;
+        const auto firstBlock = start / blockSize;
+        const auto blockCount = (values.size() + blockSize - 1) / blockSize;
+        auto blocks = std::span(blocks_).subspan(firstBlock, blockCount);
+        const auto packedBytes = measureBlocks(values, blocks);
+        constexpr std::size_t padding = sizeof(std::uint32_t);
+        const auto minimumBytes = byteCount_ - chunks_.size() * padding + packedBytes
+            + (count_ - start - values.size()) * 3;
+        if (!worthPacking(count_, minimumBytes, blocks_.size())) return false;
+
+        auto buffer = std::make_unique_for_overwrite<std::uint8_t[]>(packedBytes + padding);
+        std::memset(buffer.get() + packedBytes, 0, padding);
+        encodeBlocks(values, blocks, buffer.get());
+        byteCount_ += packedBytes + padding;
+        chunks_.push_back(std::move(buffer));
+        return true;
     }
 
     std::size_t size() const noexcept { return count_; }
     std::uint64_t footprintBytes() const noexcept
     {
-        return sizeof(*this) + byteCount_ + static_cast<std::uint64_t>(blocks_.capacity()) * sizeof(Block);
+        return sizeof(*this) + byteCount_ + static_cast<std::uint64_t>(blocks_.capacity()) * sizeof(Block)
+            + chunks_.capacity() * sizeof(std::unique_ptr<std::uint8_t[]>);
     }
 
     float at(std::size_t index) const noexcept
     {
-        const auto header = blocks_[index / blockSize];
+        const auto block = index / blockSize;
+        const auto header = blocks_[block];
         const bool packed = header.base != UINT32_MAX;
         std::uint32_t bits;
-        std::memcpy(&bits, bytes_.get() + header.offset + (index % blockSize) * (packed ? 3 : 4), sizeof(bits));
+        std::memcpy(&bits, blockData(block) + header.offset + (index % blockSize) * (packed ? 3 : 4), sizeof(bits));
         if (packed) bits = (bits & 0xFFFFFFU) + header.base;
         return std::bit_cast<float>(bits);
     }
@@ -629,16 +648,18 @@ public:
 #endif
         for (std::size_t done = 0; done < count;) {
             const auto index = first + done;
-            const auto block = blocks_[index / blockSize];
+            const auto blockIndex = index / blockSize;
+            const auto block = blocks_[blockIndex];
+            const auto* data = blockData(blockIndex) + block.offset;
             const auto offset = index % blockSize;
             const auto length = (std::min)(blockSize - offset, count - done);
             const auto* input = source + done;
             if (block.base == UINT32_MAX) {
-                const auto* stored = bytes_.get() + block.offset + offset * sizeof(float);
+                const auto* stored = data + offset * sizeof(float);
                 if (std::memcmp(input, stored, length * sizeof(float)) != 0) return false;
             }
             else {
-                const auto* stored = bytes_.get() + block.offset + offset * 3;
+                const auto* stored = data + offset * 3;
                 std::size_t item = 0;
 #if defined(_M_X64) && !defined(_M_ARM64EC)
                 if (useSsse3) {
@@ -686,17 +707,19 @@ public:
 #endif
         for (std::size_t done = 0; done < count;) {
             const auto index = first + done;
-            const auto header = blocks_[index / blockSize];
+            const auto block = index / blockSize;
+            const auto header = blocks_[block];
+            const auto* data = blockData(block) + header.offset;
             const auto offset = index % blockSize;
             const auto length = (std::min)(blockSize - offset, count - done);
             const auto* dark = offsets;
             if constexpr (Fused) dark += done;
             if (header.base == UINT32_MAX) {
                 applyBlock<Fused, false>(source + done, destination + done, length,
-                    bytes_.get() + header.offset + offset * 4, 0, dark);
+                    data + offset * 4, 0, dark);
             }
             else {
-                const auto* factors = bytes_.get() + header.offset + offset * 3;
+                const auto* factors = data + offset * 3;
 #if defined(_M_X64) && !defined(_M_ARM64EC)
                 if constexpr (std::is_same_v<Pixel, std::uint16_t>) {
                     // The full packed range must represent finite nonnegative floats.
@@ -753,6 +776,71 @@ public:
     }
 
 private:
+    static std::size_t measureBlocks(std::span<const float> values, std::span<Block> blocks)
+    {
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+        const bool useSse41 = cv::checkHardwareSupport(CV_CPU_SSE4_1);
+#else
+        constexpr bool useSse41 = false;
+#endif
+        parallelRows(static_cast<std::uint32_t>(blocks.size()), [&](std::uint32_t first, std::uint32_t end) {
+            for (auto block = first; block < end; ++block) {
+                const auto begin = static_cast<std::size_t>(block) * blockSize;
+                const auto count = (std::min)(blockSize, values.size() - begin);
+                blocks[block].base = packedBase(values.data() + begin, count, useSse41);
+            }
+        });
+        std::size_t bytes = 0;
+        for (std::size_t block = 0; block < blocks.size(); ++block) {
+            auto& header = blocks[block];
+            header.offset = static_cast<std::uint32_t>(bytes);
+            bytes += (std::min)(blockSize, values.size() - block * blockSize)
+                * (header.base == UINT32_MAX ? sizeof(float) : 3);
+        }
+        return bytes;
+    }
+
+    static void encodeBlocks(std::span<const float> values, std::span<const Block> blocks, std::uint8_t* bytes)
+    {
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+        const bool useSsse3 = cv::checkHardwareSupport(CV_CPU_SSSE3);
+#else
+        constexpr bool useSsse3 = false;
+#endif
+        parallelRows(static_cast<std::uint32_t>(blocks.size()), [&](std::uint32_t first, std::uint32_t end) {
+            for (auto block = first; block < end; ++block) {
+                const auto header = blocks[block];
+                const auto begin = static_cast<std::size_t>(block) * blockSize;
+                const auto count = (std::min)(blockSize, values.size() - begin);
+                auto* destination = bytes + header.offset;
+                if (header.base == UINT32_MAX) {
+                    std::memcpy(destination, values.data() + begin, count * sizeof(float));
+                }
+                else {
+                    writeDeltas(values.data() + begin, count, header.base, destination, useSsse3);
+                }
+            }
+        });
+    }
+
+    static bool eligible(std::size_t count) noexcept
+    {
+        return count >= 16ULL * 1024 * 1024
+            && count <= (UINT32_MAX - sizeof(std::uint32_t)) / sizeof(float);
+    }
+
+    static bool worthPacking(std::size_t count, std::size_t payload, std::size_t blocks) noexcept
+    {
+        const auto original = count * sizeof(float);
+        // Limit decoding to large maps with at least 20% less table traffic.
+        return static_cast<std::uint64_t>(payload) + blocks * sizeof(Block) <= original - original / 5;
+    }
+
+    const std::uint8_t* blockData(std::size_t block) const noexcept
+    {
+        return bytes_ ? bytes_.get() : chunks_[block / (streamSamples / blockSize)].get();
+    }
+
     static std::uint32_t packedBase(const float* values, std::size_t count, [[maybe_unused]] bool useSse41) noexcept
     {
         std::uint32_t low = UINT32_MAX, high = 0;
@@ -905,11 +993,10 @@ private:
     }
 #endif
 
-    static constexpr std::size_t blockSize = 256;
-    struct Block { std::uint32_t base, offset; };
     std::size_t count_ = 0;
     std::vector<Block> blocks_;
     std::unique_ptr<std::uint8_t[]> bytes_;
+    std::vector<std::unique_ptr<std::uint8_t[]>> chunks_;
     std::size_t byteCount_ = 0;
 };
 
@@ -1110,14 +1197,38 @@ bool loadMap(
     return true;
 }
 
+void extendUniformitySpans(std::span<const float> gains, std::size_t firstGain, std::size_t rowSamples,
+    std::span<NonzeroSampleSpan> spans)
+{
+    for (std::size_t done = 0; done < gains.size();) {
+        const auto index = firstGain + done;
+        const auto column = index % rowSamples;
+        const auto count = (std::min)(rowSamples - column, gains.size() - done);
+        const auto* row = gains.data() + done;
+        auto& span = spans[index / rowSamples];
+        done += count;
+        std::size_t first = 0, end = count;
+        if (span.first == rowSamples) {
+            while (first < end && row[first] == 0.0F) ++first;
+            if (first == end) continue;
+            span.first = column + first;
+        }
+        while (end > first && row[end - 1] == 0.0F) --end;
+        if (end > first) span.end = column + end;
+    }
+}
+
 template <typename TCorrection, typename TOperation>
 class MapCalibration final : public CalibrationItem {
 public:
     MapCalibration(CalibrationType type, MapHeader header, std::vector<TCorrection> correction,
-        std::unique_ptr<SparseDsnu> sparseDsnu = {})
+        std::unique_ptr<SparseDsnu> sparseDsnu = {},
+        std::unique_ptr<PackedUniformity> packedUniformity = {},
+        std::vector<NonzeroSampleSpan> spans = {})
         : type_(type)
         , header_(header)
         , correction_(std::move(correction))
+        , packedUniformity_(std::move(packedUniformity))
         , sparseDsnu_(std::move(sparseDsnu))
     {
         if constexpr (std::is_same_v<TOperation, UniformityOperation>) {
@@ -1133,18 +1244,16 @@ public:
                 // Zero gains at the optical field's edges always produce zero,
                 // including after DSNU. Find their bounds once, not per frame.
                 const auto rowSamples = static_cast<std::size_t>(header_.width) * header_.channels;
-                std::vector<NonzeroSpan> spans(header_.height);
-                bool hasZeroEdges = false;
-                for (std::uint32_t row = 0; row < header_.height; ++row) {
-                    const auto* factors = correction_.data() + row * rowSamples;
-                    std::size_t first = 0, end = rowSamples;
-                    while (first < end && factors[first] == 0.0F) ++first;
-                    while (end > first && factors[end - 1] == 0.0F) --end;
-                    spans[row] = {first, end};
-                    hasZeroEdges = hasZeroEdges || first != 0 || end != rowSamples;
+                if (!packedUniformity_) {
+                    spans.resize(header_.height, NonzeroSpan{rowSamples, rowSamples});
+                    extendUniformitySpans(correction_, 0, rowSamples, spans);
                 }
-                if (hasZeroEdges) nonzeroSpans_ = std::move(spans);
-                packedUniformity_ = PackedUniformity::create(correction_);
+                if (std::any_of(spans.begin(), spans.end(), [&](const NonzeroSpan& span) {
+                    return span.first != 0 || span.end != rowSamples;
+                })) {
+                    nonzeroSpans_ = std::move(spans);
+                }
+                if (!packedUniformity_) packedUniformity_ = PackedUniformity::create(correction_);
                 if (packedUniformity_) std::vector<TCorrection>().swap(correction_);
             }
         }
@@ -2547,6 +2656,15 @@ public:
                 return item;
             }
 
+            if (layout_.header.version == 1 && layout_.header.sourceBitsPerChannel == 16
+                && layout_.header.channels == 3) {
+                try {
+                    if (auto item = tryLoadPackedUniformity(digest, error)) return item;
+                }
+                catch (const std::bad_alloc&) {
+                }
+                if (!error.empty()) return nullptr;
+            }
             std::vector<float> values;
             CalibrationFileDigest current{};
             if (!loadAndHash(values, current, error)) return nullptr;
@@ -2565,6 +2683,52 @@ public:
     }
 
 private:
+    std::unique_ptr<CalibrationItem> tryLoadPackedUniformity(CalibrationFileDigest& digest, std::string& error)
+    {
+        if (layout_.byteCount > static_cast<std::uint64_t>((std::numeric_limits<std::ptrdiff_t>::max)())) return nullptr;
+        auto packed = PackedUniformity::beginStream(layout_.valueCount,
+            [&](std::size_t first, std::span<float> sample) {
+                return seekAndRead(stream_, layout_.dataOffset + first * sizeof(float),
+                    sample.data(), sample.size_bytes(), error);
+            });
+        if (!packed) return nullptr;
+        if (_fseeki64(stream_.get(), static_cast<std::int64_t>(layout_.dataOffset), SEEK_SET) != 0) {
+            error = "Unable to seek in calibration file";
+            return nullptr;
+        }
+
+        const auto capacity = PackedUniformity::streamSamples;
+        auto scratch = std::make_unique_for_overwrite<float[]>(capacity);
+        const auto rowSamples = static_cast<std::size_t>(layout_.header.width) * layout_.header.channels;
+        std::vector<NonzeroSampleSpan> spans(layout_.header.height, {rowSamples, rowSamples});
+        MapSourceHash hash;
+        if (!hash.begin(layout_, error)) return nullptr;
+        for (std::size_t first = 0; first < layout_.valueCount;) {
+            const auto count = (std::min)(capacity, layout_.valueCount - first);
+            const auto bytes = count * sizeof(float);
+            if (std::fread(scratch.get(), 1, bytes, stream_.get()) != bytes) {
+                error = "Calibration file ended before all data was read";
+                return nullptr;
+            }
+            const std::span<const float> block(scratch.get(), count);
+            if (!packed->append(block)) return nullptr;
+            extendUniformitySpans(block, first, rowSamples, spans);
+            if (!hash.update(scratch.get(), static_cast<ULONG>(bytes), error)) return nullptr;
+            first += count;
+        }
+        const auto end = checkEnd(error);
+        if (end == MapSourceMatch::Different) {
+            error = "Calibration map length/header does not match V0 or V1 format";
+        }
+        CalibrationFileDigest current{};
+        if (end != MapSourceMatch::Equal || !hash.finish(current, error)) return nullptr;
+
+        auto item = std::make_unique<MapCalibration<float, UniformityOperation>>(
+            CalibrationType::Uniformity, layout_.header, std::vector<float>{}, nullptr, std::move(packed), std::move(spans));
+        digest = current;
+        return item;
+    }
+
     std::unique_ptr<CalibrationItem> tryLoadSparseDsnu(CalibrationFileDigest& digest, std::string& error)
     {
         if (layout_.byteCount > static_cast<std::uint64_t>((std::numeric_limits<std::ptrdiff_t>::max)())) return nullptr;

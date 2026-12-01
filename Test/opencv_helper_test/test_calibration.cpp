@@ -1786,7 +1786,17 @@ void verifyLargeUniformityOutput(const std::filesystem::path& directory)
     factors[600] = -0.0F;
     factors[601] = (std::numeric_limits<float>::min)();
     factors[602] = 100.0F;
-    constexpr std::uint32_t cropX = 17, cropY = 1, cropWidth = 129, cropHeight = 13;
+    // A verified Uniformity chunk ends inside this row. The support begins
+    // in one chunk and ends in the next, with exact zero gains on both sides.
+    constexpr std::size_t chunkSeam = 4 * 1024 * 1024 / sizeof(float);
+    constexpr std::size_t rowSamples = width * channels;
+    constexpr std::size_t seamRowStart = chunkSeam / rowSamples * rowSamples;
+    std::fill_n(factors.begin() + seamRowStart, rowSamples, 0.0F);
+    factors[chunkSeam - 1] = 0.875F;
+    factors[chunkSeam] = 1.125F;
+    constexpr auto cropX = static_cast<std::uint32_t>((chunkSeam - seamRowStart) / channels) - 17;
+    constexpr auto cropY = static_cast<std::uint32_t>(seamRowStart / rowSamples) - 1;
+    constexpr std::uint32_t cropWidth = 129, cropHeight = 13;
     factors[(cropY * width + cropX) * channels + 25] = 0.0F;
     const auto uniformity = directory / "large_uniformity.dat";
     writeMap(uniformity, 32, 16, factors, channels, width, height);
@@ -1941,10 +1951,10 @@ void verifyLargeUniformityOutput(const std::filesystem::path& directory)
             if (actual != expected) throw std::runtime_error("Large sparse map output differs from scalar arithmetic");
         }
     }
-    // Alter only bits above the packed delta in a SIMD lane and in the scalar tail.
+    // Alter bits above the packed delta in a SIMD lane, at a chunk seam, and in the scalar tail.
     const auto oldTime = std::filesystem::last_write_time(uniformity);
     constexpr std::size_t headerBytes = 5 * sizeof(std::uint32_t);
-    for (const auto sample : {std::size_t{781}, samples - 1}) {
+    for (const auto sample : {std::size_t{781}, chunkSeam, samples - 1}) {
         std::uint32_t gainBits = 0;
         std::memcpy(&gainBits, &factors[sample], sizeof(gainBits));
         gainBits += 0x01000000U;
