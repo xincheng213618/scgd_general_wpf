@@ -137,6 +137,45 @@ public sealed class LocalFrameMirrorTests
         Assert.False(frame.IsCieFlipApplied);
     }
 
+    [Theory]
+    [InlineData(CVImageFlipMode.X)]
+    [InlineData(CVImageFlipMode.Y)]
+    [InlineData(CVImageFlipMode.XY)]
+    public void FlipRawWritesDistinctBandsAndPreservesTrailingBytes(CVImageFlipMode flipMode)
+    {
+        const int width = 7, height = 9, channels = 3, pixelBytes = channels * sizeof(ushort);
+        int length = width * height * pixelBytes + 5;
+        byte[] original = Enumerable.Range(0, length).Select(index => (byte)(index * 37 + 13)).ToArray();
+        byte[] expected = (byte[])original.Clone();
+        for (int row = 0; row < height; row++)
+        {
+            int sourceRow = flipMode is CVImageFlipMode.X or CVImageFlipMode.XY ? height - 1 - row : row;
+            for (int column = 0; column < width; column++)
+            {
+                int sourceColumn = flipMode is CVImageFlipMode.Y or CVImageFlipMode.XY ? width - 1 - column : column;
+                Array.Copy(original, (sourceRow * width + sourceColumn) * pixelBytes,
+                    expected, (row * width + column) * pixelBytes, pixelBytes);
+            }
+        }
+        LocalFrameMetadata metadata = new() { Width = width, Height = height, Channels = channels, SourceBpp = 16 };
+        using LocalFlowFrame source = LocalFlowFrame.Allocate(metadata, length, 0);
+        using LocalFlowFrame destination = LocalFlowFrame.Allocate(metadata, length + 2, 0);
+        using LocalFlowFrameLease input = source.Acquire();
+        using LocalFlowFrameLease output = destination.Acquire();
+        Marshal.Copy(original, 0, input.RawPointer, length);
+        Marshal.WriteByte(output.RawPointer, 0, 0xA5);
+        Marshal.WriteByte(output.RawPointer, length + 1, 0xA5);
+
+        LocalFrameMirrorService.FlipRaw(input.RawPointer, length, width, height, 16, channels,
+            flipMode, output.RawPointer + 1);
+
+        Assert.Equal(original, input.CopyRawToArray());
+        byte[] result = output.CopyRawToArray();
+        Assert.Equal(expected, result[1..^1]);
+        Assert.Equal((byte)0xA5, result[0]);
+        Assert.Equal((byte)0xA5, result[^1]);
+    }
+
     [Fact]
     public void ApplyPendingRejectsRawBeforeSpatialCalibration()
     {

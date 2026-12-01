@@ -16,6 +16,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
     internal static class LocalFrameFileService
     {
         private const int CopyBufferSize = 1024 * 1024;
+        private const int ParallelMirrorMinimumBytes = 64 * 1024 * 1024;
         private static readonly object CapturePathSync = new();
         private static readonly HashSet<string> CapturePaths = new(StringComparer.OrdinalIgnoreCase);
         private static string? capturePathTimestamp;
@@ -171,8 +172,15 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
 
         private static unsafe void CopyMirroredRaw(LocalFlowFrameLease source, IntPtr destination)
         {
-            Buffer.MemoryCopy((void*)source.RawPointer, (void*)destination, source.RawLength, source.RawLength);
             LocalFrameMetadata metadata = source.Metadata;
+            if (source.RawLength >= ParallelMirrorMinimumBytes && metadata.Height >= 8 && Environment.ProcessorCount > 1)
+            {
+                LocalFrameMirrorService.FlipRaw(source.RawPointer, source.RawLength, metadata.Width, metadata.Height,
+                    metadata.SourceBpp, metadata.Channels, metadata.FlipMode, destination);
+                return;
+            }
+
+            Buffer.MemoryCopy((void*)source.RawPointer, (void*)destination, source.RawLength, source.RawLength);
             LocalFrameMirrorService.FlipRaw(destination, source.RawLength, metadata.Width, metadata.Height,
                 metadata.SourceBpp, metadata.Channels, metadata.FlipMode);
         }
