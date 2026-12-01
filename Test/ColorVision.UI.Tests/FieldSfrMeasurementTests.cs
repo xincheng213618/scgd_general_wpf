@@ -1,10 +1,52 @@
 using ColorVision.Algorithms;
 using ColorVision.ImageEditor.Algorithms;
+using System.Buffers.Binary;
+using System.Text.Json;
 
 namespace ColorVision.UI.Tests;
 
 public sealed class FieldSfrMeasurementTests
 {
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task PackedBgr48ChannelMatchesExactGrayReference(int selectedChannel)
+    {
+        const int width = 137, height = 65, colorStride = width * 6 + 3, grayStride = width * 4;
+        byte[] colorPixels = new byte[colorStride * height], grayPixels = new byte[grayStride * height];
+        for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+        for (int channel = 0; channel < 3; channel++)
+        {
+            double edge = Math.Clamp(0.5 + (x - 68 - (0.08 + 0.04 * channel) * (y - 32)) / 4, 0, 1);
+            ushort code = (ushort)Math.Round(1000 + channel * 1201 + (channel == 1 ? 1 - edge : edge) * 48000);
+            BinaryPrimitives.WriteUInt16LittleEndian(colorPixels.AsSpan(y * colorStride + x * 6 + channel * 2), code);
+            if (channel == selectedChannel)
+                BinaryPrimitives.WriteSingleLittleEndian(grayPixels.AsSpan(y * grayStride + x * 4), (float)(code / 65535.0));
+        }
+
+        using AlgorithmImageBuffer packed = new(width, height, colorStride, AlgorithmImageFormat.Bgr48, colorPixels);
+        using AlgorithmImageBuffer gray = new(width, height, grayStride, AlgorithmImageFormat.Gray32Float, grayPixels);
+        using AlgorithmResult actual = await Run(packed, selectedChannel);
+        using AlgorithmResult expected = await Run(gray, 0);
+
+        Assert.Equal(AlgorithmResultStatus.Succeeded, actual.Status);
+        Assert.Equal(AlgorithmResultStatus.Succeeded, expected.Status);
+        foreach (string artifact in new[] { "field-sfr", "sfr-curves" })
+            Assert.Equal(JsonSerializer.Serialize(expected.GetArtifact<AlgorithmTableArtifact>(artifact)!.Rows),
+                JsonSerializer.Serialize(actual.GetArtifact<AlgorithmTableArtifact>(artifact)!.Rows));
+
+        static ValueTask<AlgorithmResult> Run(AlgorithmImageBuffer image, int channel)
+            => ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
+            {
+                Invocation = AlgorithmInvocation.Create(DisplayMetrologyIds.FieldSfr,
+                    new FieldSfrParameters { Columns = 1, Rows = 1, Channel = channel }),
+                Inputs = [new AlgorithmInput { Name = "source", Image = image }],
+                RequiredCapabilities = AlgorithmHostCapabilities.Headless | AlgorithmHostCapabilities.Local,
+            });
+    }
+
     [Fact]
     public async Task HorizontalBandsMatchTheTransposedVerticalMeasurement()
     {

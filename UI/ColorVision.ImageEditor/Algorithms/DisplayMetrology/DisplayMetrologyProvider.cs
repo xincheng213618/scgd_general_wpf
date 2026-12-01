@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -212,6 +213,9 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
         if (identity && channels == 1 && Vector256.IsHardwareAccelerated && BitConverter.IsLittleEndian
             && image.Width >= Vector256<ushort>.Count)
             return ReadLinearGray16Signal(image, data, token, signal);
+        if (identity && channels == 3 && Avx2.IsSupported && Ssse3.IsSupported && BitConverter.IsLittleEndian
+            && image.Width >= Vector256<int>.Count)
+            return ReadLinearBgr48Signal(image, data, channel, token, signal);
 
         // Amortize the existing double-precision decoder over large nonlinear scans.
         float[]? decoder = identity ? null : CreateIntegerSignalDecoder(image.Format, exponent, image.Width * image.Height / 4, validateAlphaSeparately: true);
@@ -283,6 +287,53 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
                 output[x] = (float)(row[x] / (double)ushort.MaxValue);
         }
         return signal;
+    }
+
+    private static float[] ReadLinearBgr48Signal(AlgorithmImageBuffer image, ReadOnlySpan<byte> data, int channel, CancellationToken token, float[] signal)
+    {
+        const int pixelBytes = 6;
+        int lanes = Vector256<int>.Count;
+        int blockBytes = Vector128<byte>.Count;
+        int channelOffset = channel * sizeof(ushort);
+        Vector128<byte> firstMask = SelectBgr48ChannelBytes(channelOffset, 0);
+        Vector128<byte> secondMask = SelectBgr48ChannelBytes(channelOffset, blockBytes);
+        Vector128<byte> thirdMask = SelectBgr48ChannelBytes(channelOffset, blockBytes * 2);
+        Vector256<float> peak = Vector256.Create((float)ushort.MaxValue);
+        for (int y = 0; y < image.Height; y++)
+        {
+            token.ThrowIfCancellationRequested();
+            ReadOnlySpan<byte> row = data.Slice(y * image.Stride, image.Width * pixelBytes);
+            Span<float> output = signal.AsSpan(y * image.Width, image.Width);
+            ref byte source = ref MemoryMarshal.GetReference(row);
+            ref float destination = ref MemoryMarshal.GetReference(output);
+            int x = 0;
+            for (; x <= image.Width - lanes; x += lanes)
+            {
+                int offset = x * pixelBytes;
+                // Eight packed BGR48 pixels occupy exactly three 16-byte loads.
+                Vector128<byte> first = Ssse3.Shuffle(Vector128.LoadUnsafe(ref source, (nuint)offset), firstMask);
+                Vector128<byte> second = Ssse3.Shuffle(Vector128.LoadUnsafe(ref source, (nuint)(offset + blockBytes)), secondMask);
+                Vector128<byte> third = Ssse3.Shuffle(Vector128.LoadUnsafe(ref source, (nuint)(offset + blockBytes * 2)), thirdMask);
+                Vector256<int> samples = Avx2.ConvertToVector256Int32((first | second | third).AsUInt16());
+                (Avx.ConvertToVector256Single(samples) / peak).StoreUnsafe(ref destination, (nuint)x);
+            }
+            for (; x < image.Width; x++)
+                output[x] = (float)(BinaryPrimitives.ReadUInt16LittleEndian(row.Slice(x * pixelBytes + channelOffset, sizeof(ushort))) / (double)ushort.MaxValue);
+        }
+        return signal;
+    }
+
+    private static Vector128<byte> SelectBgr48ChannelBytes(int channelOffset, int loadOffset)
+    {
+        Span<byte> indices = stackalloc byte[Vector128<byte>.Count];
+        for (int lane = 0; lane < Vector128<ushort>.Count; lane++)
+        {
+            int source = lane * 6 + channelOffset - loadOffset;
+            // Shuffle clears output bytes whose selector has its high bit set.
+            indices[lane * 2] = (uint)source < Vector128<byte>.Count ? (byte)source : (byte)0x80;
+            indices[lane * 2 + 1] = (uint)source < Vector128<byte>.Count ? (byte)(source + 1) : (byte)0x80;
+        }
+        return Vector128.LoadUnsafe(ref MemoryMarshal.GetReference(indices));
     }
 
     private static MeasurementException TransparentInput()
