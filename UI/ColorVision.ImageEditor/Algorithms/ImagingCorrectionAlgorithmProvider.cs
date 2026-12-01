@@ -578,6 +578,17 @@ namespace ColorVision.ImageEditor.Algorithms
             CancellationToken cancellationToken,
             IProgress<AlgorithmProgress>? progress)
         {
+            double[]? levels = null;
+            double[][]? gains = null;
+            int sampleBits = source.Format.BitsPerChannel();
+            if (dark == null && flat != null && shading == null && BitConverter.IsLittleEndian && sampleBits is 8 or 16
+                && (long)source.Width * source.Height >= (4L << sampleBits))
+            {
+                // Amortize the gain table over the packed integer flat-field pass.
+                levels = sampleBits == 8 ? ByteLevels : WordLevels.Value;
+                gains = BuildIntegerFlatGains(levels, flatTargets, parameters, cancellationToken);
+            }
+
             // Integer radiometric output rows are independent. Keep rejecting invocations in raster order.
             int workers = Math.Min(source.Height, Math.Min(Environment.ProcessorCount, 4));
             bool useParallel = workers > 1
@@ -587,8 +598,7 @@ namespace ColorVision.ImageEditor.Algorithms
                 && parameters.InvalidReferencePolicy != InvalidReferencePixelPolicy.RejectInvocation;
             if (!useParallel)
             {
-                ApplyRadiometricRows(source, dark, flat, shading, destination, validity, correctedChannels, parameters,
-                    flatTargets, shadingTarget, statistics, 0, source.Height, cancellationToken, progress);
+                ApplyRows(statistics, 0, source.Height, progress);
                 return;
             }
 
@@ -599,8 +609,7 @@ namespace ColorVision.ImageEditor.Algorithms
                 int start = (int)((long)source.Height * worker / workers);
                 int end = (int)((long)source.Height * (worker + 1) / workers);
                 var local = new CorrectionStatistics();
-                ApplyRadiometricRows(source, dark, flat, shading, destination, validity, correctedChannels, parameters,
-                    flatTargets, shadingTarget, local, start, end, cancellationToken, progress: null);
+                ApplyRows(local, start, end, null);
                 workerStatistics[worker] = local;
             });
             foreach (CorrectionStatistics local in workerStatistics)
@@ -611,6 +620,100 @@ namespace ColorVision.ImageEditor.Algorithms
                 statistics.NonFiniteOutputSamples += local.NonFiniteOutputSamples;
             }
             progress?.Report(new AlgorithmProgress(0.75, "imaging-correction.apply"));
+
+            void ApplyRows(CorrectionStatistics local, int start, int end, IProgress<AlgorithmProgress>? rowProgress)
+            {
+                if (gains == null)
+                {
+                    ApplyRadiometricRows(source, dark, flat, shading, destination, validity, correctedChannels, parameters,
+                        flatTargets, shadingTarget, local, start, end, cancellationToken, rowProgress);
+                }
+                else if (levels!.Length == 256)
+                {
+                    ApplyIntegerFlatRows<byte>(source, flat!, destination, validity, levels, gains, parameters,
+                        local, start, end, cancellationToken, rowProgress);
+                }
+                else
+                {
+                    ApplyIntegerFlatRows<ushort>(source, flat!, destination, validity, levels, gains, parameters,
+                        local, start, end, cancellationToken, rowProgress);
+                }
+            }
+        }
+
+        private static double[][] BuildIntegerFlatGains(double[] levels, double[] targets,
+            ImagingCorrectionParameters parameters, CancellationToken cancellationToken)
+        {
+            var gains = new double[targets.Length][];
+            for (int channel = 0; channel < gains.Length; channel++)
+            {
+                double target = targets[channel];
+                double[] table = GC.AllocateUninitializedArray<double>(levels.Length);
+                for (int code = 0; code < table.Length; code++)
+                {
+                    if ((code & 4095) == 0) cancellationToken.ThrowIfCancellationRequested();
+                    double normalized = levels[code];
+                    table[code] = ValidReference(normalized, normalized, parameters) ? ClampGain(target / normalized, parameters) : -1;
+                }
+                gains[channel] = table;
+            }
+            return gains;
+        }
+
+        private static void ApplyIntegerFlatRows<T>(AlgorithmImageBuffer source, AlgorithmImageBuffer flat, byte[] destination,
+            byte[] validity, double[] levels, double[][] gains, ImagingCorrectionParameters parameters, CorrectionStatistics statistics,
+            int firstRow, int endRow, CancellationToken cancellationToken, IProgress<AlgorithmProgress>? progress)
+            where T : unmanaged, IBinaryInteger<T>, IUnsignedNumber<T>
+        {
+            int sourceChannels = source.Format.Channels();
+            int correctedChannels = gains.Length;
+            int rowBytes = checked(source.Width * source.Format.BytesPerPixel());
+            double peak = levels.Length - 1;
+            T fill = T.CreateTruncating(QuantizeIntegerSample(parameters.InvalidReferenceFillNormalized, peak));
+            bool fillInvalid = parameters.InvalidReferencePolicy == InvalidReferencePixelPolicy.FillConstant;
+            bool rejectInvalid = parameters.InvalidReferencePolicy == InvalidReferencePixelPolicy.RejectInvocation;
+            ReadOnlySpan<byte> sourceBytes = source.Data.Span;
+            ReadOnlySpan<byte> flatBytes = flat.Data.Span;
+            for (int y = firstRow; y < endRow; y++)
+            {
+                if ((y & 15) == 0)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    progress?.Report(new AlgorithmProgress(0.2 + 0.55 * y / Math.Max(1, source.Height), "imaging-correction.apply"));
+                }
+                var original = MemoryMarshal.Cast<byte, T>(sourceBytes.Slice(y * source.Stride, rowBytes));
+                var reference = MemoryMarshal.Cast<byte, T>(flatBytes.Slice(y * flat.Stride, rowBytes));
+                var output = MemoryMarshal.Cast<byte, T>(destination.AsSpan(y * rowBytes, rowBytes));
+                var mask = validity.AsSpan(y * source.Width, source.Width);
+                for (int index = 0, x = 0; index < output.Length; index += sourceChannels, x++)
+                {
+                    bool pixelValid = true;
+                    for (int channel = 0; channel < correctedChannels; channel++)
+                    {
+                        int sample = index + channel;
+                        double gain = gains[channel][int.CreateChecked(reference[sample])];
+                        if (gain < 0)
+                        {
+                            if (rejectInvalid)
+                                throw new InvalidReferenceException("invalid_reference_pixel", InvalidSampleMessage(x, y, channel), "inputs");
+                            output[sample] = fillInvalid ? fill : original[sample];
+                            pixelValid = false;
+                            continue;
+                        }
+
+                        double corrected = levels[int.CreateChecked(original[sample])] * gain;
+                        if (corrected > 1) statistics.ClippedHighSamples++;
+                        output[sample] = T.CreateTruncating(QuantizeIntegerSample(corrected, peak));
+                    }
+                    if (sourceChannels != correctedChannels)
+                        output[index + correctedChannels] = original[index + correctedChannels];
+                    if (!pixelValid)
+                    {
+                        mask[x] = 0;
+                        statistics.InvalidOutputPixels++;
+                    }
+                }
+            }
         }
 
         private static void ApplyRadiometricRows(
@@ -978,11 +1081,14 @@ namespace ColorVision.ImageEditor.Algorithms
             double peak = sampleBits == 8 ? byte.MaxValue : ushort.MaxValue;
             if (value < 0) statistics.ClippedLowSamples++;
             if (value > 1) statistics.ClippedHighSamples++;
-            ulong integer = (ulong)Math.Round(Math.Clamp(value, 0, 1) * peak, MidpointRounding.AwayFromZero);
+            ulong integer = QuantizeIntegerSample(value, peak);
             if (sampleBits == 8) row[sampleIndex] = (byte)integer;
             else BinaryPrimitives.WriteUInt16LittleEndian(row.Slice(sampleIndex * 2, 2), (ushort)integer);
             return true;
         }
+
+        private static ulong QuantizeIntegerSample(double value, double peak)
+            => (ulong)Math.Round(Math.Clamp(value, 0, 1) * peak, MidpointRounding.AwayFromZero);
 
         private static IReadOnlyDictionary<string, string> BuildImageMetadata(
             AlgorithmExecutionContext context,

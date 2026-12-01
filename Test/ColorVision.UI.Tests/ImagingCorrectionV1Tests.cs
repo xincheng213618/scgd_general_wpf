@@ -240,6 +240,77 @@ public sealed class ImagingCorrectionV1Tests
         static double Response(ushort flat, ushort dark) => flat / 65535d - dark / 65535d;
     }
 
+
+    [Fact]
+    public async Task LargePaddedBgra64FlatFieldPreservesExactClampsValidityAndAlpha()
+    {
+        const int width = 521, height = 513, pixelBytes = 8;
+        const int packedBytes = width * pixelBytes, sourceStride = packedBytes + 3, flatStride = packedBytes + 5;
+        const double peak = ushort.MaxValue, zero = 1000 / peak, fill = 0.5;
+        double saturation = Math.BitIncrement(64512 / peak);
+        ushort[] referenceCodes = [1000, 1001, 8000, 27000, 42021, 64512, 64513, 19005, 47111, 2000];
+        byte[] sourceBytes = new byte[sourceStride * height], flatBytes = new byte[flatStride * height];
+        byte[] expected = new byte[packedBytes * height], expectedMask = new byte[width * height];
+        double[] targets = new double[3];
+        int[] counts = new int[3];
+        for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+                for (int channel = 0; channel < 4; channel++)
+                {
+                    int offset = x * pixelBytes + channel * sizeof(ushort);
+                    ushort sample = (ushort)((179 * x + 251 * y + 5119 * channel) & ushort.MaxValue);
+                    ushort reference = channel == 3 ? ushort.MaxValue : referenceCodes[(x + 3 * y + channel) % referenceCodes.Length];
+                    BinaryPrimitives.WriteUInt16LittleEndian(sourceBytes.AsSpan(y * sourceStride + offset), sample);
+                    BinaryPrimitives.WriteUInt16LittleEndian(flatBytes.AsSpan(y * flatStride + offset), reference);
+                    double normalized = reference / peak;
+                    if (channel < 3 && normalized > zero && normalized < saturation)
+                    {
+                        counts[channel]++;
+                        targets[channel] += normalized;
+                    }
+                }
+        for (int channel = 0; channel < 3; channel++) targets[channel] /= counts[channel];
+
+        int invalid = 0, clipped = 0;
+        for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+            {
+                bool valid = true;
+                for (int channel = 0; channel < 4; channel++)
+                {
+                    int offset = x * pixelBytes + channel * sizeof(ushort);
+                    ushort sample = BinaryPrimitives.ReadUInt16LittleEndian(sourceBytes.AsSpan(y * sourceStride + offset));
+                    if (channel < 3)
+                    {
+                        double response = BinaryPrimitives.ReadUInt16LittleEndian(flatBytes.AsSpan(y * flatStride + offset)) / peak;
+                        bool included = response > zero && response < saturation;
+                        valid &= included;
+                        double value = included ? (sample / peak) * Math.Clamp(targets[channel] / response, 0.25, 3) : fill;
+                        if (value > 1) clipped++;
+                        sample = (ushort)Math.Round(Math.Clamp(value, 0, 1) * peak, MidpointRounding.AwayFromZero);
+                    }
+                    BinaryPrimitives.WriteUInt16LittleEndian(expected.AsSpan(y * packedBytes + offset), sample);
+                }
+                expectedMask[y * width + x] = valid ? byte.MaxValue : (byte)0;
+                if (!valid) invalid++;
+            }
+
+        using AlgorithmImageBuffer source = new(width, height, sourceStride, AlgorithmImageFormat.Bgra64, sourceBytes);
+        using AlgorithmImageBuffer flat = new(width, height, flatStride, AlgorithmImageFormat.Bgra64, flatBytes);
+        using AlgorithmResult result = await RunAsync(source, new ImagingCorrectionParameters
+        {
+            EnableFlatField = true, ReferenceZeroThresholdNormalized = zero, ReferenceSaturationThresholdNormalized = saturation,
+            MinimumValidReferenceFraction = 0.3, MinimumGain = 0.25, MaximumGain = 3,
+            InvalidReferencePolicy = InvalidReferencePixelPolicy.FillConstant, InvalidReferenceFillNormalized = fill,
+        }, [Input("flat-field", flat)]);
+
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        Assert.Equal(expected, Image(result, "corrected-image").Data.ToArray());
+        Assert.Equal(expectedMask, Image(result, "correction-validity-mask").Data.ToArray());
+        Assert.Equal(invalid, Measurement(result, "imaging-correction.invalid_pixel_count"));
+        Assert.Equal(clipped, Measurement(result, "imaging-correction.clipped_high_samples"));
+    }
+
     [Fact]
     public async Task ZeroAndSaturatedReferencesFollowStructuredPoliciesAndRangeRules()
     {
