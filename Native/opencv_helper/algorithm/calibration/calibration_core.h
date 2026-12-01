@@ -139,6 +139,13 @@ public:
         return false;
     }
 
+    // Optionally materialize DSNU, ordered DefectPoint and Uniformity into one destination.
+    virtual bool tryApplyWithDefectsTo(const CalibrationItem&, const CalibrationItem&,
+        const ImageView&, const ImageView&, const ExecutionOptions&) const
+    {
+        return false;
+    }
+
     // Exact edge spans used when this item completed an adjacent fused map pair.
     virtual BgrNonzeroRows nonzeroBgrRows(const ImageView&, const ExecutionOptions&) const noexcept
     {

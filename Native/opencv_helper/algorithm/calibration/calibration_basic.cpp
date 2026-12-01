@@ -1284,6 +1284,9 @@ public:
     bool tryApplyWithNextTo(const CalibrationItem& next, const ImageView& raw,
         const ImageView& destination, const ExecutionOptions& options) const override;
 
+    bool tryApplyWithDefectsTo(const CalibrationItem& defects, const CalibrationItem& uniformity,
+        const ImageView& source, const ImageView& destination, const ExecutionOptions& options) const override;
+
     BgrNonzeroRows nonzeroBgrRows(const ImageView& raw, const ExecutionOptions& options) const noexcept override
     {
         if constexpr (std::is_same_v<TOperation, UniformityOperation>) {
@@ -2245,6 +2248,16 @@ struct DefectPoint {
     std::uint32_t column = 0;
 };
 
+template<typename Sample>
+Sample defectMedian(std::span<Sample> neighborhood)
+{
+    std::sort(neighborhood.begin(), neighborhood.end());
+    const auto middle = neighborhood.size() / 2;
+    return neighborhood.size() % 2 == 0
+        ? static_cast<Sample>((static_cast<unsigned int>(neighborhood[middle - 1]) + neighborhood[middle]) / 2)
+        : neighborhood[middle];
+}
+
 class DefectPointCalibration final : public CalibrationItem {
 public:
     DefectPointCalibration(CalibrationType type, std::vector<DefectPoint> points)
@@ -2299,13 +2312,16 @@ public:
         return apply(destination, nullptr, options, error);
     }
 
-private:
-    template <typename TPixel>
-    void correct(TPixel* data, const ImageView& raw, const ExecutionOptions& options)
-    {
-        std::vector<TPixel> neighborhood;
-        neighborhood.reserve(49);
+    struct Window {
+        std::uint32_t x1, y1, x2, y2;
+        std::size_t firstSample;
+    };
 
+    std::size_t pointCount() const noexcept { return points_.size(); }
+
+    template<typename Visit>
+    void visitWindows(const ImageView& raw, const ExecutionOptions& options, const Visit& visit) const
+    {
         for (const auto& point : points_) {
             // Unlike the legacy object, use a local coordinate. cvCamera
             // subtracted ROI offsets from its stored point on every call,
@@ -2325,28 +2341,111 @@ private:
             const auto destinationPixel =
                 (static_cast<std::size_t>(row) * raw.width + static_cast<std::size_t>(column))
                 * raw.channels;
+            visit(Window{x1, y1, x2, y2, destinationPixel});
+        }
+    }
+
+private:
+    template <typename TPixel>
+    void correct(TPixel* data, const ImageView& raw, const ExecutionOptions& options)
+    {
+        std::vector<TPixel> neighborhood;
+        neighborhood.reserve(49);
+        visitWindows(raw, options, [&](const Window& window) {
             for (std::uint32_t channel = 0; channel < raw.channels; ++channel) {
                 neighborhood.clear();
-                for (auto y = y1; y <= y2; ++y) {
-                    for (auto x = x1; x <= x2; ++x) {
+                for (auto y = window.y1; y <= window.y2; ++y) {
+                    for (auto x = window.x1; x <= window.x2; ++x) {
                         const auto index = (static_cast<std::size_t>(y) * raw.width + x)
                             * raw.channels + channel;
                         neighborhood.push_back(data[index]);
                     }
                 }
-                std::sort(neighborhood.begin(), neighborhood.end());
-                const auto middle = neighborhood.size() / 2;
-                data[destinationPixel + channel] = neighborhood.size() % 2 == 0
-                    ? static_cast<TPixel>((static_cast<unsigned int>(neighborhood[middle - 1])
-                        + neighborhood[middle]) / 2)
-                    : neighborhood[middle];
+                data[window.firstSample + channel] = defectMedian(std::span(neighborhood));
             }
-        }
+        });
     }
 
     CalibrationType type_;
     std::vector<DefectPoint> points_;
 };
+
+template<typename TCorrection, typename TOperation>
+bool MapCalibration<TCorrection, TOperation>::tryApplyWithDefectsTo(const CalibrationItem& defectItem,
+    const CalibrationItem& uniformityItem, const ImageView& raw, const ImageView& destination,
+    const ExecutionOptions& options) const
+{
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    if constexpr (!std::is_same_v<TOperation, DsnuOperation>) {
+        return false;
+    }
+    else {
+        constexpr std::size_t maximumRepairs = 512;
+        constexpr unsigned controlBits = 0xffc0U, defaultControls = 0x1f80U;
+        // The final sparse gain writes run on the caller instead of the row workers.
+        if ((_mm_getcsr() & controlBits) != defaultControls) return false;
+        const auto* defects = dynamic_cast<const DefectPointCalibration*>(&defectItem);
+        const auto* uniformity = dynamic_cast<const MapCalibration<float, UniformityOperation>*>(&uniformityItem);
+        if (!sparseDsnu_ || !defects || defects->pointCount() > maximumRepairs || !uniformity
+            || !uniformity->packedUniformity_ || options.rawOutputFlip != -99
+            || !matchesFullBgr16(raw, options) || !uniformity->matchesFullBgr16(raw, options)) {
+            return false;
+        }
+
+        struct Repair {
+            std::size_t sample;
+            std::array<std::uint16_t, 3> values;
+        };
+        std::array<Repair, maximumRepairs> repairs;
+        auto end = repairs.begin();
+        const auto find = [&](std::size_t sample) {
+            return std::lower_bound(repairs.begin(), end, sample,
+                [](const Repair& repair, std::size_t key) { return repair.sample < key; });
+        };
+        const auto* input = reinterpret_cast<const std::uint16_t*>(raw.data);
+        // Resolve only the DSNU-corrected samples used by the ordered repairs.
+        // A later window must see any earlier replacement within its footprint.
+        defects->visitWindows(raw, options, [&](const DefectPointCalibration::Window& window) {
+            std::array<std::uint16_t, 49 * 3> neighborhood;
+            const std::size_t rowSamples = (window.x2 - window.x1 + 1) * 3;
+            std::size_t samples = 0;
+            for (auto row = window.y1; row <= window.y2; ++row) {
+                const auto first = (static_cast<std::size_t>(row) * raw.width + window.x1) * 3;
+                auto* corrected = neighborhood.data() + samples;
+                sparseDsnu_->apply(input + first, corrected, rowSamples, first, 1);
+                for (auto earlier = find(first); earlier != end && earlier->sample < first + rowSamples; ++earlier) {
+                    std::copy(earlier->values.begin(), earlier->values.end(), corrected + (earlier->sample - first));
+                }
+                samples += rowSamples;
+            }
+            Repair replacement{window.firstSample, {}};
+            std::array<std::uint16_t, 49> channelSamples;
+            for (std::size_t channel = 0; channel < 3; ++channel) {
+                for (std::size_t i = 0; i < samples / 3; ++i) {
+                    channelSamples[i] = neighborhood[3 * i + channel];
+                }
+                replacement.values[channel] = defectMedian(std::span(channelSamples.data(), samples / 3));
+            }
+            auto slot = find(replacement.sample);
+            if (slot == end || slot->sample != replacement.sample) {
+                std::move_backward(slot, end, end + 1);
+                ++end;
+            }
+            *slot = replacement;
+        });
+
+        auto* output = reinterpret_cast<std::uint16_t*>(destination.data);
+        applyFusedMapRows16<true>(raw, *uniformity, output);
+        for (auto repair = repairs.begin(); repair != end; ++repair) {
+            uniformity->packedUniformity_->template apply<false>(
+                repair->values.data(), output + repair->sample, repair->values.size(), repair->sample, 1);
+        }
+        return true;
+    }
+#else
+    return false;
+#endif
+}
 
 class LineArityCalibration final : public CalibrationItem {
 public:

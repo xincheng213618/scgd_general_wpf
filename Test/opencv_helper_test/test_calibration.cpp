@@ -2051,6 +2051,42 @@ void verifyLargeUniformityOutput(const std::filesystem::path& directory)
         if (std::memcmp(reference.data, actual.data(), bytes) != 0)
             throw std::runtime_error("Sparse DSNU and packed gains changed mirrored pixels or the odd centre");
     }
+
+    const auto defectFile = directory / "large_sparse_map_defects.dat";
+    const std::array<std::pair<std::uint32_t, std::uint32_t>, 5> defects{{
+        {0, 0}, {1499, 902}, {1501, 900}, {1499, 902}, {width - 1, height - 1}
+    }};
+    {
+        std::ofstream output(defectFile, std::ios::binary);
+        writeBinaryValue(output, static_cast<std::uint32_t>(defects.size()));
+        for (const auto& [x, y] : defects) {
+            writeBinaryValue(output, y);
+            writeBinaryValue(output, x);
+        }
+    }
+    const auto geometryFile = directory / "large_sparse_map_distortion.json";
+    writeText(geometryFile, R"({"alpha":0,"cameraMatrix":[1450,0,1500,0,1450,932,0,0,1],"distCoeffs":[0.01,-0.003,0.0001,0.0002,0],"w":3001,"h":1865,"useFisheye":false})");
+    const std::array paths{
+        std::pair{4, directory / "large_dsnu_-1.dat"}, std::pair{3, defectFile},
+        std::pair{5, mirroredGain}, std::pair{11, geometryFile}
+    };
+    const auto runChain = [&](const Context& context, std::vector<std::uint16_t>& pixels) {
+        requireResult(M_CalibrationExecute(context.get(), width, height, 16, channels,
+            reinterpret_cast<std::uint8_t*>(pixels.data()), bytes, nullptr, 0, &options),
+            context.get(), "execute large ordered defect chain");
+    };
+    const Context fused = createContext();
+    expected = source;
+    for (const auto& [kind, file] : paths) {
+        const Context stage = createContext();
+        requireResult(M_CalibrationLoadFileW(stage.get(), kind, file.c_str()), stage.get(), "load separate defect chain stage");
+        requireResult(M_CalibrationLoadFileW(fused.get(), kind, file.c_str()), fused.get(), "load fused defect chain stage");
+        runChain(stage, expected);
+    }
+    corrected = source;
+    runChain(fused, corrected);
+    if (corrected != expected) throw std::runtime_error("Sparse fusion changed the ordered overlapping defect repairs");
+    std::cout << "calibration_sparse_defect_chain_exact_cases,1" << std::endl;
     std::cout << "calibration_mirrored_map_pair_exact_cases,2" << std::endl;
     std::cout << "calibration_large_map_exact_cases,21" << std::endl;
 }

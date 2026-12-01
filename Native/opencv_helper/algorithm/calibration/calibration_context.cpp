@@ -426,6 +426,17 @@ public:
             leasedNext != nullptr ? *leasedNext->implementation_ : next, raw, destination, options);
     }
 
+    bool tryApplyWithDefectsTo(const CalibrationItem& defects, const CalibrationItem& uniformity,
+        const ImageView& source, const ImageView& destination, const ExecutionOptions& options) const override
+    {
+        const auto* leasedDefects = dynamic_cast<const LeasedCalibrationItem*>(&defects);
+        const auto* leasedUniformity = dynamic_cast<const LeasedCalibrationItem*>(&uniformity);
+        return implementation_->tryApplyWithDefectsTo(
+            leasedDefects != nullptr ? *leasedDefects->implementation_ : defects,
+            leasedUniformity != nullptr ? *leasedUniformity->implementation_ : uniformity,
+            source, destination, options);
+    }
+
     BgrNonzeroRows nonzeroBgrRows(const ImageView& raw, const ExecutionOptions& options) const noexcept override
     {
         return implementation_->nonzeroBgrRows(raw, options);
@@ -1277,15 +1288,26 @@ bool CalibrationContext::executeStages(
         const bool seedPair = canSeedScratchFromPair && index + 3 == stages.size();
         const bool seedUniformity = canSeedScratchFromUniformity && index + 2 == stages.size()
             && item->type() == CalibrationType::Uniformity;
-        if ((seedPair || seedUniformity) && current.data == raw.data) {
+        const bool seedWithDefects = canSeedScratchFromUniformity && index + 4 == stages.size()
+            && item->type() == CalibrationType::Dsnu && stages[index + 1]->type() == CalibrationType::DefectPoint
+            && stages[index + 2]->type() == CalibrationType::Uniformity;
+        if ((seedPair || seedUniformity || seedWithDefects) && current.data == raw.data) {
             const auto& geometry = stages.back();
             if (options.rawOutputFlip == -99 || fusedRawFlip || canFuseHorizontalFlip
                 || geometry->canFuseRawFlip(scratch, raw, options)) {
-                const auto& uniformity = seedPair ? stages[index + 1] : item;
+                const auto& uniformity = stages[stages.size() - 2];
                 std::string error;
-                const bool seeded = seedPair
-                    ? item->tryApplyWithNextTo(*uniformity, current, scratch, calibrationOptions)
-                    : uniformity->applyOutOfPlace(current, scratch, calibrationOptions, error);
+                bool seeded;
+                if (seedWithDefects) {
+                    seeded = item->tryApplyWithDefectsTo(
+                        *stages[index + 1], *uniformity, current, scratch, calibrationOptions);
+                }
+                else if (seedPair) {
+                    seeded = item->tryApplyWithNextTo(*uniformity, current, scratch, calibrationOptions);
+                }
+                else {
+                    seeded = uniformity->applyOutOfPlace(current, scratch, calibrationOptions, error);
+                }
                 if (seeded) {
                     const auto restoreMapOutput = [&] { std::memcpy(raw.data, scratch.data, requiredRawBytes); };
                     try {
