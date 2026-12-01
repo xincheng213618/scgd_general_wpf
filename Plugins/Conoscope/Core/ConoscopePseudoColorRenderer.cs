@@ -2,6 +2,10 @@
 using ColorVision.Core;
 using OpenCvSharp.WpfExtensions;
 using System;
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using System.Buffers;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
@@ -166,6 +170,16 @@ namespace Conoscope.Core
             percentile = Math.Max(0, Math.Min(1, percentile));
             int rows = source.Rows;
             int columns = source.Cols;
+            int blocksPerRow = columns > 0 ? 1 + (columns - 1) / 32 : 0;
+            if (Avx2.IsSupported && Bmi2.IsSupported && columns >= 32 && (long)rows * columns >= 1_048_576
+                && (long)rows * blocksPerRow <= Array.MaxLength
+                && source.Dims == 2 && source.Type() == OpenCvSharp.MatType.CV_32FC1
+                && (mask == null || (mask.Dims == 2 && mask.Type() == OpenCvSharp.MatType.CV_8UC1
+                    && mask.Rows == rows && mask.Cols == columns)))
+            {
+                return GetPackedPercentile(source, mask, percentile, rows, columns, blocksPerRow);
+            }
+
             long finiteCount = CountFinitePixels(source, mask, rows, columns);
             if (finiteCount == 0)
             {
@@ -210,24 +224,133 @@ namespace Conoscope.Core
                     }
                 }
 
-                int quantileIndex = (int)Math.Round((sampleCount - 1) * percentile);
-                quantileIndex = Math.Clamp(quantileIndex, 0, sampleCount - 1);
-                if (sampleCount > 1024)
-                {
-                    ReadOnlySpan<float> samples = values.AsSpan(0, sampleCount);
-                    // Array.Sort compares both signs of zero as equal. Preserve its
-                    // tie behavior for samples containing negative zero.
-                    if (!MemoryMarshal.Cast<float, int>(samples).Contains(int.MinValue))
-                        return SelectFiniteSample(samples, quantileIndex);
-                }
-
-                Array.Sort(values, 0, sampleCount);
-                return values[quantileIndex];
+                return SamplePercentile(values, sampleCount, percentile);
             }
             finally
             {
                 ArrayPool<float>.Shared.Return(values);
             }
+        }
+
+        private static double SamplePercentile(float[] values, int sampleCount, double percentile)
+        {
+            int quantileIndex = (int)Math.Round((sampleCount - 1) * percentile);
+            quantileIndex = Math.Clamp(quantileIndex, 0, sampleCount - 1);
+            if (sampleCount > 1024)
+            {
+                ReadOnlySpan<float> samples = values.AsSpan(0, sampleCount);
+                // Array.Sort compares both signs of zero as equal. Preserve its
+                // tie behavior for samples containing negative zero.
+                if (!MemoryMarshal.Cast<float, int>(samples).Contains(int.MinValue))
+                    return SelectFiniteSample(samples, quantileIndex);
+            }
+
+            Array.Sort(values, 0, sampleCount);
+            return values[quantileIndex];
+        }
+
+        private static unsafe double GetPackedPercentile(OpenCvSharp.Mat source, OpenCvSharp.Mat? mask,
+            double percentile, int rows, int columns, int blocksPerRow)
+        {
+            // Each word describes valid positions in a 32-pixel span.
+            uint[] storage = ArrayPool<uint>.Shared.Rent(checked(rows * blocksPerRow));
+            try
+            {
+                long finiteCount = BuildValidBlocks(source, mask, rows, columns, blocksPerRow, storage);
+                if (finiteCount == 0)
+                    return double.NaN;
+
+                int sampleCount = (int)Math.Min(finiteCount, MaximumPercentileSamples);
+                float[] values = ArrayPool<float>.Shared.Rent(sampleCount);
+                try
+                {
+                    long visited = 0;
+                    long next = GetUniformSampleIndex(0, finiteCount, sampleCount);
+                    int index = 0;
+                    for (int row = 0; row < rows && index < sampleCount; row++)
+                    {
+                        float* pixels = (float*)source.Ptr(row);
+                        int start = row * blocksPerRow;
+                        for (int group = 0; group < blocksPerRow && index < sampleCount; group++)
+                        {
+                            uint active = storage[start + group];
+                            long end = visited + BitOperations.PopCount(active);
+                            while (index < sampleCount && next < end)
+                            {
+                                int ordinal = (int)(next - visited);
+                                // Map the ordinal among valid bits back to its original pixel offset.
+                                int within = active == uint.MaxValue ? ordinal
+                                    : BitOperations.TrailingZeroCount(Bmi2.ParallelBitDeposit(1u << ordinal, active));
+                                values[index++] = pixels[group * 32 + within];
+                                if (index < sampleCount)
+                                    next = GetUniformSampleIndex(index, finiteCount, sampleCount);
+                            }
+
+                            visited = end;
+                        }
+                    }
+
+                    return SamplePercentile(values, index, percentile);
+                }
+                finally
+                {
+                    ArrayPool<float>.Shared.Return(values);
+                }
+            }
+            finally
+            {
+                ArrayPool<uint>.Shared.Return(storage);
+            }
+        }
+
+        private static unsafe long BuildValidBlocks(OpenCvSharp.Mat source, OpenCvSharp.Mat? mask,
+            int rows, int columns, int blocksPerRow, Span<uint> storage)
+        {
+            Vector256<int> exponent = Vector256.Create(0x7F800000);
+            long count = 0;
+            for (int row = 0; row < rows; row++)
+            {
+                int* pixels = (int*)source.Ptr(row);
+                byte* allowedBytes = mask == null ? null : (byte*)mask.Ptr(row);
+                int block = row * blocksPerRow;
+                int column = 0;
+                for (; column <= columns - 32; column += 32)
+                {
+                    uint active = allowedBytes == null ? uint.MaxValue
+                        : ~Vector256.Equals(Vector256.Load(allowedBytes + column), Vector256<byte>.Zero).ExtractMostSignificantBits();
+                    if (active != 0)
+                    {
+                        int* values = pixels + column;
+                        uint nonFinite = NonFiniteFlags(values, exponent)
+                            | (NonFiniteFlags(values + 8, exponent) << 8)
+                            | (NonFiniteFlags(values + 16, exponent) << 16)
+                            | (NonFiniteFlags(values + 24, exponent) << 24);
+                        active &= ~nonFinite;
+                    }
+
+                    storage[block++] = active;
+                    count += BitOperations.PopCount(active);
+                }
+
+                if (column < columns)
+                {
+                    uint active = 0;
+                    for (int x = column; x < columns; x++)
+                    {
+                        if ((allowedBytes == null || allowedBytes[x] != 0) && (pixels[x] & 0x7F800000) != 0x7F800000)
+                            active |= 1u << (x - column);
+                    }
+                    storage[block] = active;
+                    count += BitOperations.PopCount(active);
+                }
+            }
+            return count;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static unsafe uint NonFiniteFlags(int* values, Vector256<int> exponent)
+        {
+            return Vector256.Equals(Vector256.Load(values) & exponent, exponent).ExtractMostSignificantBits();
         }
 
         private static float SelectFiniteSample(ReadOnlySpan<float> values, int rank)

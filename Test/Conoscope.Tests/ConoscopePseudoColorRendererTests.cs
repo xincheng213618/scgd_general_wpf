@@ -84,6 +84,51 @@ public class ConoscopePseudoColorRendererTests
     }
 
     [Fact]
+    public void PackedPercentileKeepsUniformSampleRanksForStridedMaskAboveTheSampleCap()
+    {
+        const int width = 1361, height = 1025, sampleCap = 1_000_000;
+        using Mat sourceStorage = new(height + 3, width + 7, MatType.CV_32FC1);
+        using Mat maskStorage = new(height + 5, width + 13, MatType.CV_8UC1);
+        using Mat source = sourceStorage.SubMat(new Rect(3, 1, width, height));
+        using Mat mask = maskStorage.SubMat(new Rect(5, 2, width, height));
+        var pixels = source.AsRows<float>();
+        var included = mask.AsRows<byte>();
+        List<float> eligible = new(width * height);
+        for (int row = 0; row < height; row++)
+        {
+            for (int column = 0; column < width; column++)
+            {
+                int index = row * width + column;
+                float value = (index % 23) switch
+                {
+                    0 => float.NaN,
+                    1 => float.PositiveInfinity,
+                    2 => float.NegativeInfinity,
+                    _ => ((index * 7919L % 1048573) - 524271) / 16384f
+                };
+                byte maskValue = index % 17 == 0 ? (byte)0 : (byte)(1 + index % 255);
+                pixels[row][column] = value;
+                included[row][column] = maskValue;
+                if (maskValue != 0 && float.IsFinite(value))
+                    eligible.Add(value);
+            }
+        }
+
+        Assert.True(eligible.Count > sampleCap);
+        float[] sampled = new float[sampleCap];
+        for (int i = 0; i < sampled.Length; i++)
+            sampled[i] = eligible[(int)(((2L * i + 1) * eligible.Count) / (2L * sampled.Length))];
+        Array.Sort(sampled);
+
+        foreach (double percentile in new[] { 0, 0.2234, 0.995, 1 })
+        {
+            int rank = (int)Math.Round((sampled.Length - 1) * percentile);
+            Assert.Equal(BitConverter.DoubleToInt64Bits(sampled[rank]),
+                BitConverter.DoubleToInt64Bits(ConoscopePseudoColorRenderer.GetMaskedPercentile(source, mask, percentile)));
+        }
+    }
+
+    [Fact]
     public void LargeMixedZeroPercentileKeepsTheExistingSortTieBit()
     {
         const int count = 3_048;
