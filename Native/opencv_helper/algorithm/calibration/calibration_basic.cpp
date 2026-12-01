@@ -11,9 +11,7 @@
 #include <share.h>
 
 #if defined(_M_X64) && !defined(_M_ARM64EC)
-#include <emmintrin.h>
-#include <smmintrin.h>
-#include <tmmintrin.h>
+#include <immintrin.h>
 #endif
 
 #include <algorithm>
@@ -541,11 +539,23 @@ bool hasSparseCroppedDarkCorrection(const std::uint16_t* source, const std::uint
 }
 #endif
 
-// Store exact IEEE float bits as 24-bit deltas within small blocks. Blocks with
-// a wider bit range stay 32-bit; this never quantizes gains or changes arithmetic.
+// Store exact IEEE float bits as 20- or 24-bit deltas within small blocks.
+// Wider blocks retain their original 32-bit samples.
 class PackedUniformity {
     static constexpr std::size_t blockSize = 256;
-    struct Block { std::uint32_t base, offset; };
+    static_assert(blockSize % 4 == 0);
+    static constexpr std::uint32_t narrowDeltaMask = 0xFFFFFU;
+    static constexpr std::uint32_t narrowFlag = 1U;
+
+    struct Block {
+        std::uint32_t base;
+        // Only the last block can be partial. Every block starts at an even byte
+        // offset, leaving the low bit available for the 20-bit layout.
+        std::uint32_t location;
+        constexpr std::uint32_t byteOffset() const noexcept { return location & ~narrowFlag; }
+        constexpr bool narrow() const noexcept { return (location & narrowFlag) != 0; }
+    };
+    static_assert(sizeof(Block) == 2 * sizeof(std::uint32_t));
 
 public:
     static constexpr std::size_t streamSamples = 4 * 1024 * 1024 / sizeof(float);
@@ -556,8 +566,12 @@ public:
         auto result = std::make_unique<PackedUniformity>();
         result->count_ = values.size();
         result->blocks_.resize((values.size() + blockSize - 1) / blockSize);
-        const auto bytes = measureBlocks(values, result->blocks_);
-        if (!worthPacking(values.size(), bytes, result->blocks_.size())) return nullptr;
+        result->allowNarrow_ = supportsNarrowBlocks();
+        const auto measured = measureBlocks(values, result->blocks_, result->allowNarrow_);
+        // This path holds the full float table while packing. Retain the
+        // prior eligibility rule so a formerly dense load does not peak higher.
+        if (!worthPacking(values.size(), measured.legacyBytes, result->blocks_.size())) return nullptr;
+        const auto bytes = measured.encodedBytes;
         result->byteCount_ = bytes + sizeof(std::uint32_t);
         if (cv::getNumThreads() >= 4) {
             // Parallel packing writes every payload byte. Initialize just the
@@ -582,21 +596,22 @@ public:
         constexpr std::uint64_t probes = 64;
         const auto step = blocks / probes;
         std::array<float, blockSize> sample;
-        std::uint64_t wide = 0;
-        // Leave the original loader in charge of maps whose sampled spread
-        // suggests that the exact size test will reject streaming.
+        const bool allowNarrow = supportsNarrowBlocks();
+        const std::uint64_t minimumBits = allowNarrow ? 20 : 24;
+        std::uint64_t estimatedBits = probes * minimumBits;
+        // Estimate each unprobed block at the smallest supported width.
+        // Actual encoded bytes are checked as the file is processed.
         for (std::size_t probe = 0; probe < probes; ++probe) {
             const auto first = (probe * step + step / 2) * blockSize;
             if (!read(first, std::span(sample))) return nullptr;
-            if (packedBase(sample.data(), sample.size(), false) == UINT32_MAX) {
-                ++wide;
-                const auto estimate = static_cast<std::size_t>(
-                    static_cast<std::uint64_t>(count) * wide / probes);
-                if (!worthPacking(count, count * 3 + estimate, blocks)) return nullptr;
-            }
+            const auto block = describeBlock(sample.data(), sample.size(), false, allowNarrow);
+            estimatedBits += blockBitWidth(block) - minimumBits;
+            const auto estimate = static_cast<std::uint64_t>(count) * estimatedBits / (probes * 8);
+            if (!worthPacking(count, static_cast<std::size_t>(estimate), blocks)) return nullptr;
         }
         auto result = std::make_unique<PackedUniformity>();
         result->count_ = count;
+        result->allowNarrow_ = allowNarrow;
         result->blocks_.resize(blocks);
         result->chunks_.reserve((count + streamSamples - 1) / streamSamples);
         return result;
@@ -608,10 +623,11 @@ public:
         const auto firstBlock = start / blockSize;
         const auto blockCount = (values.size() + blockSize - 1) / blockSize;
         auto blocks = std::span(blocks_).subspan(firstBlock, blockCount);
-        const auto packedBytes = measureBlocks(values, blocks);
+        const auto packedBytes = measureBlocks(values, blocks, allowNarrow_).encodedBytes;
         constexpr std::size_t padding = sizeof(std::uint32_t);
-        const auto minimumBytes = byteCount_ - chunks_.size() * padding + packedBytes
-            + (count_ - start - values.size()) * 3;
+        const auto remaining = count_ - start - values.size();
+        const auto remainingBytes = allowNarrow_ ? (remaining * 5 + 1) / 2 : remaining * 3;
+        const auto minimumBytes = byteCount_ - chunks_.size() * padding + packedBytes + remainingBytes;
         if (!worthPacking(count_, minimumBytes, blocks_.size())) return false;
 
         auto buffer = std::make_unique_for_overwrite<std::uint8_t[]>(packedBytes + padding);
@@ -633,9 +649,12 @@ public:
     {
         const auto block = index / blockSize;
         const auto header = blocks_[block];
+        const auto* data = blockData(block) + header.byteOffset();
+        const auto item = index % blockSize;
+        if (header.narrow()) return std::bit_cast<float>(header.base + readNarrowDelta(data, item));
         const bool packed = header.base != UINT32_MAX;
         std::uint32_t bits;
-        std::memcpy(&bits, blockData(block) + header.offset + (index % blockSize) * (packed ? 3 : 4), sizeof(bits));
+        std::memcpy(&bits, data + item * (packed ? 3 : 4), sizeof(bits));
         if (packed) bits = (bits & 0xFFFFFFU) + header.base;
         return std::bit_cast<float>(bits);
     }
@@ -644,17 +663,31 @@ public:
     {
 #if defined(_M_X64) && !defined(_M_ARM64EC)
         const bool useSsse3 = cv::checkHardwareSupport(CV_CPU_SSSE3);
+        const bool useAvx2 = cv::checkHardwareSupport(CV_CPU_AVX2);
         const auto unpack = _mm_setr_epi8(0, 1, 2, -1, 3, 4, 5, -1, 6, 7, 8, -1, 9, 10, 11, -1);
 #endif
         for (std::size_t done = 0; done < count;) {
             const auto index = first + done;
             const auto blockIndex = index / blockSize;
             const auto block = blocks_[blockIndex];
-            const auto* data = blockData(blockIndex) + block.offset;
+            const auto* data = blockData(blockIndex) + block.byteOffset();
             const auto offset = index % blockSize;
             const auto length = (std::min)(blockSize - offset, count - done);
             const auto* input = source + done;
-            if (block.base == UINT32_MAX) {
+            if (block.narrow()) {
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+                if (useAvx2) {
+                    if (!matchesNarrowBlock(input, data, offset, length, block.base)) return false;
+                    done += length;
+                    continue;
+                }
+#endif
+                for (std::size_t item = 0; item < length; ++item) {
+                    if (std::bit_cast<std::uint32_t>(input[item]) != block.base + readNarrowDelta(data, offset + item))
+                        return false;
+                }
+            }
+            else if (block.base == UINT32_MAX) {
                 const auto* stored = data + offset * sizeof(float);
                 if (std::memcmp(input, stored, length * sizeof(float)) != 0) return false;
             }
@@ -693,6 +726,14 @@ public:
         std::size_t stride, const Offset* offsets = nullptr) const
     {
         if (stride != 1) {
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+            if constexpr (!Fused && std::is_same_v<Pixel, std::uint16_t>) {
+                if (stride == 3 && allowNarrow_ && cv::checkHardwareSupport(CV_CPU_AVX2)) {
+                    applyStrided16(source, destination, count, first);
+                    return;
+                }
+            }
+#endif
             constexpr auto maximum = (std::numeric_limits<Pixel>::max)();
             for (std::size_t index = 0; index < count; ++index) {
                 auto value = source[index];
@@ -704,17 +745,32 @@ public:
         }
 #if defined(_M_X64) && !defined(_M_ARM64EC)
         const bool useSsse3 = std::is_same_v<Pixel, std::uint16_t> && cv::checkHardwareSupport(CV_CPU_SSSE3);
+        const bool useAvx2 = useSsse3 && cv::checkHardwareSupport(CV_CPU_AVX2);
 #endif
         for (std::size_t done = 0; done < count;) {
             const auto index = first + done;
             const auto block = index / blockSize;
             const auto header = blocks_[block];
-            const auto* data = blockData(block) + header.offset;
+            const auto* data = blockData(block) + header.byteOffset();
             const auto offset = index % blockSize;
             const auto length = (std::min)(blockSize - offset, count - done);
             const auto* dark = offsets;
             if constexpr (Fused) dark += done;
-            if (header.base == UINT32_MAX) {
+            if (header.narrow()) {
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+                if constexpr (std::is_same_v<Pixel, std::uint16_t>) {
+                    constexpr auto maximumGainBits = std::bit_cast<std::uint32_t>((std::numeric_limits<float>::max)());
+                    if (useAvx2 && header.base <= maximumGainBits - narrowDeltaMask) {
+                        applyNarrow16Block<Fused, SkipDarkZeros>(
+                            source + done, destination + done, length, data, header.base, dark, offset);
+                        done += length;
+                        continue;
+                    }
+                }
+#endif
+                applyBlock<Fused, true, true>(source + done, destination + done, length, data, header.base, dark, offset);
+            }
+            else if (header.base == UINT32_MAX) {
                 applyBlock<Fused, false>(source + done, destination + done, length,
                     data + offset * 4, 0, dark);
             }
@@ -776,7 +832,27 @@ public:
     }
 
 private:
-    static std::size_t measureBlocks(std::span<const float> values, std::span<Block> blocks)
+    static bool supportsNarrowBlocks()
+    {
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+        return cv::checkHardwareSupport(CV_CPU_AVX2);
+#else
+        return false;
+#endif
+    }
+
+    static constexpr std::uint64_t blockBitWidth(const Block& block) noexcept
+    {
+        if (block.narrow()) return 20;
+        return block.base == UINT32_MAX ? 32 : 24;
+    }
+
+    struct EncodedSize {
+        std::size_t encodedBytes = 0;
+        std::size_t legacyBytes = 0;
+    };
+
+    static EncodedSize measureBlocks(std::span<const float> values, std::span<Block> blocks, bool allowNarrow)
     {
 #if defined(_M_X64) && !defined(_M_ARM64EC)
         const bool useSse41 = cv::checkHardwareSupport(CV_CPU_SSE4_1);
@@ -787,17 +863,19 @@ private:
             for (auto block = first; block < end; ++block) {
                 const auto begin = static_cast<std::size_t>(block) * blockSize;
                 const auto count = (std::min)(blockSize, values.size() - begin);
-                blocks[block].base = packedBase(values.data() + begin, count, useSse41);
+                blocks[block] = describeBlock(values.data() + begin, count, useSse41, allowNarrow);
             }
         });
-        std::size_t bytes = 0;
+        EncodedSize size;
         for (std::size_t block = 0; block < blocks.size(); ++block) {
             auto& header = blocks[block];
-            header.offset = static_cast<std::uint32_t>(bytes);
-            bytes += (std::min)(blockSize, values.size() - block * blockSize)
-                * (header.base == UINT32_MAX ? sizeof(float) : 3);
+            header.location |= static_cast<std::uint32_t>(size.encodedBytes);
+            const auto count = (std::min)(blockSize, values.size() - block * blockSize);
+            const auto legacyBytes = count * (header.base == UINT32_MAX ? 4 : 3);
+            size.encodedBytes += header.narrow() ? (count * 5 + 1) / 2 : legacyBytes;
+            size.legacyBytes += legacyBytes;
         }
-        return bytes;
+        return size;
     }
 
     static void encodeBlocks(std::span<const float> values, std::span<const Block> blocks, std::uint8_t* bytes)
@@ -812,8 +890,11 @@ private:
                 const auto header = blocks[block];
                 const auto begin = static_cast<std::size_t>(block) * blockSize;
                 const auto count = (std::min)(blockSize, values.size() - begin);
-                auto* destination = bytes + header.offset;
-                if (header.base == UINT32_MAX) {
+                auto* destination = bytes + header.byteOffset();
+                if (header.narrow()) {
+                    writeNarrowDeltas(values.data() + begin, count, header.base, destination);
+                }
+                else if (header.base == UINT32_MAX) {
                     std::memcpy(destination, values.data() + begin, count * sizeof(float));
                 }
                 else {
@@ -841,7 +922,8 @@ private:
         return bytes_ ? bytes_.get() : chunks_[block / (streamSamples / blockSize)].get();
     }
 
-    static std::uint32_t packedBase(const float* values, std::size_t count, [[maybe_unused]] bool useSse41) noexcept
+    static Block describeBlock(const float* values, std::size_t count,
+        [[maybe_unused]] bool useSse41, bool allowNarrow) noexcept
     {
         std::uint32_t low = UINT32_MAX, high = 0;
         std::size_t index = 0;
@@ -868,8 +950,134 @@ private:
             low = (std::min)(low, bits);
             high = (std::max)(high, bits);
         }
-        return high - low <= 0xFFFFFFU && low != UINT32_MAX ? low : UINT32_MAX;
+        const auto spread = high - low;
+        if (spread > 0xFFFFFFU || low == UINT32_MAX) return {UINT32_MAX, 0};
+        return {low, allowNarrow && spread <= narrowDeltaMask ? narrowFlag : 0U};
     }
+
+    static std::uint32_t readNarrowDelta(const std::uint8_t* data, std::size_t index) noexcept
+    {
+        // Each chunk includes padding for the unaligned read at its end.
+        std::uint32_t pair;
+        std::memcpy(&pair, data + index * 5 / 2, sizeof(pair));
+        return (pair >> ((index % 2) * 4)) & narrowDeltaMask;
+    }
+
+    static void writeNarrowDeltas(const float* values, std::size_t count, std::uint32_t base,
+        std::uint8_t* destination) noexcept
+    {
+        std::size_t index = 0;
+        for (; index + 1 < count; index += 2) {
+            const auto low = std::bit_cast<std::uint32_t>(values[index]) - base;
+            const auto high = std::bit_cast<std::uint32_t>(values[index + 1]) - base;
+            const auto pair = static_cast<std::uint64_t>(low) | (static_cast<std::uint64_t>(high) << 20);
+            std::memcpy(destination + index * 5 / 2, &pair, 5);
+        }
+        if (index < count) {
+            const auto last = std::bit_cast<std::uint32_t>(values[index]) - base;
+            std::memcpy(destination + index * 5 / 2, &last, 3);
+        }
+    }
+
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    static __m256i unpackNarrow8(const std::uint8_t* bytes) noexcept
+    {
+        // The two 16-byte loads span exactly eight 20-bit deltas.
+        const auto head = _mm_loadu_si128(reinterpret_cast<const __m128i*>(bytes));
+        const auto tail = _mm_loadu_si128(reinterpret_cast<const __m128i*>(bytes + 4));
+        const auto packed = _mm256_inserti128_si256(_mm256_castsi128_si256(head), tail, 1);
+        const auto select = _mm256_setr_epi8(
+            0, 1, 2, -1, 2, 3, 4, -1, 5, 6, 7, -1, 7, 8, 9, -1,
+            6, 7, 8, -1, 8, 9, 10, -1, 11, 12, 13, -1, 13, 14, 15, -1);
+        const auto shift = _mm256_setr_epi32(0, 4, 0, 4, 0, 4, 0, 4);
+        return _mm256_and_si256(_mm256_srlv_epi32(_mm256_shuffle_epi8(packed, select), shift),
+            _mm256_set1_epi32(narrowDeltaMask));
+    }
+
+    static void storeNarrow8(__m128i samples, __m256i deltas, __m256i base, std::uint16_t* output)
+    {
+        const auto gains = _mm256_castsi256_ps(_mm256_add_epi32(deltas, base));
+        const auto numeric = _mm256_cvtepi32_ps(_mm256_cvtepu16_epi32(samples));
+        const auto corrected = _mm256_mul_ps(numeric, gains);
+        const auto scaled = _mm256_cvttps_epi32(_mm256_min_ps(corrected, _mm256_set1_ps(65535.0F)));
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(output),
+            _mm_packus_epi32(_mm256_castsi256_si128(scaled), _mm256_extracti128_si256(scaled, 1)));
+    }
+
+    static void applyNarrowStride3(const std::uint16_t* source, std::uint16_t* destination,
+        std::size_t length, const std::uint8_t* data, std::size_t offset, std::uint32_t base)
+    {
+        const bool odd = offset % 2 != 0;
+        // Every third sample advances by alternating 7 and 8 packed bytes.
+        const auto offsets = odd ? _mm256_setr_epi32(0, 8, 15, 23, 30, 38, 45, 53)
+                                 : _mm256_setr_epi32(0, 7, 15, 22, 30, 37, 45, 52);
+        const auto shift = _mm256_xor_si256(_mm256_setr_epi32(0, 4, 0, 4, 0, 4, 0, 4),
+            _mm256_set1_epi32(odd ? 4 : 0));
+        const auto bases = _mm256_set1_epi32(std::bit_cast<std::int32_t>(base));
+        const auto mask = _mm256_set1_epi32(narrowDeltaMask);
+        std::size_t item = 0;
+        for (; length - item >= 8; item += 8) {
+            const auto* factor = data + (offset + item * 3) * 5 / 2;
+            const auto packed = _mm256_i32gather_epi32(reinterpret_cast<const int*>(factor), offsets, 1);
+            const auto deltas = _mm256_and_si256(_mm256_srlv_epi32(packed, shift), mask);
+            storeNarrow8(_mm_loadu_si128(reinterpret_cast<const __m128i*>(source + item)), deltas, bases,
+                destination + item);
+        }
+        for (; item < length; ++item) {
+            const auto gain = std::bit_cast<float>(base + readNarrowDelta(data, offset + item * 3));
+            const float value = source[item] * gain;
+            destination[item] = value > 65535.0F ? std::uint16_t{65535} : static_cast<std::uint16_t>(value);
+        }
+    }
+
+    __declspec(noinline) void applyStrided16(const std::uint16_t* source, std::uint16_t* destination,
+        std::size_t count, std::size_t first) const
+    {
+        constexpr auto maximumGainBits = std::bit_cast<std::uint32_t>((std::numeric_limits<float>::max)());
+        for (std::size_t done = 0; done < count;) {
+            const auto sample = first + done * 3;
+            const auto block = sample / blockSize;
+            const auto offset = sample % blockSize;
+            const auto length = (std::min)(count - done, 1 + (blockSize - 1 - offset) / 3);
+            const auto header = blocks_[block];
+            if (header.narrow() && header.base <= maximumGainBits - narrowDeltaMask) {
+                applyNarrowStride3(source + done, destination + done, length,
+                    blockData(block) + header.byteOffset(), offset, header.base);
+            }
+            else {
+                for (std::size_t item = 0; item < length; ++item) {
+                    const float value = source[done + item] * at(sample + item * 3);
+                    destination[done + item] = value > 65535.0F
+                        ? std::uint16_t{65535} : static_cast<std::uint16_t>(value);
+                }
+            }
+            done += length;
+        }
+    }
+
+    __declspec(noinline) static bool matchesNarrowBlock(const float* input, const std::uint8_t* data,
+        std::size_t offset, std::size_t length, std::uint32_t base) noexcept
+    {
+        std::size_t item = 0;
+        const auto equal = [&](std::size_t i) {
+            return std::bit_cast<std::uint32_t>(input[i]) == base + readNarrowDelta(data, offset + i);
+        };
+        if (offset % 2 != 0) {
+            if (!equal(item)) return false;
+            ++item;
+        }
+        const auto packedBase = _mm256_set1_epi32(std::bit_cast<std::int32_t>(base));
+        for (; length - item >= 8; item += 8) {
+            const auto expected = _mm256_add_epi32(unpackNarrow8(data + (offset + item) / 2 * 5), packedBase);
+            const auto actual = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(input + item));
+            if (_mm256_movemask_epi8(_mm256_cmpeq_epi32(expected, actual)) != -1) return false;
+        }
+        for (; item < length; ++item) {
+            if (!equal(item)) return false;
+        }
+        return true;
+    }
+#endif
 
     static void writeDeltas(const float* values, std::size_t count, std::uint32_t base,
         std::uint8_t* destination, [[maybe_unused]] bool useSsse3) noexcept
@@ -904,26 +1112,46 @@ private:
         }
     }
 
-    template<bool Fused, bool Packed, typename Pixel, typename Offset>
+    template<bool Fused, bool Packed, bool Narrow = false, typename Pixel, typename Offset>
     static void applyBlock(const Pixel* source, Pixel* destination, std::size_t count,
-        const std::uint8_t* factors, std::uint32_t base, const Offset* offsets)
+        const std::uint8_t* factors, std::uint32_t base, const Offset* offsets, std::size_t factorStart = 0)
     {
         constexpr auto maximum = (std::numeric_limits<Pixel>::max)();
-        for (std::size_t index = 0; index < count; ++index) {
-            std::uint32_t bits;
-            std::memcpy(&bits, factors + index * (Packed ? 3 : 4), sizeof(bits));
-            if constexpr (Packed) bits = (bits & 0xFFFFFFU) + base;
+        const auto store = [&](std::size_t index, std::uint32_t bits) {
             auto value = source[index];
             if constexpr (Fused) value = value < offsets[index] ? Pixel{} : static_cast<Pixel>(value - offsets[index]);
             const float corrected = std::bit_cast<float>(bits) * value;
             destination[index] = corrected > static_cast<float>(maximum) ? maximum : static_cast<Pixel>(corrected);
+        };
+        std::size_t index = 0;
+        if constexpr (Narrow) {
+            if (count != 0 && factorStart % 2 != 0) {
+                store(index++, base + readNarrowDelta(factors, factorStart));
+            }
+            for (; count - index >= 2; index += 2) {
+                // Read both 20-bit values in one word. The chunk padding
+                // permits the final three bytes of this unaligned load.
+                std::uint64_t pair;
+                std::memcpy(&pair, factors + (factorStart + index) / 2 * 5, sizeof(pair));
+                store(index, base + (static_cast<std::uint32_t>(pair) & narrowDeltaMask));
+                store(index + 1, base + (static_cast<std::uint32_t>(pair >> 20) & narrowDeltaMask));
+            }
+            if (index < count) store(index, base + readNarrowDelta(factors, factorStart + index));
+        }
+        else {
+            for (; index < count; ++index) {
+                std::uint32_t bits;
+                std::memcpy(&bits, factors + index * (Packed ? 3 : 4), sizeof(bits));
+                if constexpr (Packed) bits = (bits & 0xFFFFFFU) + base;
+                store(index, bits);
+            }
         }
     }
 
 #if defined(_M_X64) && !defined(_M_ARM64EC)
-    template<bool Fused, bool SkipDarkZeros, bool UseSsse3, typename Offset>
+    template<bool Fused, bool SkipDarkZeros, bool UseSsse3, bool Narrow = false, typename Offset>
     static void applyPacked16Block(const std::uint16_t* source, std::uint16_t* destination, std::size_t count,
-        const std::uint8_t* factors, std::uint32_t base, const Offset* offsets)
+        const std::uint8_t* factors, std::uint32_t base, const Offset* offsets, std::size_t factorStart = 0)
     {
         static_assert(!SkipDarkZeros || (Fused && std::is_same_v<Offset, std::uint8_t>));
         const auto zero = _mm_setzero_si128();
@@ -933,12 +1161,18 @@ private:
         const auto maximum = _mm_set1_ps(65535.0F);
         const auto bias = _mm_set1_epi32(32768);
         const auto sign = _mm_set1_epi16(-32768);
-        const auto scale = [&](const __m128i samples, const __m128i packed, const __m128i select) {
-            const auto bits = _mm_add_epi32(_mm_shuffle_epi8(packed, select), baseBits);
+        const auto scale = [&](const __m128i samples, const __m128i deltas) {
+            const auto bits = _mm_add_epi32(deltas, baseBits);
             const auto corrected = _mm_mul_ps(_mm_cvtepi32_ps(samples), _mm_castsi128_ps(bits));
             return _mm_sub_epi32(_mm_cvttps_epi32(_mm_min_ps(corrected, maximum)), bias);
         };
         std::size_t index = 0;
+        if constexpr (Narrow) {
+            if (factorStart % 2 != 0) {
+                applyBlock<Fused, true, true>(source, destination, 1, factors, base, offsets, factorStart);
+                ++index;
+            }
+        }
         for (; count - index >= 8; index += 8) {
             auto values = _mm_loadu_si128(reinterpret_cast<const __m128i*>(source + index));
             if constexpr (Fused) {
@@ -968,28 +1202,54 @@ private:
                     for (; active != 0; active &= active - 1) {
                         const auto lane = std::countr_zero(active) / 2;
                         const auto sample = index + lane;
-                        applyBlock<false, true>(darkSamples + lane, destination + sample, 1,
-                            factors + sample * 3, base, offsets + sample);
+                        if constexpr (Narrow) {
+                            applyBlock<false, true, true>(darkSamples + lane, destination + sample, 1,
+                                factors, base, offsets + sample, factorStart + sample);
+                        }
+                        else {
+                            applyBlock<false, true>(darkSamples + lane, destination + sample, 1,
+                                factors + sample * 3, base, offsets + sample);
+                        }
                     }
                     continue;
                 }
             }
 
-            if constexpr (UseSsse3) {
+            if constexpr (Narrow) {
+                const auto* packed = factors + (factorStart + index) / 2 * 5;
+                storeNarrow8(values, unpackNarrow8(packed),
+                    _mm256_set1_epi32(std::bit_cast<std::int32_t>(base)), output);
+            }
+            else if constexpr (UseSsse3) {
                 const auto* packed = factors + index * 3;
                 // The two 16-byte loads cover exactly the group's 24 bytes.
                 const auto low = scale(_mm_unpacklo_epi16(values, zero),
-                    _mm_loadu_si128(reinterpret_cast<const __m128i*>(packed)), lowBytes);
+                    _mm_shuffle_epi8(_mm_loadu_si128(reinterpret_cast<const __m128i*>(packed)), lowBytes));
                 const auto high = scale(_mm_unpackhi_epi16(values, zero),
-                    _mm_loadu_si128(reinterpret_cast<const __m128i*>(packed + 8)), highBytes);
+                    _mm_shuffle_epi8(_mm_loadu_si128(reinterpret_cast<const __m128i*>(packed + 8)), highBytes));
                 _mm_storeu_si128(reinterpret_cast<__m128i*>(output), _mm_xor_si128(_mm_packs_epi32(low, high), sign));
             }
             else {
                 applyBlock<Fused, true>(source + index, output, 8, factors + index * 3, base, offsets + index);
             }
         }
-        applyBlock<Fused, true>(source + index, destination + index, count - index, factors + index * 3, base,
-            Fused ? offsets + index : nullptr);
+        if constexpr (Narrow) {
+            applyBlock<Fused, true, true>(source + index, destination + index, count - index, factors, base,
+                Fused ? offsets + index : nullptr, factorStart + index);
+        }
+        else {
+            applyBlock<Fused, true>(source + index, destination + index, count - index, factors + index * 3, base,
+                Fused ? offsets + index : nullptr);
+        }
+    }
+
+    template<bool Fused, bool SkipDarkZeros, typename Offset>
+    __declspec(noinline) static void applyNarrow16Block(const std::uint16_t* source, std::uint16_t* destination,
+        std::size_t count, const std::uint8_t* factors, std::uint32_t base,
+        const Offset* offsets, std::size_t factorStart)
+    {
+        applyPacked16Block<Fused, SkipDarkZeros, true, true>(
+            source, destination, count, factors, base, offsets, factorStart);
     }
 #endif
 
@@ -998,6 +1258,7 @@ private:
     std::unique_ptr<std::uint8_t[]> bytes_;
     std::vector<std::unique_ptr<std::uint8_t[]>> chunks_;
     std::size_t byteCount_ = 0;
+    bool allowNarrow_ = false;
 };
 
 template <typename TCorrection, typename TOperation, typename TPixel>
