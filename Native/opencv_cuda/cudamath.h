@@ -23,6 +23,19 @@ __global__ void fusion_box_horizontal(const float* src, float* dst, int width, i
     dst[y * width + x] = sum / window;
 }
 
+template<int Transform>
+__device__ __forceinline__ float fusion_box_result(float value, float sample, float alpha, float threshold) {
+    if constexpr (Transform == 1) {
+        const float residual = sample - value;
+        return residual * residual;
+    }
+    if constexpr (Transform == 2) {
+        const float selectivity = -8.685889638f * logf(fmaxf(value, 1e-6f));
+        return 0.5f * (1.0f + tanhf(alpha * (selectivity - threshold))) / alpha;
+    }
+    return value;
+}
+
 // A vertical box pass can produce either the mean, squared residual, or phi.
 // Keeping the nonlinear transform after the second pass preserves the filter.
 template<int Transform>
@@ -35,16 +48,50 @@ __global__ void fusion_box_vertical(const float* src, const float* gray, float* 
     float sum = 0.0f;
     for (int dy = -window / 2; dy <= window / 2; ++dy)
         sum += src[min(max(y + dy, 0), height - 1) * width + x];
-    float value = sum / window;
-    if constexpr (Transform == 1) {
-        const float residual = gray[i] - value;
-        value = residual * residual;
+    const float sample = Transform == 1 ? gray[i] : 0.0f;
+    dst[i] = fusion_box_result<Transform>(sum / window, sample, alpha, threshold);
+}
+
+// Share the horizontal pass and its halo inside the block. Each pass still
+// sums in left-to-right or top-to-bottom order and rounds the same division.
+template<int Window, int Transform>
+__global__ void fusion_box_tile(const float* src, float* dst, int width, int height,
+    float alpha = 0.2f, float threshold = 13.0f) {
+    constexpr int tileWidth = 32, tileHeight = 8;
+    constexpr int radius = Window / 2;
+    constexpr int rows = tileHeight + Window - 1, cols = tileWidth + Window - 1;
+    __shared__ float samples[rows][cols];
+    __shared__ float horizontal[rows][tileWidth];
+
+    const int left = blockIdx.x * tileWidth;
+    const int top = blockIdx.y * tileHeight;
+    const int lane = threadIdx.y * tileWidth + threadIdx.x;
+    for (int sample = lane; sample < rows * cols; sample += tileWidth * tileHeight) {
+        const int row = sample / cols, col = sample % cols;
+        const int y = min(max(top + row - radius, 0), height - 1);
+        const int x = min(max(left + col - radius, 0), width - 1);
+        samples[row][col] = src[y * width + x];
     }
-    if constexpr (Transform == 2) {
-        const float selectivity = -8.685889638f * logf(fmaxf(value, 1e-6f));
-        value = 0.5f * (1.0f + tanhf(alpha * (selectivity - threshold))) / alpha;
+    __syncthreads();
+
+    for (int row = threadIdx.y; row < rows; row += tileHeight) {
+        float sum = 0.0f;
+        #pragma unroll
+        for (int dx = 0; dx < Window; ++dx)
+            sum += samples[row][threadIdx.x + dx];
+        horizontal[row][threadIdx.x] = __fdiv_rn(sum, static_cast<float>(Window));
     }
-    dst[i] = value;
+    __syncthreads();
+
+    const int x = left + threadIdx.x, y = top + threadIdx.y;
+    if (x >= width || y >= height) return;
+    float sum = 0.0f;
+    #pragma unroll
+    for (int dy = 0; dy < Window; ++dy)
+        sum += horizontal[threadIdx.y + dy][threadIdx.x];
+    const float sample = Transform == 1 ? samples[threadIdx.y + radius][threadIdx.x + radius] : 0.0f;
+    dst[y * width + x] = fusion_box_result<Transform>(__fdiv_rn(sum, static_cast<float>(Window)),
+        sample, alpha, threshold);
 }
 
 __global__ void fusion_fit_normalize(float* focus, float* inversePsnr, int total, int count, int step) {
