@@ -275,26 +275,37 @@ int scaledOddKernel(int baseKernel, double scale)
     return std::min(MaximumBackgroundKernel, kernel);
 }
 
-cv::Mat makeAnalysisResponse(const cv::Mat& gray32, const GhostDetectionConfig& config, int level)
+struct ResponseFilter
+{
+    int kernel = 0;
+    double sigma = 0.0;
+};
+
+ResponseFilter responseFilter(const GhostDetectionConfig& config, int level)
 {
     const double levelScale = std::pow(config.multiScaleFactor, level);
     if (config.backgroundKernel > 1) {
-        cv::Mat background;
-        const int kernel = scaledOddKernel(config.backgroundKernel, levelScale);
-        const double sigma = config.backgroundSigma > 0.0 ? config.backgroundSigma * levelScale : 0.0;
-        cv::GaussianBlur(gray32, background, cv::Size(kernel, kernel), sigma, sigma, cv::BORDER_REPLICATE);
-        cv::subtract(gray32, background, background);
-        cv::max(background, 0.0, background);
-        return background;
+        return {
+            scaledOddKernel(config.backgroundKernel, levelScale),
+            config.backgroundSigma > 0.0 ? config.backgroundSigma * levelScale : 0.0
+        };
     }
+    return { level == 0 ? 0 : scaledOddKernel(3, levelScale), 0.0 };
+}
 
-    if (level == 0) {
+cv::Mat makeAnalysisResponse(const cv::Mat& gray32, const ResponseFilter& filter, bool subtractBackground)
+{
+    if (filter.kernel == 0) {
         return gray32;
     }
 
     cv::Mat response;
-    const int kernel = scaledOddKernel(3, levelScale);
-    cv::GaussianBlur(gray32, response, cv::Size(kernel, kernel), 0.0, 0.0, cv::BORDER_REPLICATE);
+    cv::GaussianBlur(gray32, response, cv::Size(filter.kernel, filter.kernel),
+        filter.sigma, filter.sigma, cv::BORDER_REPLICATE);
+    if (subtractBackground) {
+        cv::subtract(gray32, response, response);
+        cv::max(response, 0.0, response);
+    }
     return response;
 }
 
@@ -899,12 +910,25 @@ GhostDetectionResult detectGhosts(const cv::Mat& image, const GhostDetectionConf
 
         std::vector<cv::Mat> scaleResponses;
         scaleResponses.reserve(static_cast<size_t>(config.multiScaleLevels));
+        const bool subtractBackground = config.backgroundKernel > 1;
+        ResponseFilter previousFilter;
+        std::array<bool, MaximumScaleLevels> repeatedFilters{};
         for (int level = 0; level < config.multiScaleLevels; ++level) {
-            scaleResponses.push_back(makeAnalysisResponse(grayRoi, config, level));
+            const auto filter = responseFilter(config, level);
+            const bool repeated = level > 0 && filter.kernel == previousFilter.kernel
+                && filter.sigma == previousFilter.sigma;
+            repeatedFilters[static_cast<size_t>(level)] = repeated;
+            if (repeated) {
+                scaleResponses.push_back(scaleResponses.back());
+            }
+            else {
+                scaleResponses.push_back(makeAnalysisResponse(grayRoi, filter, subtractBackground));
+            }
+            previousFilter = filter;
         }
         const cv::Mat analysisGray = scaleResponses.front();
         grayRoi.release();
-        result.backgroundModelUsed = config.backgroundKernel > 1;
+        result.backgroundModelUsed = subtractBackground;
         result.analyzedScaleLevels = static_cast<int>(scaleResponses.size());
         const bool reuseHistogram = config.brightThresholdMode == ThresholdMode::Automatic
             && config.ghostThresholdMode == ThresholdMode::Automatic
@@ -964,15 +988,24 @@ GhostDetectionResult detectGhosts(const cv::Mat& image, const GhostDetectionConf
         cv::Mat ghostMask;
         std::vector<cv::Mat> scaleMasks;
         scaleMasks.reserve(scaleResponses.size());
+        double previousThreshold = 0.0;
         for (int level = 0; level < static_cast<int>(scaleResponses.size()); ++level) {
             const double levelThreshold = result.ghostThresholdUsed *
                 std::pow(config.multiScaleThresholdFactor, level);
+            const auto index = static_cast<size_t>(level);
+            if (repeatedFilters[index] && levelThreshold == previousThreshold) {
+                // Keep each level's vote, even when it can use the previous level's mask.
+                scaleMasks.push_back(scaleMasks.back());
+                scaleResponses[index].release();
+                continue;
+            }
+            previousThreshold = levelThreshold;
             cv::Mat scaleMask = thresholdMask(
-                scaleResponses[static_cast<size_t>(level)],
+                scaleResponses[index],
                 levelThreshold,
                 config.ghostOpenKernel,
                 config.ghostCloseKernel);
-            scaleResponses[static_cast<size_t>(level)].release();
+            scaleResponses[index].release();
             cv::bitwise_and(scaleMask, validGhostMask, scaleMask);
             if (config.multiScaleLevels == 1) {
                 ghostMask = scaleMask;

@@ -252,6 +252,60 @@ bool TestEnhancedGhostExport()
     return success;
 }
 
+bool TestRepeatedGhostScales()
+{
+    const RoiRect roi{7, 9, 113, 87};
+    cv::Mat image = cv::Mat::zeros(111, 137, CV_16UC1);
+    cv::Mat chart = image(cv::Rect(roi.x, roi.y, roi.width, roi.height));
+    cv::circle(chart, {19, 42}, 6, cv::Scalar(60000), cv::FILLED, cv::LINE_8);
+    cv::circle(chart, {70, 30}, 4, cv::Scalar(20000), cv::FILLED, cv::LINE_8);
+    cv::circle(chart, {83, 65}, 4, cv::Scalar(9000), cv::FILLED, cv::LINE_8);
+
+    const HImage view = MakeImageView(image);
+    json config = {
+        { "brightThresholdMode", "fixed" }, { "brightThreshold", 0.40 },
+        { "ghostThresholdMode", "fixed" }, { "ghostThreshold", 0.04 },
+        { "backgroundKernel", 15 }, { "multiScaleFactor", 1.001 },
+        { "multiScaleThresholdFactor", 1.0 }, { "sourceMaskPadding", 3 }
+    };
+    const auto run = [&](json& output) {
+        const std::string text = config.dump();
+        return InvokeJsonExport("M_DetectGhosts repeated scales", [&](char** result) {
+            return M_DetectGhosts(view, roi, text.c_str(), result);
+        }, output);
+    };
+
+    json single;
+    if (!run(single)) {
+        return false;
+    }
+    // All eight levels round to the same 15 x 15 Gaussian kernel.
+    config["multiScaleLevels"] = 8;
+    json repeated;
+    if (!run(repeated)) {
+        return false;
+    }
+    bool success = true;
+    Expect(single.value("success", false) && single.at("candidates").size() == 2,
+        "The repeated-scale fixture must contain two ghosts.", success);
+    Expect(single.value("analyzedScaleLevels", 0) == 1 && repeated.value("analyzedScaleLevels", 0) == 8,
+        "Repeated filters must retain their original level count.", success);
+    repeated["analyzedScaleLevels"] = 1;
+    Expect(repeated == single, "Identical filters and thresholds changed the ghost result.", success);
+
+    config["ghostThreshold"] = 0.19;
+    config["multiScaleThresholdFactor"] = 0.8;
+    json varyingThresholds;
+    if (!run(varyingThresholds)) {
+        return false;
+    }
+    const auto& candidates = varyingThresholds.at("candidates");
+    Expect(varyingThresholds.value("success", false) && candidates.size() == 2
+        && candidates[0].value("scaleSupport", 0.0) == 1.0 && candidates[1].value("scaleSupport", 0.0) == 0.5,
+        "Shared filters must count each distinct threshold vote.", success);
+    return success;
+}
+
 bool TestKeyboardHaloExport()
 {
     cv::Mat image = cv::Mat::zeros(160, 160, CV_8UC1);
@@ -1344,6 +1398,7 @@ bool RunP2AlgorithmTests()
     bool success = true;
     success = RunCase("Ghost", TestGhostExport) && success;
     success = RunCase("EnhancedGhost", TestEnhancedGhostExport) && success;
+    success = RunCase("RepeatedGhostScales", TestRepeatedGhostScales) && success;
     success = RunCase("KeyboardHalo", TestKeyboardHaloExport) && success;
     success = RunCase("KeyboardHaloRegionConversion", TestKeyboardHaloRegionConversion) && success;
     success = RunCase("KeyboardHaloBulk", TestKeyboardHaloBulkExport) && success;
