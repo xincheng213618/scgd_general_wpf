@@ -3165,7 +3165,14 @@ bool runSurfaceDefectEquivalenceTests()
     ranked.config.closeKernel = 3;
     ranked.config.maxDefects = 127;
     ranked.config.mergeDistance = 2;
+
+    SurfaceDefectTestCase spatial = ranked;
+    spatial.name = "uncapped-cross-scale-grid";
+    spatial.image = makeSurfaceDefectBenchmarkImage(32, 28, 10, 32);
+    spatial.config.maxDefects = 0;
+    spatial.config.mergeDistance = 1;
     cases.push_back(std::move(ranked));
+    cases.push_back(std::move(spatial));
 
     SurfaceDefectDiffReport aggregate;
     for (const SurfaceDefectTestCase& testCase : cases) {

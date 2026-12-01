@@ -5,7 +5,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <new>
 #include <numeric>
+#include <optional>
+#include <unordered_map>
 
 #if defined(_M_X64) && !defined(_M_ARM64EC)
 #include <immintrin.h>
@@ -204,6 +207,133 @@ bool rectsTouchOrOverlap(const cv::Rect& a, const cv::Rect& b, int distance)
         a.height + distance * 2);
     return (expanded & b).area() > 0;
 }
+
+bool isDuplicate(const SurfaceDefectItem& candidate, const SurfaceDefectItem& accepted, int distance)
+{
+    return candidate.polarity == accepted.polarity
+        && rectsTouchOrOverlap(candidate.boundingRect, accepted.boundingRect, distance);
+}
+
+bool hasDuplicate(const SurfaceDefectItem& candidate, const std::vector<SurfaceDefectItem>& selected, int distance)
+{
+    return std::any_of(selected.begin(), selected.end(), [&](const auto& accepted) {
+        return isDuplicate(candidate, accepted, distance);
+    });
+}
+
+class DefectSpatialIndex
+{
+    struct CellRange
+    {
+        int left;
+        int top;
+        int right;
+        int bottom;
+    };
+
+    struct CellEntry
+    {
+        std::size_t index;
+        int firstColumn;
+        int firstRow;
+    };
+
+public:
+    static constexpr std::size_t initialSelection = 512;
+    static constexpr int cellSize = 64;
+
+    bool build(const std::vector<SurfaceDefectItem>& selected)
+    {
+        cells_.reserve(selected.size());
+        for (std::size_t index = 0; index < selected.size(); ++index) {
+            if (!add(index, selected[index].boundingRect)) return false;
+        }
+        // Concentrated selections already fit in a few cells and benefit little from indexing.
+        return cells_.size() >= selected.size() / 16;
+    }
+
+    bool add(std::size_t index, const cv::Rect& rect)
+    {
+        const auto covered = cellRange(rect, 0);
+        if (!covered) {
+            // Avoid duplicating large rectangles across many cells.
+            constexpr std::size_t maximumLargeRectangles = 32;
+            if (large_.size() >= maximumLargeRectangles) return false;
+            large_.push_back(index);
+            return true;
+        }
+        for (int y = covered->top; y <= covered->bottom; ++y) {
+            for (int x = covered->left; x <= covered->right; ++x) {
+                cells_[key(x, y)].push_back({index, covered->left, covered->top});
+            }
+        }
+        return true;
+    }
+
+    bool containsDuplicate(const SurfaceDefectItem& candidate, const std::vector<SurfaceDefectItem>& selected, int distance) const
+    {
+        const auto query = cellRange(candidate.boundingRect, distance);
+        if (!query) return hasDuplicate(candidate, selected, distance);
+
+        for (const auto index : large_) {
+            if (isDuplicate(candidate, selected[index], distance)) return true;
+        }
+
+        for (int y = query->top; y <= query->bottom; ++y) {
+            for (int x = query->left; x <= query->right; ++x) {
+                const auto cell = cells_.find(key(x, y));
+                if (cell == cells_.end()) continue;
+                for (const auto& entry : cell->second) {
+                    // Visit a rectangle only in the first cell shared with this query.
+                    if (x == std::max(query->left, entry.firstColumn) && y == std::max(query->top, entry.firstRow)
+                        && isDuplicate(candidate, selected[entry.index], distance)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+private:
+    static int cellCoordinate(std::int64_t value)
+    {
+        return static_cast<int>((value < 0 ? value - cellSize + 1 : value) / cellSize);
+    }
+
+    static std::optional<CellRange> cellRange(const cv::Rect& rect, int padding)
+    {
+        constexpr int maximumCells = 64;
+        constexpr auto minimumInt = (std::numeric_limits<int>::min)();
+        constexpr auto maximumInt = (std::numeric_limits<int>::max)();
+        const std::int64_t left = std::int64_t{rect.x} - padding;
+        const std::int64_t top = std::int64_t{rect.y} - padding;
+        const std::int64_t width = std::int64_t{rect.width} + 2 * padding;
+        const std::int64_t height = std::int64_t{rect.height} + 2 * padding;
+        const auto right = left + width;
+        const auto bottom = top + height;
+        if (rect.width <= 0 || rect.height <= 0 || left < minimumInt || top < minimumInt
+            || width > maximumInt || height > maximumInt || right > maximumInt || bottom > maximumInt) {
+            return std::nullopt;
+        }
+
+        const CellRange covered = {
+            cellCoordinate(left), cellCoordinate(top), cellCoordinate(right - 1), cellCoordinate(bottom - 1)
+        };
+        const auto columns = std::int64_t{covered.right} - covered.left + 1;
+        const auto rows = std::int64_t{covered.bottom} - covered.top + 1;
+        if (columns * rows > maximumCells) return std::nullopt;
+        return covered;
+    }
+
+    static std::uint64_t key(int column, int row)
+    {
+        return (std::uint64_t{static_cast<std::uint32_t>(column)} << 32) | static_cast<std::uint32_t>(row);
+    }
+
+    std::unordered_map<std::uint64_t, std::vector<CellEntry>> cells_;
+    std::vector<std::size_t> large_;
+};
 
 struct ComponentAccumulator
 {
@@ -463,24 +593,38 @@ std::vector<SurfaceDefectItem> mergeDefects(std::vector<SurfaceDefectItem> defec
     std::vector<SurfaceDefectItem> selected;
     selected.reserve(config.maxDefects > 0
         ? std::min(defects.size(), static_cast<std::size_t>(config.maxDefects)) : defects.size());
+    constexpr std::size_t minimumSpatialCandidates = 4096;
+    constexpr int minimumSpatialCap = 2048;
+    const int distance = config.mergeDistance;
+    const bool allowSpatial = defects.size() >= minimumSpatialCandidates
+        && (config.maxDefects <= 0 || config.maxDefects >= minimumSpatialCap)
+        && distance >= 0 && distance <= DefectSpatialIndex::cellSize;
+    std::optional<DefectSpatialIndex> spatial;
     for (std::size_t i = 0; i < defects.size(); ++i) {
         const auto& defect = defects[rank.empty() ? i : rank[i]];
-        bool duplicate = false;
-        for (const SurfaceDefectItem& existing : selected) {
-            if (defect.polarity == existing.polarity &&
-                rectsTouchOrOverlap(defect.boundingRect, existing.boundingRect, config.mergeDistance)) {
-                duplicate = true;
-                break;
-            }
-        }
-
-        if (duplicate) {
-            continue;
-        }
+        const bool duplicate = spatial
+            ? spatial->containsDuplicate(defect, selected, distance) : hasDuplicate(defect, selected, distance);
+        if (duplicate) continue;
 
         selected.push_back(defect);
         if (config.maxDefects > 0 && static_cast<int>(selected.size()) >= config.maxDefects) {
             break;
+        }
+
+        if (spatial || (allowSpatial && selected.size() == DefectSpatialIndex::initialSelection)) {
+            try {
+                if (!spatial) {
+                    spatial.emplace();
+                    if (!spatial->build(selected)) spatial.reset();
+                }
+                else if (!spatial->add(selected.size() - 1, defect.boundingRect)) {
+                    spatial.reset();
+                }
+            }
+            catch (const std::bad_alloc&) {
+                // The original scan remains available if indexing runs out of memory.
+                spatial.reset();
+            }
         }
     }
 
