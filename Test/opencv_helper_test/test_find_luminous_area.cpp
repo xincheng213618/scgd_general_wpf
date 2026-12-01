@@ -1867,9 +1867,9 @@ bool smokeDistortionP9KeepsForegroundLabelOrder()
     cv::circle(image, cv::Point(915, 287), 17, cv::Scalar(53000), -1);
     const cv::Mat original = storage.clone();
     const HImage input = createHImageFromMat(image);
-    const auto detect = [&](const RoiRect& roi, const char* config) {
+    const auto detect = [](const HImage& source, const RoiRect& roi, const char* config) {
         char* result = nullptr;
-        const int length = M_CalDistortionP9(input, roi, config, &result);
+        const int length = M_CalDistortionP9(source, roi, config, &result);
         json output;
         if (length > 0 && result != nullptr) {
             output = json::parse(result, result + length - 1, nullptr, false);
@@ -1878,8 +1878,8 @@ bool smokeDistortionP9KeepsForegroundLabelOrder()
         return output;
     };
     for (const auto* config : {R"({"minRectSize":10})", R"({"threshold":20000,"minRectSize":10})"}) {
-        json large = detect({41, 39, 1501, 1181}, config);
-        json reference = detect({41, 39, 1000, 740}, config);
+        json large = detect(input, {41, 39, 1501, 1181}, config);
+        json reference = detect(input, {41, 39, 1000, 740}, config);
         if (!large.is_object() || !reference.is_object()
             || !large.value("success", false) || large.value("candidateCount", 0) != 11) {
             return false;
@@ -1890,7 +1890,17 @@ bool smokeDistortionP9KeepsForegroundLabelOrder()
             return false;
         }
     }
-    return cv::norm(storage, original, cv::NORM_INF) == 0.0;
+    if (cv::norm(storage, original, cv::NORM_INF) != 0.0) return false;
+
+    // An 8-bit input still needs its own mask before applying Otsu in place.
+    cv::Mat byteStorage;
+    storage.convertTo(byteStorage, CV_8U, 1.0 / 256.0);
+    const cv::Mat byteOriginal = byteStorage.clone();
+    const cv::Mat byteImage = byteStorage(cv::Rect(7, 3, 1561, 1231));
+    const json byteResult = detect(createHImageFromMat(byteImage), {41, 39, 1501, 1181}, R"({"minRectSize":10})");
+    return byteResult.is_object() && byteResult.value("success", false)
+        && byteResult.value("candidateCount", 0) == 11
+        && cv::norm(byteStorage, byteOriginal, cv::NORM_INF) == 0.0;
 }
 
 std::filesystem::path findDesktopDistortionP9Fixture()

@@ -61,19 +61,25 @@ cv::Mat normalizeTo8U(const cv::Mat& gray)
     return gray8;
 }
 
-cv::Mat makePointMask(const cv::Mat& gray, const DistortionP9Config& config)
+cv::Mat makePointMask(const cv::Mat& image, const DistortionP9Config& config)
 {
     cv::Mat mask;
-    if (config.threshold >= 0.0) {
-        cv::compare(gray, cv::Scalar(config.threshold), mask,
-            config.brightTarget ? cv::CMP_GE : cv::CMP_LE);
+    const bool fixedThreshold = config.threshold >= 0.0;
+    {
+        const cv::Mat gray = toGrayPreserveDepth(image);
+        if (fixedThreshold) {
+            cv::compare(gray, cv::Scalar(config.threshold), mask,
+                config.brightTarget ? cv::CMP_GE : cv::CMP_LE);
+        }
+        else {
+            mask = normalizeTo8U(gray);
+        }
     }
-    else {
-        cv::Mat gray8 = normalizeTo8U(gray);
+    if (!fixedThreshold) {
         const int thresholdType = config.brightTarget
             ? (cv::THRESH_BINARY | cv::THRESH_OTSU)
             : (cv::THRESH_BINARY_INV | cv::THRESH_OTSU);
-        cv::threshold(gray8, mask, 0, 255, thresholdType);
+        cv::threshold(mask, mask, 0, 255, thresholdType);
     }
 
     int kernelSize = normalizedOddKernel(config.erodeKernel);
@@ -139,9 +145,9 @@ cv::Mat trimLabelMask(const cv::Mat& mask)
     return labelPixels <= pixels - pixels / 8 ? mask(cv::Rect(0, 0, width, height)) : mask;
 }
 
-std::vector<DistortionP9Point> findCandidates(const cv::Mat& gray, const DistortionP9Config& config)
+std::vector<DistortionP9Point> findCandidates(const cv::Mat& image, const DistortionP9Config& config)
 {
-    cv::Mat mask = makePointMask(gray, config);
+    cv::Mat mask = makePointMask(image, config);
     if (mask.empty()) {
         return {};
     }
@@ -420,8 +426,7 @@ DistortionP9Result calculateDistortionP9(const cv::Mat& img, const DistortionP9C
     DistortionP9Result result;
     result.imageSize = img.empty() ? cv::Size() : cv::Size(img.cols, img.rows);
 
-    cv::Mat gray = toGrayPreserveDepth(img);
-    if (gray.empty()) {
+    if (img.empty() || (img.channels() != 1 && img.channels() != 3 && img.channels() != 4)) {
         result.statusCode = "invalid_image";
         result.message = "Invalid image or unsupported channel count.";
         return result;
@@ -431,7 +436,7 @@ DistortionP9Result calculateDistortionP9(const cv::Mat& img, const DistortionP9C
     effectiveConfig.expectedRows = std::max(1, effectiveConfig.expectedRows);
     effectiveConfig.expectedCols = std::max(1, effectiveConfig.expectedCols);
 
-    std::vector<DistortionP9Point> candidates = findCandidates(gray, effectiveConfig);
+    std::vector<DistortionP9Point> candidates = findCandidates(img, effectiveConfig);
     result.candidateCount = static_cast<int>(candidates.size());
     result.candidatePoints = candidates;
     assignCandidateNames(result.candidatePoints);
