@@ -76,8 +76,15 @@ namespace ColorVision.ImageEditor.Algorithms
                 {
                     // Float input is already at the working depth and nominal scale.
                     Mat destination = RequestDestination(createDestination, cancellationToken);
-                    source.CopyTo(destination);
-                    AdjustNormalizedTone(destination, source.Type(), alpha, beta, gammaValue, cancellationToken);
+                    if (source.Type() == MatType.CV_32FC1 && source.Total() >= 2 * 1024 * 1024
+                        && destination.Rows == source.Rows && destination.Cols == source.Cols
+                        && destination.Type() == MatType.CV_32FC1 && destination.IsContinuous())
+                        AdjustFloatingToneInBands(source, destination, alpha, beta, gammaValue, cancellationToken);
+                    else
+                    {
+                        source.CopyTo(destination);
+                        AdjustNormalizedTone(destination, source.Type(), alpha, beta, gammaValue, cancellationToken);
+                    }
                     cancellationToken.ThrowIfCancellationRequested();
                     return;
                 }
@@ -418,6 +425,30 @@ namespace ColorVision.ImageEditor.Algorithms
             Mat destination = RequestDestination(createDestination, cancellationToken);
             normalized.ConvertTo(destination, sourceType, maximum);
             cancellationToken.ThrowIfCancellationRequested();
+        }
+
+        private static void AdjustFloatingToneInBands(Mat source, Mat destination, double alpha, double beta, double gamma,
+            CancellationToken cancellationToken)
+        {
+            int width = source.Cols, height = source.Rows;
+            int rowSamples = width;
+            const int targetBytes = 512 * 1024;
+            // Keep each interior band on complete SIMD packets, so only the original
+            // end of the continuous image takes OpenCV's scalar tail.
+            int wholeRows = 1;
+            while (width * wholeRows % 64 != 0) wholeRows *= 2;
+            int rowsPerBand = Math.Max(1, targetBytes / sizeof(float) / width / wholeRows) * wholeRows;
+            MatType type = source.Type();
+            for (int top = 0; top < height;)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                int end = top + Math.Min(rowsPerBand, height - top);
+                using Mat input = source.RowRange(top, end);
+                using Mat output = destination.RowRange(top, end);
+                input.CopyTo(output);
+                AdjustNormalizedTone(output, type, alpha, beta, gamma, cancellationToken);
+                top = end;
+            }
         }
 
         private static void AdjustNormalizedTone(Mat normalized, MatType workingType, double alpha, double beta, double gamma,

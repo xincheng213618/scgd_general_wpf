@@ -30,6 +30,43 @@ public sealed class BasicAdjustmentProviderTests
         AssertIndependentManagedStorage(input, output);
     }
 
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(1.8)]
+    public async Task LargePaddedGray32KeepsExactFloatRoundingAtBandBoundaries(double gamma)
+    {
+        const int width = 1399, height = 1521, rowBytes = width * sizeof(float), stride = rowBytes + 12;
+        byte[] padded = new byte[stride * height];
+        float[] samples = new float[width * height];
+        float[] edges =
+        [
+            float.NaN, float.PositiveInfinity, float.NegativeInfinity, 0, -0f,
+            -float.Epsilon, float.Epsilon, -.5f, .1f, float.BitDecrement(1), 1, 1.5f,
+        ];
+        for (int y = 0; y < height; y++)
+        {
+            Span<float> row = samples.AsSpan(y * width, width);
+            for (int x = 0; x < width; x++)
+                row[x] = x % 11 == 0 ? edges[(x + y) % edges.Length] : (x * 17 + y * 11) % 2097 / 1024f - .5f;
+            MemoryMarshal.AsBytes(row).CopyTo(padded.AsSpan(y * stride, rowBytes));
+        }
+        byte[] original = padded.ToArray();
+        BasicAdjustmentParameters parameters = new() { Exposure = -.13, Brightness = -7, Contrast = 47, Gamma = gamma };
+        using var source = new Mat(height, width, MatType.CV_32FC1);
+        Marshal.Copy(samples, 0, source.Data, samples.Length);
+        using var expected = new Mat();
+        BasicAdjustmentReference.Apply(source, expected, parameters.Exposure, parameters.Brightness, parameters.Contrast, gamma);
+        using var input = new AlgorithmImageBuffer(width, height, stride, AlgorithmImageFormat.Gray32Float, padded);
+
+        using AlgorithmResult result = await RunAsync(input, parameters);
+
+        AlgorithmImageBuffer output = AssertOutput(result);
+        Assert.Equal(rowBytes, output.Stride);
+        Assert.Equal(PackedBytes(expected), output.Data.ToArray());
+        Assert.Equal(original, input.Data.ToArray());
+        AssertIndependentManagedStorage(input, output);
+    }
+
     [Fact]
     public async Task PaddedBgra64InputProducesAnIndependentPackedImageWithAlphaDpiAndOwnedLifetime()
     {
