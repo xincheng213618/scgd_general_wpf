@@ -404,6 +404,55 @@ public sealed class ImageComparisonAdvancedV1Tests
         Assert.Equal(right, candidate.Data.ToArray());
     }
 
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task DenseColorAlignmentKeepsShiftOverlapAndFiniteLuminanceRules(bool useRoi, bool floating)
+    {
+        const int width = 259, height = 257, channels = 4, shiftX = 7, shiftY = -5;
+        float[] referenceSamples = new float[width * height * channels];
+        float[] candidateSamples = new float[referenceSamples.Length];
+        var random = new Random(9541);
+        for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+        {
+            int offset = (y * width + x) * channels;
+            for (int c = 0; c < channels; c++) referenceSamples[offset + c] = random.NextSingle();
+            int targetX = x + shiftX, targetY = y + shiftY;
+            if (targetX < width && targetY >= 0)
+                Array.Copy(referenceSamples, offset, candidateSamples, (targetY * width + targetX) * channels, channels);
+        }
+        if (floating)
+        {
+            candidateSamples[(45 * width + 57) * channels] = float.NaN;
+            candidateSamples[(115 * width + 102) * channels + 1] = float.PositiveInfinity;
+            candidateSamples[(95 * width + 77) * channels + 3] = float.NaN; // Alignment excludes alpha.
+        }
+        using AlgorithmImageBuffer reference = MakeImage(referenceSamples);
+        using AlgorithmImageBuffer candidate = MakeImage(candidateSamples);
+
+        using AlgorithmResult result = await RunAsync(reference, candidate, new ImageComparisonParameters
+        {
+            EnableSsim = false,
+            AlignmentSearchRadius = 16,
+        }, useRoi ? new RectangleAlgorithmRoi(25, 35, 209, 197) : null);
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        var row = Assert.Single(result.GetArtifact<AlgorithmTableArtifact>("image-comparison-alignment")!.Rows);
+        Assert.Equal("ok", row["Status"].GetString());
+        Assert.Equal(shiftX, row["EstimatedShiftX"].GetInt32());
+        Assert.Equal(shiftY, row["EstimatedShiftY"].GetInt32());
+        Assert.Equal(useRoi ? 4 : 5, row["SampleStep"].GetInt32());
+        int expectedSamples = useRoi ? 53 * 50 : 51 * 51 - (floating ? 2 : 0);
+        Assert.Equal(expectedSamples, row["SampleCount"].GetInt32());
+        Assert.Equal(useRoi ? 1 : expectedSamples / (double)(52 * 52), row["OverlapFraction"].GetDouble(), 12);
+        Assert.Equal(1, row["BestCorrelation"].GetDouble(), 12);
+
+        AlgorithmImageBuffer MakeImage(float[] values) => floating
+            ? Floats(values, width, height, AlgorithmImageFormat.Bgra128Float)
+            : UShort(values.Select(value => (ushort)(value * ushort.MaxValue)).ToArray(), width, height, AlgorithmImageFormat.Bgra64);
+    }
+
     [Fact]
     public async Task LargeAlignmentSearchKeepsTheFirstOfTiedPeaksAcrossRows()
     {

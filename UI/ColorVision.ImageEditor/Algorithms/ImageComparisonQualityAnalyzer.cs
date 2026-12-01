@@ -5,6 +5,7 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -39,6 +40,8 @@ namespace ColorVision.ImageEditor.Algorithms
         private const int MaximumParallelSsimWidth = 16 * 1024;
         private const int MinimumParallelAlignmentPairs = 512 * 1024;
         private const int MaximumParallelAlignmentWorkers = 4;
+        private const int MinimumCachedAlignmentPairs = 2 * 1024 * 1024;
+        private const int MaximumCachedAlignmentPixels = 1024 * 1024;
 
         public static ImageComparisonQualityResult Analyze(
             AlgorithmImageBuffer reference,
@@ -418,7 +421,7 @@ namespace ColorVision.ImageEditor.Algorithms
                         if (double.IsFinite(luminance)) samples[count++] = new(x, y, luminance);
                     }
                 }
-                return FindAlignment(candidate, samples, count, parameters, step, cancellationToken);
+                return FindAlignment(candidate, samples, count, region, parameters, step, cancellationToken);
             }
             finally
             {
@@ -430,9 +433,60 @@ namespace ColorVision.ImageEditor.Algorithms
             AlgorithmImageBuffer candidate,
             AlignmentSample[] samples,
             int sampleCount,
+            AlgorithmPixelRoi region,
             ImageComparisonParameters parameters,
             int step,
             CancellationToken cancellationToken)
+        {
+            int radius = parameters.AlignmentSearchRadius;
+            int side = radius * 2 + 1;
+            int channels = candidate.Format.Channels();
+            int bytesPerChannel = candidate.Format.BitsPerChannel() / 8;
+            var raw = new RawAlignmentLuminance(candidate.Stride, channels, bytesPerChannel);
+            long pairs = (long)sampleCount * side * side;
+            int left = Math.Max(0, region.MinimumX - radius);
+            int top = Math.Max(0, region.MinimumY - radius);
+            int right = (int)Math.Min(candidate.Width, (long)region.MaximumXExclusive + radius);
+            int bottom = (int)Math.Min(candidate.Height, (long)region.MaximumYExclusive + radius);
+            int width = right - left;
+            long pixels = (long)width * (bottom - top);
+            // Overlapping shift neighborhoods reuse candidate RGB luminance. Keep the
+            // original reader for sparse samples, inexpensive gray reads and large planes.
+            if (channels == 1 || step >= side || pairs < MinimumCachedAlignmentPairs
+                || pixels > MaximumCachedAlignmentPixels || pairs < pixels * 3)
+            {
+                return ScoreAlignment(candidate, samples, sampleCount, parameters, step, raw, cancellationToken);
+            }
+
+            double[] values = ArrayPool<double>.Shared.Rent((int)pixels);
+            try
+            {
+                ReadOnlySpan<byte> data = candidate.Data.Span;
+                for (int y = top; y < bottom; y++)
+                {
+                    if (((y - top) & 15) == 0) cancellationToken.ThrowIfCancellationRequested();
+                    int index = (y - top) * width;
+                    for (int x = left; x < right; x++)
+                        values[index++] = raw.Read(data, x, y);
+                }
+                var cached = new CachedAlignmentLuminance(values, left, top, width);
+                return ScoreAlignment(candidate, samples, sampleCount, parameters, step, cached, cancellationToken);
+            }
+            finally
+            {
+                ArrayPool<double>.Shared.Return(values);
+            }
+        }
+
+        private static ImageComparisonAlignmentPrecheck ScoreAlignment<TLuminance>(
+            AlgorithmImageBuffer candidate,
+            AlignmentSample[] samples,
+            int sampleCount,
+            ImageComparisonParameters parameters,
+            int step,
+            TLuminance luminance,
+            CancellationToken cancellationToken)
+            where TLuminance : struct, IAlignmentLuminance
         {
             int radius = parameters.AlignmentSearchRadius;
             double minimumOverlap = parameters.AlignmentMinimumOverlapFraction;
@@ -440,7 +494,7 @@ namespace ColorVision.ImageEditor.Algorithms
             int scoresCount = side * side;
             int workers = Math.Min(MaximumParallelAlignmentWorkers, Math.Min(side, Environment.ProcessorCount));
             if (workers <= 1 || (long)sampleCount * scoresCount < MinimumParallelAlignmentPairs)
-                return SelectAlignmentPeak(candidate, samples.AsSpan(0, sampleCount), radius, minimumOverlap, step, null, cancellationToken);
+                return SelectAlignmentPeak(candidate, samples.AsSpan(0, sampleCount), radius, minimumOverlap, step, null, luminance, cancellationToken);
 
             CorrelationCandidate[] scores = ArrayPool<CorrelationCandidate>.Shared.Rent(scoresCount);
             try
@@ -454,11 +508,21 @@ namespace ColorVision.ImageEditor.Algorithms
                 {
                     ReadOnlySpan<AlignmentSample> sampled = samples.AsSpan(0, sampleCount);
                     int start = row * side;
-                    for (int column = 0; column < side; column++)
-                        scores[start + column] = Correlate(candidate, sampled, column - radius, row - radius, cancellationToken);
+                    int column = 0;
+                    if (Vector256.IsHardwareAccelerated && !candidate.Format.IsFloatingPoint()
+                        && luminance is CachedAlignmentLuminance cached)
+                    {
+                        for (; column <= side - Vector256<double>.Count; column += Vector256<double>.Count)
+                        {
+                            CorrelateAdjacentShifts(candidate, sampled, column - radius, row - radius, cached,
+                                scores.AsSpan(start + column, Vector256<double>.Count), cancellationToken);
+                        }
+                    }
+                    for (; column < side; column++)
+                        scores[start + column] = Correlate(candidate, sampled, column - radius, row - radius, luminance, cancellationToken);
                 });
 
-                return SelectAlignmentPeak(candidate, samples.AsSpan(0, sampleCount), radius, minimumOverlap, step, scores, cancellationToken);
+                return SelectAlignmentPeak(candidate, samples.AsSpan(0, sampleCount), radius, minimumOverlap, step, scores, luminance, cancellationToken);
             }
             finally
             {
@@ -466,14 +530,16 @@ namespace ColorVision.ImageEditor.Algorithms
             }
         }
 
-        private static ImageComparisonAlignmentPrecheck SelectAlignmentPeak(
+        private static ImageComparisonAlignmentPrecheck SelectAlignmentPeak<TLuminance>(
             AlgorithmImageBuffer candidate,
             ReadOnlySpan<AlignmentSample> samples,
             int radius,
             double minimumOverlap,
             int step,
             CorrelationCandidate[]? scores,
+            TLuminance luminance,
             CancellationToken cancellationToken)
+            where TLuminance : struct, IAlignmentLuminance
         {
             if (samples.Length < 4)
                 return new ImageComparisonAlignmentPrecheck("insufficient_samples", 0, 0, 0, double.NaN, double.NaN, double.NaN, 0, 0, 0, step);
@@ -490,7 +556,7 @@ namespace ColorVision.ImageEditor.Algorithms
                 {
                     CorrelationCandidate value = scores != null
                         ? scores[(dy + radius) * side + dx + radius]
-                        : Correlate(candidate, samples, dx, dy, cancellationToken);
+                        : Correlate(candidate, samples, dx, dy, luminance, cancellationToken);
                     if (dx == 0 && dy == 0) zero = value;
                     if (value.OverlapFraction < minimumOverlap || !double.IsFinite(value.Correlation)) continue;
                     if (best is not CorrelationCandidate bestValue || value.Correlation > bestValue.Correlation)
@@ -519,12 +585,14 @@ namespace ColorVision.ImageEditor.Algorithms
                 margin, confidence, peak.OverlapFraction, peak.SampleCount, step);
         }
 
-        private static CorrelationCandidate Correlate(
+        private static CorrelationCandidate Correlate<TLuminance>(
             AlgorithmImageBuffer candidate,
             ReadOnlySpan<AlignmentSample> samples,
             int dx,
             int dy,
+            TLuminance luminance,
             CancellationToken cancellationToken)
+            where TLuminance : struct, IAlignmentLuminance
         {
             double sumX = 0;
             double sumY = 0;
@@ -532,9 +600,6 @@ namespace ColorVision.ImageEditor.Algorithms
             double sumY2 = 0;
             double sumXY = 0;
             long count = 0;
-            int channels = candidate.Format.Channels();
-            int bytesPerChannel = candidate.Format.BitsPerChannel() / 8;
-            int bytesPerPixel = channels * bytesPerChannel;
             ReadOnlySpan<byte> data = candidate.Data.Span;
             for (int i = 0; i < samples.Length; i++)
             {
@@ -543,7 +608,7 @@ namespace ColorVision.ImageEditor.Algorithms
                 int x = sample.X + dx;
                 int y = sample.Y + dy;
                 if ((uint)x >= (uint)candidate.Width || (uint)y >= (uint)candidate.Height) continue;
-                double right = Luminance(data, y * candidate.Stride + x * bytesPerPixel, channels, bytesPerChannel);
+                double right = luminance.Read(data, x, y);
                 if (!double.IsFinite(right)) continue;
                 double left = sample.Luminance;
                 sumX += left;
@@ -553,7 +618,60 @@ namespace ColorVision.ImageEditor.Algorithms
                 sumXY += left * right;
                 count++;
             }
-            double overlap = count / (double)samples.Length;
+            return FinishCorrelation(dx, dy, samples.Length, count, sumX, sumY, sumX2, sumY2, sumXY);
+        }
+
+        private static void CorrelateAdjacentShifts(AlgorithmImageBuffer candidate, ReadOnlySpan<AlignmentSample> samples,
+            int dx, int dy, CachedAlignmentLuminance cached, Span<CorrelationCandidate> scores, CancellationToken cancellationToken)
+        {
+            Vector256<double> sumX = default, sumY = default, sumX2 = default, sumY2 = default, sumXY = default;
+            Vector256<double> edgeCount = default;
+            int sharedCount = 0;
+            for (int i = 0; i < samples.Length; i++)
+            {
+                if ((i & 1023) == 0) cancellationToken.ThrowIfCancellationRequested();
+                ref readonly AlignmentSample sample = ref samples[i];
+                int x = sample.X + dx;
+                int y = sample.Y + dy;
+                if ((uint)y >= (uint)candidate.Height) continue;
+                Vector256<double> left, right;
+                if (x >= 0 && x <= candidate.Width - Vector256<double>.Count)
+                {
+                    left = Vector256.Create(sample.Luminance);
+                    right = cached.ReadAdjacent(x, y);
+                    sharedCount++;
+                }
+                else
+                {
+                    bool first = (uint)x < (uint)candidate.Width;
+                    bool second = (uint)(x + 1) < (uint)candidate.Width;
+                    bool third = (uint)(x + 2) < (uint)candidate.Width;
+                    bool fourth = (uint)(x + 3) < (uint)candidate.Width;
+                    double value = sample.Luminance;
+                    left = Vector256.Create(first ? value : 0, second ? value : 0, third ? value : 0, fourth ? value : 0);
+                    right = Vector256.Create(first ? cached.Read(default, x, y) : 0,
+                        second ? cached.Read(default, x + 1, y) : 0,
+                        third ? cached.Read(default, x + 2, y) : 0,
+                        fourth ? cached.Read(default, x + 3, y) : 0);
+                    edgeCount += Vector256.Create(first ? 1.0 : 0, second ? 1.0 : 0, third ? 1.0 : 0, fourth ? 1.0 : 0);
+                }
+                // One shift per lane keeps each score's scalar sample order. Zero contributions
+                // represent out-of-frame pairs and are exact for nonnegative integer luminance.
+                sumX += left;
+                sumY += right;
+                sumX2 += left * left;
+                sumY2 += right * right;
+                sumXY += left * right;
+            }
+            for (int lane = 0; lane < scores.Length; lane++)
+                scores[lane] = FinishCorrelation(dx + lane, dy, samples.Length, sharedCount + (int)edgeCount.GetElement(lane),
+                    sumX.GetElement(lane), sumY.GetElement(lane), sumX2.GetElement(lane), sumY2.GetElement(lane), sumXY.GetElement(lane));
+        }
+
+        private static CorrelationCandidate FinishCorrelation(int dx, int dy, int samples, long count,
+            double sumX, double sumY, double sumX2, double sumY2, double sumXY)
+        {
+            double overlap = count / (double)samples;
             if (count < 4) return new CorrelationCandidate(dx, dy, double.NaN, count, overlap);
             double covariance = sumXY - sumX * sumY / count;
             double varianceX = sumX2 - sumX * sumX / count;
@@ -561,6 +679,24 @@ namespace ColorVision.ImageEditor.Algorithms
             double denominator = Math.Sqrt(Math.Max(0, varianceX) * Math.Max(0, varianceY));
             double correlation = denominator <= 1e-20 ? double.NaN : Math.Clamp(covariance / denominator, -1, 1);
             return new CorrelationCandidate(dx, dy, correlation, count, overlap);
+        }
+
+        private interface IAlignmentLuminance
+        {
+            double Read(ReadOnlySpan<byte> data, int x, int y);
+        }
+
+        private readonly record struct RawAlignmentLuminance(int Stride, int Channels, int BytesPerChannel) : IAlignmentLuminance
+        {
+            public double Read(ReadOnlySpan<byte> data, int x, int y)
+                => Luminance(data, y * Stride + x * (Channels * BytesPerChannel), Channels, BytesPerChannel);
+        }
+
+        private readonly record struct CachedAlignmentLuminance(double[] Values, int Left, int Top, int Width) : IAlignmentLuminance
+        {
+            public double Read(ReadOnlySpan<byte> data, int x, int y) => Values[(y - Top) * Width + (x - Left)];
+
+            public Vector256<double> ReadAdjacent(int x, int y) => Vector256.LoadUnsafe(ref Values[(y - Top) * Width + (x - Left)]);
         }
 
         private static double Luminance(ReadOnlySpan<byte> data, int offset, int channels, int bytesPerChannel)
