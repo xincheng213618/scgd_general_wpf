@@ -1304,14 +1304,15 @@ bool smokeCalArtculationUsesRawPixelScale()
 bool smokeCalArtculationLaplacianMatchesFullFrameReduction()
 {
     cv::RNG random(680280);
-    for (int type : {CV_8UC1, CV_8UC3, CV_16UC1, CV_16UC3, CV_16UC4}) {
-        cv::Mat storage(633, 826, type);
+    const auto checkRois = [&](int type, int width, int height) {
+        cv::Mat storage(height + 65, width + 59, type);
         random.fill(storage, cv::RNG::UNIFORM, cv::Scalar::all(0), cv::Scalar::all(CV_MAT_DEPTH(type) == CV_8U ? 256 : 2001));
-        cv::Mat image = storage(cv::Rect(9, 4, 767, 568));
+        cv::Mat image = storage(cv::Rect(9, 4, width, height));
         const cv::Mat original = image.clone();
         const HImage input = createHImageFromMat(image);
         const cv::Mat view(image.rows, image.cols, type, image.data, image.step);
-        for (const auto& roi : {RoiRect{13, 17, 717, 463}, RoiRect{-14, 35, 720, 502}}) {
+        const RoiRect regions[] = {{13, 17, width - 50, height - 105}, {-14, 35, width - 47, height - 66}};
+        for (const auto& roi : regions) {
             const cv::Rect bounds = cv::Rect(roi.x, roi.y, roi.width, roi.height)
                 & cv::Rect(0, 0, image.cols, image.rows);
             const cv::Mat area = view(bounds);
@@ -1332,9 +1333,14 @@ bool smokeCalArtculationLaplacianMatchesFullFrameReduction()
                 return false;
             }
         }
-        if (cv::norm(image, original, cv::NORM_INF) != 0) {
-            return false;
-        }
+        return cv::norm(image, original, cv::NORM_INF) == 0;
+    };
+    for (int type : {CV_8UC1, CV_8UC3, CV_16UC1, CV_16UC3, CV_16UC4}) {
+        if (!checkRois(type, 767, 568)) return false;
+    }
+    // Both padded color ROIs exceed the banded conversion threshold and cross several band boundaries.
+    for (int type : {CV_16UC3, CV_16UC4}) {
+        if (!checkRois(type, 2431, 2037)) return false;
     }
     // A full-scale vertical stripe has a maximum magnitude at every pixel.
     // Its squared sum exceeds the exact reduction range and uses OpenCV's original score.

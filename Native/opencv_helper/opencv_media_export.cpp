@@ -820,9 +820,8 @@ bool TryConvertToGray(const cv::Mat& mat, cv::Mat& grayMat)
 	return !grayMat.empty();
 }
 
-bool TryBuildGrayFocusInput(const HImage& img, const RoiRect& roi, cv::Mat& grayMat)
+bool TryBuildGrayFocusInput(const cv::Mat& mat, cv::Mat& grayMat)
 {
-	cv::Mat mat = ClipToRoi(CreateMatView(img), roi);
 	if (mat.empty() || mat.data == nullptr) {
 		return false;
 	}
@@ -957,48 +956,80 @@ __declspec(noinline) Laplacian16Moments ReduceLaplacian16Row(const std::uint16_t
     return moments;
 }
 
-bool TryLaplacian16Variance(const cv::Mat& gray, double& score)
+bool TryLaplacian16Variance(const cv::Mat& input, double& score)
 {
     constexpr std::uint64_t maxExactSquares = std::uint64_t{1} << 53;
     // Width bounds each int32 SIMD lane at 8,192 samples and keep row squares below 2^53.
     constexpr int maxWidth = 65536;
-    if (gray.type() != CV_16UC1 || gray.cols > maxWidth
-        || gray.total() < 256 * 1024 || gray.total() > (std::numeric_limits<int>::max)()
-        || (reinterpret_cast<std::uintptr_t>(gray.datastart) & 1) || (gray.step[0] & 1)
+    constexpr int colorBandRows = 128;
+    const bool convertToGray = input.channels() != 1;
+    if (input.depth() != CV_16U || input.cols < 2 || input.rows < 2 || input.cols > maxWidth
+        || input.total() > (std::numeric_limits<int>::max)()
         || !cv::checkHardwareSupport(CV_CPU_AVX2)
         || (_mm_getcsr() & FocusMxcsrControls) != DefaultFocusMxcsrControls)
         return false;
 
-    cv::Point origin;
-    cv::Size parent;
-    gray.locateROI(parent, origin);
-    const auto rowAt = [&](int y) {
-        return reinterpret_cast<const std::uint16_t*>(gray.datastart + static_cast<size_t>(y) * gray.step[0]) + origin.x;
-    };
-    const bool firstIsBorder = origin.x == 0;
-    const bool lastIsBorder = origin.x + gray.cols == parent.width;
+    if (convertToGray) {
+        if ((input.channels() != 3 && input.channels() != 4)
+            || input.rows <= colorBandRows || input.total() < 4 * 1024 * 1024)
+            return false;
+    }
+    else if (input.total() < 256 * 1024
+        || (reinterpret_cast<std::uintptr_t>(input.datastart) & 1) || (input.step[0] & 1)) {
+        return false;
+    }
+
     constexpr int maxWorkers = 8;
-    const int workers = (std::max)(1, (std::min)({maxWorkers, gray.rows, cv::getNumThreads()}));
+    const int workers = (std::max)(1, (std::min)({maxWorkers, input.rows, cv::getNumThreads()}));
     std::array<Laplacian16Moments, maxWorkers> partitions{};
     std::atomic<bool> outsideExactRange{false};
+    const auto reduceRows = [&](const cv::Mat& gray, int firstRow, int lastRow, Laplacian16Moments& total) {
+        cv::Point origin;
+        cv::Size parent;
+        gray.locateROI(parent, origin);
+        const auto rowAt = [&](int y) {
+            return reinterpret_cast<const std::uint16_t*>(gray.datastart + static_cast<size_t>(y) * gray.step[0]) + origin.x;
+        };
+        const bool firstIsBorder = origin.x == 0;
+        const bool lastIsBorder = origin.x + gray.cols == parent.width;
+        for (int y = firstRow; y < lastRow; ++y) {
+            if (outsideExactRange.load(std::memory_order_relaxed)) return false;
+            const int row = origin.y + y;
+            const int top = row == 0 ? 1 : row - 1;
+            const int bottom = row + 1 == parent.height ? row - 1 : row + 1;
+            const Laplacian16Moments result = ReduceLaplacian16Row(rowAt(top), rowAt(row), rowAt(bottom),
+                gray.cols, firstIsBorder, lastIsBorder);
+            if (result.squares > maxExactSquares - total.squares) {
+                outsideExactRange.store(true, std::memory_order_relaxed);
+                return false;
+            }
+            total.sum += result.sum;
+            total.squares += result.squares;
+        }
+        return true;
+    };
+
+    const int colorConversion = input.channels() == 3 ? cv::COLOR_BGR2GRAY : cv::COLOR_BGRA2GRAY;
     cv::parallel_for_(cv::Range(0, workers), [&](const cv::Range& range) {
         for (int worker = range.start; worker < range.end; ++worker) {
-            const int firstRow = static_cast<int>(static_cast<std::int64_t>(gray.rows) * worker / workers);
-            const int lastRow = static_cast<int>(static_cast<std::int64_t>(gray.rows) * (worker + 1) / workers);
+            const int firstRow = static_cast<int>(static_cast<std::int64_t>(input.rows) * worker / workers);
+            const int lastRow = static_cast<int>(static_cast<std::int64_t>(input.rows) * (worker + 1) / workers);
             Laplacian16Moments total;
-            for (int y = firstRow; y < lastRow; ++y) {
-                if (outsideExactRange.load(std::memory_order_relaxed)) return;
-                const int row = origin.y + y;
-                const int top = row == 0 ? 1 : row - 1;
-                const int bottom = row + 1 == parent.height ? row - 1 : row + 1;
-                const Laplacian16Moments result = ReduceLaplacian16Row(rowAt(top), rowAt(row), rowAt(bottom),
-                    gray.cols, firstIsBorder, lastIsBorder);
-                if (result.squares > maxExactSquares - total.squares) {
-                    outsideExactRange.store(true, std::memory_order_relaxed);
-                    return;
+            if (convertToGray) {
+                cv::Mat grayBand;
+                for (int row = firstRow; row < lastRow;) {
+                    const int end = row + (std::min)(colorBandRows, lastRow - row);
+                    // The full conversion isolates the clipped ROI. Include the neighboring
+                    // rows of that ROI so only its outer edges use reflected borders.
+                    const int top = (std::max)(0, row - 1);
+                    const int bottom = end < input.rows ? end + 1 : end;
+                    cv::cvtColor(input.rowRange(top, bottom), grayBand, colorConversion);
+                    if (!reduceRows(grayBand, row - top, end - top, total)) return;
+                    row = end;
                 }
-                total.sum += result.sum;
-                total.squares += result.squares;
+            }
+            else if (!reduceRows(input, firstRow, lastRow, total)) {
+                return;
             }
             partitions[worker] = total;
         }
@@ -1013,7 +1044,7 @@ bool TryLaplacian16Variance(const cv::Mat& gray, double& score)
     }
     // The stencil returns half the exact even Laplacian. Restoring its factor of
     // two after reduction preserves the integer sums and OpenCV's final rounding.
-    const double scale = 1.0 / gray.total();
+    const double scale = 1.0 / input.total();
     const double mean = (2.0 * total.sum) * scale;
     const double deviation = std::sqrt((std::max)((4.0 * total.squares) * scale - mean * mean, 0.0));
     score = Square(deviation);
@@ -1125,12 +1156,19 @@ COLORVISIONCORE_API void M_FreeHImageData(unsigned char* data)
 COLORVISIONCORE_API double M_CalArtculation(HImage img, FocusAlgorithm type, RoiRect roi)
 {
 	return GuardDoubleExport([&]() -> double {
+		const cv::Mat input = ClipToRoi(CreateMatView(img), roi);
+		double value = -1.0;
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+		if (type == VarianceOfLaplacian && (input.type() == CV_16UC3 || input.type() == CV_16UC4)
+			&& TryLaplacian16Variance(input, value)) {
+			return value;
+		}
+#endif
 		cv::Mat gray_mat;
-		if (!TryBuildGrayFocusInput(img, roi, gray_mat)) {
+		if (!TryBuildGrayFocusInput(input, gray_mat)) {
 			return -1.0;
 		}
 
-		double value = -1.0;
 		cv::Mat mean;
 		cv::Mat stddev;
 		cv::Mat grad_x;
