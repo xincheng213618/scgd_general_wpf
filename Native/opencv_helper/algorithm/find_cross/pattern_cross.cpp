@@ -157,14 +157,20 @@ cv::Mat BlurBackground(const cv::Mat& gray)
     return background;
 }
 
-cv::Mat BuildSignedResponse(const cv::Mat& gray, const cv::Mat& background, PatternPolarity polarity)
+void BuildSignedResponse(
+    const cv::Mat& gray,
+    const cv::Mat& background,
+    PatternPolarity polarity,
+    cv::Mat& residual)
 {
-    cv::Mat residual = polarity == PatternPolarity::Dark
-        ? background - gray
-        : gray - background;
+    if (polarity == PatternPolarity::Dark) {
+        cv::subtract(background, gray, residual);
+    }
+    else {
+        cv::subtract(gray, background, residual);
+    }
     cv::max(residual, 0.0, residual);
     cv::GaussianBlur(residual, residual, cv::Size(), 0.7, 0.7, cv::BORDER_REPLICATE);
-    return residual;
 }
 
 std::vector<double> ReduceProjection(const cv::Mat& image, bool rows, int margin)
@@ -662,7 +668,9 @@ PatternCrossResult RefineCandidate(
         result.failureReason = "UnsupportedImage";
         return result;
     }
-    const cv::Mat response = BuildSignedResponse(gray, BlurBackground(gray), coarse.polarity);
+    // Refinement uses only one polarity. Its background can hold the response.
+    cv::Mat response = BlurBackground(gray);
+    BuildSignedResponse(gray, response, coarse.polarity, response);
     cv::Scalar mean;
     cv::Scalar standardDeviation;
     cv::meanStdDev(response, mean, standardDeviation);
@@ -826,7 +834,8 @@ PatternCrossResult FindPatternCross(const cv::Mat& image, const PatternCrossConf
     else {
         coarseInput = image;
     }
-    const cv::Mat coarseGray = ConvertToGrayFloat(coarseInput);
+    cv::Mat coarseGray = ConvertToGrayFloat(coarseInput);
+    coarseInput.release();
     if (coarseGray.empty()) {
         result.failureReason = "UnsupportedImage";
         return result;
@@ -856,8 +865,9 @@ PatternCrossResult FindPatternCross(const cv::Mat& image, const PatternCrossConf
         alignedImageBudget / (coarseGray.total() * coarseGray.elemSize()), size_t(1), size_t(8)));
     {
         const cv::Mat background = BlurBackground(coarseGray);
+        cv::Mat response;
         for (PatternPolarity polarity : ResolvePolarities(config.polarity)) {
-            const cv::Mat response = BuildSignedResponse(coarseGray, background, polarity);
+            BuildSignedResponse(coarseGray, background, polarity, response);
             cv::parallel_for_(cv::Range(0, static_cast<int>(angles.size())), [&](const cv::Range& range) {
                 cv::Mat aligned;
                 for (int index = range.start; index < range.end; ++index) {
@@ -871,6 +881,7 @@ PatternCrossResult FindPatternCross(const cv::Mat& image, const PatternCrossConf
             }
         }
     }
+    coarseGray.release();
     std::sort(candidates.begin(), candidates.end(), [](const auto& left, const auto& right) {
         return left.score > right.score;
     });
