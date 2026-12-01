@@ -3,8 +3,11 @@ using OpenCvSharp;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using System.Text.Json;
 using System.Threading;
 
@@ -33,7 +36,6 @@ public sealed partial class DisplayMetrologyProvider
         var shapes = new List<AlgorithmGeometry>();
         var candidateBounds = new List<(Rect Bounds, byte Shade)>();
         // Component extraction clears its own marker. Draw the result map after both scales finish.
-        const byte brightMarker = 1, darkMarker = 2;
         var classification = new byte[signal.Length];
         int[]? componentQueue = null;
         int brightPoints = 0, darkPoints = 0, lines = 0, mura = 0;
@@ -45,30 +47,8 @@ public sealed partial class DisplayMetrologyProvider
             float[] upper = lowFrequency ? smoothed : signal;
             float[] lower = lowFrequency ? background : smoothed;
             // Both filters have consumed the decoded image. Keep candidate residuals in that private buffer.
-            int brightPixels = 0, darkPixels = 0;
-            for (int y = margin; y < height - margin; y++)
-            {
-                token.ThrowIfCancellationRequested();
-                int row = y * width;
-                for (int i = row + margin; i < row + width - margin; i++)
-                {
-                    float residual = upper[i] - lower[i];
-                    if (Math.Abs(residual) <= absoluteThreshold) continue;
-                    double threshold = Math.Max(absoluteThreshold, relativeThreshold * Math.Max(background[i], absoluteThreshold));
-                    if (residual > threshold)
-                    {
-                        classification[i] = brightMarker;
-                        signal[i] = residual;
-                        brightPixels++;
-                    }
-                    else if (-residual > threshold)
-                    {
-                        classification[i] = darkMarker;
-                        signal[i] = residual;
-                        darkPixels++;
-                    }
-                }
-            }
+            var (brightPixels, darkPixels) = ClassifyDisplayResiduals(signal, upper, lower, background, classification,
+                width, height, margin, absoluteThreshold, relativeThreshold, token);
             int foregroundPixels = Math.Max(brightPixels, darkPixels);
             if (foregroundPixels == 0) continue;
             if (componentQueue == null || componentQueue.Length < foregroundPixels)
@@ -78,7 +58,7 @@ public sealed partial class DisplayMetrologyProvider
             foreach (int sign in new[] { 1, -1 })
             {
                 if ((sign > 0 ? brightPixels : darkPixels) == 0) continue;
-                byte marker = sign > 0 ? brightMarker : darkMarker;
+                byte marker = sign > 0 ? BrightDefectMarker : DarkDefectMarker;
                 foreach (var region in Components(classification, signal, width, height, token, componentQueue, marker))
                 {
                     double aspect = (double)Math.Max(region.Bounds.Width, region.Bounds.Height) / Math.Min(region.Bounds.Width, region.Bounds.Height);
@@ -120,6 +100,95 @@ public sealed partial class DisplayMetrologyProvider
         artifacts.Add(new AlgorithmImageArtifact("candidate-bounds", "visualization", new AlgorithmImageBuffer(width, height, width, AlgorithmImageFormat.Gray8, classification),
             new Dictionary<string, string> { ["semantics"] = "bounding-box-map; 255=point-or-line; 127=mura; not-pixel-segmentation" }));
         Overlay(artifacts, shapes);
+    }
+
+    private const byte BrightDefectMarker = 1;
+    private const byte DarkDefectMarker = 2;
+    private static readonly ulong[] DefectMarkerBytes = BuildDefectMarkerBytes();
+
+    private static (int Bright, int Dark) ClassifyDisplayResiduals(
+        float[] signal, float[] upper, float[] lower, float[] background, byte[] classification,
+        int width, int height, int margin, double absolute, double relative, CancellationToken token)
+    {
+        const int lanes = 8;
+        bool vectorized = Avx.IsSupported && (long)(width - 2 * margin) * (height - 2 * margin) >= 64 * 1024;
+        int bright = 0, dark = 0;
+        // A strict comparison against the Double cutoff uses its Float32 floor.
+        float cutoff = (float)absolute;
+        if (cutoff > absolute) cutoff = MathF.BitDecrement(cutoff);
+        var floor = Vector256.Create(cutoff);
+        var absoluteValues = Vector256.Create(absolute);
+        var relativeValues = Vector256.Create(relative);
+        ref float firstUpper = ref MemoryMarshal.GetArrayDataReference(upper);
+        ref float firstLower = ref MemoryMarshal.GetArrayDataReference(lower);
+        ref float firstBackground = ref MemoryMarshal.GetArrayDataReference(background);
+        ref float firstSignal = ref MemoryMarshal.GetArrayDataReference(signal);
+        ref byte firstMarker = ref MemoryMarshal.GetArrayDataReference(classification);
+        for (int y = margin; y < height - margin; y++)
+        {
+            token.ThrowIfCancellationRequested();
+            int i = y * width + margin;
+            int end = (y + 1) * width - margin;
+            int vectorEnd = vectorized ? end - lanes : i - 1;
+            for (; i <= vectorEnd; i += lanes)
+            {
+                var residuals = Vector256.LoadUnsafe(ref firstUpper, (nuint)i) - Vector256.LoadUnsafe(ref firstLower, (nuint)i);
+                var magnitudes = Vector256.Abs(residuals);
+                if (Vector256.GreaterThan(magnitudes, floor).ExtractMostSignificantBits() == 0) continue;
+
+                var localBackground = Vector256.LoadUnsafe(ref firstBackground, (nuint)i);
+                uint included = FindDefectLanes(magnitudes.GetLower(), localBackground.GetLower(), absoluteValues, relativeValues)
+                    | (FindDefectLanes(magnitudes.GetUpper(), localBackground.GetUpper(), absoluteValues, relativeValues) << 4);
+                if (included == 0) continue;
+
+                uint negatives = included & residuals.ExtractMostSignificantBits();
+                uint positives = included ^ negatives;
+                // Only marked residuals are read by the component scan. In the second
+                // scale neither input aliases the residual scratch.
+                residuals.StoreUnsafe(ref firstSignal, (nuint)i);
+                ulong markers = DefectMarkerBytes[positives] | (DefectMarkerBytes[negatives] << 1);
+                Unsafe.WriteUnaligned(ref Unsafe.Add(ref firstMarker, i), markers);
+                bright += BitOperations.PopCount(positives);
+                dark += BitOperations.PopCount(negatives);
+            }
+            for (; i < end; i++)
+            {
+                float residual = upper[i] - lower[i];
+                if (Math.Abs(residual) <= absolute) continue;
+                double threshold = Math.Max(absolute, relative * Math.Max(background[i], absolute));
+                if (residual > threshold)
+                {
+                    classification[i] = BrightDefectMarker;
+                    signal[i] = residual;
+                    bright++;
+                }
+                else if (-residual > threshold)
+                {
+                    classification[i] = DarkDefectMarker;
+                    signal[i] = residual;
+                    dark++;
+                }
+            }
+        }
+        return (bright, dark);
+    }
+
+    private static uint FindDefectLanes(Vector128<float> magnitudes, Vector128<float> background,
+        Vector256<double> absolute, Vector256<double> relative)
+    {
+        var thresholds = Vector256.Max(absolute, relative * Vector256.Max(Avx.ConvertToVector256Double(background), absolute));
+        return Vector256.GreaterThan(Avx.ConvertToVector256Double(magnitudes), thresholds).ExtractMostSignificantBits();
+    }
+
+    private static ulong[] BuildDefectMarkerBytes()
+    {
+        var table = new ulong[256];
+        for (int value = 1; value < table.Length; value++)
+        {
+            int lane = BitOperations.TrailingZeroCount(value);
+            table[value] = table[value & (value - 1)] | ((ulong)BrightDefectMarker << (lane * 8));
+        }
+        return table;
     }
 
     private static void MeasureGhost(AlgorithmImageBuffer image, GhostMeasurementParameters p,

@@ -97,7 +97,7 @@ public sealed class DisplayDefectMeasurementTests
     [Fact]
     public async Task TwoResidualScalesPreserveDefectPolarityAndSourcePixels()
     {
-        const int width = 321, height = 257, stride = width * 2 + 3;
+        const int width = 421, height = 257, stride = width * 2 + 3;
         var pixels = new byte[stride * height];
         Array.Fill(pixels, byte.MaxValue);
         for (int y = 0; y < height; y++)
