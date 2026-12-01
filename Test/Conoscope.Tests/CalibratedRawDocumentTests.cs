@@ -88,6 +88,36 @@ public sealed class CalibratedRawDocumentTests
     }
 
     [Fact]
+    public void RawChannelMatKeepsItsPixelsAndExposureAfterReaderDisposal()
+    {
+        string path = TemporaryFile("cvraw");
+        try
+        {
+            using CVCIEFile raw = WriteRaw(path);
+            SaveCalibration(path, raw, Transform(0, true));
+            CVFileReadCache.Release();
+            using var reader = new CalibratedRawFileReader(path);
+            Assert.Throws<OperationCanceledException>(() => reader.ReadChannelMat(1, new CancellationToken(canceled: true)));
+            Assert.Throws<ArgumentOutOfRangeException>(() => reader.ReadChannelMat(3));
+            using CVCIEFile baseline = reader.ReadChannel(1);
+            var (pixels, exposure) = reader.ReadChannelMat(1);
+            using (pixels)
+            {
+                reader.Dispose();
+                using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None)) { }
+                Assert.Throws<ObjectDisposedException>(() => reader.ReadChannelMat(1));
+                Assert.Equal((baseline.Cols, baseline.Rows, MatType.CV_32FC1), (pixels.Cols, pixels.Rows, pixels.Type()));
+                byte[] actual = new byte[baseline.Data.Length];
+                Marshal.Copy(pixels.Data, actual, 0, actual.Length);
+                Assert.Equal(baseline.Data, actual);
+                Assert.Equal(baseline.Exp, exposure);
+                Assert.NotSame(baseline.Exp, exposure);
+            }
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
     public async Task CacheOnlyRawOpensCompleteXyzWithoutDiskFile()
     {
         string path = TemporaryFile("cvraw");

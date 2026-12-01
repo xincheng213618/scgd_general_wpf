@@ -1,5 +1,6 @@
 using ColorVision.Core;
 using ColorVision.FileIO;
+using OpenCvSharp;
 using System;
 using System.IO;
 using System.IO.MemoryMappedFiles;
@@ -91,27 +92,10 @@ public sealed class CalibratedRawFileReader : IDisposable
     {
         lock (sync)
         {
-            ObjectDisposedException.ThrowIf(disposed, this);
-            if ((uint)channel >= (uint)Channels) throw new ArgumentOutOfRangeException(nameof(channel));
-            cancellationToken.ThrowIfCancellationRequested();
+            ValidateChannelRequest(channel, cancellationToken);
             byte[] data = GC.AllocateUninitializedArray<byte>(checked(Width * Height * sizeof(float)));
-            fixed (byte* cached = cachedPixels)
-            {
-                byte* raw = cached;
-                view?.SafeMemoryMappedViewHandle.AcquirePointer(ref raw);
-                try
-                {
-                    fixed (byte* output = data)
-                    {
-                        int status = OpenCVMediaHelper.M_TransformRawColorV1(Width, Height, snapshot.RawBpp,
-                            (IntPtr)(view == null ? raw : raw + view.PointerOffset + payloadStart), (ulong)payloadBytes,
-                            in transform, channel, (IntPtr)output, (ulong)Width * (ulong)Height);
-                        if (status != OpenCVCalibration.PoiOk) throw new InvalidOperationException($"RAW 色度计算失败：{status}。");
-                    }
-                }
-                finally { view?.SafeMemoryMappedViewHandle.ReleasePointer(); }
-            }
-            cancellationToken.ThrowIfCancellationRequested();
+            fixed (byte* output = data)
+                TransformChannel(channel, (nint)output, cancellationToken);
             return new CVCIEFile
             {
                 Version = 2, FileExtType = CVType.CIE, FilePath = filePath,
@@ -119,6 +103,53 @@ public sealed class CalibratedRawFileReader : IDisposable
                 Exp = (float[])snapshot.Exposure.Clone(), Data = data,
             };
         }
+    }
+
+    /// <summary>Replays one channel into an owned Float32 Mat. The caller disposes the Mat.</summary>
+    public (Mat Pixels, float[] Exposure) ReadChannelMat(int channel, CancellationToken cancellationToken = default)
+    {
+        lock (sync)
+        {
+            ValidateChannelRequest(channel, cancellationToken);
+            Mat? plane = new(Height, Width, MatType.CV_32FC1);
+            try
+            {
+                nint output = plane.Data;
+                if (output == 0 || plane.Step() != (long)Width * sizeof(float))
+                    throw new InvalidOperationException("RAW 色度通道需要连续的 Float32 缓冲。");
+
+                TransformChannel(channel, output, cancellationToken);
+                (Mat Pixels, float[] Exposure) result = (plane, (float[])snapshot.Exposure.Clone());
+                plane = null;
+                return result;
+            }
+            finally { plane?.Dispose(); }
+        }
+    }
+
+    private void ValidateChannelRequest(int channel, CancellationToken cancellationToken)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if ((uint)channel >= (uint)Channels) throw new ArgumentOutOfRangeException(nameof(channel));
+        cancellationToken.ThrowIfCancellationRequested();
+    }
+
+    private unsafe void TransformChannel(int channel, nint output, CancellationToken cancellationToken)
+    {
+        fixed (byte* cached = cachedPixels)
+        {
+            byte* raw = cached;
+            view?.SafeMemoryMappedViewHandle.AcquirePointer(ref raw);
+            try
+            {
+                int status = OpenCVMediaHelper.M_TransformRawColorV1(Width, Height, snapshot.RawBpp,
+                    (nint)(view == null ? raw : raw + view.PointerOffset + payloadStart), (ulong)payloadBytes,
+                    in transform, channel, output, (ulong)Width * (ulong)Height);
+                if (status != OpenCVCalibration.PoiOk) throw new InvalidOperationException($"RAW 色度计算失败：{status}。");
+            }
+            finally { view?.SafeMemoryMappedViewHandle.ReleasePointer(); }
+        }
+        cancellationToken.ThrowIfCancellationRequested();
     }
 
     public void Dispose()

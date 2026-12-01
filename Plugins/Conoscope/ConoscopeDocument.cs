@@ -49,9 +49,12 @@ namespace Conoscope
     /// </summary>
     internal sealed class ConoscopeDocument : IDisposable
     {
-        // Older supported hosts provide the reader without the metadata-only probe.
+        // Optional reader capabilities keep older supported hosts on their existing paths.
         private static readonly Func<string, int>? readReplayableRawChannelCount = typeof(CalibratedRawFileReader)
             .GetMethod("ReadReplayableChannelCount", [typeof(string)])?.CreateDelegate<Func<string, int>>();
+        private static readonly Func<CalibratedRawFileReader, int, CancellationToken, (Mat Pixels, float[] Exposure)>? readRawChannelMat =
+            typeof(CalibratedRawFileReader).GetMethod(nameof(CalibratedRawFileReader.ReadChannelMat), [typeof(int), typeof(CancellationToken)])
+                ?.CreateDelegate<Func<CalibratedRawFileReader, int, CancellationToken, (Mat Pixels, float[] Exposure)>>();
 
         private readonly ILog log;
         private readonly object loadSync = new();
@@ -432,12 +435,23 @@ namespace Conoscope
         private static Mat ReadChannelMat(string fileName, int channelIndex, CalibratedRawFileReader? rawSource,
             out string? exposureSummary, CancellationToken cancellationToken = default)
         {
+            if (rawSource != null && readRawChannelMat != null)
+            {
+                var (pixels, exposure) = readRawChannelMat(rawSource, channelIndex, cancellationToken);
+                try
+                {
+                    exposureSummary = channelIndex == 1 ? FormatExposureSummary(exposure) : null;
+                    return pixels;
+                }
+                catch { pixels.Dispose(); throw; }
+            }
+
             if (rawSource == null && string.Equals(Path.GetExtension(fileName), ".cvcie", StringComparison.OrdinalIgnoreCase)
                 && TryReadCvcieMat(fileName, channelIndex, out exposureSummary, cancellationToken) is { } direct)
                 return direct;
 
             using CVCIEFile file = ReadChannel(fileName, channelIndex, rawSource, cancellationToken);
-            exposureSummary = channelIndex == 1 ? FormatExposureSummary(file) : null;
+            exposureSummary = channelIndex == 1 ? FormatExposureSummary(file.Exp) : null;
             return CreateMat(file);
         }
 
@@ -489,7 +503,7 @@ namespace Conoscope
                         }
 
                         cancellationToken.ThrowIfCancellationRequested();
-                        exposureSummary = channelIndex == 1 ? FormatExposureSummary(file) : null;
+                        exposureSummary = channelIndex == 1 ? FormatExposureSummary(file.Exp) : null;
                         Mat result = plane;
                         plane = null;
                         return result;
@@ -562,17 +576,17 @@ namespace Conoscope
                 : XyzClampProcessor.ClampNonPositive(channel, options.PositiveFloor);
         }
 
-        private static string? FormatExposureSummary(CVCIEFile file)
+        private static string? FormatExposureSummary(float[]? exposure)
         {
-            if (file.Exp == null || file.Exp.Length == 0)
+            if (exposure == null || exposure.Length == 0)
             {
                 return null;
             }
 
-            string[] values = new string[file.Exp.Length];
-            for (int index = 0; index < file.Exp.Length; index++)
+            string[] values = new string[exposure.Length];
+            for (int index = 0; index < exposure.Length; index++)
             {
-                values[index] = file.Exp[index].ToString("F0");
+                values[index] = exposure[index].ToString("F0");
             }
 
             return string.Join(",", values);
