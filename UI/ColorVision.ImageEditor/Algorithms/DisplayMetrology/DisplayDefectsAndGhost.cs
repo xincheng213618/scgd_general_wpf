@@ -179,9 +179,28 @@ public sealed partial class DisplayMetrologyProvider
 
         void MeasureOutside(int start, int end)
         {
+            // Decoded samples are finite and nonnegative, so zero background needs no subtraction.
+            if (background == 0)
+            {
+                double sum = outsideSum;
+                for (int i = start; i < end; i++)
+                {
+                    float value = signal[i];
+                    sum += value;
+                    if (value >= threshold)
+                    {
+                        (mask ??= new byte[signal.Length])[i] = byte.MaxValue;
+                        foregroundPixels++;
+                    }
+                }
+                outsideSum = sum;
+                return;
+            }
             for (int i = start; i < end; i++)
             {
-                float value = (float)Math.Max(0, signal[i] - background);
+                float sample = signal[i];
+                if (sample <= background) continue;
+                float value = (float)(sample - background);
                 outsideSum += value;
                 if (value >= threshold)
                 {

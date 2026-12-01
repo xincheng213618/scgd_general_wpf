@@ -6,21 +6,23 @@ namespace ColorVision.UI.Tests;
 
 public sealed class GhostMeasurementTests
 {
-    [Fact]
-    public async Task ThresholdEqualityAndPrimaryBoundaryPreserveCandidateAndOutsideEnergy()
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(.0625f)]
+    public async Task ThresholdEqualityAndPrimaryBoundaryPreserveCandidateAndOutsideEnergy(float background)
     {
         const int width = 65, height = 73, stridePixels = width + 3;
         float[] pixels = new float[stridePixels * height];
-        Array.Fill(pixels, .03125f);
+        Array.Fill(pixels, background == 0 ? -0f : background / 2);
         for (int y = 18; y < 54; y++)
-            Array.Fill(pixels, .5625f, y * stridePixels + 16, 32);
-        pixels[19 * stridePixels + 17] = .8125f;
+            Array.Fill(pixels, background + .5f, y * stridePixels + 16, 32);
+        pixels[19 * stridePixels + 17] = background + .75f;
 
-        Array.Fill(pixels, .3125f, 3 * stridePixels + 4, 5);
-        Array.Fill(pixels, .25f, 31 * stridePixels + 48, 2);
-        Array.Fill(pixels, .25f, 32 * stridePixels + 48, 2);
-        pixels[72 * stridePixels + 62] = 1;
-        pixels[70 * stridePixels + 26] = .125f;
+        Array.Fill(pixels, background + .25f, 3 * stridePixels + 4, 5);
+        Array.Fill(pixels, background + .1875f, 31 * stridePixels + 48, 2);
+        Array.Fill(pixels, background + .1875f, 32 * stridePixels + 48, 2);
+        pixels[72 * stridePixels + 62] = background + .9375f;
+        pixels[70 * stridePixels + 26] = background + .0625f;
 
         using AlgorithmImageBuffer input = new(width, height, stridePixels * sizeof(float), AlgorithmImageFormat.Gray32Float,
             MemoryMarshal.AsBytes(pixels.AsSpan()).ToArray());
@@ -29,7 +31,7 @@ public sealed class GhostMeasurementTests
             Invocation = AlgorithmInvocation.Create(DisplayMetrologyIds.Ghost, new GhostMeasurementParameters
             {
                 PrimaryX = .25, PrimaryY = .25, PrimaryWidth = .5, PrimaryHeight = .5,
-                Background = .0625, RelativeThreshold = .25, MinimumArea = 3,
+                Background = background, RelativeThreshold = .25, MinimumArea = 3,
             }),
             Inputs = [new AlgorithmInput { Image = input, Name = "source", ColorSpace = "sensor" }],
             RequiredCapabilities = AlgorithmHostCapabilities.Headless | AlgorithmHostCapabilities.Local,
