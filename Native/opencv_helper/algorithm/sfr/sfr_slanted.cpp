@@ -2,6 +2,7 @@
 #include <Eigen/Dense>
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <stdexcept>
 #include <limits>
 
@@ -958,6 +959,27 @@ SFRMultiChannelResult calculateSlantedEdgeSFRMultiChannel(const cv::Mat& imgIn,
     return result;
 }
 
+namespace {
+
+template<class Sample>
+double decodeFullRangeIntegerChannel(const cv::Mat& source, int channel, double black, double white, cv::Mat1d& signal)
+{
+    const int channels = source.channels();
+    size_t clipped = 0;
+    for (int y = 0; y < source.rows; ++y) {
+        const Sample* input = source.ptr<Sample>(y);
+        double* output = signal.ptr<double>(y);
+        for (int x = 0; x < source.cols; ++x) {
+            const double sample = input[x * channels + channel];
+            output[x] = (sample - black) / white;
+            clipped += sample == 0.0 || sample == white;
+        }
+    }
+    return clipped / static_cast<double>(signal.total());
+}
+
+} // namespace
+
 std::vector<SfrChannelAnalysis> analyzeSlantedEdge(const cv::Mat& image, const SfrAnalysisOptions& options)
 {
     if (image.empty() || (image.channels() != 1 && image.channels() != 3 && image.channels() != 4))
@@ -979,7 +1001,23 @@ std::vector<SfrChannelAnalysis> analyzeSlantedEdge(const cv::Mat& image, const S
     std::vector<cv::Mat> decoded;
     std::vector<double> clipping;
     const int channelCount = image.channels() == 1 ? 1 : 3;
-    {
+    const bool fullRangeWord = image.depth() == CV_16U && white == 65535.0
+        && reinterpret_cast<std::uintptr_t>(image.data) % alignof(unsigned short) == 0
+        && image.step[0] % alignof(unsigned short) == 0;
+    const bool fullRangeInteger = options.blackLevel == 0.0
+        && ((image.depth() == CV_8U && white == 255.0) || fullRangeWord)
+        && (options.encoding == "unknown" || options.encoding == "linear");
+    if (fullRangeInteger) {
+        for (int c = 0; c < channelCount; ++c) {
+            cv::Mat1d signal(image.size());
+            const double fraction = image.depth() == CV_8U
+                ? decodeFullRangeIntegerChannel<unsigned char>(image, c, options.blackLevel, white, signal)
+                : decodeFullRangeIntegerChannel<unsigned short>(image, c, options.blackLevel, white, signal);
+            clipping.push_back(fraction);
+            decoded.push_back(std::move(signal));
+        }
+    }
+    else {
         std::vector<cv::Mat> inputChannels;
         if (image.channels() == 1) inputChannels.push_back(image);
         else cv::split(image, inputChannels);

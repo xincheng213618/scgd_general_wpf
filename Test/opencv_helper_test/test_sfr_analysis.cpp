@@ -4,6 +4,7 @@
 #include "../../Native/include/opencv_media_export.h"
 #include <nlohmann/json.hpp>
 #include <opencv2/opencv.hpp>
+#include <array>
 #include <cmath>
 #include <iostream>
 #include <limits>
@@ -54,20 +55,32 @@ void verifyIntegerTransferCurves(const cv::Mat& linear)
     cv::Mat wide, color;
     cv::resize(linear, wide, {192, 192});
     cv::merge(std::vector<cv::Mat>{wide, wide, wide}, color);
-    constexpr double black = 3;
     for (int depth : {CV_8U, CV_16U}) {
-        const double white = depth == CV_8U ? 251.0 : 65531.0;
-        cv::Mat codes, reference;
-        color.convertTo(codes, depth, white - black, black);
-        codes.convertTo(reference, CV_64F);
-        reference.at<cv::Vec3d>(0, 0) = cv::Vec3d(black, white, black);
-        reference.at<cv::Vec3d>(1, 0)[1] = black;
-        reference.convertTo(codes, depth);
-        for (const char* encoding : {"srgb", "power"}) {
-            const json options = {{"encoding", encoding}, {"blackLevel", black}, {"whiteLevel", white}, {"decodeExponent", 1.7}};
-            const auto actual = analyze(codes, options)["channels"];
-            require(actual == analyze(reference, options)["channels"],
-                "integer transfer decoding and per-channel clipping match the double path");
+        const double peak = depth == CV_8U ? 255.0 : 65535.0;
+        for (bool fullRange : {false, true}) {
+            const double black = fullRange ? 0.0 : 3.0;
+            const double white = fullRange ? peak : peak - 4.0;
+            cv::Mat codes, reference;
+            color.convertTo(codes, depth, white - black, black);
+            codes.convertTo(reference, CV_64F);
+            reference.at<cv::Vec3d>(0, 0) = cv::Vec3d(black, white, black);
+            reference.at<cv::Vec3d>(1, 0)[1] = black;
+            reference.convertTo(codes, depth);
+            const auto encodings = fullRange ? std::array{"unknown", "linear"} : std::array{"srgb", "power"};
+            for (const char* encoding : encodings) {
+                const json options = {{"encoding", encoding}, {"blackLevel", black}, {"whiteLevel", white}, {"decodeExponent", 1.7}};
+                const json integerOptions = fullRange ? json{{"encoding", encoding}} : options;
+                const auto actual = analyze(codes, integerOptions)["channels"];
+                require(actual == analyze(reference, options)["channels"],
+                    "integer transfer decoding and per-channel clipping match the double path");
+            }
+            if (depth == CV_16U && fullRange) {
+                cv::Mat1b storage(1, static_cast<int>(codes.total() * codes.elemSize()) + 1);
+                cv::Mat unaligned(codes.size(), codes.type(), storage.data + 1);
+                codes.copyTo(unaligned);
+                require(analyze(unaligned)["channels"] == analyze(codes)["channels"],
+                    "unaligned borrowed integer pixels retain the same transfer result");
+            }
         }
     }
 }
