@@ -118,21 +118,37 @@ public sealed class CvFilePixelSafetyTests
         }
     }
 
-    [Fact]
-    public void AssociatedTiffReusesTheValidatedDecodeForDisplay()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AssociatedTiffReusesTheValidatedDecodeForDisplay(bool padToMappingThreshold)
     {
         StaTest.Run(() =>
         {
             string prefix = Path.Combine(Path.GetTempPath(), $"CieAssociatedTiff_{Guid.NewGuid():N}");
             string sourcePath = prefix + ".tiff", ciePath = prefix + ".cvcie";
             const int width = 3, height = 2, stride = width * 6;
+            const long mappingThreshold = 64L * 1024 * 1024;
             byte[] rgb = Enumerable.Range(1, stride * height).Select(value => (byte)value).ToArray();
             try
             {
                 BitmapSource input = BitmapSource.Create(width, height, 96, 96, PixelFormats.Rgb48, null, rgb, stride);
                 TiffBitmapEncoder encoder = new() { Compression = TiffCompressOption.Lzw };
                 encoder.Frames.Add(BitmapFrame.Create(input));
-                using (FileStream output = File.Create(sourcePath)) encoder.Save(output);
+                using (FileStream output = File.Create(sourcePath))
+                {
+                    encoder.Save(output);
+                    if (padToMappingThreshold) output.SetLength(mappingThreshold);
+                }
+
+                bool canMap = false;
+                if (padToMappingThreshold)
+                {
+                    using FileStream stream = File.OpenRead(sourcePath);
+                    using var mapping = new CvcieDiskPixels(stream.SafeFileHandle, 0).TryMapFixedVolume(mappingThreshold);
+                    canMap = mapping != null;
+                }
+
                 using CVCIEFile cie = new()
                 {
                     Version = 2, Rows = height, Cols = width, Channels = 3, Bpp = 32,
@@ -149,6 +165,7 @@ public sealed class CvFilePixelSafetyTests
                     Assert.Equal((width, height, 16, 3), (prepared.File.Cols, prepared.File.Rows, prepared.File.Bpp, prepared.File.Channels));
                     decoded = Assert.IsType<Mat>(prepared.Decoded);
                     Assert.Equal(MatType.CV_16UC3, decoded.Type());
+                    Assert.Equal(canMap, prepared.File.Data == null);
 
                     // Prove display consumes the validated Mat without another encoded-file decode.
                     prepared.File.Data = null;

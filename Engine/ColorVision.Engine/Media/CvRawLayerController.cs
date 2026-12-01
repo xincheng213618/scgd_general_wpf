@@ -79,6 +79,7 @@ namespace ColorVision.Engine.Media
         private DisplayCache? _srgbCache;
         private DisplayCache? _channelCache;
         internal const long DisplayCacheBudgetBytes = 128L * 1024 * 1024;
+        private const long MappedTiffMinimumBytes = 64L * 1024 * 1024;
         private sealed record DisplayCache(string LayerId, CvcieBrightnessMode Mode, double White, WriteableBitmap Bitmap, long Bytes);
 
         private CvRawLayerController(ImageView imageView, string filePath, bool isCie, IReadOnlyList<ImageLayerDescriptor> layers, string displayedLayerId,
@@ -277,11 +278,25 @@ namespace ColorVision.Engine.Media
                 }
                 else if (loadPixels)
                 {
-                    if (stream.Length > Array.MaxLength) throw new InvalidDataException("关联原图文件过大。");
-                    image = new CVCIEFile { FileExtType = CVType.Tif, Data = GC.AllocateUninitializedArray<byte>((int)stream.Length) };
-                    stream.ReadExactly(image.Data);
-                    token.ThrowIfCancellationRequested();
-                    decoded = image.ToMat(showErrors: false);
+                    long encodedBytes = stream.Length;
+                    if (encodedBytes > Array.MaxLength) throw new InvalidDataException("关联原图文件过大。");
+                    image = new CVCIEFile { FileExtType = CVType.Tif };
+                    if (encodedBytes >= MappedTiffMinimumBytes
+                        && (magic[..4].SequenceEqual("II*\0"u8) || magic[..4].SequenceEqual("MM\0*"u8)))
+                    {
+                        decoded = TryDecodeMappedTiff(stream, (int)encodedBytes, token);
+                    }
+                    if (decoded != null && decoded.Empty()) throw new InvalidDataException("关联原图无法解码。");
+                    if (decoded == null
+                        || (decoded.Depth() != OpenCvSharp.MatType.CV_8U && decoded.Depth() != OpenCvSharp.MatType.CV_16U)
+                        || !MediaHelper.TryGetDisplayPixelFormat(decoded.Type(), out _))
+                    {
+                        // Float TIFFs still use the encoded bytes in the existing display path.
+                        image.Data = GC.AllocateUninitializedArray<byte>((int)encodedBytes);
+                        stream.ReadExactly(image.Data);
+                        token.ThrowIfCancellationRequested();
+                        decoded ??= image.ToMat(showErrors: false);
+                    }
                     if (decoded == null || decoded.Empty()) throw new InvalidDataException("关联原图无法解码。");
                     image.Rows = decoded.Rows;
                     image.Cols = decoded.Cols;
@@ -326,6 +341,18 @@ namespace ColorVision.Engine.Media
             {
                 if (rows <= 0 || cols <= 0 || (expectedRows.HasValue && (rows != expectedRows || cols != expectedCols)))
                     throw new InvalidDataException($"关联原图尺寸 {cols}×{rows} 与 CVCIE {expectedCols}×{expectedRows} 不一致。");
+            }
+        }
+
+        private static OpenCvSharp.Mat? TryDecodeMappedTiff(FileStream stream, int encodedBytes, CancellationToken token)
+        {
+            using CvcieDiskPixels.MappedPlane? pixels = new CvcieDiskPixels(stream.SafeFileHandle, 0).TryMapFixedVolume(encodedBytes);
+            if (pixels == null) return null;
+            token.ThrowIfCancellationRequested();
+            try { return OpenCvSharp.Cv2.ImDecode(pixels.GetSamples<byte>(0, encodedBytes), OpenCvSharp.ImreadModes.Unchanged); }
+            catch (OpenCvSharp.OpenCVException error)
+            {
+                throw new InvalidDataException("关联原图无法解码。", error);
             }
         }
 
