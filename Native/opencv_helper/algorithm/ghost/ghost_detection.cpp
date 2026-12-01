@@ -230,10 +230,9 @@ cv::Mat makeAnalysisResponse(const cv::Mat& gray32, const GhostDetectionConfig& 
         const int kernel = scaledOddKernel(config.backgroundKernel, levelScale);
         const double sigma = config.backgroundSigma > 0.0 ? config.backgroundSigma * levelScale : 0.0;
         cv::GaussianBlur(gray32, background, cv::Size(kernel, kernel), sigma, sigma, cv::BORDER_REPLICATE);
-        cv::Mat response;
-        cv::subtract(gray32, background, response);
-        cv::max(response, 0.0, response);
-        return response;
+        cv::subtract(gray32, background, background);
+        cv::max(background, 0.0, background);
+        return background;
     }
 
     if (level == 0) {
@@ -502,7 +501,8 @@ double componentScaleSupport(
     const cv::Mat& labels,
     const std::vector<cv::Mat>& scaleMasks)
 {
-    if (scaleMasks.empty()) {
+    // A single level contains every pixel of each union component.
+    if (scaleMasks.size() <= 1) {
         return 1.0;
     }
 
@@ -798,7 +798,8 @@ GhostDetectionResult detectGhosts(const cv::Mat& image, const GhostDetectionConf
         for (int level = 0; level < config.multiScaleLevels; ++level) {
             scaleResponses.push_back(makeAnalysisResponse(grayRoi, config, level));
         }
-        const cv::Mat& analysisGray = scaleResponses.front();
+        const cv::Mat analysisGray = scaleResponses.front();
+        grayRoi.release();
         result.backgroundModelUsed = config.backgroundKernel > 1;
         result.analyzedScaleLevels = static_cast<int>(scaleResponses.size());
         result.brightThresholdUsed = config.brightThresholdMode == ThresholdMode::Fixed
@@ -814,6 +815,7 @@ GhostDetectionResult detectGhosts(const cv::Mat& image, const GhostDetectionConf
         };
         cv::Mat brightLabels;
         const std::vector<Component> allBrightComponents = findComponents(analysisGray, brightMask, brightLimits, brightLabels);
+        brightMask.release();
         if (allBrightComponents.empty()) {
             result.statusCode = "no_bright_sources";
             result.message = "No bright source matched the configured threshold and size limits.";
@@ -828,15 +830,15 @@ GhostDetectionResult detectGhosts(const cv::Mat& image, const GhostDetectionConf
             [](double total, const BrightSource& source) { return total + source.meanIntensity; }) /
             static_cast<double>(result.brightSources.size());
 
-        const cv::Mat exclusionMask = makeSourceExclusionMask(brightLabels, allBrightComponents, config.sourceMaskPadding);
-        cv::Mat validGhostMask;
-        cv::bitwise_not(exclusionMask, validGhostMask);
+        cv::Mat validGhostMask = makeSourceExclusionMask(brightLabels, allBrightComponents, config.sourceMaskPadding);
+        brightLabels.release();
+        cv::bitwise_not(validGhostMask, validGhostMask);
         result.backgroundMeanIntensity = cv::mean(analysisGray, validGhostMask)[0];
         result.ghostThresholdUsed = config.ghostThresholdMode == ThresholdMode::Fixed
             ? config.ghostThreshold
             : automaticOtsuThreshold(analysisGray, validGhostMask);
 
-        cv::Mat ghostMask = cv::Mat::zeros(analysisGray.size(), CV_8U);
+        cv::Mat ghostMask;
         std::vector<cv::Mat> scaleMasks;
         scaleMasks.reserve(scaleResponses.size());
         for (int level = 0; level < static_cast<int>(scaleResponses.size()); ++level) {
@@ -847,10 +849,20 @@ GhostDetectionResult detectGhosts(const cv::Mat& image, const GhostDetectionConf
                 levelThreshold,
                 config.ghostOpenKernel,
                 config.ghostCloseKernel);
+            scaleResponses[static_cast<size_t>(level)].release();
             cv::bitwise_and(scaleMask, validGhostMask, scaleMask);
-            cv::bitwise_or(ghostMask, scaleMask, ghostMask);
+            if (config.multiScaleLevels == 1) {
+                ghostMask = scaleMask;
+            }
+            else if (level == 0) {
+                scaleMask.copyTo(ghostMask);
+            }
+            else {
+                cv::bitwise_or(ghostMask, scaleMask, ghostMask);
+            }
             scaleMasks.push_back(std::move(scaleMask));
         }
+        validGhostMask.release();
 
         const ComponentLimits ghostLimits = {
             config.ghostMinArea,
