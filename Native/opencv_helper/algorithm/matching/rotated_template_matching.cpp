@@ -429,12 +429,103 @@ std::vector<ResponsePeak> extractPeaks(
     return peaks;
 }
 
+class RefinementCorrelator
+{
+public:
+    bool calculate(const cv::Mat& patch, const RotatedTemplateModel& model, cv::Mat& result)
+    {
+        // OpenCV 5.0 uses a single double-precision DFT tile for these local
+        // response sizes. Match its padding and float normalization exactly.
+        static const bool supportedOpenCv = cv::getVersionString() == "5.0.0";
+        constexpr int maxResponseSide = 64;
+        constexpr size_t maxSpectrumPixels = 128 * 1024;
+        if (!supportedOpenCv || model.image.total() < 2048) return false;
+        const cv::Size responseSize(patch.cols - model.image.cols + 1, patch.rows - model.image.rows + 1);
+        if (responseSize.width < 1 || responseSize.height < 1 ||
+            responseSize.width > maxResponseSide || responseSize.height > maxResponseSide) {
+            return false;
+        }
+        const cv::Size padded(cv::getOptimalDFTSize(patch.cols), cv::getOptimalDFTSize(patch.rows));
+        if (padded.width < 2 || padded.height < 1 || static_cast<size_t>(padded.width) * padded.height > maxSpectrumPixels) {
+            return false;
+        }
+
+        const Kernels* entry = nullptr;
+        for (const auto& cached : kernels_) {
+            if (cached.mask.empty()) break;
+            if (cached.mask.size() == padded) {
+                entry = &cached;
+                break;
+            }
+        }
+        if (entry == nullptr) {
+            for (auto& slot : kernels_) {
+                if (!slot.mask.empty()) continue;
+                if (mask_.empty()) {
+                    cv::Mat binary;
+                    cv::threshold(model.mask, binary, 0.0, 1.0, cv::THRESH_BINARY);
+                    binary.convertTo(mask_, CV_32F);
+                    weighted_ = model.image.mul(mask_);
+                    energy_ = cv::norm(weighted_, cv::NORM_L2SQR);
+                }
+                transform(weighted_, padded, slot.model);
+                transform(mask_, padded, slot.mask);
+                entry = &slot;
+                break;
+            }
+            if (entry == nullptr) return false;
+        }
+
+        correlate(patch, entry->model, responseSize, result);
+        cv::multiply(patch, patch, squared_);
+        correlate(squared_, entry->mask, responseSize, denominator_);
+        cv::sqrt(energy_ * denominator_, denominator_);
+        result /= denominator_;
+        sanitizeResponse(result);
+        return true;
+    }
+
+private:
+    struct Kernels
+    {
+        cv::Mat model;
+        cv::Mat mask;
+    };
+
+    static void transform(const cv::Mat& values, cv::Size padded, cv::Mat& workspace)
+    {
+        workspace.create(padded, CV_64F);
+        workspace.setTo(0.0);
+        cv::Mat active = workspace(cv::Rect(cv::Point(), values.size()));
+        values.convertTo(active, CV_64F);
+        cv::dft(workspace, workspace, 0, values.rows);
+    }
+
+    void correlate(const cv::Mat& patch, const cv::Mat& kernel, cv::Size output, cv::Mat& response)
+    {
+        transform(patch, kernel.size(), spectrum_);
+        cv::mulSpectrums(spectrum_, kernel, spectrum_, 0, true);
+        cv::dft(spectrum_, spectrum_, cv::DFT_INVERSE | cv::DFT_SCALE, output.height);
+        spectrum_(cv::Rect(cv::Point(), output)).convertTo(response, CV_32F);
+    }
+
+    // Interior windows typically share a size, clipped windows may need another.
+    std::array<Kernels, 2> kernels_;
+    cv::Mat mask_;
+    cv::Mat weighted_;
+    cv::Mat spectrum_;
+    cv::Mat squared_;
+    cv::Mat denominator_;
+    double energy_ = 0.0;
+};
+
 bool refineAtFullResolution(
     const cv::Mat& searchImage,
     const RotatedTemplateModel& model,
     const cv::Point2d& predictedTopLeft,
     int radius,
     bool subpixel,
+    RefinementCorrelator& correlator,
     ResponsePeak& refined)
 {
     const int maxTopLeftX = searchImage.cols - model.image.cols;
@@ -453,7 +544,8 @@ bool refineAtFullResolution(
 
     const cv::Rect localSearchRoi(x0, y0, x1 - x0 + model.image.cols, y1 - y0 + model.image.rows);
     cv::Mat response;
-    if (!calculateResponse(searchImage(localSearchRoi), model, response)) {
+    const cv::Mat patch = searchImage(localSearchRoi);
+    if (!correlator.calculate(patch, model, response) && !calculateResponse(patch, model, response)) {
         return false;
     }
 
@@ -867,13 +959,14 @@ RotatedTemplateMatchingResult matchRotatedTemplate(
                     coarseResponse, 0.0, candidateLimit,
                     std::max(1.0, config.nmsRadius / pyramidScale), false);
                 const int refinementRadius = std::max(4, static_cast<int>(std::ceil(pyramidScale * 2.0)));
+                RefinementCorrelator correlator;
                 for (const ResponsePeak& coarsePeak : coarsePeaks) {
                     const cv::Point2d predictedCenter =
                         (coarsePeak.location + coarseModel.centerOffset) * pyramidScale;
                     const cv::Point2d predictedTopLeft = predictedCenter - fullModel.centerOffset;
                     ResponsePeak refined;
                     if (refineAtFullResolution(
-                        searchImage, fullModel, predictedTopLeft, refinementRadius, config.subpixel, refined) &&
+                        searchImage, fullModel, predictedTopLeft, refinementRadius, config.subpixel, correlator, refined) &&
                         refined.score >= preliminaryThreshold) {
                         addCandidate(refined);
                     }

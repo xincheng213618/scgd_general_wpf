@@ -953,6 +953,49 @@ bool TestLargeTemplateRoiNormalization()
     return success;
 }
 
+bool TestTemplateRefinementMatchesOpenCv()
+{
+    cv::Mat templ(65, 73, CV_8UC1);
+    cv::RNG random(149211);
+    random.fill(templ, cv::RNG::UNIFORM, 0, 256);
+    templ.at<std::uint8_t>(0, 0) = 0;
+    templ.at<std::uint8_t>(0, 1) = 255;
+    cv::Mat source = cv::Mat::zeros(68, 76, CV_8UC1);
+    templ.copyTo(source(cv::Rect(cv::Point(2, 1), templ.size())));
+
+    const std::string config = json{
+        { "angleMin", 0.0 }, { "angleMax", 0.0 }, { "angleStep", 1.0 },
+        { "featureMode", "intensity" }, { "scoreThreshold", 0.9 },
+        { "maxMatches", 1 }, { "pyramidLevels", 2 }, { "subpixel", false }
+    }.dump();
+    json output;
+    if (!InvokeJsonExport("M_MatchRotatedTemplate exact refinement", [&](char** result) {
+        return M_MatchRotatedTemplate(MakeImageView(source), MakeImageView(templ), RoiRect{}, config.c_str(), result);
+    }, output)) {
+        return false;
+    }
+
+    // The full search fits inside every coarse peak's refinement window.
+    cv::Mat source32, templ32, response;
+    source.convertTo(source32, CV_32F, 1.0 / 255);
+    templ.convertTo(templ32, CV_32F, 1.0 / 255);
+    const cv::Mat mask(templ.size(), CV_8U, cv::Scalar(255));
+    cv::matchTemplate(source32, templ32, response, cv::TM_CCORR_NORMED, mask);
+    double score = 0.0;
+    cv::Point location;
+    cv::minMaxLoc(response, nullptr, &score, nullptr, &location);
+    const json matches = output.value("matches", json::array());
+    bool success = true;
+    Expect(output.value("success", false) && matches.size() == 1, "Expected a single template refinement peak.", success);
+    if (matches.size() == 1) {
+        const auto& match = matches.front();
+        const cv::Point2d center = cv::Point2d(location) + cv::Point2d(templ.cols * 0.5, templ.rows * 0.5);
+        Expect(match.value("rawScore", -1.0) == score && PointDistance(match.at("center"), center) == 0.0,
+            "Refinement changed OpenCV's peak location or raw correlation score.", success);
+    }
+    return success;
+}
+
 void DrawCross(cv::Mat& image, const cv::Point& center, int armLength, int thickness)
 {
     cv::line(image, cv::Point(center.x - armLength, center.y), cv::Point(center.x + armLength, center.y),
@@ -1277,6 +1320,7 @@ bool RunP2AlgorithmTests()
     success = RunCase("RotatedTemplate", TestRotatedTemplateExport) && success;
     success = RunCase("ScaledOccludedTemplate", TestScaledOccludedTemplateExport) && success;
     success = RunCase("LargeTemplateRoiNormalization", TestLargeTemplateRoiNormalization) && success;
+    success = RunCase("TemplateRefinementMatchesOpenCv", TestTemplateRefinementMatchesOpenCv) && success;
     success = RunCase("BinocularFusion", TestBinocularFusionExport) && success;
     success = RunCase("StereoBinocularFusion", TestStereoBinocularFusionExport) && success;
     success = RunCase("FailureResultClearing", TestFailureResultClearing) && success;
