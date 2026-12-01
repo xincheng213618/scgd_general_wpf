@@ -3421,9 +3421,9 @@ bool smokeFindLightBeadsKeepsDarkCandidateCoordinates()
     const cv::Mat original = image.clone();
     const HImage input = createHImageFromMat(image);
     const RoiRect roi{39, 53, 279, 198};
-    const auto detect = [&](const char* config) {
+    const auto detect = [&](HImage inputImage, const char* config) {
         char* result = nullptr;
-        const int length = M_FindLightBeads(input, roi, config, &result);
+        const int length = M_FindLightBeads(inputImage, roi, config, &result);
         json output;
         if (length > 0 && result != nullptr) {
             output = json::parse(result, result + length - 1, nullptr, false);
@@ -3437,7 +3437,8 @@ bool smokeFindLightBeadsKeepsDarkCandidateCoordinates()
         "CenterCount": 11, "Centers": [[126,84],[105,84],[84,84],[63,84],[126,62],[84,62],[63,62],[126,40],[105,40],[84,40],[63,40]],
         "ExpectedCount": 12, "MissingCount": 1
     })");
-    if (detect(R"({"Threshold":30,"MinSize":2,"MaxSize":24,"Rows":3,"Cols":4})") != expected) {
+    constexpr auto withDark = R"({"Threshold":30,"MinSize":2,"MaxSize":24,"Rows":3,"Cols":4})";
+    if (detect(input, withDark) != expected) {
         return false;
     }
 
@@ -3446,8 +3447,14 @@ bool smokeFindLightBeadsKeepsDarkCandidateCoordinates()
     withoutDark["BlackCenters"] = json::array();
     withoutDark["ExpectedCount"] = 0;
     withoutDark["MissingCount"] = 0;
-    return detect(R"({"Threshold":20,"MinSize":2,"MaxSize":0,"Rows":0,"Cols":0})") == withoutDark
-        && cv::norm(image, original, cv::NORM_INF) == 0.0;
+    cv::Mat color16;
+    cv::cvtColor(image, color16, cv::COLOR_GRAY2BGR);
+    color16.convertTo(color16, CV_16U, 257.0);
+    const cv::Mat originalColor16 = color16.clone();
+    return detect(input, R"({"Threshold":20,"MinSize":2,"MaxSize":0,"Rows":0,"Cols":0})") == withoutDark
+        && cv::norm(image, original, cv::NORM_INF) == 0.0
+        && detect(createHImageFromMat(color16), withDark) == expected
+        && cv::norm(color16, originalColor16, cv::NORM_INF) == 0.0;
 }
 
 bool smokeDetectKeyRegionsKeepsOrderAndCoordinates()

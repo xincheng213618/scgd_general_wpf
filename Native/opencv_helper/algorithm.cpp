@@ -1180,9 +1180,15 @@ int findLightBeads(
         gray = image8bit;
     }
 
-    // 二值化
+    image8bit.release();
+
+    // Reuse the converted pixels while leaving a borrowed grayscale input intact.
     cv::Mat binary;
+    if (gray.data != src.data) {
+        binary = gray;
+    }
     cv::threshold(gray, binary, threshold, 255, cv::THRESH_BINARY);
+    gray.release();
 
     // 形态学操作
     cv::erode(binary, binary, cv::getStructuringElement(cv::MORPH_ELLIPSE, cv::Size(2, 2)));
