@@ -302,8 +302,10 @@ namespace ColorVision.ImageEditor.Algorithms
             using Mat paddedMoving = new();
             if (padded)
             {
-                Cv2.CopyMakeBorder(reference, paddedReference, 0, padRows, 0, padColumns, BorderTypes.Constant, Scalar.All(0));
                 Cv2.CopyMakeBorder(moving, paddedMoving, 0, padRows, 0, padColumns, BorderTypes.Constant, Scalar.All(0));
+                // The privately normalized moving image has no consumers after padding.
+                moving.Release();
+                Cv2.CopyMakeBorder(reference, paddedReference, 0, padRows, 0, padColumns, BorderTypes.Constant, Scalar.All(0));
             }
 
             Mat first = padded ? paddedReference : reference;
