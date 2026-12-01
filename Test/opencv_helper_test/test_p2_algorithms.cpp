@@ -664,6 +664,27 @@ bool TestLedArrayExport()
         "Automatic LED detection source metadata is incorrect.", success);
     Expect(automaticOutput.value("matchedCount", 0) == Rows * Cols,
         "Automatic LED detection did not match the complete grid.", success);
+
+    cv::Mat gray16, color16;
+    image.convertTo(gray16, CV_16U, 257.0);
+    cv::cvtColor(gray16, color16, cv::COLOR_GRAY2BGR);
+    // A bright-looking decoy stays just below the normalized detection threshold.
+    cv::circle(color16, cv::Point(14, 15), 5, cv::Scalar(32767, 32100, 0), cv::FILLED);
+    cv::Mat storage(455, 737, CV_16UC3, cv::Scalar::all(65535));
+    cv::Mat large = storage(cv::Rect(3, 5, 719, 447));
+    color16.copyTo(large(cv::Rect(0, 0, color16.cols, color16.rows)));
+    const RoiRect search{0, 0, color16.cols, color16.rows};
+    const auto detect = [&](cv::Mat& frame, json& result) {
+        return InvokeJsonExport("M_AnalyzeLedArray automatic 16-bit ROI", [&](char** raw) {
+            return M_AnalyzeLedArray(MakeImageView(frame), search, automaticConfigText.c_str(), raw);
+        }, result);
+    };
+    json smallResult, largeResult;
+    if (!detect(color16, smallResult) || !detect(large, largeResult)) return false;
+    smallResult.erase("imageSize");
+    largeResult.erase("imageSize");
+    Expect(smallResult.value("matchedCount", 0) == Rows * Cols && smallResult == largeResult,
+        "Large 16-bit detection ROI changed the LED results.", success);
     return success;
 }
 
