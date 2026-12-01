@@ -224,20 +224,34 @@ struct FixedMatMaps {
     }
 };
 
-// Each row group retains one signed 16-bit X/Y anchor. The packed word stores
-// two 11-bit offsets biased by 1024 and the original 10-bit interpolation index.
+// Narrow groups retain exactly seven bits for X relative to the anchor and its
+// column, seven for Y relative to the anchor, and ten for the fraction.
+// Irregular bands retain the original two 11-bit offsets and 10-bit fraction.
 class PackedFixedMaps {
-    static constexpr int columnsPerGroup = 256;
-    static constexpr int bias = 1024;
-    static constexpr std::uint32_t coordinateMask = 2047;
+    static constexpr int narrowColumns = 128;
+    static constexpr int wideColumns = 256;
+    static constexpr std::size_t padding = sizeof(std::uint32_t);
     static_assert(cv::INTER_TAB_SIZE2 == 1024);
 
+    struct Band {
+        std::unique_ptr<std::uint8_t[]> words;
+        std::unique_ptr<cv::Vec2s[]> anchors;
+        bool narrow = false;
+    };
+
+    int groupCount(int columns) const noexcept { return (size_.width + columns - 1) / columns; }
+
+    static consteval int groupColumns(bool narrow) { return narrow ? narrowColumns : wideColumns; }
+    static consteval int sampleBytes(bool narrow) { return narrow ? 3 : 4; }
+    static consteval int offsetBits(bool narrow) { return narrow ? 7 : 11; }
+
 public:
+    static constexpr int bandRows = 16;
+
     explicit PackedFixedMaps(cv::Size size)
         : size_(size)
-        , groups_((size.width + columnsPerGroup - 1) / columnsPerGroup)
-        , words_(std::make_unique_for_overwrite<std::uint32_t[]>(static_cast<std::size_t>(size.width) * size.height))
-        , anchors_(static_cast<std::size_t>(groups_) * size.height)
+        , bands_(static_cast<std::size_t>(1 + (size.height - 1) / bandRows))
+        , allowNarrow_(cv::checkHardwareSupport(CV_CPU_AVX2))
     {
     }
 
@@ -246,113 +260,221 @@ public:
 
     std::uint64_t footprintBytes() const noexcept
     {
-        return sizeof(*this) + static_cast<std::uint64_t>(size_.width) * size_.height * sizeof(std::uint32_t)
-            + static_cast<std::uint64_t>(anchors_.capacity()) * sizeof(cv::Vec2s);
+        std::uint64_t bytes = sizeof(*this) + bands_.capacity() * sizeof(Band);
+        for (std::size_t i = 0; i < bands_.size(); ++i) {
+            const int rows = (std::min)(bandRows, size_.height - static_cast<int>(i) * bandRows);
+            const auto& band = bands_[i];
+            bytes += static_cast<std::uint64_t>(rows) * (band.narrow
+                ? size_.width * sampleBytes(true) + groupCount(narrowColumns) * sizeof(cv::Vec2s)
+                : size_.width * sampleBytes(false) + groupCount(wideColumns) * sizeof(cv::Vec2s)) + padding;
+        }
+        return bytes;
     }
 
     bool packBand(int first, const cv::Mat& coordinates, const cv::Mat& interpolation)
     {
-        for (int y = 0; y < coordinates.rows; ++y) {
-            const auto row = static_cast<std::size_t>(first + y);
-            const auto* positions = coordinates.ptr<cv::Vec2s>(y);
-            const auto* fractions = interpolation.ptr<std::uint16_t>(y);
-            auto* words = words_.get() + row * size_.width;
-            auto* anchors = anchors_.data() + row * groups_;
-            for (int group = 0; group < groups_; ++group) {
-                const int start = group * columnsPerGroup;
-                const int end = (std::min)(start + columnsPerGroup, size_.width);
-                const auto origin = positions[start];
-                anchors[group] = origin;
-                int column = start;
-#if defined(_M_X64)
-                const auto offsetX = _mm_set1_epi32(bias - origin[0]);
-                const auto offsetY = _mm_set1_epi32(bias - origin[1]);
-                const auto coordinateBits = _mm_set1_epi32(coordinateMask);
-                const auto fractionBits = _mm_set1_epi32(cv::INTER_TAB_SIZE2 - 1);
-                const auto zero = _mm_setzero_si128();
-                for (; column + 4 <= end; column += 4) {
-                    const auto xy = _mm_loadu_si128(reinterpret_cast<const __m128i*>(positions + column));
-                    const auto x = _mm_add_epi32(_mm_srai_epi32(_mm_slli_epi32(xy, 16), 16), offsetX);
-                    const auto y = _mm_add_epi32(_mm_srai_epi32(xy, 16), offsetY);
-                    const auto frac = _mm_unpacklo_epi16(
-                        _mm_loadl_epi64(reinterpret_cast<const __m128i*>(fractions + column)), zero);
-                    const auto invalid = _mm_or_si128(
-                        _mm_andnot_si128(coordinateBits, _mm_or_si128(x, y)),
-                        _mm_andnot_si128(fractionBits, frac));
-                    if (_mm_movemask_epi8(_mm_cmpeq_epi32(invalid, zero)) != 0xffff) return false;
-                    const auto packed = _mm_or_si128(x, _mm_or_si128(_mm_slli_epi32(y, 11), _mm_slli_epi32(frac, 22)));
-                    _mm_storeu_si128(reinterpret_cast<__m128i*>(words + column), packed);
-                }
-#endif
-                for (; column < end; ++column) {
-                    const auto x = static_cast<std::uint32_t>(positions[column][0] - origin[0] + bias);
-                    const auto y = static_cast<std::uint32_t>(positions[column][1] - origin[1] + bias);
-                    const auto fraction = fractions[column];
-                    if ((x | y) > coordinateMask || fraction >= cv::INTER_TAB_SIZE2) return false;
-                    words[column] = x | (y << 11) | (static_cast<std::uint32_t>(fraction) << 22);
-                }
-            }
-        }
-        return true;
+        auto& band = bands_[first / bandRows];
+        return (allowNarrow_ && pack<true>(band, coordinates, interpolation))
+            || pack<false>(band, coordinates, interpolation);
     }
 
     struct Row {
-        const std::uint32_t* words;
+        const std::uint8_t* words;
         const cv::Vec2s* anchors;
+        bool narrow;
+
+        template<bool Narrow>
         FixedMapPixel at(int column) const noexcept
         {
-            const auto word = words[column];
-            const auto origin = anchors[column / columnsPerGroup];
-            return {origin[0] + static_cast<int>(word & coordinateMask) - bias,
-                origin[1] + static_cast<int>((word >> 11) & coordinateMask) - bias,
-                static_cast<std::uint16_t>(word >> 22)};
+            constexpr int columns = groupColumns(Narrow);
+            constexpr int bits = offsetBits(Narrow), bias = 1 << (bits - 1);
+            constexpr std::uint32_t mask = (1 << bits) - 1;
+            auto word = std::uint32_t{};
+            std::memcpy(&word, words + static_cast<std::size_t>(column) * sampleBytes(Narrow), sizeof(word));
+            const auto origin = anchors[column / columns];
+            const int x = origin[0] + static_cast<int>(word & mask);
+            const int y = origin[1] + static_cast<int>((word >> bits) & mask);
+            const auto fraction = static_cast<std::uint16_t>((word >> (2 * bits)) & (cv::INTER_TAB_SIZE2 - 1));
+            if constexpr (Narrow) return {x + column, y, fraction};
+            else return {x - bias, y - bias, fraction};
+        }
+
+        FixedMapPixel at(int column) const noexcept
+        {
+            return narrow ? at<true>(column) : at<false>(column);
         }
     };
 
     Row row(int y) const noexcept
     {
-        return {words_.get() + static_cast<std::size_t>(y) * size_.width,
-            anchors_.data() + static_cast<std::size_t>(y) * groups_};
+        const auto& band = bands_[y / bandRows];
+        const int inBand = y % bandRows;
+        const auto rowSamples = static_cast<std::size_t>(inBand) * size_.width;
+        return band.narrow
+            ? Row{band.words.get() + rowSamples * sampleBytes(true),
+                band.anchors.get() + inBand * groupCount(narrowColumns), true}
+            : Row{band.words.get() + rowSamples * sampleBytes(false),
+                band.anchors.get() + inBand * groupCount(wideColumns), false};
+    }
+
+    template<bool Narrow>
+    struct TypedRow {
+        Row data;
+        FixedMapPixel at(int column) const noexcept { return data.at<Narrow>(column); }
+    };
+
+    template<typename Callback>
+    void visitRow(int y, const Callback& apply) const
+    {
+        const auto values = row(y);
+        if (values.narrow) apply(TypedRow<true>{values});
+        else apply(TypedRow<false>{values});
     }
 
     void unpackRow(int y, cv::Vec2s* coordinates, std::uint16_t* interpolation) const
     {
         const auto values = row(y);
-        for (int group = 0; group < groups_; ++group) {
-            int column = group * columnsPerGroup;
-            const int end = (std::min)(column + columnsPerGroup, size_.width);
+        if (values.narrow) {
+            unpack<true>(values, coordinates, interpolation);
+        }
+        else {
+            unpack<false>(values, coordinates, interpolation);
+        }
+    }
+
+private:
+    template<bool Narrow>
+    bool pack(Band& result, const cv::Mat& coordinates, const cv::Mat& interpolation)
+    {
+        constexpr int columns = groupColumns(Narrow);
+        constexpr int bytes = sampleBytes(Narrow);
+        constexpr int bits = offsetBits(Narrow), bias = 1 << (bits - 1);
+        constexpr std::uint32_t mask = (1 << bits) - 1;
+        const int groups = groupCount(columns);
+        const auto rowBytes = static_cast<std::size_t>(size_.width) * bytes;
+        Band band{std::make_unique_for_overwrite<std::uint8_t[]>(coordinates.rows * rowBytes + padding),
+            std::make_unique_for_overwrite<cv::Vec2s[]>(static_cast<std::size_t>(coordinates.rows) * groups), Narrow};
+#if defined(_M_X64)
+        const auto coordinateBits = _mm_set1_epi32(mask);
+        const auto fractionBits = _mm_set1_epi32(cv::INTER_TAB_SIZE2 - 1);
+        const auto zero = _mm_setzero_si128();
+        const auto ramp = _mm_setr_epi32(0, 1, 2, 3);
+        const auto packBytes = _mm_setr_epi8(0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, -1, -1, -1, -1);
+#endif
+        for (int y = 0; y < coordinates.rows; ++y) {
+            const auto* positions = coordinates.ptr<cv::Vec2s>(y);
+            const auto* fractions = interpolation.ptr<std::uint16_t>(y);
+            auto* rowWords = band.words.get() + static_cast<std::size_t>(y) * rowBytes;
+            auto* anchors = band.anchors.get() + y * groups;
+            for (int group = 0; group < groups; ++group) {
+                const int start = group * columns;
+                const int end = (std::min)(start + columns, size_.width);
+                const auto origin = positions[start];
+                if constexpr (Narrow) {
+                    const int xAnchor = origin[0] - start - bias;
+                    const int yAnchor = origin[1] - bias;
+                    constexpr int minimumAnchor = (std::numeric_limits<short>::min)();
+                    if (xAnchor < minimumAnchor || yAnchor < minimumAnchor) return false;
+                    anchors[group] = cv::Vec2s(static_cast<short>(xAnchor), static_cast<short>(yAnchor));
+                }
+                else {
+                    anchors[group] = origin;
+                }
+                int column = start;
+#if defined(_M_X64)
+                const auto offsetX = _mm_set1_epi32(bias - origin[0]);
+                const auto offsetY = _mm_set1_epi32(bias - origin[1]);
+                for (; column + 4 <= end; column += 4) {
+                    const auto xy = _mm_loadu_si128(reinterpret_cast<const __m128i*>(positions + column));
+                    auto x = _mm_add_epi32(_mm_srai_epi32(_mm_slli_epi32(xy, 16), 16), offsetX);
+                    if constexpr (Narrow) {
+                        x = _mm_sub_epi32(x, _mm_add_epi32(_mm_set1_epi32(column - start), ramp));
+                    }
+                    const auto yOffset = _mm_add_epi32(_mm_srai_epi32(xy, 16), offsetY);
+                    const auto frac = _mm_unpacklo_epi16(
+                        _mm_loadl_epi64(reinterpret_cast<const __m128i*>(fractions + column)), zero);
+                    const auto invalid = _mm_or_si128(
+                        _mm_andnot_si128(coordinateBits, _mm_or_si128(x, yOffset)),
+                        _mm_andnot_si128(fractionBits, frac));
+                    if (_mm_movemask_epi8(_mm_cmpeq_epi32(invalid, zero)) != 0xffff) return false;
+                    auto word = _mm_or_si128(x, _mm_or_si128(_mm_slli_epi32(yOffset, bits), _mm_slli_epi32(frac, 2 * bits)));
+                    if constexpr (Narrow) word = _mm_shuffle_epi8(word, packBytes);
+                    _mm_storeu_si128(reinterpret_cast<__m128i*>(rowWords + static_cast<std::size_t>(column) * bytes), word);
+                }
+#endif
+                for (; column < end; ++column) {
+                    const auto x = static_cast<std::uint32_t>(positions[column][0] - origin[0] + bias
+                        - (Narrow ? column - start : 0));
+                    const auto yOffset = static_cast<std::uint32_t>(positions[column][1] - origin[1] + bias);
+                    const auto fraction = fractions[column];
+                    if ((x | yOffset) > mask || fraction >= cv::INTER_TAB_SIZE2) return false;
+                    const auto word = x | (yOffset << bits) | (static_cast<std::uint32_t>(fraction) << (2 * bits));
+                    std::memcpy(rowWords + static_cast<std::size_t>(column) * bytes, &word, bytes);
+                }
+            }
+        }
+        // The final narrow SIMD store and decoder's 4th byte may use the padding.
+        std::memset(band.words.get() + coordinates.rows * rowBytes, 0, padding);
+        result = std::move(band);
+        return true;
+    }
+
+    template<bool Narrow>
+    void unpack(const Row& values, cv::Vec2s* coordinates, std::uint16_t* interpolation) const
+    {
+        constexpr int columns = groupColumns(Narrow);
+        constexpr int bytes = sampleBytes(Narrow);
+        constexpr int bits = offsetBits(Narrow), bias = 1 << (bits - 1);
+        const int groups = groupCount(columns);
+#if defined(_M_X64)
+        const auto mask = _mm_set1_epi32((1 << bits) - 1);
+        const auto ramp = _mm_setr_epi32(0, 1, 2, 3);
+        const auto expand = _mm_setr_epi8(0, 1, 2, -1, 3, 4, 5, -1, 6, 7, 8, -1, 9, 10, 11, -1);
+        const auto valuesAt = [&](int column) {
+            const auto word = _mm_loadu_si128(reinterpret_cast<const __m128i*>(values.words + static_cast<std::size_t>(column) * bytes));
+            if constexpr (Narrow) return _mm_shuffle_epi8(word, expand);
+            else return word;
+        };
+#endif
+        for (int group = 0; group < groups; ++group) {
+            const int start = group * columns;
+            const int end = (std::min)(start + columns, size_.width);
+            int column = start;
 #if defined(_M_X64)
             const auto origin = values.anchors[group];
-            const auto offsetX = _mm_set1_epi32(origin[0] - bias);
-            const auto offsetY = _mm_set1_epi32(origin[1] - bias);
-            const auto mask = _mm_set1_epi32(coordinateMask);
+            const auto offsetX = _mm_set1_epi32(Narrow ? origin[0] : origin[0] - bias);
+            const auto offsetY = _mm_set1_epi32(Narrow ? origin[1] : origin[1] - bias);
             for (; column + 8 <= end; column += 8) {
-                const auto first = _mm_loadu_si128(reinterpret_cast<const __m128i*>(values.words + column));
-                const auto second = _mm_loadu_si128(reinterpret_cast<const __m128i*>(values.words + column + 4));
-                const auto x = _mm_packs_epi32(_mm_add_epi32(offsetX, _mm_and_si128(first, mask)),
-                    _mm_add_epi32(offsetX, _mm_and_si128(second, mask)));
-                const auto yValues = _mm_packs_epi32(
-                    _mm_add_epi32(offsetY, _mm_and_si128(_mm_srli_epi32(first, 11), mask)),
-                    _mm_add_epi32(offsetY, _mm_and_si128(_mm_srli_epi32(second, 11), mask)));
-                _mm_storeu_si128(reinterpret_cast<__m128i*>(coordinates + column), _mm_unpacklo_epi16(x, yValues));
-                _mm_storeu_si128(reinterpret_cast<__m128i*>(coordinates + column + 4), _mm_unpackhi_epi16(x, yValues));
+                const auto first = valuesAt(column);
+                const auto second = valuesAt(column + 4);
+                auto firstX = _mm_add_epi32(offsetX, _mm_and_si128(first, mask));
+                auto secondX = _mm_add_epi32(offsetX, _mm_and_si128(second, mask));
+                if constexpr (Narrow) {
+                    const auto columns = _mm_add_epi32(_mm_set1_epi32(column), ramp);
+                    firstX = _mm_add_epi32(firstX, columns);
+                    secondX = _mm_add_epi32(secondX, _mm_add_epi32(columns, _mm_set1_epi32(4)));
+                }
+                const auto x = _mm_packs_epi32(firstX, secondX);
+                const auto y = _mm_packs_epi32(
+                    _mm_add_epi32(offsetY, _mm_and_si128(_mm_srli_epi32(first, bits), mask)),
+                    _mm_add_epi32(offsetY, _mm_and_si128(_mm_srli_epi32(second, bits), mask)));
+                _mm_storeu_si128(reinterpret_cast<__m128i*>(coordinates + column), _mm_unpacklo_epi16(x, y));
+                _mm_storeu_si128(reinterpret_cast<__m128i*>(coordinates + column + 4), _mm_unpackhi_epi16(x, y));
                 _mm_storeu_si128(reinterpret_cast<__m128i*>(interpolation + column),
-                    _mm_packs_epi32(_mm_srli_epi32(first, 22), _mm_srli_epi32(second, 22)));
+                    _mm_packs_epi32(_mm_srli_epi32(first, 2 * bits), _mm_srli_epi32(second, 2 * bits)));
             }
 #endif
             for (; column < end; ++column) {
-                const auto pixel = values.at(column);
+                const auto pixel = values.at<Narrow>(column);
                 coordinates[column] = cv::Vec2s(static_cast<short>(pixel.x), static_cast<short>(pixel.y));
                 interpolation[column] = pixel.fraction;
             }
         }
     }
 
-private:
     cv::Size size_;
-    int groups_;
-    std::unique_ptr<std::uint32_t[]> words_;
-    std::vector<cv::Vec2s> anchors_;
+    std::vector<Band> bands_;
+    bool allowNarrow_;
 };
 
 void remapPackedBands(const cv::Mat& source, cv::Mat& destination, const PackedFixedMaps& packed)
@@ -444,113 +566,116 @@ __declspec(noinline) void remapFixedBgr16(const cv::Mat& source, cv::Mat& result
     };
     cv::parallel_for_(cv::Range(0, result.rows), [&](const cv::Range& rows) {
         for (int y = rows.start; y < rows.end; ++y) {
-            const auto row = maps.row(y);
-            auto* out = result.ptr<std::uint16_t>(flipRows ? result.rows - 1 - y : y);
-            int first = 0, end = result.cols;
-            if constexpr (opticalEdges) {
-                static_assert(!flipRows && !flipColumns);
-                first = opticalRows[y].first;
-                end = opticalRows[y].end;
-                std::memset(out, 0, static_cast<std::size_t>(first) * 3 * sizeof(std::uint16_t));
-                std::memset(out + end * 3, 0, static_cast<std::size_t>(result.cols - end) * 3 * sizeof(std::uint16_t));
-                out += first * 3;
-            }
-            // For a reversed row, decrement before each store so the pointer
-            // stays within the output row after writing its first pixel.
-            if constexpr (flipColumns) out += 3 * result.cols;
-            for (int x = first; x < end; ++x, out += flipColumns ? 0 : 3) {
-                if constexpr (flipColumns) out -= 3;
-                const auto pixel = row.at(x);
-                const int sourceX = pixel.x;
-                const int sourceY = pixel.y;
-                const auto& weight = weights[pixel.fraction & (cv::INTER_TAB_SIZE2 - 1)];
+            const auto renderRow = [&](const auto& row) {
+                auto* out = result.ptr<std::uint16_t>(flipRows ? result.rows - 1 - y : y);
+                int first = 0, end = result.cols;
+                if constexpr (opticalEdges) {
+                    static_assert(!flipRows && !flipColumns);
+                    first = opticalRows[y].first;
+                    end = opticalRows[y].end;
+                    std::memset(out, 0, static_cast<std::size_t>(first) * 3 * sizeof(std::uint16_t));
+                    std::memset(out + end * 3, 0, static_cast<std::size_t>(result.cols - end) * 3 * sizeof(std::uint16_t));
+                    out += first * 3;
+                }
+                // For a reversed row, decrement before each store so the pointer
+                // stays within the output row after writing its first pixel.
+                if constexpr (flipColumns) out += 3 * result.cols;
+                for (int x = first; x < end; ++x, out += flipColumns ? 0 : 3) {
+                    if constexpr (flipColumns) out -= 3;
+                    const auto pixel = row.at(x);
+                    const int sourceX = pixel.x;
+                    const int sourceY = pixel.y;
+                    const auto& weight = weights[pixel.fraction & (cv::INTER_TAB_SIZE2 - 1)];
 #if !defined(_M_ARM64EC)
-                if constexpr (pairAvx2) {
-                    if (x + 1 < end
-                        && static_cast<unsigned>(sourceX) < static_cast<unsigned>(source.cols - 2)
-                        && static_cast<unsigned>(sourceY) < static_cast<unsigned>(source.rows - 1)) {
-                        const auto next = row.at(x + 1);
-                        const int nextX = next.x;
-                        const int nextY = next.y;
-                        if (static_cast<unsigned>(nextX) < static_cast<unsigned>(source.cols - 2)
-                            && static_cast<unsigned>(nextY) < static_cast<unsigned>(source.rows - 1)) {
-                            // AVX lanes are two independent copies of the established SSE interpolation.
-                            const auto* firstTop = sourcePixels + sourceY * stride + 3 * sourceX;
-                            const auto* secondTop = sourcePixels + nextY * stride + 3 * nextX;
-                            const auto* firstBottom = firstTop + stride;
-                            const auto* secondBottom = secondTop + stride;
-                            const auto loadPair = [](const std::uint16_t* first, const std::uint16_t* second) {
-                                const auto joined = _mm_unpacklo_epi64(
-                                    _mm_loadl_epi64(reinterpret_cast<const __m128i*>(first)),
-                                    _mm_loadl_epi64(reinterpret_cast<const __m128i*>(second)));
-                                return _mm256_cvtepi32_ps(_mm256_cvtepu16_epi32(joined));
-                            };
-                            const auto& nextWeight = weights[next.fraction & (cv::INTER_TAB_SIZE2 - 1)];
-                            const auto factors = _mm256_insertf128_ps(_mm256_castps128_ps256(_mm_loadu_ps(weight.val)),
-                                _mm_loadu_ps(nextWeight.val), 1);
-                            const auto a = _mm256_mul_ps(loadPair(firstTop, secondTop),
-                                _mm256_shuffle_ps(factors, factors, _MM_SHUFFLE(0, 0, 0, 0)));
-                            const auto b = _mm256_mul_ps(loadPair(firstTop + 3, secondTop + 3),
-                                _mm256_shuffle_ps(factors, factors, _MM_SHUFFLE(1, 1, 1, 1)));
-                            const auto c = _mm256_mul_ps(loadPair(firstBottom, secondBottom),
-                                _mm256_shuffle_ps(factors, factors, _MM_SHUFFLE(2, 2, 2, 2)));
-                            const auto d = _mm256_mul_ps(loadPair(firstBottom + 3, secondBottom + 3),
-                                _mm256_shuffle_ps(factors, factors, _MM_SHUFFLE(3, 3, 3, 3)));
-                            const auto weighted = _mm256_add_ps(_mm256_add_ps(_mm256_add_ps(a, b), c), d);
-                            const auto rounded = _mm256_cvtps_epi32(weighted);
-                            const auto packed = _mm_packus_epi32(_mm256_castsi256_si128(rounded),
-                                _mm256_extracti128_si256(rounded, 1));
-                            const auto ordered = flipColumns
-                                ? _mm_setr_epi8(8, 9, 10, 11, 12, 13, 0, 1, 2, 3, 4, 5, -1, -1, -1, -1)
-                                : _mm_setr_epi8(0, 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, -1, -1, -1, -1);
-                            const auto twoPixels = _mm_shuffle_epi8(packed, ordered);
-                            // A reversed row stores the second mapped pixel at
-                            // the lower address, with the same interpolation.
-                            auto* pairOutput = flipColumns ? out - 3 : out;
-                            _mm_storel_epi64(reinterpret_cast<__m128i*>(pairOutput), twoPixels);
-                            const auto tail = static_cast<std::uint32_t>(_mm_cvtsi128_si32(_mm_srli_si128(twoPixels, 8)));
-                            std::memcpy(pairOutput + 4, &tail, sizeof(tail));
-                            ++x;
-                            out += flipColumns ? -3 : 3;
-                            continue;
+                    if constexpr (pairAvx2) {
+                        if (x + 1 < end
+                            && static_cast<unsigned>(sourceX) < static_cast<unsigned>(source.cols - 2)
+                            && static_cast<unsigned>(sourceY) < static_cast<unsigned>(source.rows - 1)) {
+                            const auto next = row.at(x + 1);
+                            const int nextX = next.x;
+                            const int nextY = next.y;
+                            if (static_cast<unsigned>(nextX) < static_cast<unsigned>(source.cols - 2)
+                                && static_cast<unsigned>(nextY) < static_cast<unsigned>(source.rows - 1)) {
+                                // AVX lanes are two independent copies of the established SSE interpolation.
+                                const auto* firstTop = sourcePixels + sourceY * stride + 3 * sourceX;
+                                const auto* secondTop = sourcePixels + nextY * stride + 3 * nextX;
+                                const auto* firstBottom = firstTop + stride;
+                                const auto* secondBottom = secondTop + stride;
+                                const auto loadPair = [](const std::uint16_t* first, const std::uint16_t* second) {
+                                    const auto joined = _mm_unpacklo_epi64(
+                                        _mm_loadl_epi64(reinterpret_cast<const __m128i*>(first)),
+                                        _mm_loadl_epi64(reinterpret_cast<const __m128i*>(second)));
+                                    return _mm256_cvtepi32_ps(_mm256_cvtepu16_epi32(joined));
+                                };
+                                const auto& nextWeight = weights[next.fraction & (cv::INTER_TAB_SIZE2 - 1)];
+                                const auto factors = _mm256_insertf128_ps(_mm256_castps128_ps256(_mm_loadu_ps(weight.val)),
+                                    _mm_loadu_ps(nextWeight.val), 1);
+                                const auto a = _mm256_mul_ps(loadPair(firstTop, secondTop),
+                                    _mm256_shuffle_ps(factors, factors, _MM_SHUFFLE(0, 0, 0, 0)));
+                                const auto b = _mm256_mul_ps(loadPair(firstTop + 3, secondTop + 3),
+                                    _mm256_shuffle_ps(factors, factors, _MM_SHUFFLE(1, 1, 1, 1)));
+                                const auto c = _mm256_mul_ps(loadPair(firstBottom, secondBottom),
+                                    _mm256_shuffle_ps(factors, factors, _MM_SHUFFLE(2, 2, 2, 2)));
+                                const auto d = _mm256_mul_ps(loadPair(firstBottom + 3, secondBottom + 3),
+                                    _mm256_shuffle_ps(factors, factors, _MM_SHUFFLE(3, 3, 3, 3)));
+                                const auto weighted = _mm256_add_ps(_mm256_add_ps(_mm256_add_ps(a, b), c), d);
+                                const auto rounded = _mm256_cvtps_epi32(weighted);
+                                const auto packed = _mm_packus_epi32(_mm256_castsi256_si128(rounded),
+                                    _mm256_extracti128_si256(rounded, 1));
+                                const auto ordered = flipColumns
+                                    ? _mm_setr_epi8(8, 9, 10, 11, 12, 13, 0, 1, 2, 3, 4, 5, -1, -1, -1, -1)
+                                    : _mm_setr_epi8(0, 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, -1, -1, -1, -1);
+                                const auto twoPixels = _mm_shuffle_epi8(packed, ordered);
+                                // A reversed row stores the second mapped pixel at
+                                // the lower address, with the same interpolation.
+                                auto* pairOutput = flipColumns ? out - 3 : out;
+                                _mm_storel_epi64(reinterpret_cast<__m128i*>(pairOutput), twoPixels);
+                                const auto tail = static_cast<std::uint32_t>(_mm_cvtsi128_si32(_mm_srli_si128(twoPixels, 8)));
+                                std::memcpy(pairOutput + 4, &tail, sizeof(tail));
+                                ++x;
+                                out += flipColumns ? -3 : 3;
+                                continue;
+                            }
                         }
                     }
-                }
 #endif
-                if (static_cast<unsigned>(sourceX) < static_cast<unsigned>(source.cols - 2)
-                    && static_cast<unsigned>(sourceY) < static_cast<unsigned>(source.rows - 1)) {
-                    // The fourth loaded component belongs to the next pixel.
-                    // The column check above keeps both loads inside this row.
-                    const auto* top = sourcePixels + sourceY * stride + 3 * sourceX;
-                    const auto* bottom = top + stride;
-                    const auto factors = _mm_loadu_ps(weight.val);
-                    const auto a = _mm_mul_ps(loadFourSamples(top), _mm_shuffle_ps(factors, factors, _MM_SHUFFLE(0, 0, 0, 0)));
-                    const auto b = _mm_mul_ps(loadFourSamples(top + 3), _mm_shuffle_ps(factors, factors, _MM_SHUFFLE(1, 1, 1, 1)));
-                    const auto c = _mm_mul_ps(loadFourSamples(bottom), _mm_shuffle_ps(factors, factors, _MM_SHUFFLE(2, 2, 2, 2)));
-                    const auto d = _mm_mul_ps(loadFourSamples(bottom + 3), _mm_shuffle_ps(factors, factors, _MM_SHUFFLE(3, 3, 3, 3)));
-                    // Match cv::remap's float addition order before rounding to 16 bits.
-                    const auto weighted = _mm_add_ps(_mm_add_ps(_mm_add_ps(a, b), c), d);
-                    // SSE2 packs signed values, so shift the unsigned range first.
-                    const auto ints = _mm_sub_epi32(_mm_cvtps_epi32(weighted), bias);
-                    const auto packed = _mm_xor_si128(_mm_packs_epi32(ints, ints), sign);
-                    const auto bg = static_cast<std::uint32_t>(_mm_cvtsi128_si32(packed));
-                    std::memcpy(out, &bg, sizeof(bg));
-                    out[2] = static_cast<std::uint16_t>(_mm_extract_epi16(packed, 2));
-                    continue;
+                    if (static_cast<unsigned>(sourceX) < static_cast<unsigned>(source.cols - 2)
+                        && static_cast<unsigned>(sourceY) < static_cast<unsigned>(source.rows - 1)) {
+                        // The fourth loaded component belongs to the next pixel.
+                        // The column check above keeps both loads inside this row.
+                        const auto* top = sourcePixels + sourceY * stride + 3 * sourceX;
+                        const auto* bottom = top + stride;
+                        const auto factors = _mm_loadu_ps(weight.val);
+                        const auto a = _mm_mul_ps(loadFourSamples(top), _mm_shuffle_ps(factors, factors, _MM_SHUFFLE(0, 0, 0, 0)));
+                        const auto b = _mm_mul_ps(loadFourSamples(top + 3), _mm_shuffle_ps(factors, factors, _MM_SHUFFLE(1, 1, 1, 1)));
+                        const auto c = _mm_mul_ps(loadFourSamples(bottom), _mm_shuffle_ps(factors, factors, _MM_SHUFFLE(2, 2, 2, 2)));
+                        const auto d = _mm_mul_ps(loadFourSamples(bottom + 3), _mm_shuffle_ps(factors, factors, _MM_SHUFFLE(3, 3, 3, 3)));
+                        // Match cv::remap's float addition order before rounding to 16 bits.
+                        const auto weighted = _mm_add_ps(_mm_add_ps(_mm_add_ps(a, b), c), d);
+                        // SSE2 packs signed values, so shift the unsigned range first.
+                        const auto ints = _mm_sub_epi32(_mm_cvtps_epi32(weighted), bias);
+                        const auto packed = _mm_xor_si128(_mm_packs_epi32(ints, ints), sign);
+                        const auto bg = static_cast<std::uint32_t>(_mm_cvtsi128_si32(packed));
+                        std::memcpy(out, &bg, sizeof(bg));
+                        out[2] = static_cast<std::uint16_t>(_mm_extract_epi16(packed, 2));
+                        continue;
+                    }
+                    if (sourceX < -1 || sourceX >= source.cols || sourceY < -1 || sourceY >= source.rows) {
+                        std::fill_n(out, 3, std::uint16_t{0});
+                        continue;
+                    }
+                    const auto* topLeft = lookupPixel(sourceX, sourceY);
+                    const auto* topRight = lookupPixel(sourceX + 1, sourceY);
+                    const auto* bottomLeft = lookupPixel(sourceX, sourceY + 1);
+                    const auto* bottomRight = lookupPixel(sourceX + 1, sourceY + 1);
+                    for (int c = 0; c != 3; ++c) {
+                        out[c] = cv::saturate_cast<std::uint16_t>(topLeft[c] * weight[0]
+                            + topRight[c] * weight[1] + bottomLeft[c] * weight[2] + bottomRight[c] * weight[3]);
+                    }
                 }
-                if (sourceX < -1 || sourceX >= source.cols || sourceY < -1 || sourceY >= source.rows) {
-                    std::fill_n(out, 3, std::uint16_t{0});
-                    continue;
-                }
-                const auto* topLeft = lookupPixel(sourceX, sourceY);
-                const auto* topRight = lookupPixel(sourceX + 1, sourceY);
-                const auto* bottomLeft = lookupPixel(sourceX, sourceY + 1);
-                const auto* bottomRight = lookupPixel(sourceX + 1, sourceY + 1);
-                for (int c = 0; c != 3; ++c) {
-                    out[c] = cv::saturate_cast<std::uint16_t>(topLeft[c] * weight[0]
-                        + topRight[c] * weight[1] + bottomLeft[c] * weight[2] + bottomRight[c] * weight[3]);
-                }
-            }
+            };
+            if constexpr (std::is_same_v<Maps, PackedFixedMaps>) maps.visitRow(y, renderRow);
+            else renderRow(maps.row(y));
         }
 #if !defined(_M_ARM64EC)
         if constexpr (pairAvx2) _mm256_zeroupper();
@@ -615,7 +740,7 @@ bool buildFisheyeFixedMaps(const std::array<float, 9>& camera, const std::array<
 
     // Keep OpenCV's row recurrence and float rounding before fixed-point conversion.
     // A worker needs only one band of temporary float coordinates.
-    constexpr int bandRows = 16;
+    constexpr int bandRows = PackedFixedMaps::bandRows;
     cv::parallel_for_(cv::Range(0, 1 + (size.height - 1) / bandRows), [&](const cv::Range& range) {
         const int scratchHeight = (std::min)(bandRows, size.height);
         cv::Mat mapX(scratchHeight, size.width, CV_32FC1), mapY(scratchHeight, size.width, CV_32FC1);

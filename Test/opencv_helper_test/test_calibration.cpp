@@ -555,6 +555,15 @@ void verifyLargeFisheyeMap(const std::filesystem::path& directory)
     writeText(path, R"({"alpha":0,"cameraMatrix":[1400,0,1251,0,1400,1000,0,0,1],"distCoeffs":[0.01,-0.003,0.0001,0.0002,0],"w":2503,"h":2001,"useFisheye":true})");
     const Context context = createContext();
     requireResult(M_CalibrationLoadFileW(context.get(), 11, path.c_str()), context.get(), "load large fisheye");
+#if defined(_M_X64)
+    if (cv::checkHardwareSupport(CV_CPU_AVX2)) {
+        std::uint64_t retainedBytes = 0;
+        requireResult(M_CalibrationGetItemEstimatedBytesV1(context.get(), 0, &retainedBytes),
+            context.get(), "measure large fisheye map");
+        if (retainedBytes >= static_cast<std::uint64_t>(width) * height * sizeof(std::uint32_t))
+            throw std::runtime_error("Large fisheye retained a wide map for narrow coordinates");
+    }
+#endif
     MCalibrationExecutionOptionsV1 options{};
     options.structSize = sizeof(options);
     options.interleavedBgr = 1;
@@ -568,13 +577,21 @@ void verifyLargeFisheyeMap(const std::filesystem::path& directory)
             const auto sample = static_cast<std::uint16_t>(generator >> 16);
             std::memcpy(source.data() + offset, &sample, sizeof(sample));
         }
-        const auto expected = referenceDistortion(source, width, height, centerX, centerY, 16, channels,
+        auto expected = referenceDistortion(source, width, height, centerX, centerY, 16, channels,
             true, 0, 0, focalLength);
         std::vector<std::uint8_t> actual(source.size());
         requireResult(M_CalibrationExecuteToV1(context.get(), width, height, 16, channels,
             source.data(), source.size(), actual.data(), actual.size(), nullptr, 0, &options),
             context.get(), "execute large fisheye");
         if (actual != expected) throw std::runtime_error("Large fisheye map changed fixed-point interpolation");
+        if (channels == 3) {
+            actual = source;
+            requireResult(M_CalibrationExecuteRawWithFlipV1(context.get(), width, height, 16, channels,
+                actual.data(), actual.size(), &options, -1), context.get(), "execute mirrored large fisheye");
+            cv::Mat mirror(height, width, CV_16UC3, expected.data());
+            cv::flip(mirror, mirror, -1);
+            if (actual != expected) throw std::runtime_error("Large fisheye changed mirrored pixels or the odd centre");
+        }
     }
 }
 
