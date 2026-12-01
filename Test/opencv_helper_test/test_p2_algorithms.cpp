@@ -670,21 +670,25 @@ bool TestLedArrayExport()
     cv::cvtColor(gray16, color16, cv::COLOR_GRAY2BGR);
     // A bright-looking decoy stays just below the normalized detection threshold.
     cv::circle(color16, cv::Point(14, 15), 5, cv::Scalar(32767, 32100, 0), cv::FILLED);
-    cv::Mat storage(455, 737, CV_16UC3, cv::Scalar::all(65535));
-    cv::Mat large = storage(cv::Rect(3, 5, 719, 447));
+    cv::Mat storage(1105, 1037, CV_16UC3, cv::Scalar::all(65535));
+    cv::Mat large = storage(cv::Rect(3, 5, 1025, 1097));
     color16.copyTo(large(cv::Rect(0, 0, color16.cols, color16.rows)));
     const RoiRect search{0, 0, color16.cols, color16.rows};
-    const auto detect = [&](cv::Mat& frame, json& result) {
-        return InvokeJsonExport("M_AnalyzeLedArray automatic 16-bit ROI", [&](char** raw) {
-            return M_AnalyzeLedArray(MakeImageView(frame), search, automaticConfigText.c_str(), raw);
+    const auto detect = [&](cv::Mat& frame, const std::string& parameters, json& result) {
+        return InvokeJsonExport("M_AnalyzeLedArray 16-bit sampling", [&](char** raw) {
+            return M_AnalyzeLedArray(MakeImageView(frame), search, parameters.c_str(), raw);
         }, result);
     };
-    json smallResult, largeResult;
-    if (!detect(color16, smallResult) || !detect(large, largeResult)) return false;
-    smallResult.erase("imageSize");
-    largeResult.erase("imageSize");
-    Expect(smallResult.value("matchedCount", 0) == Rows * Cols && smallResult == largeResult,
-        "Large 16-bit detection ROI changed the LED results.", success);
+    json circularConfig = config;
+    for (auto& detection : circularConfig["detections"]) detection.erase("boundingRect");
+    for (const auto& parameters : {automaticConfigText, circularConfig.dump()}) {
+        json smallResult, largeResult;
+        if (!detect(color16, parameters, smallResult) || !detect(large, parameters, largeResult)) return false;
+        smallResult.erase("imageSize");
+        largeResult.erase("imageSize");
+        Expect(smallResult.value("matchedCount", 0) == Rows * Cols && smallResult == largeResult,
+            "Large 16-bit frame changed rectangle or circle brightness sampling.", success);
+    }
     return success;
 }
 
