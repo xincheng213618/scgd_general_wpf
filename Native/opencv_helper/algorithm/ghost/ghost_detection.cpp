@@ -10,6 +10,10 @@
 #include <numeric>
 #include <utility>
 
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+#include <xmmintrin.h>
+#endif
+
 namespace cvcore {
 namespace ghost {
 
@@ -166,6 +170,64 @@ double clamp01(double value)
     return std::max(0.0, std::min(1.0, value));
 }
 
+template <std::size_t Bins, bool Masked>
+void addHistogramRows(const cv::Mat& gray, const cv::Mat& mask, const cv::Range& rows,
+    std::array<std::uint64_t, Bins>& histogram)
+{
+    for (int y = rows.start; y < rows.end; ++y) {
+        const float* grayRow = gray.ptr<float>(y);
+        const uchar* maskRow = Masked ? mask.ptr<uchar>(y) : nullptr;
+        for (int x = 0; x < gray.cols; ++x) {
+            if constexpr (Masked) {
+                if (maskRow[x] == 0) continue;
+            }
+            const int bin = cvRound(clamp01(grayRow[x]) * static_cast<double>(Bins - 1));
+            ++histogram[static_cast<std::size_t>(std::max(0, std::min(static_cast<int>(Bins) - 1, bin)))];
+        }
+    }
+}
+
+template <std::size_t Bins>
+std::array<std::uint64_t, Bins> makeHistogram(const cv::Mat& gray, const cv::Mat& mask)
+{
+    using Histogram = std::array<std::uint64_t, Bins>;
+    const auto addRows = [&](const cv::Range& rows, Histogram& histogram) {
+        if (mask.empty()) addHistogramRows<Bins, false>(gray, mask, rows, histogram);
+        else addHistogramRows<Bins, true>(gray, mask, rows, histogram);
+    };
+    Histogram histogram{};
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    constexpr unsigned controlMask = 0xFFC0;
+    constexpr unsigned defaultControls = 0x1F80;
+    constexpr int maxStripes = 8;
+    const unsigned controls = _mm_getcsr() & controlMask;
+    const int stripes = std::min({gray.rows, cv::getNumThreads(), maxStripes});
+    // cvRound observes each thread's floating-point rounding controls.
+    if (controls == defaultControls && stripes > 1 && gray.total() >= 512 * 1024) {
+        std::vector<Histogram> blocks(static_cast<std::size_t>(stripes));
+        std::array<bool, maxStripes> filled{};
+        const auto fill = [&](int stripe) {
+            const int start = static_cast<int>(static_cast<std::int64_t>(stripe) * gray.rows / stripes);
+            const int end = static_cast<int>(static_cast<std::int64_t>(stripe + 1) * gray.rows / stripes);
+            addRows(cv::Range(start, end), blocks[stripe]);
+            filled[stripe] = true;
+        };
+        cv::parallel_for_(cv::Range(0, stripes), [&](const cv::Range& jobs) {
+            if ((_mm_getcsr() & controlMask) != controls) return;
+            for (int stripe = jobs.start; stripe < jobs.end; ++stripe) fill(stripe);
+        }, stripes);
+        for (int stripe = 0; stripe < stripes; ++stripe) {
+            // Finish stripes skipped by workers under the caller's controls.
+            if (!filled[stripe]) fill(stripe);
+            for (std::size_t i = 0; i < Bins; ++i) histogram[i] += blocks[stripe][i];
+        }
+        return histogram;
+    }
+#endif
+    addRows(cv::Range(0, gray.rows), histogram);
+    return histogram;
+}
+
 double histogramPercentile(const std::array<std::uint64_t, ExposureHistogramBins>& histogram, std::uint64_t total, double percentile)
 {
     if (total == 0) {
@@ -190,17 +252,8 @@ bool normalizeExposureByPercentile(
     double& lowUsed,
     double& highUsed)
 {
-    std::array<std::uint64_t, ExposureHistogramBins> histogram{};
-    std::uint64_t total = 0;
-    for (int y = 0; y < gray32.rows; ++y) {
-        const float* row = gray32.ptr<float>(y);
-        for (int x = 0; x < gray32.cols; ++x) {
-            const int bin = cvRound(clamp01(row[x]) * static_cast<double>(ExposureHistogramBins - 1));
-            histogram[static_cast<size_t>(std::max(0, std::min(ExposureHistogramBins - 1, bin)))]++;
-            total++;
-        }
-    }
-
+    const auto histogram = makeHistogram<ExposureHistogramBins>(gray32, {});
+    const auto total = static_cast<std::uint64_t>(gray32.total());
     lowUsed = histogramPercentile(histogram, total, lowPercentile);
     highUsed = histogramPercentile(histogram, total, highPercentile);
     if (highUsed - lowUsed <= Epsilon) {
@@ -270,23 +323,35 @@ void applyMorphology(cv::Mat& mask, int openKernel, int closeKernel)
 
 double automaticOtsuThreshold(const cv::Mat& gray32, const cv::Mat& validMask)
 {
-    std::array<std::uint64_t, 256> histogram{};
+    constexpr std::uint64_t maxExactPixels = (std::uint64_t{1} << 53) / 255;
+    std::array<std::uint64_t, 256> histogram;
     std::uint64_t total = 0;
     double weightedSum = 0.0;
+    if (gray32.total() <= maxExactPixels) {
+        histogram = makeHistogram<256>(gray32, validMask);
+        // Every addition is exact, including the former pixel-order sum.
+        for (int bin = 0; bin < 256; ++bin) {
+            const auto count = histogram[static_cast<std::size_t>(bin)];
+            total += count;
+            weightedSum += static_cast<double>(count) * bin;
+        }
+    }
+    else {
+        histogram.fill(0);
+        for (int y = 0; y < gray32.rows; ++y) {
+            const float* grayRow = gray32.ptr<float>(y);
+            const uchar* maskRow = validMask.empty() ? nullptr : validMask.ptr<uchar>(y);
+            for (int x = 0; x < gray32.cols; ++x) {
+                if (maskRow != nullptr && maskRow[x] == 0) {
+                    continue;
+                }
 
-    for (int y = 0; y < gray32.rows; ++y) {
-        const float* grayRow = gray32.ptr<float>(y);
-        const uchar* maskRow = validMask.empty() ? nullptr : validMask.ptr<uchar>(y);
-        for (int x = 0; x < gray32.cols; ++x) {
-            if (maskRow != nullptr && maskRow[x] == 0) {
-                continue;
+                const double value = std::max(0.0, std::min(1.0, static_cast<double>(grayRow[x])));
+                const int bin = std::max(0, std::min(255, cvRound(value * 255.0)));
+                histogram[static_cast<size_t>(bin)]++;
+                total++;
+                weightedSum += static_cast<double>(bin);
             }
-
-            const double value = std::max(0.0, std::min(1.0, static_cast<double>(grayRow[x])));
-            const int bin = std::max(0, std::min(255, cvRound(value * 255.0)));
-            histogram[static_cast<size_t>(bin)]++;
-            total++;
-            weightedSum += static_cast<double>(bin);
         }
     }
 
