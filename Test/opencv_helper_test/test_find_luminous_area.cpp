@@ -1466,6 +1466,40 @@ bool smokeCalArtculationGray32FloatDoesNotMutateSource()
         && image.at<float>(1, 2) == 9.0f;
 }
 
+bool smokeCalArtculationGray32FloatKeepsRoiAndNaNs()
+{
+    cv::Mat image(741, 1031, CV_32FC1);
+    cv::RNG random(661327);
+    random.fill(image, cv::RNG::UNIFORM, -1000.0, 4500.0);
+    const HImage input = createHImageFromMat(image);
+    const auto matches = [&](const RoiRect& roi) {
+        cv::Mat gray = image(cv::Rect(roi.x, roi.y, roi.width, roi.height)).clone();
+        cv::patchNaNs(gray, 0.0f);
+        cv::Scalar mean, deviation;
+        cv::meanStdDev(gray, mean, deviation);
+        cv::Mat laplacian, horizontal, vertical, magnitude;
+        cv::Laplacian(gray, laplacian, CV_32F, 3);
+        cv::Sobel(gray, horizontal, CV_32F, 1, 0, 3);
+        cv::Sobel(gray, vertical, CV_32F, 0, 1, 3);
+        cv::magnitude(horizontal, vertical, magnitude);
+        return M_CalArtculation(input, Variance, roi) == deviation[0] * deviation[0]
+            && M_CalArtculation(input, Laplacian, roi) == cv::mean(cv::abs(laplacian))[0]
+            && M_CalArtculation(input, Tenengrad, roi) == cv::mean(magnitude)[0];
+    };
+
+    const RoiRect rows = {0, 9, image.cols, 713};
+    const RoiRect interior = {11, 13, image.cols - 34, image.rows - 29};
+    if (!matches(rows) || !matches(interior)) return false;
+
+    // The last sample of the contiguous ROI lies in its scalar tail.
+    image.at<float>(rows.y + rows.height - 1, image.cols - 1) = std::numeric_limits<float>::quiet_NaN();
+    if (!matches(rows)) return false;
+    image.at<float>(53, 61) = std::numeric_limits<float>::quiet_NaN();
+    const cv::Mat original = image.clone();
+    return matches(rows) && matches(interior)
+        && std::equal(image.datastart, image.dataend, original.datastart);
+}
+
 bool smokeGetMinMaxClearsOutputsOnFailure()
 {
     uint minValue = 123;
@@ -4278,6 +4312,8 @@ int main(int argc, char* argv[])
             && smokeCalArtculationLaplacianMatchesFullFrameReduction()
             && smokeCalArtculationTenengradMatchesFullFrameReduction()
             && smokeCalArtculationSquaredGradientMatchesOpenCv()
+            && smokeCalArtculationGray32FloatDoesNotMutateSource()
+            && smokeCalArtculationGray32FloatKeepsRoiAndNaNs()
             && smokeFusionReturnsOwnedHImage()
             && smokeFusionKeepsFocusAcrossBands()
             && smokeRemoveMoireMatchesSeparateWorkBuffers();
@@ -4413,8 +4449,8 @@ int main(int argc, char* argv[])
         return 1;
     }
 
-    if (!smokeCalArtculationGray32FloatDoesNotMutateSource()) {
-        std::cerr << "M_CalArtculation Gray32Float source mutation test failed" << std::endl;
+    if (!smokeCalArtculationGray32FloatDoesNotMutateSource() || !smokeCalArtculationGray32FloatKeepsRoiAndNaNs()) {
+        std::cerr << "M_CalArtculation Gray32Float ROI or source mutation test failed" << std::endl;
         return 1;
     }
 

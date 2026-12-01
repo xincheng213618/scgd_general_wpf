@@ -820,6 +820,70 @@ bool TryConvertToGray(const cv::Mat& mat, cv::Mat& grayMat)
 	return !grayMat.empty();
 }
 
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+__m256i FloatNaNMask(__m256i bits)
+{
+    const auto magnitude = _mm256_set1_epi32(0x7fffffff);
+    const auto infinity = _mm256_set1_epi32(0x7f800000);
+    return _mm256_cmpgt_epi32(_mm256_and_si256(bits, magnitude), infinity);
+}
+
+__declspec(noinline) bool ContainsFloatNaN(const cv::Mat& image)
+{
+    constexpr int lanes = 8;
+    const int vectorCount = static_cast<int>(image.total() / lanes);
+    std::atomic<bool> found{false};
+    cv::parallel_for_(cv::Range(0, vectorCount), [&](const cv::Range& vectors) {
+        if (found.load(std::memory_order_relaxed)) return;
+        const auto* input = image.data + static_cast<size_t>(vectors.start) * lanes * sizeof(float);
+        for (int vector = vectors.start; vector < vectors.end; ++vector, input += lanes * sizeof(float)) {
+            const auto bits = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(input));
+            const auto nan = FloatNaNMask(bits);
+            if (!_mm256_testz_si256(nan, nan)) {
+                found.store(true, std::memory_order_relaxed);
+                return;
+            }
+        }
+    }, (std::min)(cv::getNumThreads(), 8));
+    if (found.load(std::memory_order_relaxed)) return true;
+
+    // Inspect bits so signaling NaNs also take the original sanitizing path.
+    for (size_t i = static_cast<size_t>(vectorCount) * lanes; i < image.total(); ++i) {
+        std::uint32_t bits;
+        std::memcpy(&bits, image.data + i * sizeof(float), sizeof(bits));
+        if ((bits & 0x7fffffffu) > 0x7f800000u) return true;
+    }
+    return false;
+}
+
+__declspec(noinline) cv::Mat CopyFocusFloats(const cv::Mat& image)
+{
+    constexpr int lanes = 8;
+    cv::Mat clean(image.size(), CV_32F);
+    cv::parallel_for_(cv::Range(0, image.rows), [&](const cv::Range& rows) {
+        for (int y = rows.start; y < rows.end; ++y) {
+            const auto* source = image.ptr(y);
+            auto* destination = clean.ptr(y);
+            int x = 0;
+            for (; x <= image.cols - lanes; x += lanes) {
+                const size_t offset = static_cast<size_t>(x) * sizeof(float);
+                const auto bits = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(source + offset));
+                const auto values = _mm256_andnot_si256(FloatNaNMask(bits), bits);
+                _mm256_storeu_si256(reinterpret_cast<__m256i*>(destination + offset), values);
+            }
+            for (; x < image.cols; ++x) {
+                const size_t offset = static_cast<size_t>(x) * sizeof(float);
+                std::uint32_t bits;
+                std::memcpy(&bits, source + offset, sizeof(bits));
+                if ((bits & 0x7fffffffu) > 0x7f800000u) bits = 0;
+                std::memcpy(destination + offset, &bits, sizeof(bits));
+            }
+        }
+    }, (std::min)(cv::getNumThreads(), 8));
+    return clean;
+}
+#endif
+
 bool TryBuildGrayFocusInput(const cv::Mat& mat, cv::Mat& grayMat)
 {
 	if (mat.empty() || mat.data == nullptr) {
@@ -835,6 +899,20 @@ bool TryBuildGrayFocusInput(const cv::Mat& mat, cv::Mat& grayMat)
 		cv::patchNaNs(grayMat, 0.0f);
 		return true;
 	}
+
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+	if (mat.type() == CV_32FC1 && mat.total() >= 512 * 1024
+		&& mat.total() <= (std::numeric_limits<int>::max)() && cv::checkHardwareSupport(CV_CPU_AVX2)) {
+		if (mat.isContinuous() && !ContainsFloatNaN(mat)) {
+			// The former clone made Sobel and Laplacian treat the ROI as an isolated image.
+			grayMat = cv::Mat(mat.rows, mat.cols, mat.type(), mat.data, mat.step);
+		}
+		else {
+			grayMat = CopyFocusFloats(mat);
+		}
+		return !grayMat.empty();
+	}
+#endif
 
 	if (!TryConvertToGray(mat, grayMat)) {
 		return false;
