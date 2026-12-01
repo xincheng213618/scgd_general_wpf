@@ -17,6 +17,7 @@
 #endif
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstddef>
@@ -257,6 +258,155 @@ struct DsnuOperation {
             destinationPixels[index] = source < offset ? TPixel{} : static_cast<TPixel>(source - offset);
         }
     }
+};
+
+class SparseDsnu {
+public:
+    static std::unique_ptr<SparseDsnu> create(const std::vector<std::uint16_t>& values)
+    {
+        constexpr std::size_t minimumSamples = 4 * 1024 * 1024;
+        constexpr std::size_t probeCount = 64;
+        if (values.size() < minimumSamples || values.size() > UINT32_MAX) return nullptr;
+
+        std::array<std::uint16_t, probeCount> probes;
+        const auto probeStep = values.size() / probes.size();
+        for (std::size_t i = 0; i < probes.size(); ++i) probes[i] = values[i * probeStep + probeStep / 2];
+        auto middle = probes.begin() + probes.size() / 2;
+        std::nth_element(probes.begin(), middle, probes.end());
+        const auto common = *middle;
+        const auto matchingProbes = static_cast<std::size_t>(std::count(probes.begin(), probes.end(), common));
+        if (matchingProbes < probeCount * 3 / 4) return nullptr;
+
+        auto result = std::make_unique<SparseDsnu>();
+        result->common_ = common;
+        result->count_ = values.size();
+        const auto maxExceptions = values.size() / 128;
+        const auto append = [&](std::size_t index) {
+            if (result->exceptions_.size() == maxExceptions) return false;
+            result->exceptions_.push_back({static_cast<std::uint32_t>(index), values[index]});
+            return true;
+        };
+        std::size_t i = 0;
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+        const auto expected = _mm_set1_epi16(std::bit_cast<std::int16_t>(common));
+        for (; values.size() - i >= 16; i += 16) {
+            const auto first = _mm_cmpeq_epi16(expected,
+                _mm_loadu_si128(reinterpret_cast<const __m128i*>(values.data() + i)));
+            const auto second = _mm_cmpeq_epi16(expected,
+                _mm_loadu_si128(reinterpret_cast<const __m128i*>(values.data() + i + 8)));
+            if (_mm_movemask_epi8(_mm_and_si128(first, second)) == 0xFFFF) continue;
+
+            // Keep one bit per changed 16-bit lane across the two vectors.
+            auto changed = static_cast<unsigned>(~_mm_movemask_epi8(first)) & 0x5555U;
+            changed |= (static_cast<unsigned>(~_mm_movemask_epi8(second)) & 0x5555U) << 16;
+            for (; changed != 0; changed &= changed - 1) {
+                if (!append(i + std::countr_zero(changed) / 2)) return nullptr;
+            }
+        }
+#endif
+        for (; i < values.size(); ++i) {
+            if (values[i] != common && !append(i)) return nullptr;
+        }
+        return result;
+    }
+
+    std::size_t size() const noexcept { return count_; }
+
+    std::uint64_t footprintBytes() const noexcept
+    {
+        return sizeof(*this) + static_cast<std::uint64_t>(exceptions_.capacity()) * sizeof(Exception);
+    }
+
+    template<typename Pixel>
+    void apply(const Pixel* source, Pixel* destination, std::size_t count,
+        std::size_t first, std::size_t stride) const noexcept
+    {
+        if (count == 0) return;
+        const auto last = first + (count - 1) * stride;
+        std::size_t done = 0;
+        for (auto entry = find(first); entry != exceptions_.end() && entry->index <= last; ++entry) {
+            const auto relative = entry->index - first;
+            if (relative % stride != 0) continue;
+            const auto index = relative / stride;
+            applyCommon(source + done, destination + done, index - done);
+            const auto sample = source[index];
+            destination[index] = sample < entry->value ? Pixel{} : static_cast<Pixel>(sample - entry->value);
+            done = index + 1;
+        }
+        applyCommon(source + done, destination + done, count - done);
+    }
+
+    bool matches(const std::uint16_t* source, std::size_t first, std::size_t count) const noexcept
+    {
+        const auto end = first + count;
+        std::size_t done = 0;
+        for (auto entry = find(first); entry != exceptions_.end() && entry->index < end; ++entry) {
+            const auto index = entry->index - first;
+            if (!matchesCommon(source + done, index - done) || source[index] != entry->value) return false;
+            done = index + 1;
+        }
+        return matchesCommon(source + done, count - done);
+    }
+
+private:
+    struct Exception {
+        std::uint32_t index;
+        std::uint16_t value;
+    };
+
+    std::vector<Exception>::const_iterator find(std::size_t index) const noexcept
+    {
+        return std::lower_bound(exceptions_.cbegin(), exceptions_.cend(), index,
+            [](const Exception& entry, std::size_t target) { return entry.index < target; });
+    }
+
+    template<typename Pixel>
+    void applyCommon(const Pixel* source, Pixel* destination, std::size_t count) const noexcept
+    {
+        if (count == 0) return;
+        if (common_ == 0) {
+            if (source != destination) std::memcpy(destination, source, count * sizeof(Pixel));
+            return;
+        }
+        std::size_t i = 0;
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+        constexpr auto maximum = (std::numeric_limits<Pixel>::max)();
+        const auto correction = static_cast<Pixel>((std::min)(common_, static_cast<std::uint16_t>(maximum)));
+        constexpr auto lanes = sizeof(__m128i) / sizeof(Pixel);
+        for (; count - i >= lanes; i += lanes) {
+            const auto samples = _mm_loadu_si128(reinterpret_cast<const __m128i*>(source + i));
+            __m128i corrected;
+            if constexpr (std::is_same_v<Pixel, std::uint8_t>) {
+                corrected = _mm_subs_epu8(samples, _mm_set1_epi8(std::bit_cast<char>(correction)));
+            }
+            else {
+                corrected = _mm_subs_epu16(samples, _mm_set1_epi16(std::bit_cast<std::int16_t>(correction)));
+            }
+            _mm_storeu_si128(reinterpret_cast<__m128i*>(destination + i), corrected);
+        }
+#endif
+        for (; i < count; ++i) {
+            const auto sample = source[i];
+            destination[i] = sample < common_ ? Pixel{} : static_cast<Pixel>(sample - common_);
+        }
+    }
+
+    bool matchesCommon(const std::uint16_t* source, std::size_t count) const noexcept
+    {
+        std::size_t i = 0;
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+        const auto common = _mm_set1_epi16(std::bit_cast<std::int16_t>(common_));
+        for (; count - i >= 8; i += 8) {
+            const auto values = _mm_loadu_si128(reinterpret_cast<const __m128i*>(source + i));
+            if (_mm_movemask_epi8(_mm_cmpeq_epi16(values, common)) != 0xFFFF) return false;
+        }
+#endif
+        return std::all_of(source + i, source + count, [this](auto value) { return value == common_; });
+    }
+
+    std::uint16_t common_ = 0;
+    std::size_t count_ = 0;
+    std::vector<Exception> exceptions_;
 };
 
 bool hasFiniteNonnegativeGains(const std::vector<float>& gains)
@@ -742,14 +892,16 @@ bool applyRows(
     std::size_t correctionRowStride,
     std::size_t correctionElementStride,
     const PackedUniformity* packed,
+    const SparseDsnu* sparseDsnu,
     std::string& error)
 {
+    const auto correctionCount = packed ? packed->size() : (sparseDsnu ? sparseDsnu->size() : correction.size());
     if (!validateSpan<TPixel>(
             pixelCount, pixelBase, pixelRowStride, rows, rowWidth, 1, "RAW source buffer", error)
         || !validateSpan<TPixel>(
             pixelCount, pixelBase, pixelRowStride, rows, rowWidth, 1, "RAW destination buffer", error)
         || !validateSpan<TCorrection>(
-            packed ? packed->size() : correction.size(), correctionBase, correctionRowStride, rows, rowWidth,
+            correctionCount, correctionBase, correctionRowStride, rows, rowWidth,
             correctionElementStride, "Calibration map", error)) {
         return false;
     }
@@ -760,6 +912,7 @@ bool applyRows(
             auto* destinationRow = destinationPixels + pixelBase + static_cast<std::size_t>(row) * pixelRowStride;
             const auto correctionIndex = correctionBase + static_cast<std::size_t>(row) * correctionRowStride;
             if (packed) packed->apply<false>(sourceRow, destinationRow, rowWidth, correctionIndex, correctionElementStride);
+            else if (sparseDsnu) sparseDsnu->apply(sourceRow, destinationRow, rowWidth, correctionIndex, correctionElementStride);
             else TOperation::apply(sourceRow, destinationRow, rowWidth, correction.data() + correctionIndex, correctionElementStride);
         }
     });
@@ -925,10 +1078,12 @@ bool loadMap(
 template <typename TCorrection, typename TOperation>
 class MapCalibration final : public CalibrationItem {
 public:
-    MapCalibration(CalibrationType type, MapHeader header, std::vector<TCorrection> correction)
+    MapCalibration(CalibrationType type, MapHeader header, std::vector<TCorrection> correction,
+        std::unique_ptr<SparseDsnu> sparseDsnu = {})
         : type_(type)
         , header_(header)
         , correction_(std::move(correction))
+        , sparseDsnu_(std::move(sparseDsnu))
     {
         if constexpr (std::is_same_v<TOperation, UniformityOperation>) {
             bool validateGains = header_.sourceBitsPerChannel == 8 && header_.channels == 3;
@@ -973,7 +1128,8 @@ public:
         return sizeof(*this)
             + static_cast<std::uint64_t>(correction_.capacity()) * sizeof(TCorrection)
             + static_cast<std::uint64_t>(nonzeroSpans_.capacity()) * sizeof(NonzeroSpan)
-            + (packedUniformity_ ? packedUniformity_->footprintBytes() : 0);
+            + (packedUniformity_ ? packedUniformity_->footprintBytes() : 0)
+            + (sparseDsnu_ ? sparseDsnu_->footprintBytes() : 0);
     }
 
     bool tryApplyWithNext(
@@ -1002,6 +1158,10 @@ public:
     bool tryApplyWithFlip(const ImageView& raw, const ExecutionOptions& options) const override
     {
         if (options.rawOutputFlip != 0 || !matchesFullBgr16(raw, options)) return false;
+        if (sparseDsnu_) {
+            applySparseVertical16(raw, nullptr);
+            return true;
+        }
         const auto* pixels = reinterpret_cast<const std::uint16_t*>(raw.data);
         if (packedUniformity_) {
             packedUniformity_->applyVertical<false>(raw);
@@ -1094,6 +1254,12 @@ private:
     template<bool distinctOutput>
     void applyFusedMapRows16(const ImageView& raw,
         const MapCalibration<float, UniformityOperation>& uniformity, std::uint16_t* pixels) const;
+
+    void applySparseFused16(const MapCalibration<float, UniformityOperation>& uniformity,
+        const std::uint16_t* source, std::uint16_t* destination, std::size_t first, std::size_t count) const;
+
+    void applySparseVertical16(const ImageView& raw,
+        const MapCalibration<float, UniformityOperation>* uniformity) const;
 
     template<bool distinctOutput>
     bool tryApplyCroppedBgr16(
@@ -1210,7 +1376,7 @@ private:
 
         return applyRows<TCorrection, TOperation>(
             sourcePixels, destinationPixels, pixelCount, 0, pixelRowStride, rows, rowWidth, correction_,
-            correctionBase, header_.width, 1, packedUniformity_.get(), error);
+            correctionBase, header_.width, 1, packedUniformity_.get(), sparseDsnu_.get(), error);
     }
 
     template <typename TPixel>
@@ -1260,7 +1426,7 @@ private:
 
         return applyRows<TCorrection, TOperation>(
             sourcePixels, destinationPixels, pixelCount, 0, rowWidth, raw.height, rowWidth, correction_,
-            correctionBase, correctionRowStride, 1, packedUniformity_.get(), error);
+            correctionBase, correctionRowStride, 1, packedUniformity_.get(), sparseDsnu_.get(), error);
     }
 
     template <typename TPixel>
@@ -1289,7 +1455,7 @@ private:
 
         return applyRows<TCorrection, TOperation>(
             sourcePixels, destinationPixels, pixelCount, 0, rowWidth, rows, rowWidth, correction_,
-            correctionBase, correctionRowStride, 3, packedUniformity_.get(), error);
+            correctionBase, correctionRowStride, 3, packedUniformity_.get(), sparseDsnu_.get(), error);
     }
 
     template <typename TPixel>
@@ -1321,7 +1487,7 @@ private:
             if (!applyRows<TCorrection, TOperation>(
                     sourcePixels, destinationPixels, pixelCount, plane * pixelsPerPlane, rowWidth, rows, rowWidth,
                     correction_, correctionPixelBase + correctionChannel,
-                    correctionRowStride, 3, packedUniformity_.get(), error)) {
+                    correctionRowStride, 3, packedUniformity_.get(), sparseDsnu_.get(), error)) {
                 return false;
             }
         }
@@ -1334,7 +1500,9 @@ private:
     using NonzeroSpan = NonzeroSampleSpan;
     std::vector<NonzeroSpan> nonzeroSpans_;
     std::unique_ptr<PackedUniformity> packedUniformity_;
+    std::unique_ptr<SparseDsnu> sparseDsnu_;
     bool hasSafeGains_ = false;
+    static constexpr std::size_t sparseBlockSamples = 2048;
 };
 
 template <typename TCorrection>
@@ -1459,6 +1627,54 @@ void applyFusedMono16(const ImageView& raw, const TOffset* offsets, const float*
 #endif
 
 template <typename TCorrection, typename TOperation>
+void MapCalibration<TCorrection, TOperation>::applySparseFused16(
+    const MapCalibration<float, UniformityOperation>& uniformity,
+    const std::uint16_t* source, std::uint16_t* destination, std::size_t first, std::size_t count) const
+{
+    const auto* packed = uniformity.packedUniformity_.get();
+    for (std::size_t done = 0; done < count;) {
+        const auto length = (std::min)(sparseBlockSamples, count - done);
+        auto* block = destination + done;
+        // Finish both stages while the corrected samples are in the CPU cache.
+        sparseDsnu_->apply(source + done, block, length, first + done, 1);
+        if (packed) packed->apply<false>(block, block, length, first + done, 1);
+        else UniformityOperation::apply(block, block, length, uniformity.correction_.data() + first + done, 1);
+        done += length;
+    }
+}
+
+template <typename TCorrection, typename TOperation>
+void MapCalibration<TCorrection, TOperation>::applySparseVertical16(const ImageView& raw,
+    const MapCalibration<float, UniformityOperation>* uniformity) const
+{
+    auto* pixels = reinterpret_cast<std::uint16_t*>(raw.data);
+    const auto rowSamples = static_cast<std::size_t>(raw.width) * raw.channels;
+    const auto apply = [&](const std::uint16_t* source, std::uint16_t* destination,
+        std::size_t first, std::size_t count) {
+        if (uniformity) applySparseFused16(*uniformity, source, destination, first, count);
+        else sparseDsnu_->apply(source, destination, count, first, 1);
+    };
+    parallelRows(raw.height / 2 + raw.height % 2, [&](std::uint32_t first, std::uint32_t end) {
+        std::array<std::uint16_t, sparseBlockSamples> topValues;
+        for (auto row = first; row < end; ++row) {
+            const auto top = static_cast<std::size_t>(row) * rowSamples;
+            const auto bottom = static_cast<std::size_t>(raw.height - 1 - row) * rowSamples;
+            if (top == bottom) {
+                apply(pixels + top, pixels + top, top, rowSamples);
+                continue;
+            }
+            for (std::size_t column = 0; column < rowSamples; column += topValues.size()) {
+                const auto count = (std::min)(topValues.size(), rowSamples - column);
+                // Save corrected top samples before writing the corrected bottom samples in their place.
+                apply(pixels + top + column, topValues.data(), top + column, count);
+                apply(pixels + bottom + column, pixels + top + column, bottom + column, count);
+                std::memcpy(pixels + bottom + column, topValues.data(), count * sizeof(std::uint16_t));
+            }
+        }
+    });
+}
+
+template <typename TCorrection, typename TOperation>
 template<bool distinctOutput>
 bool MapCalibration<TCorrection, TOperation>::tryApplyCroppedBgr16(
     const MapCalibration<float, UniformityOperation>& uniformity,
@@ -1513,6 +1729,10 @@ bool MapCalibration<TCorrection, TOperation>::tryApplyCroppedBgr16(
                 std::memset(rowPixels + limit, 0, (rawRowSamples - limit) * sizeof(std::uint16_t));
             }
             if (start == limit) continue;
+            if (sparseDsnu_) {
+                applySparseFused16(uniformity, rowInput + start, rowPixels + start, mapBase + start, limit - start);
+                continue;
+            }
             if (packed) {
 #if defined(_M_X64) && !defined(_M_ARM64EC)
                 if constexpr (std::is_same_v<TCorrection, std::uint8_t>) {
@@ -1597,6 +1817,10 @@ bool MapCalibration<TCorrection, TOperation>::tryApplyWithNext(
 
         auto* pixels = reinterpret_cast<std::uint16_t*>(raw.data);
         if (options.rawOutputFlip == 0) {
+            if (sparseDsnu_) {
+                applySparseVertical16(raw, uniformity);
+                return true;
+            }
             const auto* offsets = correction_.data();
             const auto* factors = uniformity->correction_.data();
             const auto* packed = uniformity->packedUniformity_.get();
@@ -1669,6 +1893,11 @@ void MapCalibration<TCorrection, TOperation>::applyFusedMapRows16(
                 : uniformity.nonzeroSpans_[row];
             std::memset(pixels + base, 0, span.first * sizeof(std::uint16_t));
             std::memset(pixels + base + span.end, 0, (rowSamples - span.end) * sizeof(std::uint16_t));
+            if (sparseDsnu_) {
+                applySparseFused16(uniformity, input + base + span.first, pixels + base + span.first,
+                    base + span.first, span.end - span.first);
+                continue;
+            }
             if (packed) {
 #if defined(_M_X64) && !defined(_M_ARM64EC)
                 if constexpr (std::is_same_v<TCorrection, std::uint8_t>) {
@@ -2090,8 +2319,20 @@ bool offsetsFitByte(const std::vector<std::uint16_t>& values)
 
 std::unique_ptr<CalibrationItem> makeDsnu(const MapHeader& header, std::vector<std::uint16_t> values)
 {
-    // Keep the file format and every offset unchanged. Small dark offsets need
-    // only one byte in the shared cache and in the per-frame memory stream.
+    if (header.version == 1 && header.sourceBitsPerChannel == 16 && header.channels == 3) {
+        std::unique_ptr<SparseDsnu> sparse;
+        try {
+            sparse = SparseDsnu::create(values);
+        }
+        catch (const std::bad_alloc&) {
+            // The original dense map is still available.
+        }
+        if (sparse) {
+            return std::make_unique<MapCalibration<std::uint16_t, DsnuOperation>>(
+                CalibrationType::Dsnu, header, std::vector<std::uint16_t>{}, std::move(sparse));
+        }
+    }
+    // Small dark offsets need only one byte in the shared cache and in the per-frame memory stream.
     if (offsetsFitByte(values)) {
         std::vector<std::uint8_t> compact(values.size());
         std::size_t index = 0;
@@ -2274,7 +2515,8 @@ private:
         // dimensions, the fixed element width, channel count and source depth.
         if (item.header_ != layout_.header) return MapSourceMatch::Different;
         const auto* packed = item.packedUniformity_.get();
-        const auto count = packed != nullptr ? packed->size() : item.correction_.size();
+        const auto* sparseDsnu = item.sparseDsnu_.get();
+        const auto count = packed ? packed->size() : (sparseDsnu ? sparseDsnu->size() : item.correction_.size());
         if (count != layout_.valueCount) return MapSourceMatch::Different;
         if (_fseeki64(stream_.get(), static_cast<std::int64_t>(layout_.dataOffset), SEEK_SET) != 0) {
             error = "Unable to seek in calibration file";
@@ -2300,7 +2542,9 @@ private:
                         : std::memcmp(input, item.correction_.data() + first, bytes) == 0;
                 }
                 else {
-                    matches = std::memcmp(input, item.correction_.data() + first, bytes) == 0;
+                    matches = sparseDsnu != nullptr
+                        ? sparseDsnu->matches(input, first, length)
+                        : std::memcmp(input, item.correction_.data() + first, bytes) == 0;
                 }
                 if (!matches) return MapSourceMatch::Different;
             }

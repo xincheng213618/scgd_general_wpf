@@ -1718,14 +1718,51 @@ void verifyLargeUniformityOutput(const std::filesystem::path& directory)
     options.structSize = sizeof(options);
     options.interleavedBgr = 1;
     const auto bytes = samples * sizeof(std::uint16_t);
-    for (int darkRange : {0, 255, 65535}) {
+    constexpr int sparseDarkOffsets = -1;
+    for (int darkRange : {0, 255, 65535, sparseDarkOffsets}) {
         Context context = createContext();
         if (darkRange != 0) {
-            for (std::size_t index = 0; index < samples; ++index)
-                offsets[index] = static_cast<std::uint16_t>((index * 17) & darkRange);
+            if (darkRange == sparseDarkOffsets) {
+                std::fill(offsets.begin(), offsets.end(), std::uint16_t{16});
+                offsets.front() = 1024;
+                offsets[256] = 65535;
+                offsets[width * channels - 1] = 0;
+                offsets[(cropY * width + cropX) * channels + 26] = 300;
+                offsets[samples - 2] = 1;
+            }
+            else {
+                for (std::size_t index = 0; index < samples; ++index)
+                    offsets[index] = static_cast<std::uint16_t>((index * 17) & darkRange);
+            }
             const auto dsnu = directory / ("large_dsnu_" + std::to_string(darkRange) + ".dat");
             writeMap(dsnu, 16, 16, offsets, channels, width, height);
-            requireResult(M_CalibrationLoadFileW(context.get(), 4, dsnu.c_str()), context.get(), "load large DSNU");
+            if (darkRange == sparseDarkOffsets) {
+                const auto originalDigest = loadMapAndCheckDigest(context.get(), 4, dsnu);
+                std::uint64_t retained = 0;
+                requireResult(M_CalibrationGetItemEstimatedBytesV1(context.get(), 0, &retained),
+                    context.get(), "read sparse DSNU retained size");
+                if (retained == 0 || retained >= bytes / 50)
+                    throw std::runtime_error("Sparse DSNU retained an expanded source map");
+
+                Context repeated = createContext();
+                const auto before = readCalibrationCacheStats();
+                if (loadMapAndCheckDigest(repeated.get(), 4, dsnu) != originalDigest
+                    || readCalibrationCacheStats().hitCount != before.hitCount + 1) {
+                    throw std::runtime_error("Verified sparse DSNU did not reuse identical source bytes");
+                }
+                const auto oldTime = std::filesystem::last_write_time(dsnu);
+                offsets.back() = 511;
+                writeMap(dsnu, 16, 16, offsets, channels, width, height);
+                std::filesystem::last_write_time(dsnu, oldTime);
+                Context changed = createContext();
+                if (loadMapAndCheckDigest(changed.get(), 4, dsnu) == originalDigest)
+                    throw std::runtime_error("Sparse DSNU cache reused an old digest after the final sample changed");
+                // The first context must keep the map from its original generation.
+                offsets.back() = 16;
+            }
+            else {
+                requireResult(M_CalibrationLoadFileW(context.get(), 4, dsnu.c_str()), context.get(), "load large DSNU");
+            }
         }
         loadMapAndCheckDigest(context.get(), 5, uniformity);
         for (std::size_t index = 0; index < samples; ++index) {
@@ -1739,7 +1776,7 @@ void verifyLargeUniformityOutput(const std::filesystem::path& directory)
             reinterpret_cast<std::uint8_t*>(actual.data()), bytes, nullptr, 0, &options), context.get(), "large map arithmetic");
         if (actual != expected) throw std::runtime_error("Large map output differs from scalar arithmetic");
 
-        if (darkRange == 255) {
+        if (darkRange == 255 || darkRange == sparseDarkOffsets) {
             auto cropOptions = options;
             cropOptions.roiX = cropX; cropOptions.roiY = cropY;
             cropOptions.roiWidth = cropWidth; cropOptions.roiHeight = cropHeight;
@@ -1758,10 +1795,43 @@ void verifyLargeUniformityOutput(const std::filesystem::path& directory)
                         expectedCrop[sample] = dark ? std::uint16_t{0} : expected[mapSample];
                     }
                 }
+                const auto input = cropped;
                 requireResult(M_CalibrationExecute(context.get(), cropWidth, cropHeight, 16, channels,
                     reinterpret_cast<std::uint8_t*>(cropped.data()), cropped.size() * sizeof(std::uint16_t),
                     nullptr, 0, &cropOptions), context.get(), "large cropped map arithmetic");
                 if (cropped != expectedCrop) throw std::runtime_error("Large cropped map output differs from scalar arithmetic");
+                if (darkRange == sparseDarkOffsets) {
+                    std::fill(cropped.begin(), cropped.end(), std::uint16_t{0xA55A});
+                    requireResult(M_CalibrationExecuteToV1(context.get(), cropWidth, cropHeight, 16, channels,
+                        reinterpret_cast<const std::uint8_t*>(input.data()), input.size() * sizeof(std::uint16_t),
+                        reinterpret_cast<std::uint8_t*>(cropped.data()), cropped.size() * sizeof(std::uint16_t),
+                        nullptr, 0, &cropOptions), context.get(), "sparse DSNU cropped distinct output");
+                    if (cropped != expectedCrop) throw std::runtime_error("Sparse DSNU changed cropped distinct output");
+                }
+            }
+            if (darkRange == sparseDarkOffsets) {
+                constexpr std::size_t pixelsPerPlane = cropWidth * cropHeight;
+                for (const std::uint32_t inputChannels : {1U, channels}) {
+                    const bool planar = inputChannels == channels;
+                    cropOptions.interleavedBgr = planar ? 0 : 1;
+                    cropOptions.rgbType = planar ? 0 : 1; // Planar RGB or single R.
+                    std::vector<std::uint16_t> input(pixelsPerPlane * inputChannels), reference(input.size());
+                    for (std::uint32_t plane = 0; plane < inputChannels; ++plane) {
+                        for (std::uint32_t row = 0; row < cropHeight; ++row) {
+                            for (std::uint32_t column = 0; column < cropWidth; ++column) {
+                                const auto index = plane * pixelsPerPlane + row * cropWidth + column;
+                                const auto mapIndex = ((cropY + row) * width + cropX + column) * channels + 2 - plane;
+                                input[index] = source[mapIndex];
+                                const auto corrected = factors[mapIndex] * (std::max)(0, input[index] - offsets[mapIndex]);
+                                reference[index] = static_cast<std::uint16_t>((std::min)(65535.0F, corrected));
+                            }
+                        }
+                    }
+                    requireResult(M_CalibrationExecute(context.get(), cropWidth, cropHeight, 16, inputChannels,
+                        reinterpret_cast<std::uint8_t*>(input.data()), input.size() * sizeof(std::uint16_t),
+                        nullptr, 0, &cropOptions), context.get(), "sparse DSNU channel-strided crop");
+                    if (input != reference) throw std::runtime_error("Sparse DSNU changed channel-strided calibration");
+                }
             }
         }
 
@@ -1815,7 +1885,7 @@ void verifyLargeUniformityOutput(const std::filesystem::path& directory)
         if (readCalibrationCacheStats().missCount != before.missCount + 1)
             throw std::runtime_error("A same-timestamp packed gain change reused stale cached bits");
     }
-    std::cout << "calibration_large_map_exact_cases,12" << std::endl;
+    std::cout << "calibration_large_map_exact_cases,21" << std::endl;
 }
 
 void verifyLargeColorDiffOutput(const std::filesystem::path& directory)
