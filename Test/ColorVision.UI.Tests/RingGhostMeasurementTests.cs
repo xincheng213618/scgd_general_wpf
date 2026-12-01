@@ -84,6 +84,25 @@ public sealed class RingGhostMeasurementTests
     }
 
     [Fact]
+    public async Task LargePackedAndPaddedGray16ProduceIdenticalRingMeasurements()
+    {
+        using var packed = Pattern(730, .25, .8, .5);
+        int stride = packed.Stride + 3;
+        byte[] paddedData = new byte[stride * packed.Height];
+        for (int y = 0; y < packed.Height; y++)
+            packed.Data.Span.Slice(y * packed.Stride, packed.Stride).CopyTo(paddedData.AsSpan(y * stride, packed.Stride));
+        using var padded = new AlgorithmImageBuffer(packed.Width, packed.Height, stride, AlgorithmImageFormat.Gray16, paddedData);
+
+        using var expected = await Run(padded, RingGhostOrderMapping.OuterIsFirst);
+        using var actual = await Run(packed, RingGhostOrderMapping.OuterIsFirst);
+        Assert.Equal(AlgorithmResultStatus.Succeeded, expected.Status);
+        Assert.Equal(AlgorithmResultStatus.Succeeded, actual.Status);
+        Assert.Equal(2, actual.GetArtifact<AlgorithmTableArtifact>("ring-ghost-candidates")!.Rows.Count);
+        Assert.Equal(JsonSerializer.Serialize(expected.Artifacts, AlgorithmJson.Options),
+            JsonSerializer.Serialize(actual.Artifacts, AlgorithmJson.Options));
+    }
+
+    [Fact]
     public async Task ExplicitMappingChangesOnlyOrderAndNeverManufacturesAPass()
     {
         using var image = Pattern(160);

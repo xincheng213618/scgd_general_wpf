@@ -3,6 +3,9 @@ using OpenCvSharp;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using System.Threading;
@@ -17,6 +20,54 @@ public sealed partial class DisplayMetrologyProvider
     private const int MaximumRingProfileWorkers = 4;
     private sealed record RingBand(int Peak, int Left, int Right, int LeftBase, int RightBase, double Prominence);
     private sealed record RingReading(RingBand Band, double Mean, double Background, double Coverage, RotatedRect? Region = null);
+
+    private static unsafe float[] ReadRingSignal(AlgorithmImageBuffer image, int channel, double exponent, CancellationToken token)
+    {
+        const int minimumPixels = 8 * 1024 * 1024;
+        int count = checked(image.Width * image.Height);
+        if (image.Format != AlgorithmImageFormat.Gray16 || exponent != 1 || image.Stride != image.Width * sizeof(ushort)
+            || count < minimumPixels || !Avx2.IsSupported || !BitConverter.IsLittleEndian)
+            return ReadSignal(image, channel, exponent, token);
+
+        token.ThrowIfCancellationRequested();
+        var signal = GC.AllocateUninitializedArray<float>(count);
+        var raw = MemoryMarshal.Cast<byte, ushort>(image.Data.Span[..(count * sizeof(ushort))]);
+        const int lanes = 16;
+        const int blockPixels = 8192;
+        var peak = Vector256.Create((float)ushort.MaxValue);
+        fixed (ushort* source = raw)
+        fixed (float* destination = signal)
+        {
+            // Only the full aligned vectors use streaming stores.
+            int index = 0;
+            int prefix = ((32 - (int)((nuint)destination & 31)) & 31) / sizeof(float);
+            for (; index < prefix; index++)
+                destination[index] = (float)(source[index] / (double)ushort.MaxValue);
+            int vectorEnd = prefix + (count - prefix) / lanes * lanes;
+            try
+            {
+                while (index < vectorEnd)
+                {
+                    token.ThrowIfCancellationRequested();
+                    int end = Math.Min(index + blockPixels, vectorEnd);
+                    for (; index < end; index += lanes)
+                    {
+                        var (low, high) = Vector256.Widen(Vector256.Load(source + index));
+                        Avx.StoreAlignedNonTemporal(destination + index, Vector256.ConvertToSingle(low.AsInt32()) / peak);
+                        Avx.StoreAlignedNonTemporal(destination + index + Vector256<float>.Count, Vector256.ConvertToSingle(high.AsInt32()) / peak);
+                    }
+                }
+            }
+            finally
+            {
+                // Complete pending non-temporal stores before the next OpenCV reader or buffer release.
+                Sse.StoreFence();
+            }
+            for (; index < count; index++)
+                destination[index] = (float)(source[index] / (double)ushort.MaxValue);
+        }
+        return signal;
+    }
 
     // Dedicated complete inner-annulus measurement, with independent ghost geometry refinement.
     private static void MeasureRingGhost(float[] signal, AlgorithmImageBuffer image, RingGhostMeasurementParameters p,

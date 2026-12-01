@@ -70,11 +70,15 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
             else if (context.Descriptor.Id == DisplayMetrologyIds.Eyebox) MeasureEyebox(context, (EyeboxScanParameters)p, artifacts, cancellationToken);
             else if (context.Descriptor.Id == DisplayMetrologyIds.Dust) MeasureDust(context, (DustDetectionParameters)p, artifacts, cancellationToken);
             else if (context.Descriptor.Id == DisplayMetrologyIds.FieldSfr) MeasureFieldSfr(first, (FieldSfrParameters)p, artifacts, cancellationToken);
+            else if (context.Descriptor.Id == DisplayMetrologyIds.RingGhost)
+            {
+                float[] signal = ReadRingSignal(first, p.Channel, p.DecodeExponent, cancellationToken);
+                MeasureRingGhost(signal, first, (RingGhostMeasurementParameters)p, artifacts, cancellationToken);
+            }
             else
             {
                 float[] signal = ReadSignal(first, p.Channel, p.DecodeExponent, cancellationToken);
                 if (context.Descriptor.Id == DisplayMetrologyIds.Ghost) MeasureGhost(signal, first.Width, first.Height, (GhostMeasurementParameters)p, artifacts, cancellationToken);
-                else if (context.Descriptor.Id == DisplayMetrologyIds.RingGhost) MeasureRingGhost(signal, first, (RingGhostMeasurementParameters)p, artifacts, cancellationToken);
                 else if (context.Descriptor.Id == DisplayMetrologyIds.Defects) MeasureDefects(signal, first.Width, first.Height, (DisplayDefectParameters)p, artifacts, cancellationToken);
                 else throw new MeasurementException("unsupported_algorithm", "不支持的显示计量算法。");
             }
