@@ -119,6 +119,24 @@ void verifyLargeBorrowedColorRange()
     require(channels == expected.at("channels") && channels.size() == 4
         && channels[0].value("valid", false) && channels[0].value("rotated", false),
         "large full-range streaming matches valid rotated double-reference measurements");
+
+    // Red still needs its edge plane, while plateau contrast and noise reject blue and green.
+    for (int y = 0; y < height; ++y) {
+        auto* row = chart.ptr<cv::Vec<unsigned short, 3>>(y);
+        for (int x = 0; x < width; ++x) {
+            row[x][0] = 12345;
+            if (y < 4) row[x][1] = (x & 1) ? 59000 : 0;
+        }
+    }
+    aligned.copyTo(borrowed);
+    aligned.convertTo(reference, CV_64F);
+    const auto preflight = analyze(borrowed, {{"encoding", "linear"}}, roi)["channels"];
+    require(preflight.size() == 4 && preflight[0].value("rotated", false)
+        && preflight == analyze(reference, {{"encoding", "linear"}, {"whiteLevel", 65535.0}}, roi)["channels"]
+        && preflight[1].value("valid", false)
+        && preflight[2].at("reason") == "textured_or_noisy_plateaus"
+        && preflight[3].at("reason") == "low_contrast_or_no_edge",
+        "large rotated accepted and rejected channels retain exact double-reference diagnostics");
 }
 
 void verifyRobustLocalization()

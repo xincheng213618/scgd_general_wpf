@@ -1042,6 +1042,30 @@ void decodeFullRangeColorPlane(const cv::Mat& image, int channel, cv::Mat1d& out
     }
 }
 
+constexpr int kPlateauWidth = 4;
+
+template <typename Sample>
+void decodeOrientedPlateaus(const cv::Mat& image, int channel, bool rotated, cv::Mat1d& plateaus)
+{
+    const int width = rotated ? image.rows : image.cols;
+    const int height = rotated ? image.cols : image.rows;
+    const size_t pixelBytes = image.channels() * sizeof(Sample);
+    const size_t channelOffset = channel * sizeof(Sample);
+    constexpr double whiteLevel = std::numeric_limits<Sample>::max();
+    // Each 4-column view keeps the original strided row traversal of meanStdDev.
+    plateaus.create(height, 2 * kPlateauWidth);
+    for (int y = 0; y < height; ++y) {
+        auto* output = plateaus.ptr<double>(y);
+        for (int i = 0; i < 2 * kPlateauWidth; ++i) {
+            const int x = i < kPlateauWidth ? i : width - 2 * kPlateauWidth + i;
+            // ROTATE_90_COUNTERCLOCKWISE maps destination (x,y) to source (cols-1-y,x).
+            const auto* row = image.ptr<unsigned char>(rotated ? x : y);
+            const size_t column = rotated ? image.cols - 1 - y : x;
+            output[i] = static_cast<double>(readUnsignedSample<Sample>(row + column * pixelBytes + channelOffset)) / whiteLevel;
+        }
+    }
+}
+
 cv::Mat1d decodeFullRangeLuminance(const cv::Mat& image, std::vector<double>& clipping)
 {
     cv::Mat1d luminance(image.size());
@@ -1187,33 +1211,35 @@ std::vector<SfrChannelAnalysis> analyzeSlantedEdge(const cv::Mat& image, const S
     luminance.release();
     if (channelCount == 1) decoded[0].release();
     std::vector<SfrChannelAnalysis> output;
+    cv::Mat1d plateaus;
     const std::vector<std::string> names = channelCount == 1 ? std::vector<std::string>{"L"} : std::vector<std::string>{"L", "R", "G", "B"};
     for (const auto& name : names) {
         SfrChannelAnalysis result;
         result.channel = name;
         result.rotated = orientedLuminance.rotated;
         const int index = name == "R" ? 2 : name == "G" ? 1 : 0;
+        const bool preflightColor = name != "L" && streamColor;
         cv::Mat1d signal;
         if (name == "L") {
             signal = std::move(orientedLuminance.image);
         }
-        else if (streamColor) {
-            // Each measurement needs one original color plane.
-            cv::Mat1d channel(image.size());
-            if (image.depth() == CV_8U) decodeFullRangeColorPlane<unsigned char>(image, index, channel);
-            else decodeFullRangeColorPlane<unsigned short>(image, index, channel);
-            signal = applyOrientation(channel, result.rotated);
-        }
-        else {
+        else if (!preflightColor) {
             signal = applyOrientation(decoded[index], result.rotated);
             decoded[index].release();
         }
         result.clippedFraction = name == "L" ? *std::max_element(clipping.begin(), clipping.end()) : clipping[index];
         auto reject = [&](const char* reason) { result.reason = reason; output.push_back(std::move(result)); };
-        if (signal.cols < 40 || signal.rows < 32) { reject("roi_too_small"); continue; }
+        const int width = preflightColor ? (result.rotated ? image.rows : image.cols) : signal.cols;
+        const int height = preflightColor ? (result.rotated ? image.cols : image.rows) : signal.rows;
+        if (width < 40 || height < 32) { reject("roi_too_small"); continue; }
+        if (preflightColor) {
+            if (image.depth() == CV_8U) decodeOrientedPlateaus<unsigned char>(image, index, result.rotated, plateaus);
+            else decodeOrientedPlateaus<unsigned short>(image, index, result.rotated, plateaus);
+        }
+        const cv::Mat1d& plateauSource = preflightColor ? plateaus : signal;
         cv::Scalar leftMean, leftStd, rightMean, rightStd;
-        cv::meanStdDev(signal.colRange(0, 4), leftMean, leftStd);
-        cv::meanStdDev(signal.colRange(signal.cols - 4, signal.cols), rightMean, rightStd);
+        cv::meanStdDev(plateauSource.colRange(0, kPlateauWidth), leftMean, leftStd);
+        cv::meanStdDev(plateauSource.colRange(plateauSource.cols - kPlateauWidth, plateauSource.cols), rightMean, rightStd);
         const double span = rightMean[0] - leftMean[0];
         result.contrast = std::abs(span);
         result.noise = std::sqrt((leftStd[0] * leftStd[0] + rightStd[0] * rightStd[0]) / 2.0);
@@ -1221,6 +1247,13 @@ std::vector<SfrChannelAnalysis> analyzeSlantedEdge(const cv::Mat& image, const S
         result.plateausAvailable = true;
         if (result.contrast < options.minimumContrast) { reject("low_contrast_or_no_edge"); continue; }
         if (result.snr < options.minimumSnr) { reject("textured_or_noisy_plateaus"); continue; }
+        if (preflightColor) {
+            // A rejected channel never needs a full decoded plane or its rotated copy.
+            cv::Mat1d channel(image.size());
+            if (image.depth() == CV_8U) decodeFullRangeColorPlane<unsigned char>(image, index, channel);
+            else decodeFullRangeColorPlane<unsigned short>(image, index, channel);
+            signal = applyOrientation(channel, result.rotated);
+        }
         double variation = 0;
         for (int y = 0; y < signal.rows; ++y) for (int x = 1; x < signal.cols - 1; ++x)
             variation += std::abs(signal(y, x + 1) - signal(y, x - 1)) / 2.0;
