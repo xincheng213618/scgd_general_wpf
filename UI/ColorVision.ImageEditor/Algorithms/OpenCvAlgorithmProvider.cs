@@ -233,7 +233,7 @@ namespace ColorVision.ImageEditor.Algorithms
             else if (id == StandardAlgorithmIds.MedianBlur)
             {
                 MedianBlurParameters value = (MedianBlurParameters)parameters;
-                OpenCvImageAlgorithms.MedianBlur(source, destination, value.KernelSize);
+                OpenCvImageAlgorithms.MedianBlur(source, destination, value.KernelSize, cancellationToken);
             }
             else if (id == StandardAlgorithmIds.Morphology)
             {

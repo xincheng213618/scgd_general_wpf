@@ -53,6 +53,32 @@ public class OpenCvImageAlgorithmsInPlaceTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LargeMedianFiveMatchesOpenCvAcrossBandAndRoiEdges(bool use16Bit)
+    {
+        const int width = 1027, height = 1025;
+        MatType type = use16Bit ? MatType.CV_16UC3 : MatType.CV_8UC3;
+        var bounds = new Rect(5, 3, width, height);
+        using Mat sourceOwner = new(height + 9, width + 13, type);
+        Cv2.Randu(sourceOwner, Scalar.All(0), Scalar.All(use16Bit ? 65536 : 256));
+        using Mat original = sourceOwner.Clone();
+        using Mat source = new(sourceOwner, bounds);
+        using Mat outputOwner = new(sourceOwner.Size(), type, Scalar.All(93));
+        using Mat expectedOwner = outputOwner.Clone();
+        using Mat actual = new(outputOwner, bounds);
+        using Mat expected = new(expectedOwner, bounds);
+        IntPtr outputAddress = actual.Data;
+
+        Cv2.MedianBlur(source, expected, 5);
+        OpenCvImageAlgorithms.MedianBlur(source, actual, 5);
+
+        Assert.Equal(outputAddress, actual.Data);
+        AssertMatsEqual(expectedOwner, outputOwner);
+        AssertMatsEqual(original, sourceOwner);
+    }
+
+    [Theory]
     [InlineData("Gray8")]
     [InlineData("Gray16")]
     [InlineData("Bgr24")]

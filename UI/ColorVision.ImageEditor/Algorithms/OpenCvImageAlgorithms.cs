@@ -1,6 +1,7 @@
 using OpenCvSharp;
 using System;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace ColorVision.ImageEditor.Algorithms
 {
@@ -116,9 +117,54 @@ namespace ColorVision.ImageEditor.Algorithms
             Cv2.GaussianBlur(source, destination, new OpenCvSharp.Size(EnsureOdd(kernelSize), EnsureOdd(kernelSize)), sigma);
         }
 
-        public static void MedianBlur(Mat source, Mat destination, int kernelSize)
+        public static void MedianBlur(Mat source, Mat destination, int kernelSize, CancellationToken cancellationToken = default)
         {
-            Cv2.MedianBlur(source, destination, EnsureOdd(kernelSize));
+            int kernel = EnsureOdd(kernelSize);
+            if (kernel != 5 || !TryMedianFiveInBands(source, destination, cancellationToken))
+                Cv2.MedianBlur(source, destination, kernel);
+        }
+
+        private static bool TryMedianFiveInBands(Mat source, Mat destination, CancellationToken cancellationToken)
+        {
+            MatType depth = source.Depth();
+            if ((depth != MatType.CV_8U && depth != MatType.CV_16U) || source.Channels() is not (1 or 3 or 4)
+                || source.Total() < 1024 * 1024 || source.Rows < 64
+                || source.Data == destination.Data || OverlapsAtDifferentOffsets(source, destination))
+                return false;
+
+            const int radius = 2;
+            const int workerBufferBytes = 2 * 1024 * 1024;
+            long rowBytes = source.Cols * source.ElemSize();
+            int rowsPerBand = (int)Math.Min(32, workerBufferBytes / rowBytes - 2 * radius);
+            if (rowsPerBand < 8) return false;
+            int height = source.Rows;
+            int bandCount = (height - 1) / rowsPerBand + 1;
+            int workers = Math.Min(bandCount, Math.Min(8, Math.Min(Environment.ProcessorCount, Cv2.GetNumThreads())));
+            if (workers < 2) return false;
+
+            cancellationToken.ThrowIfCancellationRequested();
+            destination.Create(source.Rows, source.Cols, source.Type());
+            Parallel.For(0, workers, new ParallelOptions { CancellationToken = cancellationToken, TaskScheduler = TaskScheduler.Default }, worker =>
+            {
+                using Mat filtered = new();
+                int first = (int)((long)bandCount * worker / workers);
+                int last = (int)((long)bandCount * (worker + 1) / workers);
+                for (int band = first; band < last; band++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    int top = band * rowsPerBand;
+                    int end = top + Math.Min(rowsPerBand, height - top);
+                    // Keep two neighboring rows so replication occurs only at the original image edges.
+                    int beginHalo = Math.Max(0, top - radius);
+                    int endHalo = end + Math.Min(radius, height - end);
+                    using Mat input = source.RowRange(beginHalo, endHalo);
+                    Cv2.MedianBlur(input, filtered, 5);
+                    using Mat centralRows = filtered.RowRange(top - beginHalo, end - beginHalo);
+                    using Mat output = destination.RowRange(top, end);
+                    centralRows.CopyTo(output);
+                }
+            });
+            return true;
         }
 
         public static void Sharpen(Mat source, Mat destination)
