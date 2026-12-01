@@ -12,7 +12,7 @@
 #include <opencv2/core.hpp>
 #include <vector>
 
-namespace cvnative::luminous::area_resize {
+namespace cvnative::area_resize {
 
 #pragma float_control(precise, on, push)
 struct AreaSpan {
@@ -89,8 +89,20 @@ void FilterAreaRow(const Sample* row, int width, const std::vector<AreaSpan>& sp
     }
 }
 
+template<typename Sample>
+void FilterMonoAreaRow(const Sample* row, const std::vector<AreaSpan>& spans, float* destination)
+{
+    for (int x = 0; x < static_cast<int>(spans.size()); ++x) {
+        const auto& span = spans[x];
+        float value = row[span.first] * span.left;
+        for (int sx = span.first + 1; sx < span.last; ++sx) value += row[sx] * span.middle;
+        if (span.first != span.last) value += row[span.last] * span.right;
+        destination[x] = value;
+    }
+}
+
 template<typename Sample, int channels>
-bool ResizeColorArea(const cv::Mat& input, cv::Mat& output, const std::vector<AreaSpan>& columns,
+bool ResizeIntegerArea(const cv::Mat& input, cv::Mat& output, const std::vector<AreaSpan>& columns,
     const std::vector<AreaSpan>& rows)
 {
     const int count = output.cols * channels;
@@ -110,7 +122,12 @@ bool ResizeColorArea(const cv::Mat& input, cv::Mat& output, const std::vector<Ar
             const auto& span = rows[y];
             for (int sy = span.first; sy <= span.last; ++sy) {
                 if (cachedRow != sy) {
-                    FilterAreaRow<Sample, channels>(input.ptr<Sample>(sy), input.cols, columns, filtered);
+                    if constexpr (channels == 1) {
+                        FilterMonoAreaRow(input.ptr<Sample>(sy), columns, filtered);
+                    }
+                    else {
+                        FilterAreaRow<Sample, channels>(input.ptr<Sample>(sy), input.cols, columns, filtered);
+                    }
                     cachedRow = sy;
                 }
                 const float weight = span.weight(sy);
@@ -141,14 +158,15 @@ bool ResizeColorArea(const cv::Mat& input, cv::Mat& output, const std::vector<Ar
     return compatibleRounding.load(std::memory_order_relaxed);
 }
 
-inline bool TryResizeColorArea(const cv::Mat& input, cv::Mat& output, double ratio)
+inline bool TryResizeIntegerArea(const cv::Mat& input, cv::Mat& output, double ratio)
 {
     const double cellSize = 1.0 / ratio;
     if (input.total() < 8'000'000 || input.cols > 32768 || input.rows > 32768
         || (_mm_getcsr() & _MM_ROUND_MASK) != _MM_ROUND_NEAREST
         || cellSize < 1.5 || cellSize > 16 || std::abs(cellSize - std::round(cellSize)) < DBL_EPSILON
         || !cv::checkHardwareSupport(CV_CPU_AVX2) || (cv::ipp::useIPP() && cv::ipp::useIPP_NotExact())
-        || (input.type() != CV_8UC4 && input.type() != CV_8UC3 && input.type() != CV_16UC3)) return false;
+        || (input.type() != CV_8UC4 && input.type() != CV_8UC3 && input.type() != CV_16UC3
+            && input.type() != CV_8UC1 && input.type() != CV_16UC1)) return false;
     const cv::Size destination(cvRound(input.cols * ratio), cvRound(input.rows * ratio));
     if (destination.width < 8 || destination.height < 8) return false;
     const auto columns = BuildAreaSpans(input.cols, destination.width, cellSize);
@@ -158,12 +176,14 @@ inline bool TryResizeColorArea(const cv::Mat& input, cv::Mat& output, double rat
     };
     if (!valid(columns) || !valid(rows)) return false;
     output.create(destination, input.type());
-    if (input.type() == CV_16UC3) return ResizeColorArea<std::uint16_t, 3>(input, output, columns, rows);
-    if (input.type() == CV_8UC3) return ResizeColorArea<uchar, 3>(input, output, columns, rows);
-    return ResizeColorArea<uchar, 4>(input, output, columns, rows);
+    if (input.type() == CV_16UC1) return ResizeIntegerArea<std::uint16_t, 1>(input, output, columns, rows);
+    if (input.type() == CV_8UC1) return ResizeIntegerArea<uchar, 1>(input, output, columns, rows);
+    if (input.type() == CV_16UC3) return ResizeIntegerArea<std::uint16_t, 3>(input, output, columns, rows);
+    if (input.type() == CV_8UC3) return ResizeIntegerArea<uchar, 3>(input, output, columns, rows);
+    return ResizeIntegerArea<uchar, 4>(input, output, columns, rows);
 }
 
 #pragma float_control(pop)
 
-}  // namespace cvnative::luminous::area_resize
+}  // namespace cvnative::area_resize
 #endif

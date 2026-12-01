@@ -3,6 +3,7 @@
 #endif
 
 #include "pattern_cross.h"
+#include "../area_resize.h"
 #include <opencv2/geometry.hpp>
 
 #include <algorithm>
@@ -833,7 +834,10 @@ PatternCrossResult FindPatternCross(const cv::Mat& image, const PatternCrossConf
         static_cast<double>(config.maxProcessingSize) / std::max(image.rows, image.cols));
     cv::Mat coarseInput;
     if (scale < 0.999) {
-        cv::resize(image, coarseInput, cv::Size(), scale, scale, cv::INTER_AREA);
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+        if (!cvnative::area_resize::TryResizeIntegerArea(image, coarseInput, scale))
+#endif
+            cv::resize(image, coarseInput, cv::Size(), scale, scale, cv::INTER_AREA);
     }
     else {
         coarseInput = image;

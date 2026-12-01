@@ -1,5 +1,5 @@
 #include "luminous_area_v2.h"
-#include "luminous_area_resize.h"
+#include "../area_resize.h"
 #include <opencv2/geometry.hpp>
 
 #include <algorithm>
@@ -1654,7 +1654,7 @@ FindLuminousAreaV2Result FindLuminousAreaV2(
         // 61 MP, 16-bit RGB frame otherwise needs another ~244 MB just for the
         // temporary full-resolution float gray image.
 #if defined(_M_X64) && !defined(_M_ARM64EC)
-        if (!area_resize::TryResizeColorArea(image, processingImage, processingScale))
+        if (!cvnative::area_resize::TryResizeIntegerArea(image, processingImage, processingScale))
 #endif
             cv::resize(image, processingImage, cv::Size(), processingScale, processingScale, cv::INTER_AREA);
     }
