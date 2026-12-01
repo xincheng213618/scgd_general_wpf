@@ -106,6 +106,55 @@ public sealed class RoiStatisticsBadPixelTests
     }
 
     [Fact]
+    public async Task SparseFloatRankPrefixesKeepExactBinsAndPaddedRowTails()
+    {
+        const int width = 1027, height = 1025, stride = width * sizeof(float) + 3, bins = 17;
+        const float minimum = -1f, maximum = 42.25f;
+        const double range = (double)maximum - minimum;
+        float boundary = (float)(minimum + range * 9 / bins);
+        float[] insideBins = [2, 12, 22, 32];
+        byte[] pixels = new byte[stride * height];
+        long[] expectedHistogram = new long[bins];
+        for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+        {
+            int index = y * width + x;
+            float value = index switch
+            {
+                0 => minimum,
+                1 => BitConverter.Int32BitsToSingle(int.MaxValue),
+                2 => float.NegativeInfinity,
+                width - 1 => MathF.BitDecrement(boundary),
+                width => boundary,
+                width + 1 => MathF.BitIncrement(boundary),
+                width * height - 1 => maximum,
+                _ => insideBins[index % insideBins.Length],
+            };
+            BinaryPrimitives.WriteSingleLittleEndian(pixels.AsSpan(y * stride + x * sizeof(float)), value);
+            if (float.IsFinite(value))
+                expectedHistogram[(int)Math.Min(bins - 1, ((double)value - minimum) / range * bins)]++;
+        }
+
+        using AlgorithmImageBuffer image = new(width, height, stride, AlgorithmImageFormat.Gray32Float, pixels);
+        using AlgorithmResult result = await ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
+        {
+            Invocation = AlgorithmInvocation.Create(StandardAlgorithmIds.RoiStatistics,
+                new RoiStatisticsParameters { HistogramBins = bins, Percentiles = [0, 100], DetectBadPixelCandidates = false },
+                new RectangleAlgorithmRoi(0, 0, width, height)),
+            Inputs = [new AlgorithmInput { Name = "source", Image = image }],
+            RequiredCapabilities = AlgorithmHostCapabilities.Headless | AlgorithmHostCapabilities.Local | AlgorithmHostCapabilities.Roi,
+        });
+
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        Assert.Equal(expectedHistogram, result.GetArtifact<AlgorithmTableArtifact>("roi-histogram")!.Rows
+            .Select(bin => bin["Count"].GetInt64()));
+        Assert.Equal([(double)minimum, (double)maximum], result.GetArtifact<AlgorithmMeasurementArtifact>("roi-statistics")!.Measurements
+            .Where(measurement => measurement.Name == "channel.percentile").Select(measurement => measurement.Value));
+        var summary = Assert.Single(result.GetArtifact<AlgorithmTableArtifact>("roi-statistics-summary")!.Rows);
+        Assert.Equal(2, summary["InvalidCount"].GetInt32());
+    }
+
+    [Fact]
     public async Task UniformFloatRowsMatchPerSampleMomentsAndSaturation()
     {
         const int width = 192, height = 160, stride = width * sizeof(float);

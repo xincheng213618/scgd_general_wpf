@@ -1,8 +1,11 @@
 using ColorVision.Algorithms;
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using System.Threading;
 
 namespace ColorVision.ImageEditor.Algorithms
@@ -182,6 +185,7 @@ namespace ColorVision.ImageEditor.Algorithms
             private RankBucket[] _buckets = [];
             private double[] _ranks = [];
             private sbyte[]? _prefixActions;
+            private bool _sparsePrefixScan;
 
             // Each channel contains fewer than int.MaxValue samples in an AlgorithmImageBuffer.
             public FrequencyTable HighCounts { get; } = new(Radix);
@@ -238,7 +242,9 @@ namespace ColorVision.ImageEditor.Algorithms
                 double range = maximum - minimum;
                 // There are at most 64 rank buckets. A signed byte per prefix keeps the
                 // entire second-pass lookup contiguous and below the large-object threshold.
-                sbyte[] actions = new sbyte[Radix];
+                // The SIMD lookup reads four bytes at each prefix and keeps the first.
+                sbyte[] actions = new sbyte[Radix + sizeof(int) - 1];
+                long activeSamples = 0;
                 for (int high = (int)(minKey >> 16); high <= (int)(maxKey >> 16); high++)
                 {
                     int count = HighCounts[high];
@@ -247,7 +253,11 @@ namespace ColorVision.ImageEditor.Algorithms
                     int lowerBin = FloatHistogramIndex(Value(Math.Max(first, minKey)), minimum, range, bins);
                     int upperBin = FloatHistogramIndex(Value(Math.Min(first | ushort.MaxValue, maxKey)), minimum, range, bins);
                     if (lowerBin == upperBin) HistogramCounts[lowerBin] += count;
-                    else actions[high] = -1;
+                    else
+                    {
+                        actions[high] = -1;
+                        activeSamples += count;
+                    }
                 }
 
                 // Zero skips a prefix, a positive entry selects a low-word table, and
@@ -257,9 +267,11 @@ namespace ColorVision.ImageEditor.Algorithms
                 for (int index = 0; index < _buckets.Length; index++)
                 {
                     int high = _buckets[index].Prefix;
+                    if (actions[high] == 0) activeSamples += HighCounts[high];
                     actions[high] = checked((sbyte)(actions[high] < 0 ? -(index + 2) : index + 1));
                 }
                 _prefixActions = actions;
+                _sparsePrefixScan = Avx2.IsSupported && validCount >= 1024 * 1024 && activeSamples <= validCount / 2;
             }
 
             public void CountHistogram(ReadOnlySpan<float> samples, int index, int channelCount, double minimum, double range)
@@ -272,8 +284,37 @@ namespace ColorVision.ImageEditor.Algorithms
                     CountSample(samples[0], samples.Length, actions, histogram, buckets, minimum, range);
                     return;
                 }
+                if (_sparsePrefixScan && channelCount == 1)
+                    index = CountActivePrefixes(samples, actions, histogram, buckets, minimum, range);
                 for (; index < samples.Length; index += channelCount)
                     CountSample(samples[index], 1, actions, histogram, buckets, minimum, range);
+            }
+
+            private static unsafe int CountActivePrefixes(ReadOnlySpan<float> samples, sbyte[] actions,
+                long[] histogram, RankBucket[] buckets, double minimum, double range)
+            {
+                int start = 0;
+                ref float first = ref MemoryMarshal.GetReference(samples);
+                var signBit = Vector256.Create(SignBit);
+                var lowByteMask = Vector256.Create(0xff);
+                fixed (sbyte* table = actions)
+                {
+                    for (; start <= samples.Length - Vector256<float>.Count; start += Vector256<float>.Count)
+                    {
+                        var raw = Vector256.LoadUnsafe(ref first, (nuint)start).AsUInt32();
+                        var signs = Avx2.ShiftRightArithmetic(raw.AsInt32(), 31).AsUInt32();
+                        var prefixes = Avx2.ShiftRightLogical(raw ^ (signs | signBit), 16).AsInt32();
+                        var actionBytes = Avx2.GatherVector256((int*)table, prefixes, 1) & lowByteMask;
+                        uint active = (~Vector256.Equals(actionBytes, Vector256<int>.Zero).ExtractMostSignificantBits()) & 0xff;
+                        while (active != 0)
+                        {
+                            int lane = BitOperations.TrailingZeroCount(active);
+                            CountSample(samples[start + lane], 1, actions, histogram, buckets, minimum, range);
+                            active &= active - 1;
+                        }
+                    }
+                }
+                return start;
             }
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
