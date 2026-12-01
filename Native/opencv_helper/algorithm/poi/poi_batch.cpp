@@ -1,8 +1,11 @@
 #include "poi_batch.h"
 
+#include <opencv2/core.hpp>
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
+#include <cfenv>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -10,6 +13,10 @@
 #include <limits>
 #include <utility>
 #include <vector>
+
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+#include <xmmintrin.h>
+#endif
 
 namespace cvcore::poi {
 namespace {
@@ -517,6 +524,39 @@ ResultV1 makeResult(std::array<float, 3> averages, std::int32_t channels, const 
     return result;
 }
 
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+bool byteRangesOverlap(const void* first, std::uint64_t firstSize, const void* second, std::uint64_t secondSize) noexcept
+{
+    const auto a = reinterpret_cast<std::uintptr_t>(first);
+    const auto b = reinterpret_cast<std::uintptr_t>(second);
+    return a <= b ? b - a < firstSize : a - b < secondSize;
+}
+
+int percentBatchWorkers(const RequestV1* requests, std::uint32_t count, int width, int height)
+{
+    constexpr std::uint64_t minimumPixels = 65'536;
+    constexpr std::uint64_t scratchBytes = 64 * 1024 * 1024;
+    const int available = (std::min)(cv::getNumThreads(), 8);
+    if (available < 2) return 1;
+    std::uint64_t totalPixels = 0;
+    std::uint64_t largestRegion = 1;
+    for (std::uint32_t i = 0; i < count; ++i) {
+        const auto& request = requests[i];
+        const auto regionWidth = (std::min<std::uint64_t>)(width, static_cast<std::uint64_t>(request.width) + 1);
+        const auto regionHeight = (std::min<std::uint64_t>)(height,
+            static_cast<std::uint64_t>(request.type == 2 ? request.height : request.width) + 1);
+        const auto pixels = request.type == 0 ? 1 : regionWidth * regionHeight;
+        totalPixels += (std::min)(pixels, minimumPixels);
+        largestRegion = (std::max)(largestRegion, pixels);
+    }
+    if (totalPixels < minimumPixels) return 1;
+    // Each worker reuses one vector. Allow space for capacity growth as well as samples.
+    const auto scratchWorkers = scratchBytes / (2 * sizeof(float)) / largestRegion;
+    return static_cast<int>((std::max<std::uint64_t>)(1, (std::min<std::uint64_t>)({scratchWorkers, count,
+        static_cast<std::uint64_t>(available)})));
+}
+#endif
+
 } // namespace
 
 bool calculateBatchV2(
@@ -560,20 +600,58 @@ bool calculateBatchV2(
     const std::array<const float*, 3> planes = channels == 3
         ? std::array<const float*, 3>{ channelX, channelY, channelZ }
         : std::array<const float*, 3>{ channelX, nullptr, nullptr };
-    std::vector<float> topValues;
-    for (std::uint32_t index = 0; index < requestCount; ++index) {
-        std::array<float, 3> averages;
-        if (options->filterMode == 0) {
-            averages = calculateUnfilteredAverages(
-                channelX, channelY, channelZ, width, height, channels, requests[index]);
+    const auto execute = [&](std::uint32_t first, std::uint32_t end) {
+        std::vector<float> topValues;
+        for (std::uint32_t index = first; index < end; ++index) {
+            std::array<float, 3> averages;
+            if (options->filterMode == 0) {
+                averages = calculateUnfilteredAverages(
+                    channelX, channelY, channelZ, width, height, channels, requests[index]);
+            }
+            else {
+                averages = calculateFilteredAverages(
+                    planes, channels, requests[index], width, height, *options, topValues);
+                if (channels == 1) averages[1] = averages[0];
+            }
+            results[index] = makeResult(averages, channels, *options);
         }
-        else {
-            averages = calculateFilteredAverages(
-                planes, channels, requests[index], width, height, *options, topValues);
-            if (channels == 1) averages[1] = averages[0];
+    };
+
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    constexpr unsigned statusBits = 0x3fU;
+    constexpr unsigned defaultControls = 0x1f80U;
+    const unsigned callerState = _mm_getcsr();
+    int workers = 1;
+    if ((options->flags & PercentThreshold) != 0 && requestCount >= 4
+        && pixelCount * channels <= (std::numeric_limits<std::size_t>::max)() / sizeof(float)
+        && (callerState & ~statusBits) == defaultControls && std::fegetround() == FE_TONEAREST) {
+        const auto resultBytes = static_cast<std::uint64_t>(requestCount) * sizeof(*results);
+        if (!byteRangesOverlap(results, resultBytes, cieData, pixelCount * channels * sizeof(float))
+            && !byteRangesOverlap(results, resultBytes, requests, static_cast<std::uint64_t>(requestCount) * sizeof(*requests))
+            && !byteRangesOverlap(results, resultBytes, options, sizeof(*options))) {
+            workers = percentBatchWorkers(requests, requestCount, width, height);
         }
-        results[index] = makeResult(averages, channels, *options);
     }
+    if (workers > 1) {
+        // Keep each region's arithmetic in its original order under the same
+        // controls, and return the same sticky exception bits to the caller.
+        std::atomic<unsigned> exceptions{0};
+        cv::parallel_for_(cv::Range(0, workers), [&](const cv::Range& range) {
+            struct ScopedSimdControls {
+                unsigned saved = _mm_getcsr();
+                explicit ScopedSimdControls(unsigned controls) { _mm_setcsr(controls); }
+                ~ScopedSimdControls() { _mm_setcsr(saved); }
+            } environment(defaultControls);
+            const auto begin = static_cast<std::uint32_t>(static_cast<std::uint64_t>(requestCount) * range.start / workers);
+            const auto end = static_cast<std::uint32_t>(static_cast<std::uint64_t>(requestCount) * range.end / workers);
+            execute(begin, end);
+            exceptions.fetch_or(_mm_getcsr() & statusBits, std::memory_order_relaxed);
+        });
+        _mm_setcsr(callerState | exceptions.load(std::memory_order_relaxed));
+        return true;
+    }
+#endif
+    execute(0, requestCount);
     return true;
 }
 

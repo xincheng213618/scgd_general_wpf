@@ -3247,8 +3247,64 @@ void runAngleShiftTilingCoverage()
     std::cout << "angle_shift_exact_cases," << number * 4 << std::endl;
 }
 
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+void verifyPoiPercentBatchFloatingState()
+{
+    constexpr int width = 257, height = 223;
+    constexpr std::size_t pixels = width * height;
+    std::vector<float> cie(pixels * 3);
+    for (std::size_t i = 0; i < cie.size(); ++i) {
+        cie[i] = static_cast<float>((i * 17) % 1021) / 97.0F;
+    }
+    cie[pixels + 192 * width + 220] = std::numeric_limits<float>::infinity();
+    cie[3] = (std::numeric_limits<float>::denorm_min)();
+    std::array<MPoiRequestV1, 9> requests;
+    for (std::size_t i = 0; i < requests.size(); ++i) {
+        requests[i] = {i % 2 == 0 ? 2 : 1, 35 + static_cast<int>(i % 3) * 90,
+            35 + static_cast<int>(i / 3) * 75, 99, 95};
+    }
+    struct RestoreThreads {
+        int original = cv::getNumThreads();
+        ~RestoreThreads() { cv::setNumThreads(original); }
+    } threads;
+    cv::setNumThreads(4);
+    MPoiOptionsV2 options{};
+    options.structSize = sizeof(options);
+    options.flags = M_POI_OPTION_PERCENT_THRESHOLD;
+    options.xyzChannel = 1;
+    options.maxPercent = 0.25F;
+    options.threshold = 0.65F;
+    for (int mode : {1, 2, 3}) {
+        options.filterMode = mode;
+        for (unsigned control : {0U, static_cast<unsigned>(_MM_ROUND_DOWN), 0x8040U}) {
+            std::array<MPoiResultV1, requests.size()> serial{}, batch{};
+            const unsigned original = _mm_getcsr();
+            const unsigned initial = _MM_MASK_MASK | _MM_EXCEPT_DIV_ZERO | control;
+            _mm_setcsr(initial);
+            bool success = true;
+            for (std::size_t i = 0; i < requests.size(); ++i) {
+                success &= M_CalculatePoiBatchV2(width, height, 32, 3, cie.data(), cie.size(), &requests[i],
+                    1, &options, &serial[i]) == M_POI_OK;
+            }
+            const unsigned serialState = _mm_getcsr();
+            _mm_setcsr(initial);
+            success &= M_CalculatePoiBatchV2(width, height, 32, 3, cie.data(), cie.size(), requests.data(),
+                static_cast<std::uint32_t>(requests.size()), &options, batch.data()) == M_POI_OK;
+            const unsigned batchState = _mm_getcsr();
+            _mm_setcsr(original);
+            if (!success || batchState != serialState || std::memcmp(serial.data(), batch.data(), sizeof(batch)) != 0)
+                throw std::runtime_error("POI percent batch differs from independent requests or their floating-point state");
+        }
+    }
+    std::cout << "poi_percent_batch_exact_cases,9" << std::endl;
+}
+#endif
+
 void runPoiV2SyntheticCoverage()
 {
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    verifyPoiPercentBatchFloatingState();
+#endif
     constexpr int width = 5;
     constexpr int height = 5;
     constexpr std::size_t pixels = width * height;
