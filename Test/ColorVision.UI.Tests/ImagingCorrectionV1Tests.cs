@@ -700,20 +700,41 @@ public sealed class ImagingCorrectionV1Tests
         }
     }
 
-    [Fact]
-    public void ReferenceImageLoadingSharesReadersAndReturnsAnIndependentIdentifiedSnapshot()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReferenceImageLoadingSharesReadersAndReturnsAnIndependentIdentifiedSnapshot(bool largeTiff)
     {
         string directory = Path.Combine(Path.GetTempPath(), $"colorvision-reference-snapshot-{Guid.NewGuid():N}");
         Directory.CreateDirectory(directory);
-        string path = Path.Combine(directory, "reference.png");
+        string path = Path.Combine(directory, largeTiff ? "reference.tiff" : "reference.png");
+        byte[] pixels = [10, 20, 30, 40];
         try
         {
-            WpfTestHost.Invoke(() => SaveGray8Png(path, 2, 2, [10, 20, 30, 40]));
-            byte[] encoded = File.ReadAllBytes(path);
-            string checksum = "sha256:" + Convert.ToHexString(SHA256.HashData(encoded)).ToLowerInvariant();
+            WpfTestHost.Invoke(() =>
+            {
+                if (!largeTiff)
+                {
+                    SaveGray8Png(path, 2, 2, pixels);
+                    return;
+                }
+
+                BitmapSource source = BitmapSource.Create(2, 2, 96, 96, PixelFormats.Gray8, null, pixels, 2);
+                var encoder = new TiffBitmapEncoder { Compression = TiffCompressOption.None };
+                encoder.Frames.Add(BitmapFrame.Create(source));
+                using FileStream stream = File.Open(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                encoder.Save(stream);
+                stream.SetLength(64L * 1024 * 1024 + 7);
+                stream.Position = stream.Length - 1;
+                stream.WriteByte(43);
+            });
             AlgorithmInput input;
+            string checksum;
             using (FileStream reader = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                checksum = "sha256:" + Convert.ToHexString(SHA256.HashData(reader)).ToLowerInvariant();
                 input = WpfTestHost.Invoke(() => AlgorithmReferenceImageLoader.LoadTransferred("flat-field", path));
+            }
             using (input.Image)
             {
                 Assert.Equal("flat-field", input.Name);
@@ -721,10 +742,14 @@ public sealed class ImagingCorrectionV1Tests
                 Assert.Equal(AlgorithmInputOwnership.Transferred, input.Ownership);
                 Assert.Equal("encoded-device-values", input.ColorSpace);
                 Assert.Equal(AlgorithmImageFormat.Gray8, input.Image.Format);
+                Assert.Equal(2, input.Image.Width);
+                Assert.Equal(2, input.Image.Height);
+                Assert.InRange(input.Image.DpiX, 95.9, 96.1);
+                Assert.InRange(input.Image.DpiY, 95.9, 96.1);
                 Assert.Equal(checksum, input.Checksum);
                 using (FileStream writer = File.Open(path, FileMode.Truncate, FileAccess.Write, FileShare.None))
                     writer.Write(new byte[] { 0, 1, 2 });
-                Assert.Equal(new byte[] { 10, 20, 30, 40 }, input.Image.Data.ToArray());
+                Assert.Equal(pixels, input.Image.Data.ToArray());
                 Assert.Equal(checksum, input.Checksum);
             }
         }
