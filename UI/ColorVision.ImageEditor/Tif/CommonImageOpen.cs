@@ -1,10 +1,12 @@
 using ColorVision.ImageEditor.Abstractions;
 using ColorVision.ImageEditor.Presentation;
 using System;
+using System.Buffers.Binary;
 using System.ComponentModel;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
 namespace ColorVision.ImageEditor.Tif
@@ -72,16 +74,80 @@ namespace ColorVision.ImageEditor.Tif
             if (extension == ".png")
                 return DecodePng(filePath);
 
-            using FileStream stream = new(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
-            ImageMetadata fallbackMetadata = ReadMetadata(stream, extension);
-            stream.Position = 0;
-            BitmapImage bitmapImage = new();
-            bitmapImage.BeginInit();
-            bitmapImage.CacheOption = BitmapCacheOption.OnLoad;
-            bitmapImage.StreamSource = stream;
-            bitmapImage.EndInit();
-            bitmapImage.Freeze();
-            return new DecodedImage(bitmapImage, fallbackMetadata);
+            FileStream? stream = new(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            try
+            {
+                if (extension == ".bmp" && TryDecodeClassicBmp(stream) is { } streamed)
+                {
+                    stream = null;
+                    return streamed;
+                }
+
+                stream.Position = 0;
+                ImageMetadata fallbackMetadata = ReadMetadata(stream, extension);
+                stream.Position = 0;
+                BitmapImage bitmapImage = new();
+                bitmapImage.BeginInit();
+                bitmapImage.CacheOption = BitmapCacheOption.OnLoad;
+                bitmapImage.StreamSource = stream;
+                bitmapImage.EndInit();
+                bitmapImage.Freeze();
+                return new DecodedImage(bitmapImage, fallbackMetadata);
+            }
+            finally { stream?.Dispose(); }
+        }
+
+        private static DecodedImage? TryDecodeClassicBmp(FileStream stream)
+        {
+            const int headerBytes = 54;
+            long length = stream.Length;
+            if (length < 8 * 1024 * 1024 || length > uint.MaxValue) return null;
+            try
+            {
+                Span<byte> header = stackalloc byte[headerBytes];
+                stream.ReadExactly(header);
+                if (!header[..2].SequenceEqual("BM"u8)
+                    || BinaryPrimitives.ReadUInt32LittleEndian(header[2..]) != length
+                    || BinaryPrimitives.ReadUInt32LittleEndian(header[6..]) != 0
+                    || BinaryPrimitives.ReadUInt32LittleEndian(header[10..]) != headerBytes
+                    || BinaryPrimitives.ReadUInt32LittleEndian(header[14..]) != 40
+                    || BinaryPrimitives.ReadUInt16LittleEndian(header[26..]) != 1
+                    || BinaryPrimitives.ReadUInt16LittleEndian(header[28..]) != 24
+                    || BinaryPrimitives.ReadUInt32LittleEndian(header[30..]) != 0)
+                    return null;
+
+                int width = BinaryPrimitives.ReadInt32LittleEndian(header[18..]);
+                long height = Math.Abs((long)BinaryPrimitives.ReadInt32LittleEndian(header[22..]));
+                if (width <= 0 || height <= 0 || height > int.MaxValue) return null;
+                long stride = ((long)width * 3 + 3) & ~3L;
+                if (stride > int.MaxValue || stride > (length - headerBytes) / height || stride * height != length - headerBytes)
+                    return null;
+                uint declaredPixels = BinaryPrimitives.ReadUInt32LittleEndian(header[34..]);
+                if (declaredPixels != 0 && declaredPixels != stride * height) return null;
+
+                // The classic 24-bit DIB has no palette, alpha masks or color profile.
+                stream.Position = 0;
+                BmpBitmapDecoder decoder = new(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.None);
+                if (decoder.Frames.Count == 0) return null;
+                BitmapFrame frame = decoder.Frames[0];
+                if (frame.Format != PixelFormats.Bgr24 || frame.PixelWidth != width || frame.PixelHeight != height)
+                    return null;
+                ImageMetadata metadata = ReadMetadata(frame.Metadata as BitmapMetadata);
+                if (metadata.ColorVisionParameters != null) return null;
+                if (frame.CanFreeze && !frame.IsFrozen) frame.Freeze();
+                if (!frame.IsFrozen || frame.ColorContexts is { Count: > 0 }) return null;
+
+                // BitmapImage's default cached display format expands Bgr24 to Bgr32.
+                FormatConvertedBitmap display = new(frame, PixelFormats.Bgr32, null, 0);
+                if (!display.CanFreeze) return null;
+                display.Freeze();
+                return new DecodedImage(display, metadata, stream);
+            }
+            catch (Exception error) when (error is IOException or FileFormatException or NotSupportedException or ArgumentException
+                or InvalidOperationException or System.Runtime.InteropServices.COMException)
+            {
+                return null;
+            }
         }
 
         private static DecodedImage DecodePng(string filePath)
