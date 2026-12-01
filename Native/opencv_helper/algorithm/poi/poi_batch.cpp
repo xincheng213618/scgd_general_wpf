@@ -388,22 +388,141 @@ bool canSumTopValuesExactly(const float* values, std::size_t count) noexcept
     return exponentSpread + std::bit_width(count - 1) <= extraPrecision;
 }
 
+std::uint64_t estimateRegionPixels(const RequestV1& request, int width, int height) noexcept
+{
+    if (request.type == 0) return 1;
+    const auto regionWidth = (std::min<std::uint64_t>)(width, static_cast<std::uint64_t>(request.width) + 1);
+    const auto regionHeight = (std::min<std::uint64_t>)(height,
+        static_cast<std::uint64_t>(request.type == 2 ? request.height : request.width) + 1);
+    return regionWidth * regionHeight;
+}
+
+struct TopMeanBin {
+    std::uint64_t significands = 0;
+    std::uint32_t count = 0;
+};
+
+struct TopMeanScratch {
+    std::vector<float> values;
+    std::vector<TopMeanBin> bins;
+};
+
+std::size_t topPercentCount(std::size_t count, float maxPercent) noexcept
+{
+    const auto selected = static_cast<std::size_t>(std::floor(static_cast<double>(count) * static_cast<double>(maxPercent)));
+    return std::max<std::size_t>(1, std::min(selected, count));
+}
+
+bool tryHistogramTopMean(const float* plane, const RequestV1& request, int width, int height,
+    float maxPercent, TopMeanScratch& scratch, float& result)
+{
+    constexpr int binShift = 17;
+    constexpr int binCount = 1 << (31 - binShift);
+    constexpr int mantissaBinBits = 23 - binShift;
+    constexpr std::uint32_t magnitudeMask = 0x7FFFFFFFU;
+    constexpr std::uint32_t minimumNormal = 0x00800000U;
+    constexpr std::uint32_t infinity = 0x7F800000U;
+    constexpr std::uint32_t fractionMask = 0x007FFFFFU;
+    scratch.bins.resize(binCount);
+    std::fill(scratch.bins.begin(), scratch.bins.end(), TopMeanBin{});
+
+    bool valid = true;
+    std::size_t count = 0, positive = 0;
+    std::uint32_t smallest = infinity, largest = 0;
+    forEachTopPercentPixel(request, width, height, [&](std::size_t index) {
+        if (!valid) return;
+        const auto bits = std::bit_cast<std::uint32_t>(readCieSample(plane, index));
+        const auto magnitude = bits & magnitudeMask;
+        if ((magnitude != 0 && magnitude < minimumNormal) || magnitude >= infinity) {
+            // Keep the legacy ordering and floating-point status for these inputs.
+            valid = false;
+            return;
+        }
+        ++count;
+        if (bits == 0 || bits > magnitudeMask) return;
+        ++positive;
+        smallest = (std::min)(smallest, bits);
+        largest = (std::max)(largest, bits);
+        auto& bin = scratch.bins[bits >> binShift];
+        ++bin.count;
+        bin.significands += (bits & fractionMask) | minimumNormal;
+    });
+    if (!valid || count == 0) return false;
+    const std::size_t selected = topPercentCount(count, maxPercent);
+    if (selected > positive) return false;
+
+    const int maximumBin = static_cast<int>(largest >> binShift);
+    int boundary = maximumBin;
+    std::size_t needed = selected;
+    for (; needed > scratch.bins[boundary].count; --boundary) {
+        needed -= scratch.bins[boundary].count;
+    }
+    // Work in units of the boundary exponent. If the selected significands
+    // fit in 53 bits, the original Float64 sum is exact in any order.
+    constexpr int doubleDigits = std::numeric_limits<double>::digits;
+    constexpr std::uint64_t exactLimit = std::uint64_t{1} << doubleDigits;
+    const int exponent = boundary >> mantissaBinBits;
+    std::uint64_t units = 0;
+    for (int bin = maximumBin; bin > boundary; --bin) {
+        const auto part = scratch.bins[bin].significands;
+        if (part == 0) continue;
+        const int shift = (bin >> mantissaBinBits) - exponent;
+        if (shift >= doubleDigits || part > ((exactLimit - units) >> shift)) return false;
+        units += part << shift;
+    }
+    const auto& pivot = scratch.bins[boundary];
+    const auto largestSignificand = ((static_cast<std::uint32_t>(boundary) << binShift) & fractionMask)
+        | minimumNormal | ((std::uint32_t{1} << binShift) - 1);
+    const auto pivotUpperBound = (std::min)(pivot.significands, static_cast<std::uint64_t>(needed) * largestSignificand);
+    if (pivotUpperBound > exactLimit - units) return false;
+    if (smallest == largest) {
+        result = std::bit_cast<float>(largest);
+        return true;
+    }
+    if (needed == pivot.count) {
+        units += pivot.significands;
+    }
+    else {
+        auto& values = scratch.values;
+        values.clear();
+        values.reserve(pivot.count);
+        forEachTopPercentPixel(request, width, height, [&](std::size_t index) {
+            const float value = readCieSample(plane, index);
+            if (std::bit_cast<std::uint32_t>(value) >> binShift == static_cast<std::uint32_t>(boundary)) {
+                values.push_back(value);
+            }
+        });
+        std::nth_element(values.begin(), values.begin() + needed, values.end(), std::greater<float>{});
+        for (std::size_t i = 0; i < needed; ++i) {
+            units += (std::bit_cast<std::uint32_t>(values[i]) & fractionMask) | minimumNormal;
+        }
+    }
+    result = static_cast<float>(std::ldexp(static_cast<double>(units), exponent - 150) / static_cast<double>(selected));
+    return true;
+}
+
 float calculateTopMean(
     const float* plane,
     const RequestV1& request,
     std::int32_t width,
     std::int32_t height,
     float maxPercent,
-    std::vector<float>& values)
+    TopMeanScratch& scratch)
 {
+    constexpr std::uint64_t minimumHistogramPixels = 262'144;
+    const auto regionPixels = estimateRegionPixels(request, width, height);
+    float histogramMean;
+    if (regionPixels >= minimumHistogramPixels && regionPixels <= (std::numeric_limits<std::uint32_t>::max)()
+        && tryHistogramTopMean(plane, request, width, height, maxPercent, scratch, histogramMean)) {
+        return histogramMean;
+    }
+    auto& values = scratch.values;
     values.clear();
     forEachTopPercentPixel(request, width, height,
         [&](std::size_t pixelIndex) { values.push_back(plane[pixelIndex]); });
     if (values.empty()) return 0.0F;
 
-    std::size_t topCount = static_cast<std::size_t>(std::floor(
-        static_cast<double>(values.size()) * static_cast<double>(maxPercent)));
-    topCount = std::max<std::size_t>(1, std::min(topCount, values.size()));
+    const std::size_t topCount = topPercentCount(values.size(), maxPercent);
     const std::greater<float> descending;
     if (topCount < values.size()) {
         std::nth_element(values.begin(), values.begin() + topCount, values.end(), descending);
@@ -423,7 +542,7 @@ std::array<float, 3> calculateFilteredAverages(
     std::int32_t width,
     std::int32_t height,
     const OptionsV2& options,
-    std::vector<float>& topValues)
+    TopMeanScratch& topValues)
 {
     std::array<float, 3> thresholds{ options.threshold, options.threshold, options.threshold };
     if ((options.flags & PercentThreshold) != 0) {
@@ -541,14 +660,6 @@ bool byteRangesOverlap(const void* first, std::uint64_t firstSize, const void* s
     return a <= b ? b - a < firstSize : a - b < secondSize;
 }
 
-std::uint64_t estimateRegionPixels(const RequestV1& request, int width, int height) noexcept
-{
-    if (request.type == 0) return 1;
-    const auto regionWidth = (std::min<std::uint64_t>)(width, static_cast<std::uint64_t>(request.width) + 1);
-    const auto regionHeight = (std::min<std::uint64_t>)(height,
-        static_cast<std::uint64_t>(request.type == 2 ? request.height : request.width) + 1);
-    return regionWidth * regionHeight;
-}
 
 int unfilteredBatchWorkers(const RequestV1* requests, std::uint32_t count, int width, int height)
 {
@@ -630,7 +741,7 @@ bool calculateBatchV2(
         ? std::array<const float*, 3>{ channelX, channelY, channelZ }
         : std::array<const float*, 3>{ channelX, nullptr, nullptr };
     const auto execute = [&](std::uint32_t first, std::uint32_t end) {
-        std::vector<float> topValues;
+        TopMeanScratch topValues;
         for (std::uint32_t index = first; index < end; ++index) {
             std::array<float, 3> averages;
             if (options->filterMode == 0) {

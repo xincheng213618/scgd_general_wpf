@@ -3692,6 +3692,30 @@ void runPoiV2SyntheticCoverage()
         throw std::runtime_error("POI V2 large exact top-percent selection changed the accepted points");
     }
 
+    constexpr int bucketWidth = 1024, bucketHeight = 520;
+    constexpr std::array<float, 8> bucketLevels{-100.0F, 16.0F, 64.0F, 65.0F, 65.125F, 65.25F, 65.375F, 96.0F};
+    std::vector<float> bucketedValues(bucketWidth * bucketHeight);
+    for (std::size_t i = 0; i < bucketedValues.size(); ++i) bucketedValues[i] = bucketLevels[i % bucketLevels.size()];
+    const MPoiRequestV1 bucketRectangle{2, bucketWidth / 2, bucketHeight / 2, bucketWidth, bucketHeight};
+    auto bucketOptions = options;
+    bucketOptions.maxPercent = 5.0F / 16.0F;
+    // This selects all 96 and 65.375 samples and half of the tied 65.25 samples.
+    constexpr float bucketTopMean = static_cast<float>((96.0 + 65.375 + 0.5 * 65.25) / 2.5);
+    bucketOptions.threshold = std::nextafter(65.125F / bucketTopMean, 1.0F);
+    const float expectedCutoff = bucketOptions.threshold * bucketTopMean;
+    double acceptedSum = 0.0;
+    int acceptedCount = 0;
+    for (float level : bucketLevels) {
+        if (level < expectedCutoff) continue;
+        acceptedSum += level;
+        ++acceptedCount;
+    }
+    if (M_CalculatePoiBatchV2(bucketWidth, bucketHeight, 32, 1, bucketedValues.data(), bucketedValues.size(),
+            &bucketRectangle, 1, &bucketOptions, &luminanceResult) != M_POI_OK
+        || luminanceResult.Y != static_cast<float>(acceptedSum / acceptedCount)) {
+        throw std::runtime_error("POI V2 bucketed top-percent selection changed the cutoff around a tied rank");
+    }
+
     // Descending addition leaves a halfway Float32 threshold at 1. An
     // unordered sum can move it above 1 and exclude the qualifying sample.
     std::array<float, 64> wideValues;

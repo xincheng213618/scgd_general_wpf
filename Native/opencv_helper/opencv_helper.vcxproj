@@ -244,6 +244,8 @@
     </ClCompile>
     <ClCompile Include="algorithm\poi\poi_batch.cpp">
       <FloatingPointModel>Precise</FloatingPointModel>
+      <!-- Omitting this file keeps the project below the legacy VS 18 BSCMAKE browse-record limit. -->
+      <BrowseInformation>false</BrowseInformation>
     </ClCompile>
     <ClCompile Include="algorithm\binocular\binocular_fusion.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
