@@ -21,7 +21,7 @@ struct Fixture {
     std::vector<cv::Point2f> centers;
 };
 
-Fixture makeGrid(int rows, int cols)
+Fixture makeGrid(int rows, int cols, int radius = 20)
 {
     Fixture f{ cv::Mat(1000, 1200, CV_8UC1, cv::Scalar(0)), {} };
     for (int r = 0; r < rows; ++r) for (int c = 0; c < cols; ++c) {
@@ -29,7 +29,7 @@ Fixture makeGrid(int rows, int cols)
         // Curved rows and columns with independently known circle centers.
         cv::Point p(cvRound(600 + 440 * u * (1 + 0.06 * v * v)), cvRound(500 + 340 * v * (1 + 0.06 * u * u)));
         f.centers.emplace_back(p);
-        cv::circle(f.image, p, 20, cv::Scalar(160), cv::FILLED, cv::LINE_8);
+        cv::circle(f.image, p, radius, cv::Scalar(160), cv::FILLED, cv::LINE_8);
     }
     return f;
 }
@@ -201,6 +201,26 @@ bool RunGridDistortionV2Tests()
     for (const int depth : { CV_16U, CV_32F, CV_64F }) {
         cv::Mat typed; p3.image.convertTo(typed, depth, depth == CV_16U ? 200.0 : 1.0 / 255.0);
         check(matches(run(typed), p3.centers), depth == CV_16U ? "16U" : depth == CV_32F ? "32F" : "64F");
+    }
+    // Float input retains every residual. Compare it with the bounded upper
+    // rank for unsigned input on both sides of a large plateau.
+    const Fixture largeDots = makeGrid(3, 3, 88);
+    cv::Mat integerDots;
+    largeDots.image.convertTo(integerDots, CV_16U, 250, 3000);
+    for (const auto& p : largeDots.centers) {
+        cv::circle(integerDots, cv::Point(p) + cv::Point(9, 13), 7, cv::Scalar(55000), cv::FILLED);
+    }
+    for (const bool bright : {true, false}) {
+        if (!bright) cv::bitwise_not(integerDots, integerDots);
+        cv::Mat floatDots;
+        integerDots.convertTo(floatDots, CV_32F);
+        const json config = {{"brightTarget", bright}};
+        json integerResult = run(integerDots, config);
+        json floatResult = run(floatDots, config);
+        integerResult.erase("timings");
+        floatResult.erase("timings");
+        check(matches(integerResult, largeDots.centers) && integerResult == floatResult,
+            bright ? "large bright peak plateau keeps exact refinement" : "large dark peak plateau keeps exact refinement");
     }
     cv::Mat bgr, bgra;
     cv::cvtColor(p3.image, bgr, cv::COLOR_GRAY2BGR); cv::cvtColor(p3.image, bgra, cv::COLOR_GRAY2BGRA);

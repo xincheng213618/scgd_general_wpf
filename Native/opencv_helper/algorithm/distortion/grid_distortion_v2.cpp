@@ -456,15 +456,36 @@ bool refinePoint(const cv::Mat& source, const Candidate& candidate, const cv::Re
         trim = std::max(1e-6, median(errors) * 3.0);
     }
     cv::Mat excess(patch.size(), CV_32F);
+    const size_t pixels = patch.total();
+    const size_t peakIndex = static_cast<size_t>(pixels * 0.995);
+    const size_t upperCount = pixels - peakIndex;
+    const bool compact = hasUnsignedIntensities(source) && pixels >= 4096;
+    const size_t bufferLimit = compact ? upperCount * 2 : pixels;
     std::vector<double> intensities;
-    intensities.reserve(patch.total());
-    for (int y = 0; y < patch.rows; ++y) for (int x = 0; x < patch.cols; ++x) {
-        const double value = (options.bright ? 1 : -1) * (patch.at<float>(y, x) - plane.dot(cv::Vec3d(x, y, 1)));
-        excess.at<float>(y, x) = static_cast<float>(value); intensities.push_back(value);
+    intensities.reserve(bufferLimit);
+    double cutoff = -std::numeric_limits<double>::infinity();
+    for (int y = 0; y < patch.rows; ++y) {
+        const auto* input = patch.ptr<float>(y);
+        auto* excessRow = excess.ptr<float>(y);
+        for (int x = 0; x < patch.cols; ++x) {
+            const double value = (options.bright ? 1 : -1) * (input[x] - plane.dot(cv::Vec3d(x, y, 1)));
+            excessRow[x] = static_cast<float>(value);
+            if (compact && value <= cutoff) continue;
+            intensities.push_back(value);
+            if (compact && intensities.size() == bufferLimit) {
+                const auto keep = intensities.end() - upperCount;
+                std::nth_element(intensities.begin(), keep, intensities.end());
+                cutoff = *keep;
+                // These values already fill the exact upper rank, so no future
+                // value at or below the cutoff can increase the selected percentile.
+                std::copy(keep, intensities.end(), intensities.begin());
+                intensities.resize(upperCount);
+            }
+        }
     }
-    const size_t peakIndex = static_cast<size_t>(intensities.size() * 0.995);
-    std::nth_element(intensities.begin(), intensities.begin() + peakIndex, intensities.end());
-    const double amplitude = intensities[peakIndex];
+    const auto peakPosition = intensities.end() - upperCount;
+    std::nth_element(intensities.begin(), peakPosition, intensities.end());
+    const double amplitude = *peakPosition;
     const double background = plane.dot(cv::Vec3d((candidate.center.x + 0.5) / sx - 0.5 - x0, (candidate.center.y + 0.5) / sy - 0.5 - y0, 1));
     const double peak = background + (options.bright ? amplitude : -amplitude);
     contrast = std::clamp(amplitude / std::max({ std::abs(background), std::abs(peak), amplitude, 1e-12 }), 0.0, 1.0);
