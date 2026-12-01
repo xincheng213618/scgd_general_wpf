@@ -41,7 +41,7 @@ inline float matrixPlane(const double* factors, double red, double green, double
 #if defined(_M_X64) && !defined(_M_ARM64EC)
 inline constexpr double Bgr48MatrixFactorLimit = (std::numeric_limits<double>::max)() / 262144.0;
 
-template<bool Streaming>
+template<bool Streaming, bool SinglePlane = false>
 __declspec(noinline) void matrixBgr48Blocks(
     const std::uint16_t* source, float* outX, float* outY, float* outZ, std::size_t pixels,
     const double* factor)
@@ -58,12 +58,19 @@ __declspec(noinline) void matrixBgr48Blocks(
     const auto xr = _mm256_set1_pd(factor[0]);
     const auto xg = _mm256_set1_pd(factor[1]);
     const auto xb = _mm256_set1_pd(factor[2]);
-    const auto yr = _mm256_set1_pd(factor[3]);
-    const auto yg = _mm256_set1_pd(factor[4]);
-    const auto yb = _mm256_set1_pd(factor[5]);
-    const auto zr = _mm256_set1_pd(factor[6]);
-    const auto zg = _mm256_set1_pd(factor[7]);
-    const auto zb = _mm256_set1_pd(factor[8]);
+    __m256d yr{}, yg{}, yb{}, zr{}, zg{}, zb{};
+    if constexpr (!SinglePlane) {
+        yr = _mm256_set1_pd(factor[3]);
+        yg = _mm256_set1_pd(factor[4]);
+        yb = _mm256_set1_pd(factor[5]);
+        zr = _mm256_set1_pd(factor[6]);
+        zg = _mm256_set1_pd(factor[7]);
+        zb = _mm256_set1_pd(factor[8]);
+    }
+    const auto store = [](float* output, __m128 values) {
+        if constexpr (Streaming) _mm_stream_ps(output, values);
+        else _mm_storeu_ps(output, values);
+    };
     for (std::size_t index = 0; index < pixels; index += 4, source += 12) {
         const auto low = _mm_loadu_si128(reinterpret_cast<const __m128i*>(source));
         const auto high = _mm_loadl_epi64(reinterpret_cast<const __m128i*>(source + 8));
@@ -79,15 +86,10 @@ __declspec(noinline) void matrixBgr48Blocks(
             const auto redGreen = _mm256_add_pd(_mm256_mul_pd(r, red), _mm256_mul_pd(g, green));
             return _mm256_cvtpd_ps(_mm256_add_pd(redGreen, _mm256_mul_pd(b, blue)));
         };
-        if constexpr (Streaming) {
-            _mm_stream_ps(outX + index, dotProduct(xr, xg, xb));
-            _mm_stream_ps(outY + index, dotProduct(yr, yg, yb));
-            _mm_stream_ps(outZ + index, dotProduct(zr, zg, zb));
-        }
-        else {
-            _mm_storeu_ps(outX + index, dotProduct(xr, xg, xb));
-            _mm_storeu_ps(outY + index, dotProduct(yr, yg, yb));
-            _mm_storeu_ps(outZ + index, dotProduct(zr, zg, zb));
+        store(outX + index, dotProduct(xr, xg, xb));
+        if constexpr (!SinglePlane) {
+            store(outY + index, dotProduct(yr, yg, yb));
+            store(outZ + index, dotProduct(zr, zg, zb));
         }
     }
     if constexpr (Streaming) _mm_sfence();

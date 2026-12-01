@@ -3814,6 +3814,19 @@ static void verifyLargeRawPoiBatch()
 
 static void verifyPackedRawColorReplay()
 {
+    struct RestoreOptimizations {
+        bool wasEnabled = cv::useOptimized();
+        ~RestoreOptimizations() { cv::setUseOptimized(wasEnabled); }
+    };
+    const auto readScalarPlane = [](int width, int height, const std::uint16_t* bgr,
+        const MRawColorTransformV1& transform, int channel, std::vector<float>& output) {
+        RestoreOptimizations restore;
+        cv::setUseOptimized(false);
+        if (M_TransformRawColorV1(width, height, 16, bgr, output.size() * 3 * sizeof(*bgr),
+                &transform, channel, output.data(), output.size()) != M_POI_OK) {
+            throw std::runtime_error("Scalar RAW color plane replay failed");
+        }
+    };
     constexpr int pixels = 1027;
     // The four-pixel kernel must leave a three-pixel scalar tail and accept
     // buffers and plane starts without vector alignment.
@@ -3832,15 +3845,19 @@ static void verifyPackedRawColorReplay()
     constexpr auto rawBytes = pixels * 3 * sizeof(std::uint16_t);
     constexpr float sentinel = -1.0f;
     std::vector<float> xyz(pixels * 3 + 2, sentinel);
-    std::vector<float> plane(pixels);
+    std::vector<float> expected(pixels);
+    std::vector<float> plane(pixels + 2, sentinel);
     const auto verify = [&] {
         if (M_TransformRawColorV1(pixels, 1, 16, bgr, rawBytes, &transform, -1, xyz.data() + 1, pixels * 3) != M_POI_OK
             || xyz.front() != sentinel || xyz.back() != sentinel) {
             throw std::runtime_error("Packed RAW color replay failed or changed padding");
         }
         for (int channel = 0; channel < 3; ++channel) {
-            if (M_TransformRawColorV1(pixels, 1, 16, bgr, rawBytes, &transform, channel, plane.data(), plane.size()) != M_POI_OK
-                || std::memcmp(xyz.data() + 1 + channel * pixels, plane.data(), pixels * sizeof(float)) != 0) {
+            readScalarPlane(pixels, 1, bgr, transform, channel, expected);
+            if (M_TransformRawColorV1(pixels, 1, 16, bgr, rawBytes, &transform, channel, plane.data() + 1, pixels) != M_POI_OK
+                || plane.front() != sentinel || plane.back() != sentinel
+                || std::memcmp(xyz.data() + 1 + channel * pixels, expected.data(), pixels * sizeof(float)) != 0
+                || std::memcmp(plane.data() + 1, expected.data(), pixels * sizeof(float)) != 0) {
                 throw std::runtime_error("Packed RAW color replay differs from the scalar plane result");
             }
         }
@@ -3849,6 +3866,26 @@ static void verifyPackedRawColorReplay()
     // Finite factors that can overflow double products retain the scalar result.
     transform.coefficients[0] = (std::numeric_limits<double>::max)();
     verify();
+    transform.coefficients[0] = factors[0];
+
+    // A selected plane in a large frame also exercises streaming blocks,
+    // with partial cache lines at the start and end of the output.
+    constexpr int streamWidth = 4099, streamHeight = 1953;
+    constexpr std::size_t streamPixels = static_cast<std::size_t>(streamWidth) * streamHeight;
+    std::vector<std::uint16_t> streamRaw(streamPixels * 3 + 1);
+    auto* const streamBgr = streamRaw.data() + 1;
+    for (std::uint32_t index = 0; index < streamPixels * 3; ++index) {
+        streamBgr[index] = static_cast<std::uint16_t>(index * 17041U + 123U);
+    }
+    expected.resize(streamPixels);
+    plane.assign(streamPixels + 2, sentinel);
+    readScalarPlane(streamWidth, streamHeight, streamBgr, transform, 1, expected);
+    if (M_TransformRawColorV1(streamWidth, streamHeight, 16, streamBgr, streamPixels * 3 * sizeof(*streamBgr),
+            &transform, 1, plane.data() + 1, streamPixels) != M_POI_OK
+        || plane.front() != sentinel || plane.back() != sentinel
+        || std::memcmp(plane.data() + 1, expected.data(), streamPixels * sizeof(float)) != 0) {
+        throw std::runtime_error("Streaming RAW color plane differs from the scalar result");
+    }
 }
 
 static void runRawColorApiCoverage()
