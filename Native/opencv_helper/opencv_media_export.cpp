@@ -12,6 +12,7 @@
 #include <opencv2/opencv.hpp>
 #include <nlohmann\json.hpp>
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <string>
 #include <locale>
@@ -843,6 +844,110 @@ __m256i LoadFocusSamples(const Sample* row)
 	}
 }
 
+struct Laplacian16Moments
+{
+    std::int64_t sum = 0;
+    std::uint64_t squares = 0;
+};
+
+__declspec(noinline) Laplacian16Moments ReduceLaplacian16Row(const std::uint16_t* up, const std::uint16_t* center,
+    const std::uint16_t* down, int width, bool firstIsBorder, bool lastIsBorder)
+{
+    auto sum = _mm256_setzero_si256();
+    auto squaresEven = _mm256_setzero_si256();
+    auto squaresOdd = _mm256_setzero_si256();
+    int x = firstIsBorder ? 1 : 0;
+    const int end = width - static_cast<int>(lastIsBorder);
+    for (; x <= end - 8; x += 8) {
+        const auto upper = _mm256_add_epi32(LoadFocusSamples(up + x - 1), LoadFocusSamples(up + x + 1));
+        const auto lower = _mm256_add_epi32(LoadFocusSamples(down + x - 1), LoadFocusSamples(down + x + 1));
+        const auto diff = _mm256_sub_epi32(_mm256_add_epi32(upper, lower), _mm256_slli_epi32(LoadFocusSamples(center + x), 2));
+        sum = _mm256_add_epi32(sum, diff);
+        squaresEven = _mm256_add_epi64(squaresEven, _mm256_mul_epi32(diff, diff));
+        const auto odd = _mm256_srli_epi64(diff, 32);
+        squaresOdd = _mm256_add_epi64(squaresOdd, _mm256_mul_epi32(odd, odd));
+    }
+    alignas(32) std::int32_t sums[8];
+    alignas(32) std::uint64_t squares[4];
+    _mm256_store_si256(reinterpret_cast<__m256i*>(sums), sum);
+    _mm256_store_si256(reinterpret_cast<__m256i*>(squares), _mm256_add_epi64(squaresEven, squaresOdd));
+    Laplacian16Moments moments;
+    for (int lane = 0; lane < 8; ++lane) moments.sum += sums[lane];
+    for (int lane = 0; lane < 4; ++lane) moments.squares += squares[lane];
+    const auto addPixel = [&](int pixel, int left, int right) {
+        const std::int64_t diff = up[left] + up[right] + down[left] + down[right] - 4 * center[pixel];
+        moments.sum += diff;
+        moments.squares += diff * diff;
+    };
+    for (; x < end; ++x) addPixel(x, x - 1, x + 1);
+    if (firstIsBorder) addPixel(0, 1, 1);
+    if (lastIsBorder) addPixel(width - 1, width - 2, width - 2);
+    return moments;
+}
+
+bool TryLaplacian16Variance(const cv::Mat& gray, double& score)
+{
+    constexpr std::uint64_t maxExactSquares = std::uint64_t{1} << 53;
+    // Width bounds each int32 SIMD lane at 8,192 samples and keep row squares below 2^53.
+    constexpr int maxWidth = 65536;
+    if (gray.type() != CV_16UC1 || gray.cols > maxWidth
+        || gray.total() < 256 * 1024 || gray.total() > (std::numeric_limits<int>::max)()
+        || (reinterpret_cast<std::uintptr_t>(gray.datastart) & 1) || (gray.step[0] & 1)
+        || !cv::checkHardwareSupport(CV_CPU_AVX2)
+        || (_mm_getcsr() & FocusMxcsrControls) != DefaultFocusMxcsrControls)
+        return false;
+
+    cv::Point origin;
+    cv::Size parent;
+    gray.locateROI(parent, origin);
+    const auto rowAt = [&](int y) {
+        return reinterpret_cast<const std::uint16_t*>(gray.datastart + static_cast<size_t>(y) * gray.step[0]) + origin.x;
+    };
+    const bool firstIsBorder = origin.x == 0;
+    const bool lastIsBorder = origin.x + gray.cols == parent.width;
+    constexpr int maxWorkers = 8;
+    const int workers = (std::max)(1, (std::min)({maxWorkers, gray.rows, cv::getNumThreads()}));
+    std::array<Laplacian16Moments, maxWorkers> partitions{};
+    std::atomic<bool> outsideExactRange{false};
+    cv::parallel_for_(cv::Range(0, workers), [&](const cv::Range& range) {
+        for (int worker = range.start; worker < range.end; ++worker) {
+            const int firstRow = static_cast<int>(static_cast<std::int64_t>(gray.rows) * worker / workers);
+            const int lastRow = static_cast<int>(static_cast<std::int64_t>(gray.rows) * (worker + 1) / workers);
+            Laplacian16Moments total;
+            for (int y = firstRow; y < lastRow; ++y) {
+                if (outsideExactRange.load(std::memory_order_relaxed)) return;
+                const int row = origin.y + y;
+                const int top = row == 0 ? 1 : row - 1;
+                const int bottom = row + 1 == parent.height ? row - 1 : row + 1;
+                const Laplacian16Moments result = ReduceLaplacian16Row(rowAt(top), rowAt(row), rowAt(bottom),
+                    gray.cols, firstIsBorder, lastIsBorder);
+                if (result.squares > maxExactSquares - total.squares) {
+                    outsideExactRange.store(true, std::memory_order_relaxed);
+                    return;
+                }
+                total.sum += result.sum;
+                total.squares += result.squares;
+            }
+            partitions[worker] = total;
+        }
+    }, workers);
+
+    if (outsideExactRange.load(std::memory_order_relaxed)) return false;
+    Laplacian16Moments total;
+    for (int worker = 0; worker < workers; ++worker) {
+        if (partitions[worker].squares > maxExactSquares - total.squares) return false;
+        total.sum += partitions[worker].sum;
+        total.squares += partitions[worker].squares;
+    }
+    // The stencil returns half the exact even Laplacian. Restoring its factor of
+    // two after reduction preserves the integer sums and OpenCV's final rounding.
+    const double scale = 1.0 / gray.total();
+    const double mean = (2.0 * total.sum) * scale;
+    const double deviation = std::sqrt((std::max)((4.0 * total.squares) * scale - mean * mean, 0.0));
+    score = Square(deviation);
+    return true;
+}
+
 template<typename Sample>
 __declspec(noinline) void FillSquaredFocusGradient(
 	const cv::Mat& gray, cv::Mat& gradient, bool horizontal, const cv::Range& rows)
@@ -996,6 +1101,11 @@ COLORVISIONCORE_API double M_CalArtculation(HImage img, FocusAlgorithm type, Roi
 				return 0.0;
 			}
 			const bool variance = type == VarianceOfLaplacian;
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+			if (variance && TryLaplacian16Variance(gray_mat, value)) {
+				break;
+			}
+#endif
 			if (gray_mat.depth() == CV_8U && gray_mat.total() >= 256 * 1024
 				&& gray_mat.total() <= (std::numeric_limits<int>::max)()) {
 				value = ReduceLaplacian8(gray_mat, variance);

@@ -1295,9 +1295,9 @@ bool smokeCalArtculationUsesRawPixelScale()
 bool smokeCalArtculationLaplacianMatchesFullFrameReduction()
 {
     cv::RNG random(680280);
-    for (int type : {CV_8UC1, CV_8UC3}) {
+    for (int type : {CV_8UC1, CV_8UC3, CV_16UC1, CV_16UC3, CV_16UC4}) {
         cv::Mat storage(633, 826, type);
-        random.fill(storage, cv::RNG::UNIFORM, cv::Scalar::all(0), cv::Scalar::all(256));
+        random.fill(storage, cv::RNG::UNIFORM, cv::Scalar::all(0), cv::Scalar::all(CV_MAT_DEPTH(type) == CV_8U ? 256 : 2001));
         cv::Mat image = storage(cv::Rect(9, 4, 767, 568));
         const cv::Mat original = image.clone();
         const HImage input = createHImageFromMat(image);
@@ -1307,8 +1307,8 @@ bool smokeCalArtculationLaplacianMatchesFullFrameReduction()
                 & cv::Rect(0, 0, image.cols, image.rows);
             const cv::Mat area = view(bounds);
             cv::Mat gray;
-            if (type == CV_8UC3) {
-                cv::cvtColor(area, gray, cv::COLOR_BGR2GRAY);
+            if (area.channels() > 1) {
+                cv::cvtColor(area, gray, area.channels() == 3 ? cv::COLOR_BGR2GRAY : cv::COLOR_BGRA2GRAY);
             }
             else {
                 gray = area;
@@ -1327,7 +1327,16 @@ bool smokeCalArtculationLaplacianMatchesFullFrameReduction()
             return false;
         }
     }
-    return true;
+    // A full-scale vertical stripe has a maximum magnitude at every pixel.
+    // Its squared sum exceeds the exact reduction range and uses OpenCV's original score.
+    cv::Mat extreme(431, 641, CV_16UC1);
+    for (int x = 0; x < extreme.cols; ++x) extreme.col(x).setTo((x & 1) ? 65535 : 0);
+    cv::Mat laplacian;
+    cv::Laplacian(extreme, laplacian, CV_32F, 3);
+    cv::Scalar mean, stddev;
+    cv::meanStdDev(laplacian, mean, stddev);
+    return M_CalArtculation(createHImageFromMat(extreme), VarianceOfLaplacian, {0, 0, 0, 0})
+        == stddev[0] * stddev[0];
 }
 
 bool smokeCalArtculationTenengradMatchesFullFrameReduction()
