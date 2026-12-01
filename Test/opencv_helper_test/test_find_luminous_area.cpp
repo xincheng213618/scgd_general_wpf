@@ -718,12 +718,21 @@ static bool VerifyIntegerAreaResize()
             std::cerr << "V2 area resize changed pixels for OpenCV type " << type << std::endl;
             return false;
         }
+        for (const auto destination : {cv::Size(1600, 1072), cv::Size(583, height / 7)}) {
+            cv::resize(input, reference, destination, 0, 0, cv::INTER_AREA);
+            if (!cvnative::area_resize::TryResizeIntegerArea(input, actual, destination)
+                || reference.size() != actual.size() || cv::norm(reference, actual, cv::NORM_INF) != 0.0) {
+                std::cerr << "Explicit area resize changed pixels for OpenCV type " << type << std::endl;
+                return false;
+            }
+        }
 
         const unsigned int previousControl = _mm_getcsr();
         _mm_setcsr((previousControl & ~_MM_ROUND_MASK) | _MM_ROUND_DOWN);
         const bool accepted = cvnative::area_resize::TryResizeIntegerArea(input, actual, scale);
+        const bool acceptedExplicit = cvnative::area_resize::TryResizeIntegerArea(input, actual, cv::Size(1600, 1072));
         _mm_setcsr(previousControl);
-        if (accepted) {
+        if (accepted || acceptedExplicit) {
             std::cerr << "V2 area resize must defer directed rounding to OpenCV" << std::endl;
             return false;
         }

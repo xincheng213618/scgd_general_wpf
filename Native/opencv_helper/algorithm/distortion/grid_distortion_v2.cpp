@@ -1,4 +1,5 @@
 #include "grid_distortion_v2.h"
+#include "../area_resize.h"
 
 #include <opencv2/calib3d.hpp>
 #include <opencv2/imgproc.hpp>
@@ -587,7 +588,13 @@ json calculateGridDistortionV2(const cv::Mat& image, const json& config, const c
     auto stage = Clock::now();
     const double scale = std::min(1.0, static_cast<double>(options.maxSize) / std::max(image.cols, image.rows));
     cv::Mat small;
-    if (scale < 1.0) cv::resize(image, small, cv::Size(std::max(1, cvRound(image.cols * scale)), std::max(1, cvRound(image.rows * scale))), 0, 0, cv::INTER_AREA);
+    if (scale < 1.0) {
+        const cv::Size destination(std::max(1, cvRound(image.cols * scale)), std::max(1, cvRound(image.rows * scale)));
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+        if (image.depth() != CV_16U || !cvnative::area_resize::TryResizeIntegerArea(image, small, destination))
+#endif
+            cv::resize(image, small, destination, 0, 0, cv::INTER_AREA);
+    }
     else small = image;
     const double sx = static_cast<double>(small.cols) / image.cols, sy = static_cast<double>(small.rows) / image.rows;
     cv::Mat gray = grayFloat(small);

@@ -158,19 +158,21 @@ bool ResizeIntegerArea(const cv::Mat& input, cv::Mat& output, const std::vector<
     return compatibleRounding.load(std::memory_order_relaxed);
 }
 
-inline bool TryResizeIntegerArea(const cv::Mat& input, cv::Mat& output, double ratio)
+inline bool TryResizeIntegerAreaWithScales(const cv::Mat& input, cv::Mat& output, cv::Size destination,
+    double scaleX, double scaleY)
 {
-    const double cellSize = 1.0 / ratio;
+    const double cellX = 1.0 / scaleX;
+    const double cellY = 1.0 / scaleY;
     if (input.total() < 8'000'000 || input.cols > 32768 || input.rows > 32768
         || (_mm_getcsr() & _MM_ROUND_MASK) != _MM_ROUND_NEAREST
-        || cellSize < 1.5 || cellSize > 16 || std::abs(cellSize - std::round(cellSize)) < DBL_EPSILON
+        || !(cellX >= 1.5 && cellX <= 16 && cellY >= 1.5 && cellY <= 16)
+        || (std::abs(cellX - std::round(cellX)) < DBL_EPSILON && std::abs(cellY - std::round(cellY)) < DBL_EPSILON)
         || !cv::checkHardwareSupport(CV_CPU_AVX2) || (cv::ipp::useIPP() && cv::ipp::useIPP_NotExact())
         || (input.type() != CV_8UC4 && input.type() != CV_8UC3 && input.type() != CV_16UC3
             && input.type() != CV_8UC1 && input.type() != CV_16UC1)) return false;
-    const cv::Size destination(cvRound(input.cols * ratio), cvRound(input.rows * ratio));
     if (destination.width < 8 || destination.height < 8) return false;
-    const auto columns = BuildAreaSpans(input.cols, destination.width, cellSize);
-    const auto rows = BuildAreaSpans(input.rows, destination.height, cellSize);
+    const auto columns = BuildAreaSpans(input.cols, destination.width, cellX);
+    const auto rows = BuildAreaSpans(input.rows, destination.height, cellY);
     const auto valid = [](const std::vector<AreaSpan>& spans) {
         return std::all_of(spans.begin(), spans.end(), [](const auto& span) { return span.first <= span.last; });
     };
@@ -181,6 +183,21 @@ inline bool TryResizeIntegerArea(const cv::Mat& input, cv::Mat& output, double r
     if (input.type() == CV_16UC3) return ResizeIntegerArea<std::uint16_t, 3>(input, output, columns, rows);
     if (input.type() == CV_8UC3) return ResizeIntegerArea<uchar, 3>(input, output, columns, rows);
     return ResizeIntegerArea<uchar, 4>(input, output, columns, rows);
+}
+
+// With an explicit output size OpenCV derives each scale from the rounded dimension.
+inline bool TryResizeIntegerArea(const cv::Mat& input, cv::Mat& output, cv::Size destination)
+{
+    if (input.empty() || destination.empty()) return false;
+    return TryResizeIntegerAreaWithScales(input, output, destination,
+        static_cast<double>(destination.width) / input.cols,
+        static_cast<double>(destination.height) / input.rows);
+}
+
+inline bool TryResizeIntegerArea(const cv::Mat& input, cv::Mat& output, double ratio)
+{
+    const cv::Size destination(cvRound(input.cols * ratio), cvRound(input.rows * ratio));
+    return TryResizeIntegerAreaWithScales(input, output, destination, ratio, ratio);
 }
 
 #pragma float_control(pop)
