@@ -1298,6 +1298,141 @@ double MeanTenengradInBands(const cv::Mat& input)
 }
 #endif
 
+#if defined(_M_X64) && !defined(_M_ARM64EC) && CV_VERSION_MAJOR == 5 && CV_VERSION_MINOR == 0
+struct FocusIntegerMoments
+{
+    std::uint64_t sum = 0;
+    std::uint64_t squares = 0;
+    bool complete = false;
+};
+
+__declspec(noinline) void AccumulateFocusMoments16(const cv::Mat& gray, FocusIntegerMoments& total)
+{
+    auto squares = _mm256_setzero_si256();
+    const auto low32 = _mm256_set1_epi64x(0xffffffff);
+    const auto low16 = _mm256_set1_epi32(0xffff);
+    for (int y = 0; y < gray.rows; ++y) {
+        const unsigned char* row = gray.ptr<unsigned char>(y);
+        auto sums = _mm256_setzero_si256();
+        int x = 0;
+        for (; x <= gray.cols - 16; x += 16) {
+            const auto samples = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(row + 2 * x));
+            sums = _mm256_add_epi32(sums, _mm256_add_epi32(
+                _mm256_and_si256(samples, low16), _mm256_srli_epi32(samples, 16)));
+            const auto squareLow = _mm256_mullo_epi16(samples, samples);
+            const auto squareHigh = _mm256_mulhi_epu16(samples, samples);
+            const auto lowHalf = _mm256_unpacklo_epi16(squareLow, squareHigh);
+            const auto highHalf = _mm256_unpackhi_epi16(squareLow, squareHigh);
+            squares = _mm256_add_epi64(squares, _mm256_add_epi64(
+                _mm256_and_si256(lowHalf, low32), _mm256_srli_epi64(lowHalf, 32)));
+            squares = _mm256_add_epi64(squares, _mm256_add_epi64(
+                _mm256_and_si256(highHalf, low32), _mm256_srli_epi64(highHalf, 32)));
+        }
+        alignas(32) std::uint32_t rowSums[8];
+        _mm256_store_si256(reinterpret_cast<__m256i*>(rowSums), sums);
+        for (const auto sum : rowSums) total.sum += sum;
+        for (; x < gray.cols; ++x) {
+            std::uint16_t value;
+            std::memcpy(&value, row + 2 * x, sizeof(value));
+            total.sum += value;
+            total.squares += static_cast<std::uint64_t>(value) * value;
+        }
+    }
+    alignas(32) std::uint64_t totals[4];
+    _mm256_store_si256(reinterpret_cast<__m256i*>(totals), squares);
+    for (const auto square : totals) total.squares += square;
+    _mm256_zeroupper();
+}
+
+constexpr std::uint64_t maximumExactFocusSquares = std::uint64_t{1} << 53;
+
+bool SampledFocusSquaresFit(const cv::Mat& input, int conversion)
+{
+    // A small grid can reject an obviously bright frame before repeating work
+    // on the legacy path. Only the complete integer sum can admit a fast result.
+    constexpr int side = 16;
+    constexpr int count = side * side;
+    std::array<std::uint16_t, count * 4> samples;
+    const std::size_t pixelBytes = input.elemSize();
+    auto* output = reinterpret_cast<unsigned char*>(samples.data());
+    for (int row = 0; row < side; ++row) {
+        const auto* source = input.ptr<unsigned char>(
+            static_cast<int>(std::int64_t{2 * row + 1} * input.rows / (2 * side)));
+        for (int column = 0; column < side; ++column) {
+            const auto x = std::int64_t{2 * column + 1} * input.cols / (2 * side);
+            std::memcpy(output, source + x * pixelBytes, pixelBytes);
+            output += pixelBytes;
+        }
+    }
+    const cv::Mat sample(side, side, input.type(), samples.data());
+    cv::Mat gray;
+    if (input.channels() == 1) gray = sample;
+    else cv::cvtColor(sample, gray, conversion);
+    FocusIntegerMoments summary;
+    AccumulateFocusMoments16(gray, summary);
+    return summary.squares <= maximumExactFocusSquares * count / input.total();
+}
+
+bool TryReduceFocusDeviation16(const cv::Mat& input, double& deviation)
+{
+    if (input.depth() != CV_16U || input.cols > 65536 || input.cols < 32
+        || (input.channels() != 1 && input.channels() != 3 && input.channels() != 4)
+        || input.total() < 4 * 1024 * 1024 || input.total() > (std::numeric_limits<int>::max)()
+        || !cv::checkHardwareSupport(CV_CPU_AVX2)
+        || (_mm_getcsr() & FocusMxcsrControls) != DefaultFocusMxcsrControls
+        || !cv::ipp::useIPP() || cv::ipp::useIPP_NotExact()) {
+        return false;
+    }
+
+    constexpr int maximumWorkers = 8;
+    constexpr int bandRows = 128;
+    const int workers = (std::max)(1, (std::min)({maximumWorkers, input.rows, cv::getNumThreads()}));
+    std::array<FocusIntegerMoments, maximumWorkers> partitions;
+    const int conversion = input.channels() == 3 ? cv::COLOR_BGR2GRAY : cv::COLOR_BGRA2GRAY;
+    if (!SampledFocusSquaresFit(input, conversion)) return false;
+    std::atomic<std::uint64_t> completedSquares{0};
+    cv::parallel_for_(cv::Range(0, workers), [&](const cv::Range& range) {
+        if ((_mm_getcsr() & FocusMxcsrControls) != DefaultFocusMxcsrControls
+            || !cv::ipp::useIPP() || cv::ipp::useIPP_NotExact()) return;
+        cv::Mat gray;
+        for (int worker = range.start; worker < range.end; ++worker) {
+            const int first = static_cast<int>(static_cast<std::int64_t>(input.rows) * worker / workers);
+            const int end = static_cast<int>(static_cast<std::int64_t>(input.rows) * (worker + 1) / workers);
+            auto& partial = partitions[worker];
+            for (int row = first; row < end;) {
+                if (completedSquares.load(std::memory_order_relaxed) > maximumExactFocusSquares) return;
+                const int bottom = row + (std::min)(end - row, bandRows);
+                const auto source = input.rowRange(row, bottom);
+                const auto before = partial.squares;
+                if (input.channels() == 1) {
+                    AccumulateFocusMoments16(source, partial);
+                }
+                else {
+                    cv::cvtColor(source, gray, conversion);
+                    AccumulateFocusMoments16(gray, partial);
+                }
+                completedSquares.fetch_add(partial.squares - before, std::memory_order_relaxed);
+                row = bottom;
+            }
+            partial.complete = true;
+        }
+    }, workers);
+
+    FocusIntegerMoments total;
+    for (int worker = 0; worker < workers; ++worker) {
+        if (!partitions[worker].complete) return false;
+        total.sum += partitions[worker].sum;
+        total.squares += partitions[worker].squares;
+    }
+    // OpenCV's double sum is independent of grouping in this integer range.
+    if (total.squares > maximumExactFocusSquares) return false;
+    const double scale = 1.0 / input.total();
+    const double mean = total.sum * scale;
+    deviation = std::sqrt((std::max)(total.squares * scale - mean * mean, 0.0));
+    return true;
+}
+#endif
+
 bool TryReduceFocusGradient(const cv::Mat& gray, double& horizontalMean, double& verticalMean)
 {
 #if defined(_M_X64) && !defined(_M_ARM64EC)
@@ -1415,6 +1550,11 @@ COLORVISIONCORE_API double M_CalArtculation(HImage img, FocusAlgorithm type, Roi
 			&& input.total() >= 4 * 1024 * 1024 && input.rows > kTenengradBandRows
 			&& cv::checkHardwareSupport(CV_CPU_AVX2)) {
 			return MeanTenengradInBands(input);
+		}
+#endif
+#if defined(_M_X64) && !defined(_M_ARM64EC) && CV_VERSION_MAJOR == 5 && CV_VERSION_MINOR == 0
+		if ((type == Variance || type == StandardDeviation) && TryReduceFocusDeviation16(input, value)) {
+			return type == Variance ? Square(value) : value;
 		}
 #endif
 		cv::Mat gray_mat;

@@ -1323,6 +1323,12 @@ bool smokeCalArtculationLaplacianMatchesFullFrameReduction()
             else {
                 gray = area;
             }
+            cv::Scalar grayMean, grayDeviation;
+            cv::meanStdDev(gray, grayMean, grayDeviation);
+            if (M_CalArtculation(input, StandardDeviation, roi) != grayDeviation[0]
+                || M_CalArtculation(input, Variance, roi) != grayDeviation[0] * grayDeviation[0]) {
+                return false;
+            }
             cv::Mat laplacian;
             cv::Laplacian(gray, laplacian, CV_32F, 3);
             cv::Scalar mean;
