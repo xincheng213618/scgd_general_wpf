@@ -3730,6 +3730,33 @@ void runPoiV2SyntheticCoverage()
         throw std::runtime_error("POI V2 wide-range top-percent threshold lost the original summation order");
     }
 
+    constexpr int maskWidth = 263, maskHeight = 2;
+    constexpr std::size_t maskPixels = maskWidth * maskHeight;
+    std::array<float, maskPixels * 3> maskedCie{};
+    std::fill_n(maskedCie.data() + maskPixels, maskPixels, -1.0F);
+    constexpr std::array<std::size_t, 6> selectedPixels{ 0, 1, 8, 9, 17, maskWidth - 1 };
+    constexpr std::array<float, 6> selectedValues{ 1.0e30F, 1.0F, -1.0e30F, 7.0F, 6.0F, 5.0F };
+    for (std::size_t i = 0; i < selectedPixels.size(); ++i) {
+        const auto pixel = selectedPixels[i];
+        maskedCie[pixel] = selectedValues[i];
+        maskedCie[maskPixels + pixel] = 1.0F;
+        maskedCie[2 * maskPixels + pixel] = 42.0F;
+    }
+    maskedCie[maskPixels + 17] = std::numeric_limits<float>::quiet_NaN();
+    const MPoiRequestV1 maskRectangle{ 2, maskWidth / 2, maskHeight / 2, maskWidth, maskHeight };
+    MPoiOptionsV2 maskOptions{};
+    maskOptions.structSize = sizeof(maskOptions);
+    maskOptions.filterMode = 2;
+    maskOptions.xyzChannel = 1;
+    MPoiResultV1 maskedResult{};
+    // The shared mask includes unordered comparisons and the last partial group.
+    // Raster-order addition loses 1 between the large terms before the cancellation.
+    if (M_CalculatePoiBatchV2(maskWidth, maskHeight, 32, 3, maskedCie.data(), maskedCie.size(),
+            &maskRectangle, 1, &maskOptions, &maskedResult) != M_POI_OK
+        || maskedResult.X != 3.0F || !std::isnan(maskedResult.Y) || maskedResult.Z != 42.0F) {
+        throw std::runtime_error("POI V2 shared mask changed sample membership or raster-order addition");
+    }
+
     options = {};
     options.structSize = sizeof(options);
     options.flags = M_POI_OPTION_APPLY_MNP;

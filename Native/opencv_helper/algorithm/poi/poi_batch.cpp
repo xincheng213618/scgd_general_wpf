@@ -16,7 +16,7 @@
 #include <vector>
 
 #if defined(_M_X64) && !defined(_M_ARM64EC)
-#include <xmmintrin.h>
+#include <immintrin.h>
 #endif
 
 namespace cvcore::poi {
@@ -85,7 +85,7 @@ void addPixel(
 }
 
 template <typename Consumer>
-void forEachCirclePixel(
+void forEachCircleSpan(
     const RequestV1& request,
     std::int32_t imageWidth,
     std::int32_t imageHeight,
@@ -94,7 +94,8 @@ void forEachCirclePixel(
 {
     const std::int32_t diameter = request.type == 0 ? 2 : request.width;
     if (diameter == 1 || (diameter == 2 && !includeBoundary)) {
-        consume(static_cast<std::size_t>(request.y) * imageWidth + request.x);
+        const auto center = static_cast<std::size_t>(request.y) * imageWidth + request.x;
+        consume(center, center + 1);
         return;
     }
 
@@ -108,10 +109,21 @@ void forEachCirclePixel(
     detail::forEachCircleSpan(request.x, request.y, diameter, bounds, includeBoundary,
         [&](std::int32_t row, std::int32_t firstColumn, std::int32_t lastColumn) {
             const std::size_t rowStart = static_cast<std::size_t>(row) * imageWidth;
-            for (std::int32_t column = firstColumn; column <= lastColumn; ++column) {
-                consume(rowStart + column);
-            }
+            consume(rowStart + firstColumn, rowStart + lastColumn + 1);
         });
+}
+
+template <typename Consumer>
+void forEachCirclePixel(
+    const RequestV1& request,
+    std::int32_t imageWidth,
+    std::int32_t imageHeight,
+    bool includeBoundary,
+    Consumer&& consume)
+{
+    forEachCircleSpan(request, imageWidth, imageHeight, includeBoundary, [&](std::size_t first, std::size_t end) {
+        for (std::size_t index = first; index < end; ++index) consume(index);
+    });
 }
 
 ChannelAverage calculateCircle(
@@ -286,6 +298,9 @@ bool calculateBatchV1(
 namespace {
 
 constexpr std::uint32_t kKnownOptionsFlags = PercentThreshold | ApplyMnp | PreserveNonPositiveValues;
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+constexpr unsigned kMxcsrExceptionMasks = 0x1f80U;
+#endif
 
 bool isValidRequest(const RequestV1& request, std::int32_t width, std::int32_t height) noexcept
 {
@@ -311,7 +326,7 @@ bool validateOptions(const OptionsV2& options, std::int32_t channels) noexcept
 }
 
 template <typename Consumer>
-void forEachRectanglePixel(
+void forEachRectangleSpan(
     const RequestV1& request,
     std::int32_t imageWidth,
     std::int32_t imageHeight,
@@ -328,26 +343,36 @@ void forEachRectanglePixel(
     const auto firstColumn = static_cast<std::int32_t>(firstColumnValue);
     const auto lastColumn = static_cast<std::int32_t>(lastColumnValue);
     for (std::int32_t row = firstRow; row <= lastRow; ++row) {
-        for (std::int32_t column = firstColumn; column <= lastColumn; ++column) {
-            consume(static_cast<std::size_t>(row) * static_cast<std::size_t>(imageWidth)
-                + static_cast<std::size_t>(column));
-        }
+        const auto rowStart = static_cast<std::size_t>(row) * imageWidth;
+        consume(rowStart + firstColumn, rowStart + lastColumn + 1);
     }
 }
 
 template <typename Consumer>
-void forEachFilterPixel(
+void forEachFilterSpan(
     const RequestV1& request,
     std::int32_t imageWidth,
     std::int32_t imageHeight,
     Consumer&& consume)
 {
     if (request.type == 2) {
-        forEachRectanglePixel(request, imageWidth, imageHeight, std::forward<Consumer>(consume));
+        forEachRectangleSpan(request, imageWidth, imageHeight, std::forward<Consumer>(consume));
     }
     else {
-        forEachCirclePixel(request, imageWidth, imageHeight, true, std::forward<Consumer>(consume));
+        forEachCircleSpan(request, imageWidth, imageHeight, true, std::forward<Consumer>(consume));
     }
+}
+
+template <typename Consumer>
+void forEachRectanglePixel(
+    const RequestV1& request,
+    std::int32_t imageWidth,
+    std::int32_t imageHeight,
+    Consumer&& consume)
+{
+    forEachRectangleSpan(request, imageWidth, imageHeight, [&](std::size_t first, std::size_t end) {
+        for (std::size_t index = first; index < end; ++index) consume(index);
+    });
 }
 
 template <typename Consumer>
@@ -535,6 +560,77 @@ float calculateTopMean(
     return static_cast<float>(sum / static_cast<double>(topCount));
 }
 
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+template <int Channels>
+__declspec(noinline) void sumSharedFilterVectors(const std::array<const float*, 3>& planes, const float* filter,
+    float threshold, std::size_t& index, std::size_t end, double& x, double& y, double& z, std::size_t& count)
+{
+    constexpr std::size_t lanes = 8;
+    const auto cutoff = _mm256_set1_ps(threshold);
+    while (end - index >= lanes) {
+        const __m256 values = _mm256_loadu_ps(filter + index);
+        // The scalar skip condition is value < threshold, so unordered samples pass.
+        auto accepted = static_cast<unsigned>(_mm256_movemask_ps(_mm256_cmp_ps(values, cutoff, _CMP_NLT_US)));
+        // Apply the mask in source order to preserve Float64 raster-order rounding.
+        if (accepted == 0xffU) {
+            for (std::size_t lane = 0; lane < lanes; ++lane) {
+                x += readCieSample(planes[0], index + lane);
+                if constexpr (Channels == 3) {
+                    y += readCieSample(planes[1], index + lane);
+                    z += readCieSample(planes[2], index + lane);
+                }
+            }
+            count += lanes;
+        }
+        else {
+            while (accepted != 0) {
+                const auto pixel = index + std::countr_zero(accepted);
+                x += readCieSample(planes[0], pixel);
+                if constexpr (Channels == 3) {
+                    y += readCieSample(planes[1], pixel);
+                    z += readCieSample(planes[2], pixel);
+                }
+                ++count;
+                accepted &= accepted - 1;
+            }
+        }
+        index += lanes;
+    }
+}
+#endif
+
+template <int Channels>
+std::size_t sumSharedFilter(const std::array<const float*, 3>& planes, std::size_t selected, float threshold,
+    const RequestV1& request, std::int32_t width, std::int32_t height, std::array<double, 3>& sums)
+{
+    const float* filter = planes[selected];
+    double x = 0.0;
+    double y = 0.0;
+    double z = 0.0;
+    std::size_t count = 0;
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    const bool canVectorize = request.type == 2 && request.width >= 256 && request.height > 1
+        && (_mm_getcsr() & kMxcsrExceptionMasks) == kMxcsrExceptionMasks && cv::checkHardwareSupport(CV_CPU_AVX2);
+#endif
+    forEachFilterSpan(request, width, height, [&](std::size_t first, std::size_t end) {
+        std::size_t index = first;
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+        if (canVectorize) sumSharedFilterVectors<Channels>(planes, filter, threshold, index, end, x, y, z, count);
+#endif
+        for (; index < end; ++index) {
+            if (readCieSample(filter, index) < threshold) continue;
+            x += readCieSample(planes[0], index);
+            if constexpr (Channels == 3) {
+                y += readCieSample(planes[1], index);
+                z += readCieSample(planes[2], index);
+            }
+            ++count;
+        }
+    });
+    sums = { x, y, z };
+    return count;
+}
+
 std::array<float, 3> calculateFilteredAverages(
     const std::array<const float*, 3>& planes,
     std::int32_t channels,
@@ -564,28 +660,50 @@ std::array<float, 3> calculateFilteredAverages(
     std::size_t geometricCount = 0;
     if (options.filterMode == 2) {
         const auto selected = static_cast<std::size_t>(options.xyzChannel);
-        forEachFilterPixel(request, width, height, [&](std::size_t pixelIndex) {
-            if (planes[selected][pixelIndex] < thresholds[selected]) return;
-            for (std::int32_t channel = 0; channel < channels; ++channel) {
-                sums[channel] += static_cast<float>(planes[channel][pixelIndex]);
-            }
-            ++geometricCount;
-        });
+        geometricCount = channels == 3
+            ? sumSharedFilter<3>(planes, selected, thresholds[selected], request, width, height, sums)
+            : sumSharedFilter<1>(planes, selected, thresholds[selected], request, width, height, sums);
         acceptedCounts.fill(geometricCount);
     }
-    else {
-        forEachFilterPixel(request, width, height, [&](std::size_t pixelIndex) {
-            ++geometricCount;
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    // Process contiguous samples one channel at a time. Each sum keeps its raster order.
+    else if ((_mm_getcsr() & kMxcsrExceptionMasks) == kMxcsrExceptionMasks) {
+        forEachFilterSpan(request, width, height, [&](std::size_t first, std::size_t end) {
+            geometricCount += end - first;
             for (std::int32_t channel = 0; channel < channels; ++channel) {
-                const float value = planes[channel][pixelIndex];
-                if (value >= thresholds[channel]) {
-                    sums[channel] += static_cast<float>(value);
-                    ++acceptedCounts[channel];
+                const float* plane = planes[channel];
+                const float threshold = thresholds[channel];
+                double sum = sums[channel];
+                std::size_t count = acceptedCounts[channel];
+                for (std::size_t index = first; index < end; ++index) {
+                    const float value = readCieSample(plane, index);
+                    if (value >= threshold) {
+                        sum += value;
+                        ++count;
+                    }
+                }
+                sums[channel] = sum;
+                acceptedCounts[channel] = count;
+            }
+        });
+    }
+#endif
+    else {
+        // Preserve the ordering of potential traps with unmasked exceptions.
+        forEachFilterSpan(request, width, height, [&](std::size_t first, std::size_t end) {
+            for (std::size_t index = first; index < end; ++index) {
+                ++geometricCount;
+                for (std::int32_t channel = 0; channel < channels; ++channel) {
+                    const float value = readCieSample(planes[channel], index);
+                    if (value >= thresholds[channel]) {
+                        sums[channel] += value;
+                        ++acceptedCounts[channel];
+                    }
                 }
             }
         });
-        if (options.filterMode == 3) acceptedCounts.fill(geometricCount);
     }
+    if (options.filterMode == 3) acceptedCounts.fill(geometricCount);
 
     std::array<float, 3> averages{};
     for (std::int32_t channel = 0; channel < channels; ++channel) {
@@ -759,7 +877,7 @@ bool calculateBatchV2(
 
 #if defined(_M_X64) && !defined(_M_ARM64EC)
     constexpr unsigned statusBits = 0x3fU;
-    constexpr unsigned defaultControls = 0x1f80U;
+    constexpr unsigned defaultControls = kMxcsrExceptionMasks;
     const unsigned callerState = _mm_getcsr();
     int workers = 1;
     const bool percentThreshold = (options->flags & PercentThreshold) != 0;
