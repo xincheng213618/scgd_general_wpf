@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -348,6 +349,29 @@ void forEachTopPercentPixel(
     }
 }
 
+bool canSumTopValuesExactly(const float* values, std::size_t count) noexcept
+{
+    // Every selected value is an integer multiple of the smallest exponent's
+    // ULP. Bound the width of their total so Float64 addition is exact in any
+    // order, independently of the caller's rounding mode.
+    constexpr std::size_t minimumConsideredCount = 64;
+    if (count < minimumConsideredCount) return false;
+    constexpr std::uint32_t minimumNormal = 0x00800000U;
+    constexpr std::uint32_t maximumFinite = 0x7F7FFFFFU;
+    std::uint32_t smallest = maximumFinite, largest = 0;
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto bits = std::bit_cast<std::uint32_t>(values[i]);
+        if (bits == 0) continue;
+        if (bits < minimumNormal || bits > maximumFinite) return false;
+        smallest = (std::min)(smallest, bits);
+        largest = (std::max)(largest, bits);
+    }
+    if (largest == 0) return true;
+    const auto exponentSpread = (largest >> 23) - (smallest >> 23);
+    constexpr auto extraPrecision = std::numeric_limits<double>::digits - std::numeric_limits<float>::digits;
+    return exponentSpread + std::bit_width(count - 1) <= extraPrecision;
+}
+
 float calculateTopMean(
     const float* plane,
     const RequestV1& request,
@@ -368,7 +392,9 @@ float calculateTopMean(
     if (topCount < values.size()) {
         std::nth_element(values.begin(), values.begin() + topCount, values.end(), descending);
     }
-    std::sort(values.begin(), values.begin() + topCount, descending);
+    if (!canSumTopValuesExactly(values.data(), topCount)) {
+        std::sort(values.begin(), values.begin() + topCount, descending);
+    }
     double sum = 0.0;
     for (std::size_t index = 0; index < topCount; ++index) sum += values[index];
     return static_cast<float>(sum / static_cast<double>(topCount));

@@ -3251,6 +3251,29 @@ void runPoiV2SyntheticCoverage()
         throw std::runtime_error("POI V2 one-channel percent filter result is incorrect");
     }
 
+    constexpr std::array<float, 4> levels{1.0F, 2.0F, 3.0F, 5.0F};
+    std::array<float, 128> closeValues;
+    for (std::size_t i = 0; i < closeValues.size(); ++i) closeValues[i] = levels[i % levels.size()];
+    const MPoiRequestV1 closeRectangle{2, 8, 4, 16, 8};
+    if (M_CalculatePoiBatchV2(16, 8, 32, 1, closeValues.data(), closeValues.size(),
+            &closeRectangle, 1, &options, &luminanceResult) != M_POI_OK || luminanceResult.Y != 5.0F) {
+        throw std::runtime_error("POI V2 large exact top-percent selection changed the accepted points");
+    }
+
+    // Descending addition leaves a halfway Float32 threshold at 1. An
+    // unordered sum can move it above 1 and exclude the qualifying sample.
+    std::array<float, 64> wideValues;
+    wideValues.fill(0x1p-50F);
+    wideValues[61] = 0x1p-18F;
+    wideValues[62] = 1.0F;
+    wideValues[63] = 63.0F;
+    const MPoiRequestV1 wideRectangle{2, 4, 4, 8, 8};
+    options.maxPercent = 1.0F;
+    if (M_CalculatePoiBatchV2(8, 8, 32, 1, wideValues.data(), wideValues.size(),
+            &wideRectangle, 1, &options, &luminanceResult) != M_POI_OK || luminanceResult.Y != 32.0F) {
+        throw std::runtime_error("POI V2 wide-range top-percent threshold lost the original summation order");
+    }
+
     options = {};
     options.structSize = sizeof(options);
     options.flags = M_POI_OPTION_APPLY_MNP;
