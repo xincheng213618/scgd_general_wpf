@@ -357,7 +357,13 @@ private:
 
 void remapPackedBands(const cv::Mat& source, cv::Mat& destination, const PackedFixedMaps& packed)
 {
-    constexpr int bandRows = 16;
+    const int threads = cv::getNumThreads();
+    constexpr int largeBandRows = 16;
+    constexpr std::size_t largeBandScratchLimit = 16 * 1024 * 1024;
+    // Limit the combined scratch footprint for wide images with many workers.
+    const auto largeBandScratch = static_cast<std::size_t>(destination.cols) * largeBandRows
+        * (sizeof(cv::Vec2s) + sizeof(std::uint16_t)) * (std::max)(1, threads);
+    const int bandRows = largeBandScratch > largeBandScratchLimit ? 4 : largeBandRows;
     cv::parallel_for_(cv::Range(0, 1 + (destination.rows - 1) / bandRows), [&](const cv::Range& range) {
         const int scratchRows = (std::min)(bandRows, destination.rows);
         cv::Mat coordinates(scratchRows, destination.cols, CV_16SC2);
@@ -372,7 +378,7 @@ void remapPackedBands(const cv::Mat& source, cv::Mat& destination, const PackedF
             cv::remap(source, outputBand, coordinates.rowRange(0, rows), interpolation.rowRange(0, rows),
                 cv::INTER_LINEAR, cv::BORDER_CONSTANT);
         }
-    }, cv::getNumThreads());
+    }, threads);
 }
 
 #if defined(_M_X64)
