@@ -1,5 +1,6 @@
 using Conoscope.Core;
 using OpenCvSharp;
+using System.Runtime.InteropServices;
 
 namespace Conoscope.Tests;
 
@@ -47,6 +48,51 @@ public class ConoscopeColorimetryTests
 
         Assert.InRange(Math.Abs(result.At<float>(0, 0)), 0, 1e-6);
         Assert.InRange(Math.Abs(result.At<float>(1, 2)), 0, 1e-6);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LargeColorDifferenceMatchesFullImageAcrossBandEdges(bool useImageReference)
+    {
+        const int rows = 1025, cols = 8193;
+        const double pointU = 0.1978, pointV = 0.4684;
+        using Mat x = new(rows, cols, MatType.CV_32FC1, Scalar.All(1.125));
+        using Mat yz = new(rows, cols, MatType.CV_32FC1, Scalar.All(2.75));
+        using (Mat lastColumn = x.Col(cols - 1)) lastColumn.SetTo(Scalar.All(0));
+        for (int row = 127; row < rows; row += 128)
+        {
+            using Mat before = x.Row(row), after = x.Row(row + 1);
+            before.SetTo(Scalar.All(-49.5));
+            after.SetTo(Scalar.All(row == 127 ? double.NaN : row / 37.0));
+        }
+
+        using Mat? reference = useImageReference ? new Mat(rows, cols, MatType.CV_32FC1, Scalar.All(0.375)) : null;
+        using Mat u = new(), v = new(), expected = new();
+        ConoscopeColorimetry.CreateUvChannelMats(x, yz, yz, u, v);
+        if (reference != null)
+        {
+            Cv2.Subtract(u, reference, u);
+            Cv2.Subtract(v, reference, v);
+        }
+        else
+        {
+            Cv2.Subtract(u, Scalar.All(pointU), u);
+            Cv2.Subtract(v, Scalar.All(pointV), v);
+        }
+        Cv2.Magnitude(u, v, expected);
+
+        using Mat actual = reference == null
+            ? ConoscopeColorimetry.CreateColorDifferenceMat(x, yz, yz, pointU, pointV)
+            : ConoscopeColorimetry.CreateColorDifferenceMat(x, yz, yz, reference, reference);
+        Assert.Equal(expected.Size(), actual.Size());
+        int[] expectedRow = new int[cols], actualRow = new int[cols];
+        for (int row = 0; row < rows; row++)
+        {
+            Marshal.Copy(expected.Ptr(row), expectedRow, 0, cols);
+            Marshal.Copy(actual.Ptr(row), actualRow, 0, cols);
+            Assert.True(expectedRow.AsSpan().SequenceEqual(actualRow), $"Different Float32 bits at row {row}.");
+        }
     }
 
     [Theory]

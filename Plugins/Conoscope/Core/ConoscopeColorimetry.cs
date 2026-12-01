@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using OpenCvSharp;
 
 namespace Conoscope.Core
 {
@@ -8,6 +9,8 @@ namespace Conoscope.Core
 
     public static class ConoscopeColorimetry
     {
+        private const int ColorDifferenceBandRows = 128;
+
         public static ConoscopeChromaticity Calculate(double X, double Y, double Z)
         {
             var (x, y) = CalculateXy(X, Y, Z);
@@ -96,6 +99,15 @@ namespace Conoscope.Core
 
         public static OpenCvSharp.Mat CreateColorDifferenceMat(OpenCvSharp.Mat XMat, OpenCvSharp.Mat YMat, OpenCvSharp.Mat ZMat, double referenceU, double referenceV)
         {
+            if (CanBandColorDifference(XMat, YMat, ZMat))
+            {
+                return CreateBandedColorDifferenceMat(XMat, YMat, ZMat, (u, v, _, _) =>
+                {
+                    Cv2.Subtract(u, Scalar.All(referenceU), u);
+                    Cv2.Subtract(v, Scalar.All(referenceV), v);
+                });
+            }
+
             using OpenCvSharp.Mat deltaU = new OpenCvSharp.Mat();
             using OpenCvSharp.Mat deltaV = new OpenCvSharp.Mat();
             CreateUvChannelMats(XMat, YMat, ZMat, deltaU, deltaV);
@@ -111,6 +123,18 @@ namespace Conoscope.Core
         {
             EnsureSameSize(XMat, referenceUMat, Properties.Resources.UReferenceImage);
             EnsureSameSize(XMat, referenceVMat, Properties.Resources.Conoscope_VReferenceImage);
+
+            if (CanBandColorDifference(XMat, YMat, ZMat)
+                && IsPackedFloatPlane(referenceUMat) && IsPackedFloatPlane(referenceVMat))
+            {
+                return CreateBandedColorDifferenceMat(XMat, YMat, ZMat, (u, v, first, end) =>
+                {
+                    using Mat referenceU = referenceUMat.RowRange(first, end);
+                    using Mat referenceV = referenceVMat.RowRange(first, end);
+                    Cv2.Subtract(u, referenceU, u);
+                    Cv2.Subtract(v, referenceV, v);
+                });
+            }
 
             using OpenCvSharp.Mat deltaU = new OpenCvSharp.Mat();
             using OpenCvSharp.Mat deltaV = new OpenCvSharp.Mat();
@@ -131,6 +155,52 @@ namespace Conoscope.Core
             {
                 convertedReferenceU?.Dispose();
                 convertedReferenceV?.Dispose();
+            }
+        }
+
+        private static bool CanBandColorDifference(Mat x, Mat y, Mat z)
+        {
+            const long minimumBandedPixels = 8L * 1024 * 1024;
+            return x is not null && y is not null && z is not null
+                && x.Total() >= minimumBandedPixels && x.Rows > ColorDifferenceBandRows && x.Cols <= 32768
+                && IsPackedFloatPlane(x) && IsPackedFloatPlane(y) && IsPackedFloatPlane(z)
+                && y.Rows == x.Rows && z.Rows == x.Rows && y.Cols == x.Cols && z.Cols == x.Cols;
+        }
+
+        private static bool IsPackedFloatPlane(Mat mat)
+            => mat.Dims == 2 && mat.Type() == MatType.CV_32FC1 && mat.IsContinuous();
+
+        private static Mat CreateBandedColorDifferenceMat(Mat x, Mat y, Mat z, Action<Mat, Mat, int, int> subtractReference)
+        {
+            int rows = x.Rows, cols = x.Cols;
+            Mat result = new(rows, cols, MatType.CV_32FC1);
+            try
+            {
+                using Mat deltaU = new(), deltaV = new();
+                for (int first = 0; first < rows;)
+                {
+                    // Complete bands keep packed arithmetic tails on the same pixels as the full image.
+                    int end = first + Math.Min(ColorDifferenceBandRows, rows - first);
+                    using Mat xBand = x.RowRange(first, end), yBand = y.RowRange(first, end), zBand = z.RowRange(first, end);
+                    using Mat output = result.RowRange(first, end);
+                    CreateUvChannelMats(xBand, yBand, zBand, deltaU, deltaV);
+                    subtractReference(deltaU, deltaV, first, end);
+                    nint buffer = output.Data;
+                    Cv2.Magnitude(deltaU, deltaV, output);
+                    if (output.Data != buffer)
+                    {
+                        using Mat destination = result.RowRange(first, end);
+                        output.CopyTo(destination);
+                    }
+                    first = end;
+                }
+
+                return result;
+            }
+            catch
+            {
+                result.Dispose();
+                throw;
             }
         }
 
