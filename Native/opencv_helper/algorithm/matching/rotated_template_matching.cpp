@@ -98,18 +98,38 @@ GrayConversionStatus toNormalizedGray32(const cv::Mat& input, cv::Mat& output)
         return GrayConversionStatus::Invalid;
     }
 
-    cv::Mat floatImage;
-    input.convertTo(floatImage, CV_MAKETYPE(CV_32F, input.channels()));
-
     cv::Mat gray;
-    if (floatImage.channels() == 1) {
-        gray = floatImage;
-    }
-    else if (floatImage.channels() == 3) {
-        cv::cvtColor(floatImage, gray, cv::COLOR_BGR2GRAY);
+    constexpr size_t bandPixelBudget = 512 * 1024;
+    const bool largeUnsignedColor = input.channels() > 1
+        && (input.depth() == CV_8U || input.depth() == CV_16U) && input.total() > bandPixelBudget;
+    if (largeUnsignedColor) {
+        // Keep the same floating grayscale conversion and global extrema
+        // without retaining a full-resolution float color image.
+        const int conversion = input.channels() == 3 ? cv::COLOR_BGR2GRAY : cv::COLOR_BGRA2GRAY;
+        const int rowsPerBand = std::max(1, static_cast<int>(bandPixelBudget / input.cols));
+        gray.create(input.size(), CV_32F);
+        cv::Mat floatBand;
+        for (int top = 0; top < input.rows;) {
+            const int bottom = top + std::min(rowsPerBand, input.rows - top);
+            input.rowRange(top, bottom).convertTo(floatBand, CV_32F);
+            cv::Mat grayBand = gray.rowRange(top, bottom);
+            cv::cvtColor(floatBand, grayBand, conversion);
+            top = bottom;
+        }
     }
     else {
-        cv::cvtColor(floatImage, gray, cv::COLOR_BGRA2GRAY);
+        cv::Mat floatImage;
+        input.convertTo(floatImage, CV_MAKETYPE(CV_32F, input.channels()));
+
+        if (floatImage.channels() == 1) {
+            gray = floatImage;
+        }
+        else if (floatImage.channels() == 3) {
+            cv::cvtColor(floatImage, gray, cv::COLOR_BGR2GRAY);
+        }
+        else {
+            cv::cvtColor(floatImage, gray, cv::COLOR_BGRA2GRAY);
+        }
     }
 
     if (!cv::checkRange(gray, true, nullptr)) {
