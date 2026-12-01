@@ -9,8 +9,11 @@ using OpenCvSharp.WpfExtensions;
 using System;
 using System.Buffers;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -328,7 +331,30 @@ namespace ColorVision.Engine.Media
             ReadOnlySpan<T> values = block.Samples;
             double minimum = double.PositiveInfinity;
             double maximum = double.NegativeInfinity;
-            for (int index = 0; index < values.Length; index++)
+            int index = 0;
+            if (Avx.IsSupported && values.Length >= 32)
+            {
+                ref T first = ref MemoryMarshal.GetReference(values);
+                Vector256<T> vectorMinimum = Vector256.Create(T.PositiveInfinity);
+                Vector256<T> vectorMaximum = Vector256.Create(T.NegativeInfinity);
+                Vector256<T> finiteLimit = Vector256.Create(T.BitDecrement(T.PositiveInfinity));
+                int lanes = Vector256<T>.Count;
+                for (; index <= values.Length - lanes; index += lanes)
+                {
+                    Vector256<T> samples = Vector256.LoadUnsafe(ref first, (nuint)index);
+                    // Keep the diagnostic for the precise non-finite sample in the scalar scan.
+                    if (!Vector256.LessThanOrEqualAll(Vector256.Abs(samples), finiteLimit))
+                        break;
+                    vectorMinimum = Vector256.MinNative(vectorMinimum, samples);
+                    vectorMaximum = Vector256.MaxNative(vectorMaximum, samples);
+                }
+                for (int lane = 0; lane < lanes; lane++)
+                {
+                    minimum = Math.Min(minimum, double.CreateChecked(vectorMinimum.GetElement(lane)));
+                    maximum = Math.Max(maximum, double.CreateChecked(vectorMaximum.GetElement(lane)));
+                }
+            }
+            for (; index < values.Length; index++)
             {
                 double value = double.CreateChecked(values[index]);
                 if (!double.IsFinite(value)) throw new InvalidDataException($"灰度通道第 {start + index + 1} 个像素包含非有限数值。");
@@ -346,6 +372,10 @@ namespace ColorVision.Engine.Media
             using FloatChannelChunk<T> block = range == 0 ? default : new FloatChannelChunk<T>(source, pixelCount, start, token);
             ReadOnlySpan<T> values = block.Samples;
             int end = start + Math.Min(FloatChannelChunkSize, pixelCount - start);
+            bool vectorize = Avx.IsSupported && magnitude == 1;
+            ref T first = ref MemoryMarshal.GetReference(values);
+            Vector256<double> vectorMinimum = Vector256.Create(minimum);
+            Vector256<double> vectorRange = Vector256.Create(range);
             for (int index = start; index < end;)
             {
                 int row = Math.DivRem(index, width, out int column);
@@ -355,7 +385,21 @@ namespace ColorVision.Engine.Media
                     pixels.Clear();
                 else
                 {
-                    for (int x = 0; x < count; x++)
+                    int x = 0;
+                    if (vectorize)
+                    {
+                        const int blockPixels = 8;
+                        for (; x <= count - blockPixels; x += blockPixels)
+                        {
+                            int offset = index + x - start;
+                            Vector128<int> lower = EncodeFloatChannelVector(ReadFloatChannelVector(ref first, offset), vectorMinimum, vectorRange);
+                            Vector128<int> upper = EncodeFloatChannelVector(ReadFloatChannelVector(ref first, offset + Vector256<double>.Count), vectorMinimum, vectorRange);
+                            Vector128<short> shorts = Sse2.PackSignedSaturate(lower, upper);
+                            ulong packed = Sse2.PackUnsignedSaturate(shorts, Vector128<short>.Zero).AsUInt64().ToScalar();
+                            Unsafe.WriteUnaligned(ref pixels[x], packed);
+                        }
+                    }
+                    for (; x < count; x++)
                     {
                         double value = double.CreateChecked(values[index + x - start]);
                         double normalized = (value / magnitude - minimum) / range;
@@ -365,6 +409,20 @@ namespace ColorVision.Engine.Media
                 index += count;
             }
         }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static Vector128<int> EncodeFloatChannelVector(Vector256<double> samples, Vector256<double> minimum, Vector256<double> range)
+        {
+            Vector256<double> normalized = (samples - minimum) / range;
+            Vector256<double> clamped = Avx.Max(Vector256<double>.Zero, Avx.Min(normalized, Vector256.Create(1.0)));
+            return Avx.ConvertToVector128Int32WithTruncation(Avx.RoundToNearestInteger(clamped * Vector256.Create(255.0)));
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static Vector256<double> ReadFloatChannelVector<T>(ref T first, int index) where T : unmanaged
+            => typeof(T) == typeof(float)
+                ? Avx.ConvertToVector256Double(Vector128.LoadUnsafe(ref Unsafe.As<T, float>(ref first), (nuint)index))
+                : Vector256.LoadUnsafe(ref Unsafe.As<T, double>(ref first), (nuint)index);
 
         private readonly ref struct FloatChannelChunk<T> where T : unmanaged
         {
