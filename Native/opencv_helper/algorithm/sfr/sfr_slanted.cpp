@@ -976,31 +976,72 @@ std::vector<SfrChannelAnalysis> analyzeSlantedEdge(const cv::Mat& image, const S
         !isPositiveFinite(options.maximumFitRms) || options.maximumFitRms > 5.0)
         throw std::invalid_argument("Invalid SFR analysis parameters.");
 
-    std::vector<cv::Mat> inputChannels;
-    if (image.channels() == 1) inputChannels.push_back(image);
-    else cv::split(image, inputChannels);
     std::vector<cv::Mat> decoded;
     std::vector<double> clipping;
     const int channelCount = image.channels() == 1 ? 1 : 3;
-    for (int c = 0; c < channelCount; ++c) {
-        cv::Mat1d signal;
-        inputChannels[c].convertTo(signal, CV_64F);
-        size_t clipped = 0;
-        for (int y = 0; y < signal.rows; ++y) for (int x = 0; x < signal.cols; ++x) {
-            double& value = signal(y, x);
-            if (!std::isfinite(value)) throw std::invalid_argument("Input contains non-finite pixels.");
-            value = (value - options.blackLevel) / (white - options.blackLevel);
-            if (value < -1e-8 || value > 1.0 + 1e-8)
-                throw std::invalid_argument("Pixels exceed the configured black/white levels.");
-            if (value <= 0.0 || value >= 1.0) ++clipped;
-            value = std::clamp(value, 0.0, 1.0);
-            if (options.encoding == "power") value = std::pow(value, options.decodeExponent);
-            else if (options.encoding == "srgb") value = value <= 0.04045 ? value / 12.92 : std::pow((value + 0.055) / 1.055, 2.4);
+    {
+        std::vector<cv::Mat> inputChannels;
+        if (image.channels() == 1) inputChannels.push_back(image);
+        else cv::split(image, inputChannels);
+        enum class DecodeState : unsigned char { Unseen, Valid, Clipped };
+        std::vector<DecodeState> cachedStates;
+        std::vector<double> cachedValues;
+        const bool decodePower = options.encoding == "power";
+        if (decodePower || options.encoding == "srgb") {
+            const size_t codeCount = image.depth() == CV_8U ? 256 : image.depth() == CV_16U ? 65536 : 0;
+            if (codeCount != 0 && image.total() * channelCount >= codeCount) {
+                // The transfer curve and input levels are shared by all measured channels.
+                cachedStates.resize(codeCount, DecodeState::Unseen);
+                cachedValues.resize(codeCount);
+            }
         }
-        decoded.push_back(signal);
-        clipping.push_back(clipped / static_cast<double>(signal.total()));
+
+        for (int c = 0; c < channelCount; ++c) {
+            cv::Mat1d signal;
+            inputChannels[c].convertTo(signal, CV_64F);
+            size_t clipped = 0;
+            if (cachedStates.empty()) {
+                for (int y = 0; y < signal.rows; ++y) for (int x = 0; x < signal.cols; ++x) {
+                    double& value = signal(y, x);
+                    if (!std::isfinite(value)) throw std::invalid_argument("Input contains non-finite pixels.");
+                    value = (value - options.blackLevel) / (white - options.blackLevel);
+                    if (value < -1e-8 || value > 1.0 + 1e-8)
+                        throw std::invalid_argument("Pixels exceed the configured black/white levels.");
+                    if (value <= 0.0 || value >= 1.0) ++clipped;
+                    value = std::clamp(value, 0.0, 1.0);
+                    if (options.encoding == "power") value = std::pow(value, options.decodeExponent);
+                    else if (options.encoding == "srgb") value = value <= 0.04045 ? value / 12.92 : std::pow((value + 0.055) / 1.055, 2.4);
+                }
+            }
+            else {
+                for (int y = 0; y < signal.rows; ++y) {
+                    double* row = signal.ptr<double>(y);
+                    for (int x = 0; x < signal.cols; ++x) {
+                        const auto code = static_cast<size_t>(row[x]);
+                        DecodeState& state = cachedStates[code];
+                        if (state == DecodeState::Unseen) {
+                            double value = (row[x] - options.blackLevel) / (white - options.blackLevel);
+                            if (value < -1e-8 || value > 1.0 + 1e-8)
+                                throw std::invalid_argument("Pixels exceed the configured black/white levels.");
+                            state = value <= 0.0 || value >= 1.0 ? DecodeState::Clipped : DecodeState::Valid;
+                            value = std::clamp(value, 0.0, 1.0);
+                            if (decodePower) {
+                                value = std::pow(value, options.decodeExponent);
+                            }
+                            else {
+                                value = value <= 0.04045 ? value / 12.92 : std::pow((value + 0.055) / 1.055, 2.4);
+                            }
+                            cachedValues[code] = value;
+                        }
+                        row[x] = cachedValues[code];
+                        clipped += state == DecodeState::Clipped;
+                    }
+                }
+            }
+            decoded.push_back(signal);
+            clipping.push_back(clipped / static_cast<double>(signal.total()));
+        }
     }
-    inputChannels.clear();
 
     cv::Mat1d luminance = channelCount == 1 ? decoded[0] : 0.072 * decoded[0] + 0.715 * decoded[1] + 0.213 * decoded[2];
     OrientedImage orientedLuminance = orientEdgeVertical(luminance);

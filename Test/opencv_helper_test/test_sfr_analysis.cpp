@@ -49,6 +49,29 @@ bool invalid(const json& c)
         && c.at("frequencies").empty() && c.at("mtf").empty();
 }
 
+void verifyIntegerTransferCurves(const cv::Mat& linear)
+{
+    cv::Mat wide, color;
+    cv::resize(linear, wide, {192, 192});
+    cv::merge(std::vector<cv::Mat>{wide, wide, wide}, color);
+    constexpr double black = 3;
+    for (int depth : {CV_8U, CV_16U}) {
+        const double white = depth == CV_8U ? 251.0 : 65531.0;
+        cv::Mat codes, reference;
+        color.convertTo(codes, depth, white - black, black);
+        codes.convertTo(reference, CV_64F);
+        reference.at<cv::Vec3d>(0, 0) = cv::Vec3d(black, white, black);
+        reference.at<cv::Vec3d>(1, 0)[1] = black;
+        reference.convertTo(codes, depth);
+        for (const char* encoding : {"srgb", "power"}) {
+            const json options = {{"encoding", encoding}, {"blackLevel", black}, {"whiteLevel", white}, {"decodeExponent", 1.7}};
+            const auto actual = analyze(codes, options)["channels"];
+            require(actual == analyze(reference, options)["channels"],
+                "integer transfer decoding and per-channel clipping match the double path");
+        }
+    }
+}
+
 void verifyRobustLocalization()
 {
     // Analytic Gaussian edge plus a pixel-scale bright-platform raster. The
@@ -118,6 +141,7 @@ bool RunSfrAnalysisTests()
         cv::Mat1d encoded = linear.clone();
         for (auto& v : encoded) v = v <= .0031308 ? 12.92 * v : 1.055 * std::pow(v, 1.0 / 2.4) - .055;
         require(std::abs(analyze(encoded, {{"encoding", "srgb"}})["channels"][0]["mtf50"].get<double>() - c["mtf50"].get<double>()) < 1e-8, "sRGB decoding restores linear response");
+        verifyIntegerTransferCurves(linear);
         cv::Mat color; cv::merge(std::vector<cv::Mat>{linear, linear, linear}, color);
         auto rgb = analyze(color, {{"encoding", "linear"}, {"displayTarget", true}});
         require(rgb["channels"].size() == 4 && rgb["channels"][0]["valid"] && rgb["channels"][3]["valid"], "smooth RGB display edge remains measurable with a display-chain warning");
