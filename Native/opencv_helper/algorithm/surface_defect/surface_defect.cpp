@@ -11,6 +11,8 @@
 #include <optional>
 #include <unordered_map>
 
+#include <type_traits>
+
 #if defined(_M_X64) && !defined(_M_ARM64EC)
 #include <immintrin.h>
 #endif
@@ -148,6 +150,63 @@ void buildSignedRelativeDelta(const cv::Mat& source32, int scale, cv::Mat& delta
     cv::divide(delta, denominator, delta);
 }
 
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+template<bool Dilate, typename T>
+__forceinline T mergeCrossPixels(T a, T b, T c, T d, T e) noexcept
+{
+    if constexpr (std::is_same_v<T, __m256i>) {
+        if constexpr (Dilate) return _mm256_or_si256(_mm256_or_si256(a, b), _mm256_or_si256(c, _mm256_or_si256(d, e)));
+        else return _mm256_and_si256(_mm256_and_si256(a, b), _mm256_and_si256(c, _mm256_and_si256(d, e)));
+    }
+    else {
+        if constexpr (Dilate) return a | b | c | d | e;
+        else return a & b & c & d & e;
+    }
+}
+
+template<bool Dilate>
+__forceinline void crossMorphologyRow(const unsigned char* above, const unsigned char* center,
+    const unsigned char* below, unsigned char* output, int width) noexcept
+{
+    int x = 0;
+    output[x] = mergeCrossPixels<Dilate>(above[x], below[x], center[x], center[x], center[x + 1]);
+    for (++x; x < width - 32; x += 32) {
+        const auto load = [](const unsigned char* p) { return _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p)); };
+        const auto value = mergeCrossPixels<Dilate>(load(above + x), load(below + x), load(center + x),
+            load(center + x - 1), load(center + x + 1));
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(output + x), value);
+    }
+    for (; x < width - 1; ++x)
+        output[x] = mergeCrossPixels<Dilate>(above[x], below[x], center[x], center[x - 1], center[x + 1]);
+    output[x] = mergeCrossPixels<Dilate>(above[x], below[x], center[x], center[x - 1], center[x]);
+}
+
+__declspec(noinline) void closeCrossMask(cv::Mat& mask)
+{
+    const int width = mask.cols;
+    const int height = mask.rows;
+    std::vector<unsigned char> rows(static_cast<std::size_t>(width) * 3);
+    auto* previous = rows.data();
+    auto* current = previous + width;
+    auto* next = current + width;
+    const auto* first = mask.ptr<unsigned char>();
+    crossMorphologyRow<true>(first, first, mask.ptr<unsigned char>(1), current, width);
+    for (int y = 0; y < height; ++y) {
+        if (y + 1 < height) {
+            crossMorphologyRow<true>(mask.ptr<unsigned char>(y), mask.ptr<unsigned char>(y + 1),
+                mask.ptr<unsigned char>(std::min(y + 2, height - 1)), next, width);
+        }
+        // The cross includes its center. Reusing it outside the image has the
+        // same effect as OpenCV's neutral border for both dilation and erosion.
+        crossMorphologyRow<false>(y == 0 ? current : previous, current,
+            y + 1 == height ? current : next, mask.ptr<unsigned char>(y), width);
+        std::swap(previous, current);
+        std::swap(current, next);
+    }
+    _mm256_zeroupper();
+}
+#endif
+
 void thresholdResidual(const cv::Mat& residual, double threshold, int comparison, int openKernel, int closeKernel, cv::Mat& mask)
 {
     cv::compare(residual, cv::Scalar::all(threshold), mask, comparison);
@@ -160,6 +219,13 @@ void thresholdResidual(const cv::Mat& residual, double threshold, int comparison
 
     int closeSize = normalizedOddKernel(closeKernel);
     if (closeSize > 1) {
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+        if (closeSize == 3 && mask.cols >= 64 && mask.rows > 1 && mask.total() >= 512U * 1024U
+            && cv::checkHardwareSupport(CV_CPU_AVX2)) {
+            closeCrossMask(mask);
+            return;
+        }
+#endif
         cv::Mat kernel = cv::getStructuringElement(cv::MORPH_ELLIPSE, cv::Size(closeSize, closeSize));
         cv::morphologyEx(mask, mask, cv::MORPH_CLOSE, kernel);
     }
@@ -441,9 +507,8 @@ void appendSelectiveComponents(
     int scale,
     const SurfaceDefectConfig& config,
     std::vector<SurfaceDefectItem>& defects,
-    bool vectorized)
+    bool vectorized, cv::Mat& labels)
 {
-    cv::Mat labels;
     const int labelCount = cv::connectedComponents(mask, labels, 8, CV_32S);
     if (labelCount <= 1) return;
 
@@ -523,7 +588,8 @@ void appendComponents(
     const std::string& polarity,
     int scale,
     const SurfaceDefectConfig& config,
-    std::vector<SurfaceDefectItem>& defects)
+    std::vector<SurfaceDefectItem>& defects,
+    cv::Mat& labels)
 {
     if (!cv::hasNonZero(mask)) return;
     // Bound the serial statistics scans to ROI-sized images.
@@ -535,11 +601,10 @@ void appendComponents(
     vectorized = pixels >= minimumSelectivePixels && mask.cols >= 64 && cv::checkHardwareSupport(CV_CPU_AVX2);
 #endif
     if (pixels >= minimumSelectivePixels && pixels <= maximumSelectivePixels) {
-        appendSelectiveComponents(signedDelta, mask, polarity, scale, config, defects, vectorized);
+        appendSelectiveComponents(signedDelta, mask, polarity, scale, config, defects, vectorized, labels);
         return;
     }
 
-    cv::Mat labels;
     cv::Mat stats;
     cv::Mat centroids;
     const int labelCount = cv::connectedComponentsWithStats(mask, labels, stats, centroids, 8, CV_32S);
@@ -722,14 +787,15 @@ SurfaceDefectResult detectSurfaceDefects(const cv::Mat& image, const SurfaceDefe
     std::vector<SurfaceDefectItem> defects;
     const std::vector<int> scales = normalizedScales(config.scales);
     const bool integerSource = image.depth() == CV_8U || image.depth() == CV_16U;
-    cv::Mat delta;
+    // Successive masks have the same geometry, so their labels can reuse one buffer.
+    cv::Mat delta, labels;
     for (int scale : scales) {
         buildSignedRelativeDelta(source32, scale, delta, integerSource);
 
         if (config.enableBright && config.brightThreshold > 0.0) {
             cv::Mat brightMask;
             thresholdResidual(delta, config.brightThreshold, cv::CMP_GT, config.openKernel, config.closeKernel, brightMask);
-            appendComponents(delta, brightMask, "bright", scale, config, defects);
+            appendComponents(delta, brightMask, "bright", scale, config, defects, labels);
         }
 
         if (config.enableDark && config.darkThreshold > 0.0) {
@@ -737,7 +803,7 @@ SurfaceDefectResult detectSurfaceDefects(const cv::Mat& image, const SurfaceDefe
             // The original CV_32F threshold rounded the positive cutoff before comparing negated pixels.
             const float darkCut = static_cast<float>(config.darkThreshold);
             thresholdResidual(delta, -darkCut, cv::CMP_LT, config.openKernel, config.closeKernel, darkMask);
-            appendComponents(delta, darkMask, "dark", scale, config, defects);
+            appendComponents(delta, darkMask, "dark", scale, config, defects, labels);
         }
     }
 

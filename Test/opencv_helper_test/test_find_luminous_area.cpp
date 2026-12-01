@@ -3151,6 +3151,14 @@ std::vector<SurfaceDefectTestCase> buildSurfaceDefectEquivalenceCases()
     cases.push_back(std::move(largeRoi));
     cases.push_back(makeLargeSurfaceDefectComponentCase(false));
     cases.push_back(makeLargeSurfaceDefectComponentCase(true));
+    auto closedRoi = makeLargeSurfaceDefectComponentCase(false);
+    closedRoi.name = "large-roi-cross-closing-and-reused-labels";
+    closedRoi.config.scales = { 19, 31 };
+    closedRoi.config.closeKernel = 3;
+    closedRoi.config.enableDark = true;
+    cv::rectangle(closedRoi.image, cv::Rect(5, 7, 5, 8), cv::Scalar(45), cv::FILLED);
+    cv::rectangle(closedRoi.image, cv::Rect(10, 10, 4, 5), cv::Scalar(70), cv::FILLED);
+    cases.push_back(std::move(closedRoi));
     return cases;
 }
 
