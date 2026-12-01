@@ -897,6 +897,50 @@ bool TestScaledOccludedTemplateExport()
     return success;
 }
 
+bool TestLargeTemplateRoiNormalization()
+{
+    cv::Mat templ = CreateAsymmetricTemplate();
+    cv::Mat storage(605, 1060, CV_16UC1, cv::Scalar(28000));
+    cv::Mat source = storage(cv::Rect(3, 0, 1051, 605));
+    source.at<unsigned short>(0, 0) = 0;
+    source.at<unsigned short>(source.rows - 1, source.cols - 1) = 65535;
+
+    const cv::Point topLeft(407, 257);
+    const RoiRect roi{ topLeft.x, topLeft.y, 133, 125 };
+    cv::Mat target = source(cv::Rect(topLeft, templ.size()));
+    const std::string config = json{
+        { "angleMin", 0.0 }, { "angleMax", 0.0 }, { "angleStep", 1.0 },
+        { "featureMode", "gradient" }, { "scoreThreshold", 0.8 },
+        { "maxMatches", 1 }, { "pyramidLevels", 1 }, { "subpixel", false }
+    }.dump();
+    const auto run = [&](json& output) {
+        return InvokeJsonExport("M_MatchRotatedTemplate large ROI", [&](char** result) {
+            return M_MatchRotatedTemplate(MakeImageView(source), MakeImageView(templ), roi, config.c_str(), result);
+        }, output);
+    };
+
+    // The ROI's signal spans less than one percent of the full image range.
+    templ.convertTo(target, CV_16U, 1.0, 28000.0);
+    json lowContrast;
+    if (!run(lowContrast)) return false;
+    bool success = true;
+    Expect(lowContrast.value("statusCode", std::string()) == "invalid_source",
+        "Large ROI ignored extrema outside the retained rows.", success);
+
+    templ.convertTo(target, CV_16U, 120.0, 28000.0);
+    json output;
+    if (!run(output)) return false;
+    const json matches = output.value("matches", json::array());
+    Expect(output.value("success", false) && matches.size() == 1,
+        "Gradient matching did not find the high-contrast target on the ROI edge.", success);
+    if (matches.size() == 1) {
+        const cv::Point2d expected = cv::Point2d(topLeft) + cv::Point2d(templ.cols * 0.5, templ.rows * 0.5);
+        Expect(PointDistance(matches.front().at("center"), expected) <= 1.0,
+            "Large gradient ROI changed the source match coordinates.", success);
+    }
+    return success;
+}
+
 void DrawCross(cv::Mat& image, const cv::Point& center, int armLength, int thickness)
 {
     cv::line(image, cv::Point(center.x - armLength, center.y), cv::Point(center.x + armLength, center.y),
@@ -1195,6 +1239,7 @@ bool RunP2AlgorithmTests()
     success = RunCase("LedArrayWrappedRotation", TestLedArrayWrappedRotationExport) && success;
     success = RunCase("RotatedTemplate", TestRotatedTemplateExport) && success;
     success = RunCase("ScaledOccludedTemplate", TestScaledOccludedTemplateExport) && success;
+    success = RunCase("LargeTemplateRoiNormalization", TestLargeTemplateRoiNormalization) && success;
     success = RunCase("BinocularFusion", TestBinocularFusionExport) && success;
     success = RunCase("StereoBinocularFusion", TestStereoBinocularFusionExport) && success;
     success = RunCase("FailureResultClearing", TestFailureResultClearing) && success;

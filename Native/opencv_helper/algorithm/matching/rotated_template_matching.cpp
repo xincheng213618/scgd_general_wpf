@@ -17,6 +17,7 @@ constexpr int MaxModelCount = 10000;
 constexpr double MaxNmsRadius = 1000000.0;
 constexpr double MinimumRelativeDynamicRange = 1e-3;
 constexpr double MinimumNormalizedRoiDynamicRange = 1e-2;
+constexpr size_t GrayBandPixelBudget = 512 * 1024;
 
 enum class GrayConversionStatus
 {
@@ -92,28 +93,73 @@ double minimumDynamicRange(int depth, double minimum, double maximum)
     return depth <= CV_32S ? std::max(2.0, relativeMinimum) : relativeMinimum;
 }
 
-GrayConversionStatus toNormalizedGray32(const cv::Mat& input, cv::Mat& output)
+bool useBandedUnsignedGray(const cv::Mat& input)
+{
+    return (input.depth() == CV_8U || input.depth() == CV_16U) && input.total() > GrayBandPixelBudget;
+}
+
+cv::Range grayRowsForSearch(const cv::Mat& source, const cv::Rect& roi)
+{
+    if (roi.empty() || !useBandedUnsignedGray(source)) {
+        return cv::Range(0, source.rows);
+    }
+
+    // The Sobel operator reads one parent row beyond the search ROI. Keep
+    // full-width, aligned rows to preserve the normalization SIMD grouping.
+    constexpr int alignment = 64;
+    const int first = std::max(0, roi.y - 1);
+    const int end = roi.y + roi.height;
+    const int last = end + (end < source.rows ? 1 : 0);
+    const int tail = (alignment - last % alignment) % alignment;
+    return cv::Range(first - first % alignment, last + std::min(tail, source.rows - last));
+}
+
+GrayConversionStatus toNormalizedGray32(const cv::Mat& input, const cv::Range& retained, cv::Mat& output)
 {
     if (input.empty() || (input.channels() != 1 && input.channels() != 3 && input.channels() != 4)) {
         return GrayConversionStatus::Invalid;
     }
 
     cv::Mat gray;
-    constexpr size_t bandPixelBudget = 512 * 1024;
-    const bool largeUnsignedColor = input.channels() > 1
-        && (input.depth() == CV_8U || input.depth() == CV_16U) && input.total() > bandPixelBudget;
-    if (largeUnsignedColor) {
-        // Keep the same floating grayscale conversion and global extrema
-        // without retaining a full-resolution float color image.
+    double minValue = std::numeric_limits<double>::infinity();
+    double maxValue = -std::numeric_limits<double>::infinity();
+    if (useBandedUnsignedGray(input)) {
         const int conversion = input.channels() == 3 ? cv::COLOR_BGR2GRAY : cv::COLOR_BGRA2GRAY;
-        const int rowsPerBand = std::max(1, static_cast<int>(bandPixelBudget / input.cols));
-        gray.create(input.size(), CV_32F);
+        const int rowsPerBand = std::max(1, static_cast<int>(GrayBandPixelBudget / input.cols));
+        gray.create(retained.size(), input.cols, CV_32F);
         cv::Mat floatBand;
+        cv::Mat grayScratch;
         for (int top = 0; top < input.rows;) {
             const int bottom = top + std::min(rowsPerBand, input.rows - top);
-            input.rowRange(top, bottom).convertTo(floatBand, CV_32F);
-            cv::Mat grayBand = gray.rowRange(top, bottom);
-            cv::cvtColor(floatBand, grayBand, conversion);
+            const cv::Range rows(top, bottom);
+            const cv::Range overlap = rows & retained;
+            const bool keepWholeBand = rows == overlap;
+            cv::Mat grayBand;
+            if (keepWholeBand) {
+                grayBand = gray.rowRange(top - retained.start, bottom - retained.start);
+            }
+            else {
+                grayScratch.create(rows.size(), input.cols, CV_32F);
+                grayBand = grayScratch;
+            }
+            if (input.channels() == 1) {
+                input.rowRange(rows).convertTo(grayBand, CV_32F);
+            }
+            else {
+                input.rowRange(rows).convertTo(floatBand, CV_32F);
+                cv::cvtColor(floatBand, grayBand, conversion);
+            }
+
+            // Unsigned integer samples and their floating grayscale are finite.
+            double bandMin = 0.0;
+            double bandMax = 0.0;
+            cv::minMaxLoc(grayBand, &bandMin, &bandMax);
+            minValue = std::min(minValue, bandMin);
+            maxValue = std::max(maxValue, bandMax);
+            if (!keepWholeBand && !overlap.empty()) {
+                grayBand.rowRange(overlap.start - top, overlap.end - top)
+                    .copyTo(gray.rowRange(overlap.start - retained.start, overlap.end - retained.start));
+            }
             top = bottom;
         }
     }
@@ -130,15 +176,12 @@ GrayConversionStatus toNormalizedGray32(const cv::Mat& input, cv::Mat& output)
         else {
             cv::cvtColor(floatImage, gray, cv::COLOR_BGRA2GRAY);
         }
+        if (!cv::checkRange(gray, true, nullptr)) {
+            return GrayConversionStatus::Invalid;
+        }
+        cv::minMaxLoc(gray, &minValue, &maxValue);
     }
 
-    if (!cv::checkRange(gray, true, nullptr)) {
-        return GrayConversionStatus::Invalid;
-    }
-
-    double minValue = 0.0;
-    double maxValue = 0.0;
-    cv::minMaxLoc(gray, &minValue, &maxValue);
     const double dynamicRange = maxValue - minValue;
     if (dynamicRange <= minimumDynamicRange(input.depth(), minValue, maxValue)) {
         return GrayConversionStatus::LowDynamicRange;
@@ -672,7 +715,11 @@ RotatedTemplateMatchingResult matchRotatedTemplate(
 
     cv::Mat sourceGray;
     cv::Mat templateGray;
-    const GrayConversionStatus sourceStatus = toNormalizedGray32(source, sourceGray);
+    cv::Rect searchRoi;
+    bool roiClipped = false;
+    const bool validRoi = prepareRoi(result.sourceSize, roi, searchRoi, roiClipped);
+    const cv::Range retainedRows = grayRowsForSearch(source, searchRoi);
+    const GrayConversionStatus sourceStatus = toNormalizedGray32(source, retainedRows, sourceGray);
     if (sourceStatus != GrayConversionStatus::Ok) {
         result.statusCode = "invalid_source";
         result.message = sourceStatus == GrayConversionStatus::LowDynamicRange
@@ -680,7 +727,7 @@ RotatedTemplateMatchingResult matchRotatedTemplate(
             : "Source image is empty, contains non-finite data, or has an unsupported channel count.";
         return result;
     }
-    const GrayConversionStatus templateStatus = toNormalizedGray32(templ, templateGray);
+    const GrayConversionStatus templateStatus = toNormalizedGray32(templ, cv::Range(0, templ.rows), templateGray);
     if (templateStatus != GrayConversionStatus::Ok) {
         result.statusCode = "invalid_template";
         result.message = templateStatus == GrayConversionStatus::LowDynamicRange
@@ -689,16 +736,17 @@ RotatedTemplateMatchingResult matchRotatedTemplate(
         return result;
     }
 
-    bool roiClipped = false;
-    if (!prepareRoi(sourceGray.size(), roi, result.searchRoi, roiClipped)) {
+    if (!validRoi) {
         result.statusCode = "invalid_roi";
         result.message = "ROI must have a positive intersection with the source image.";
         return result;
     }
+    result.searchRoi = searchRoi;
     if (roiClipped) {
         result.warnings.push_back("ROI extended outside the source image and was clipped to the valid image bounds.");
     }
-    if (!hasUsefulNormalizedDynamicRange(sourceGray(result.searchRoi))) {
+    const cv::Mat grayRoi = sourceGray(searchRoi - cv::Point(0, retainedRows.start));
+    if (!hasUsefulNormalizedDynamicRange(grayRoi)) {
         result.statusCode = "invalid_source";
         result.message = "The effective search ROI has insufficient dynamic range for normalized correlation.";
         return result;
@@ -713,7 +761,7 @@ RotatedTemplateMatchingResult matchRotatedTemplate(
 
     try {
         cv::Mat searchImage;
-        if (!makeFeatureImage(sourceGray(result.searchRoi), config.featureMode, searchImage)) {
+        if (!makeFeatureImage(grayRoi, config.featureMode, searchImage)) {
             result.statusCode = "invalid_source";
             result.message = "The selected source feature representation has insufficient dynamic range.";
             return result;
