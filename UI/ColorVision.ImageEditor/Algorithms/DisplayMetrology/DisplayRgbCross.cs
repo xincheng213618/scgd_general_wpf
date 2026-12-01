@@ -2,6 +2,7 @@
 using OpenCvSharp;
 using System;
 using System.Buffers;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -46,14 +47,20 @@ public sealed partial class DisplayMetrologyProvider
         if (input.Format == AlgorithmImageFormat.Bgr48 && BitConverter.IsLittleEndian)
         {
             const int pixelsPerWorker = 1024 * 1024;
+            float[]? decoder = exponent != 1
+                ? GetCrossGammaDecoder(input, exponent, (long)search.Width * search.Height)
+                : null;
+            // A positive exponent preserves code order, so decoding can follow max pooling.
+            double poolExponent = decoder == null ? exponent : 1;
             int workers = Math.Min(8, Math.Min(Environment.ProcessorCount,
                 Math.Min(height, (int)((long)search.Width * search.Height / pixelsPerWorker))));
             if (workers <= 1)
-                PoolBgr48LocatorRows(input, search, exponent, channels, width, step, 0, height, token);
+                PoolBgr48LocatorRows(input, search, poolExponent, channels, width, step, 0, height, token);
             else
                 Parallel.For(0, workers, new ParallelOptions { CancellationToken = token, MaxDegreeOfParallelism = workers },
-                    worker => PoolBgr48LocatorRows(input, search, exponent, channels, width, step,
+                    worker => PoolBgr48LocatorRows(input, search, poolExponent, channels, width, step,
                         height * worker / workers, height * (worker + 1) / workers, token));
+            if (decoder != null) DecodeBgr48CrossLocator(channels, decoder, token);
             return (channels, width, height, step);
         }
         if (input.Format is AlgorithmImageFormat.Bgr24 or AlgorithmImageFormat.Bgra32)
@@ -241,6 +248,26 @@ public sealed partial class DisplayMetrologyProvider
             if (pooledRow != null) ArrayPool<ushort>.Shared.Return(pooledRow);
         }
     }
+
+    private static void DecodeBgr48CrossLocator(float[][] channels, float[] decoder, CancellationToken token)
+    {
+        foreach (float[] channel in channels)
+        {
+            for (int index = 0; index < channel.Length; index++)
+            {
+                if ((index & 4095) == 0) token.ThrowIfCancellationRequested();
+                // The Float32 round trip of a normalized UInt16 code differs by
+                // less than 0.004 codes, including the Float32 multiplication.
+                int code = (int)(channel[index] * ushort.MaxValue + 0.5f);
+                channel[index] = decoder[code];
+            }
+        }
+    }
+
+    private static float[]? GetCrossGammaDecoder(AlgorithmImageBuffer input, double exponent, long pixels)
+        => input.Format == AlgorithmImageFormat.Bgr48 && exponent != 1 && pixels >= ushort.MaxValue + 1
+            ? CreateIntegerSignalDecoder(input.Format, exponent, ushort.MaxValue + 1)
+            : null;
 
     private static double CrossSample(ReadOnlySpan<byte> data, int offset, int bytes) => bytes == 1 ? data[offset] / 255.0
         : bytes == 2 ? System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(offset, 2)) / 65535.0
@@ -512,35 +539,43 @@ public sealed partial class DisplayMetrologyProvider
         // Positive decoding preserves their ordering, including float rounding ties.
         // For smaller integer ROIs, selection uses less scratch space than the bins.
         int[]? histogram = (bytes is 1 or 2) && values.Length >= histogramBins ? new int[histogramBins] : null;
-        ReadOnlySpan<byte> data = input.Data.Span;
-        for (int y = 0; y < roi.Height; y++)
+        if (p.DecodeExponent == 1 || histogram == null
+            || GetCrossGammaDecoder(input, p.DecodeExponent, values.Length) is not { } decoder)
         {
-            token.ThrowIfCancellationRequested();
-            if (histogram != null && bytes == 1)
+            ReadOnlySpan<byte> data = input.Data.Span;
+            for (int y = 0; y < roi.Height; y++)
             {
+                token.ThrowIfCancellationRequested();
+                if (histogram != null && bytes == 1)
+                {
+                    for (int x = 0; x < roi.Width; x++)
+                    {
+                        int offset = (roi.Y + y) * input.Stride + (roi.X + x) * channels + channel;
+                        byte sample = data[offset];
+                        histogram[sample]++;
+                        double value = sample / 255d;
+                        values[y * roi.Width + x] = (float)(p.DecodeExponent == 1 ? value : Math.Pow(value, p.DecodeExponent));
+                    }
+                    continue;
+                }
                 for (int x = 0; x < roi.Width; x++)
                 {
-                    int offset = (roi.Y + y) * input.Stride + (roi.X + x) * channels + channel;
-                    byte sample = data[offset];
-                    histogram[sample]++;
-                    double value = sample / 255d;
+                    int offset = (roi.Y + y) * input.Stride + (roi.X + x) * channels * bytes + channel * bytes;
+                    double value;
+                    if (histogram != null)
+                    {
+                        ushort sample = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(offset, 2));
+                        histogram[sample]++;
+                        value = sample / 65535d;
+                    }
+                    else value = CrossSample(data, offset, bytes);
                     values[y * roi.Width + x] = (float)(p.DecodeExponent == 1 ? value : Math.Pow(value, p.DecodeExponent));
                 }
-                continue;
             }
-            for (int x = 0; x < roi.Width; x++)
-            {
-                int offset = (roi.Y + y) * input.Stride + (roi.X + x) * channels * bytes + channel * bytes;
-                double value;
-                if (histogram != null)
-                {
-                    ushort sample = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(offset, 2));
-                    histogram[sample]++;
-                    value = sample / 65535d;
-                }
-                else value = CrossSample(data, offset, bytes);
-                values[y * roi.Width + x] = (float)(p.DecodeExponent == 1 ? value : Math.Pow(value, p.DecodeExponent));
-            }
+        }
+        else
+        {
+            DecodeBgr48CrossRoi(input, roi, channel, decoder, values, histogram, token);
         }
         int saturatedSamples = values.Count(value => value >= 1);
         // Sparse dark noise must not become the background level of an entire ROI.
@@ -654,6 +689,26 @@ public sealed partial class DisplayMetrologyProvider
                 horizontal.RunCount > 1 || vertical.RunCount > 1 ? "multiple_axis_bands" : null,
                 h.MultipleBands + v.MultipleBands > 0 ? "multiple_arm_bands" : null,
                 h.IncompleteCoverage || v.IncompleteCoverage ? "partial_arm_coverage" : null }.Where(w => w != null)));
+    }
+
+    private static void DecodeBgr48CrossRoi(AlgorithmImageBuffer input, Rect roi, int channel, float[] decoder,
+        float[] values, int[] histogram, CancellationToken token)
+    {
+        ReadOnlySpan<byte> data = input.Data.Span;
+        int rowBytes = roi.Width * 6;
+        for (int y = 0; y < roi.Height; y++)
+        {
+            token.ThrowIfCancellationRequested();
+            ReadOnlySpan<byte> row = data.Slice((roi.Y + y) * input.Stride + roi.X * 6, rowBytes);
+            Span<float> output = values.AsSpan(y * roi.Width, roi.Width);
+            int offset = channel * 2;
+            for (int x = 0; x < output.Length; x++, offset += 6)
+            {
+                ushort code = BinaryPrimitives.ReadUInt16LittleEndian(row.Slice(offset, 2));
+                histogram[code]++;
+                output[x] = decoder[code];
+            }
+        }
     }
 
     private static double CrossProfileMedian(double[] values, bool integerSignal, CancellationToken token)
