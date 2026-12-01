@@ -7,7 +7,13 @@ using System.Windows.Media.Imaging;
 namespace ColorVision.ImageEditor.Abstractions
 {
     /// <summary>The lossless decoded samples, independently of any normalized display proxy.</summary>
-    public sealed record DecodedImageContent(BitmapSource Pixels, ColorVisionTiffParameters? Parameters, string FilePath);
+    public sealed record DecodedImageContent(BitmapSource Pixels, ColorVisionTiffParameters? Parameters, string FilePath)
+    {
+        internal BitmapSource? IndependentPixelSnapshot { get; init; }
+
+        /// <summary>The decoder owns these immutable samples independently of the input stream.</summary>
+        public bool HasIndependentPixelSnapshot => ReferenceEquals(Pixels, IndependentPixelSnapshot);
+    }
 
     public interface IImageContentProvider
     {

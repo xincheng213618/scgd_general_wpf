@@ -44,9 +44,12 @@ namespace ColorVision.Engine.Services.POI
         internal RawColorMeasurementSource? RawSource { get; }
 
         internal PoiMeasurementBuffer(CVCIEFile raw, ColorCalibrationSnapshot snapshot)
+            : this(new RawColorMeasurementSource(raw, snapshot)) { }
+
+        internal PoiMeasurementBuffer(RawColorMeasurementSource raw)
         {
-            RawSource = new RawColorMeasurementSource(raw, snapshot);
-            Width = raw.Cols; Height = raw.Rows; BitsPerChannel = 32; Channels = snapshot.Channels;
+            RawSource = raw;
+            Width = raw.Width; Height = raw.Height; BitsPerChannel = 32; Channels = raw.Channels;
         }
 
         public PoiMeasurementBuffer(byte[] data, int width, int height, int bitsPerChannel, int channels)

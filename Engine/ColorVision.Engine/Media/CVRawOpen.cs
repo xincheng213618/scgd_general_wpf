@@ -344,8 +344,31 @@ namespace ColorVision.Engine.Media
                 file = _fileMeasurements;
                 if (ReferenceEquals(file, _failedFileProbe)) file = null;
             }
-            if (buffer != null) return new(CalculateBufferedProbe(buffer, point));
+            if (buffer != null)
+            {
+                // A TIFF-backed probe can wait for another reader to finish materializing RAW or XYZ.
+                if (buffer.RawSource?.UsesBackgroundProbe == true) return new(CalculateDeferredProbeAsync(buffer, point, token));
+                return new(CalculateBufferedProbe(buffer, point));
+            }
             return file == null ? new((CvcieProbeResult?)null) : new(CalculateFileProbeAsync(file, point, token));
+        }
+
+        private async Task<CvcieProbeResult?> CalculateDeferredProbeAsync(PoiMeasurementBuffer buffer, PoiMeasurementPoint point, CancellationToken token)
+        {
+            try
+            {
+                CvcieProbeResult result = await Task.Run(() =>
+                    new CvcieProbeResult(buffer.Channels, buffer.RawSource!.Calculate([point], false, token)[0]), token);
+                token.ThrowIfCancellationRequested();
+                lock (_bufferSync) return ReferenceEquals(buffer, _measurementBuffer) ? result : null;
+            }
+            catch (ObjectDisposedException)
+            {
+                token.ThrowIfCancellationRequested();
+                lock (_bufferSync)
+                    if (!ReferenceEquals(buffer, _measurementBuffer)) return null;
+                throw;
+            }
         }
 
         private async Task<CvcieProbeResult?> CalculateFileProbeAsync(CvcieFileMeasurements file, PoiMeasurementPoint point, CancellationToken token)

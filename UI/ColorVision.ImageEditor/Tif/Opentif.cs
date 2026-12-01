@@ -135,7 +135,10 @@ namespace ColorVision.ImageEditor.Tif
 
             BitmapOpenRequests.VerifyTarget(context, requestedFilePath, cancellationToken);
             await context.ImageView.PublishDecodedImageContentAsync(
-                new DecodedImageContent(original ?? writeableBitmap, decodedMetadata.ColorVisionParameters, requestedFilePath),
+                new DecodedImageContent(original ?? writeableBitmap, decodedMetadata.ColorVisionParameters, requestedFilePath)
+                {
+                    IndependentPixelSnapshot = original?.IsFrozen == true ? original : null,
+                },
                 writeableBitmap, cancellationToken);
         }
 

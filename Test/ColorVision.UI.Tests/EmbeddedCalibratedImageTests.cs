@@ -178,6 +178,112 @@ public sealed class EmbeddedCalibratedImageTests
         finally { WpfTestHost.Invoke(view.Dispose); }
     }
 
+    [Fact]
+    public async Task OwnedRgb48TiffDefersRawSamplesAndRejectsRetiredProbeResults()
+    {
+        const int width = 4099, height = 2741;
+        const int distance = 100;
+        const int centerX = width - 3, centerY = 3;
+        string path = Path.Combine(Path.GetTempPath(), $"cv-owned-rgb48-{Guid.NewGuid():N}.tiff");
+        ImageView view = WpfTestHost.Invoke(CreateView);
+        try
+        {
+            var snapshot = new ColorCalibrationSnapshot
+            {
+                Width = width, Height = height, RawBpp = 16, Channels = 3, TransformKind = 0,
+                Coefficients = [1, 0, 0, 0, 1, 0, 0, 0, 1], Exposure = [1, 1, 1],
+            };
+            BitmapSource pixels = CreateBoundPixels();
+            CalibratedImageExport.Save(pixels, Parameters(pixels, snapshot, 3), path);
+            await WpfTestHost.Invoke(() => { view.OpenImage(path); return view.ImageOpenCompletion; });
+
+            // An OnLoad TIFF stays measurable while another handle excludes all file readers.
+            using FileStream writer = File.Open(path, FileMode.Open, FileAccess.Write, FileShare.None);
+            await WpfTestHost.Invoke(async () =>
+            {
+                var capability = Assert.IsAssignableFrom<CalibratedImageCapability>(view.ImageContentCapability);
+                PoiMeasurementBuffer buffer = await capability.PrepareMeasurementAsync();
+                RawColorMeasurementSource raw = Assert.IsType<RawColorMeasurementSource>(buffer.RawSource);
+                Assert.True(raw.HasDeferredBitmap);
+                PoiMeasurementPoint probe = new(centerX, centerY, distance * 2, distance * 2, PoiMeasurementShape.Circle);
+                var sparse = Assert.IsType<CvcieProbeResult>(await capability.CalculateProbeAsync(probe, default));
+                Assert.Equal(ExpectedCircleAverage(), (sparse.Measurement.X, sparse.Measurement.Y, sparse.Measurement.Z));
+                Assert.True(raw.HasDeferredBitmap);
+
+                using var borrowed = new ManualResetEventSlim();
+                using var release = new ManualResetEventSlim();
+                Task borrower = Task.Run(() => raw.BorrowRaw(file =>
+                {
+                    borrowed.Set();
+                    Assert.True(release.Wait(TimeSpan.FromSeconds(15)));
+                    return file.Data.Length;
+                }));
+                Action? finishRetirement = null;
+                Task<CvcieProbeResult?>? pending = null;
+                Task<CvcieProbeResult?>? cancelled = null;
+                using var cancellation = new CancellationTokenSource();
+                try
+                {
+                    Assert.True(await Task.Run(() => borrowed.Wait(TimeSpan.FromSeconds(15))));
+                    Assert.False(raw.HasDeferredBitmap);
+                    // Both probe requests wait behind the same full-RAW borrower outside the dispatcher.
+                    cancelled = capability.CalculateProbeAsync(probe, cancellation.Token).AsTask();
+                    pending = capability.CalculateProbeAsync(probe, default).AsTask();
+                    cancellation.Cancel();
+                    finishRetirement = capability.DetachForRetirement(view.ContentVersion);
+                }
+                finally
+                {
+                    release.Set();
+                    try { await borrower; }
+                    finally { finishRetirement?.Invoke(); }
+                }
+
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await cancelled!);
+                Assert.Null(await pending!);
+                Assert.Throws<ObjectDisposedException>(() => raw.Calculate([probe], false));
+                view.Clear();
+            });
+        }
+        finally
+        {
+            WpfTestHost.Invoke(view.Dispose);
+            File.Delete(path);
+        }
+
+        static BitmapSource CreateBoundPixels()
+        {
+            ushort[] samples = GC.AllocateUninitializedArray<ushort>(width * height * 3);
+            int offset = 0;
+            for (int y = 0; y < height; y++)
+                for (int x = 0; x < width; x++)
+                {
+                    samples[offset++] = (ushort)(100 + (x & 31));
+                    samples[offset++] = (ushort)(200 + (y & 31));
+                    samples[offset++] = (ushort)(300 + ((x + y) & 31));
+                }
+
+            BitmapSource bitmap = BitmapSource.Create(width, height, 96, 96, PixelFormats.Rgb48, null, samples, width * 6);
+            bitmap.Freeze();
+            return bitmap;
+        }
+
+        static (float X, float Y, float Z) ExpectedCircleAverage()
+        {
+            int red = 0, green = 0, blue = 0, count = 0;
+            for (int y = 0; y <= centerY + distance; y++)
+                for (int x = centerX - distance; x < width; x++)
+                    if ((x - centerX) * (x - centerX) + (y - centerY) * (y - centerY) < distance * distance)
+                    {
+                        red += 100 + (x & 31);
+                        green += 200 + (y & 31);
+                        blue += 300 + ((x + y) & 31);
+                        count++;
+                    }
+            return ((float)((double)red / count), (float)((double)green / count), (float)((double)blue / count));
+        }
+    }
+
     [Theory]
     [InlineData("edit")]
     [InlineData("switch")]

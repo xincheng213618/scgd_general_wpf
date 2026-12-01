@@ -13,7 +13,7 @@ using System.Threading;
 namespace ColorVision.Engine.Services.POI
 {
     /// <summary>Owns one RAW snapshot. Small measurements never allocate full XYZ planes.</summary>
-    internal sealed class RawColorMeasurementSource : IDisposable
+    internal sealed partial class RawColorMeasurementSource : IDisposable
     {
         private readonly object sync = new();
         private readonly RawColorTransformV1 transform;
@@ -32,7 +32,7 @@ namespace ColorVision.Engine.Services.POI
             lock (sync)
             {
                 ThrowIfDisposed();
-                using CVCIEFile file = new() { Cols = Width, Rows = Height, Bpp = Bpp, Channels = Channels, FileExtType = CVType.Raw, Data = raw! };
+                using CVCIEFile file = new() { Cols = Width, Rows = Height, Bpp = Bpp, Channels = Channels, FileExtType = CVType.Raw, Data = GetRaw() };
                 // Keep disposal waiting until the layer has finished reading the reusable RAW pixels.
                 return action(file);
             }
@@ -50,15 +50,20 @@ namespace ColorVision.Engine.Services.POI
             }
         }
 
-        internal RawColorMeasurementSource(CVCIEFile file, ColorCalibrationSnapshot snapshot)
+        internal RawColorMeasurementSource(CVCIEFile file, ColorCalibrationSnapshot snapshot) : this(snapshot)
         {
-            snapshot.Validate();
-            if (!snapshot.CanReplay || file.Cols != snapshot.Width || file.Rows != snapshot.Height
+            if (file.Cols != snapshot.Width || file.Rows != snapshot.Height
                 || file.Bpp != snapshot.RawBpp || file.Channels != snapshot.Channels
                 || file.Data == null || file.Data.LongLength != checked((long)file.Cols * file.Rows * file.Channels * (file.Bpp / 8)))
                 throw new InvalidDataException("当前 RAW 像素不能直接重放此色度校正。");
-            Width = file.Cols; Height = file.Rows; Bpp = file.Bpp;
             raw = file.Data;
+        }
+
+        private RawColorMeasurementSource(ColorCalibrationSnapshot snapshot)
+        {
+            snapshot.Validate();
+            if (!snapshot.CanReplay) throw new InvalidDataException("当前 RAW 像素不能直接重放此色度校正。");
+            Width = snapshot.Width; Height = snapshot.Height; Bpp = snapshot.RawBpp;
             transform = snapshot.ToNative();
         }
 
@@ -89,7 +94,7 @@ namespace ColorVision.Engine.Services.POI
                 cancellationToken.ThrowIfCancellationRequested();
                 if (channel < 0 || channel >= Channels) throw new ArgumentOutOfRangeException(nameof(channel));
                 byte[] output = GC.AllocateUninitializedArray<byte>(checked(Width * Height * sizeof(float)));
-                FillChannel(channel, output);
+                FillChannel(channel, output, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 return output;
             }
@@ -103,16 +108,16 @@ namespace ColorVision.Engine.Services.POI
                 if (channel < 0 || channel >= Channels) throw new ArgumentOutOfRangeException(nameof(channel));
                 if (destination.Length != checked(Width * Height))
                     throw new ArgumentException("XYZ 通道缓冲区尺寸与 RAW 图像不匹配。", nameof(destination));
-                FillChannel(channel, MemoryMarshal.AsBytes(destination));
+                FillChannel(channel, MemoryMarshal.AsBytes(destination), CancellationToken.None);
             }
         }
 
-        private void FillChannel(int channel, Span<byte> output)
+        private void FillChannel(int channel, Span<byte> output, CancellationToken cancellationToken)
         {
             if (xyz != null)
                 xyz.AsSpan(checked(channel * output.Length), output.Length).CopyTo(output);
             else
-                TransformInto(Width, Height, raw, channel, MemoryMarshal.Cast<byte, float>(output));
+                TransformInto(Width, Height, GetRaw(cancellationToken), channel, MemoryMarshal.Cast<byte, float>(output));
         }
 
         internal void ReadXyzChunk(int start, Span<float> destination, CancellationToken token)
@@ -138,7 +143,7 @@ namespace ColorVision.Engine.Services.POI
                 else
                 {
                     // The opener may reuse the RAW array after this source is disposed.
-                    ReadOnlySpan<byte> pixels = raw;
+                    ReadOnlySpan<byte> pixels = GetRaw(token);
                     int bytesPerSample = Bpp / 8;
                     if (transform.InterleavedBgr != 0)
                     {
@@ -162,12 +167,14 @@ namespace ColorVision.Engine.Services.POI
             token.ThrowIfCancellationRequested();
         }
 
-        internal PoiMeasurementResult[] Calculate(IReadOnlyList<PoiMeasurementPoint> points, bool preserveNonPositiveValues)
+        internal PoiMeasurementResult[] Calculate(IReadOnlyList<PoiMeasurementPoint> points, bool preserveNonPositiveValues,
+            CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(points);
             lock (sync)
             {
                 ThrowIfDisposed();
+                cancellationToken.ThrowIfCancellationRequested();
                 if (points.Count == 0) return Array.Empty<PoiMeasurementResult>();
                 long visits = 0;
                 foreach (PoiMeasurementPoint point in points)
@@ -178,7 +185,7 @@ namespace ColorVision.Engine.Services.POI
                     visits = Math.Min((long)Width * Height, visits + (point.Shape == PoiMeasurementShape.Point ? 1
                         : (long)Math.Min(Width, point.Width) * Math.Min(Height, point.Height)));
                 }
-                ConsiderFullBuffer(visits);
+                ConsiderFullBuffer(visits, cancellationToken);
                 if (xyzBuffer != null) return preserveNonPositiveValues
                     ? PoiMeasurementService.CalculateRaw(xyzBuffer, points) : PoiMeasurementService.Calculate(xyzBuffer, points);
                 if (points.Any(point => point.Shape == PoiMeasurementShape.Ellipse))
@@ -188,11 +195,15 @@ namespace ColorVision.Engine.Services.POI
                     {
                         PoiMeasurementPoint point = points[i];
                         mixed[i] = point.Shape == PoiMeasurementShape.Ellipse
-                            ? CalculateRegion(ClosedPixelRegion.Ellipse(new System.Windows.Point(point.X, point.Y), point.Width / 2.0, point.Height / 2.0), preserveNonPositiveValues)
-                            : Calculate(new[] { point }, preserveNonPositiveValues)[0];
+                            ? CalculateRegion(ClosedPixelRegion.Ellipse(new System.Windows.Point(point.X, point.Y), point.Width / 2.0, point.Height / 2.0), preserveNonPositiveValues, cancellationToken)
+                            : Calculate(new[] { point }, preserveNonPositiveValues, cancellationToken)[0];
                     }
                     return mixed;
                 }
+                if (bitmap != null && TryCalculateBitmapPoints(points, preserveNonPositiveValues, cancellationToken, out var sparse))
+                    return sparse;
+
+                byte[] samples = GetRaw(cancellationToken);
                 PoiRequestV1[] requests = points.Select(point => new PoiRequestV1
                 {
                     Type = (int)point.Shape, X = point.X, Y = point.Y,
@@ -203,33 +214,29 @@ namespace ColorVision.Engine.Services.POI
                 PoiOptionsV2 options = Options(preserveNonPositiveValues);
                 unsafe
                 {
-                    fixed (byte* pointer = raw)
-                        Check(OpenCVMediaHelper.M_CalculateRawPoiBatchV1(Width, Height, Bpp, (IntPtr)pointer, (ulong)raw!.LongLength,
+                    fixed (byte* pointer = samples)
+                        Check(OpenCVMediaHelper.M_CalculateRawPoiBatchV1(Width, Height, Bpp, (IntPtr)pointer, (ulong)samples.LongLength,
                             in transform, requests, (uint)requests.Length, in options, results));
                 }
                 return results.Select(Convert).ToArray();
             }
         }
 
-        internal PoiMeasurementResult CalculateRegion(ClosedPixelRegion region, bool preserveNonPositiveValues)
+        internal PoiMeasurementResult CalculateRegion(ClosedPixelRegion region, bool preserveNonPositiveValues,
+            CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(region);
             lock (sync)
             {
                 ThrowIfDisposed();
+                cancellationToken.ThrowIfCancellationRequested();
                 RawPixelRunV1[] runs = region.GetRuns(Width, Height).Select(run => new RawPixelRunV1 { Y = run.Y, StartX = run.StartX, EndX = run.EndX }).ToArray();
                 if (runs.Length == 0) throw new ArgumentException("该封闭区域内没有可测量的图像像素。");
-                ConsiderFullBuffer(runs.Sum(run => (long)run.EndX - run.StartX));
+                ConsiderFullBuffer(runs.Sum(run => (long)run.EndX - run.StartX), cancellationToken);
                 if (xyzBuffer != null) return PoiMeasurementService.CalculateRegion(xyzBuffer, region, preserveNonPositiveValues);
-                PoiOptionsV2 options = Options(preserveNonPositiveValues);
-                PoiResultV1 result;
-                unsafe
-                {
-                    fixed (byte* pointer = raw)
-                        Check(OpenCVMediaHelper.M_CalculateRawRegionV1(Width, Height, Bpp, (IntPtr)pointer, (ulong)raw!.LongLength,
-                            in transform, runs, (uint)runs.Length, in options, out result));
-                }
-                return Convert(result);
+                if (bitmap != null && TryCalculateBitmapRegion(runs, preserveNonPositiveValues, cancellationToken, out var sparse))
+                    return sparse;
+                return CalculateRegionFromRaw(GetRaw(cancellationToken), Width, Height, runs, preserveNonPositiveValues);
             }
         }
 
@@ -243,7 +250,7 @@ namespace ColorVision.Engine.Services.POI
             }
         }
 
-        private void ConsiderFullBuffer(long visits)
+        private void ConsiderFullBuffer(long visits, CancellationToken cancellationToken)
         {
             long pixels = (long)Width * Height;
             visitedPixels = Math.Min(pixels, visitedPixels + visits);
@@ -252,20 +259,19 @@ namespace ColorVision.Engine.Services.POI
             // Low-memory machines keep the slower on-demand path instead of forcing a huge allocation.
             long budget = Math.Min(1024L * 1024 * 1024, GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 8);
             if (xyz == null && visitedPixels >= (pixels + 1) / 2 && bytes <= budget && bytes <= Array.MaxLength)
-                EnsureFullBuffer();
+                EnsureFullBuffer(cancellationToken);
         }
 
-        private void EnsureFullBuffer()
+        private void EnsureFullBuffer(CancellationToken cancellationToken = default)
         {
             if (xyz != null) return;
+            byte[] rawPixels = GetRaw(cancellationToken);
             byte[] output = GC.AllocateUninitializedArray<byte>(checked(Width * Height * Channels * sizeof(float)));
-            TransformInto(output, -1);
+            TransformInto(Width, Height, rawPixels, -1, MemoryMarshal.Cast<byte, float>(output.AsSpan()));
+            cancellationToken.ThrowIfCancellationRequested();
             xyzBuffer = new PoiMeasurementBuffer(output, Width, Height, 32, Channels);
             xyz = output;
         }
-
-        private void TransformInto(byte[] output, int channel)
-            => TransformInto(Width, Height, raw, channel, MemoryMarshal.Cast<byte, float>(output.AsSpan()));
 
         private unsafe void TransformInto(int width, int height, ReadOnlySpan<byte> pixels, int channel, Span<float> output)
         {
@@ -287,10 +293,10 @@ namespace ColorVision.Engine.Services.POI
         {
             if (result != OpenCVCalibration.PoiOk) throw new InvalidOperationException($"RAW 色度计算失败：{result}。");
         }
-        private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(raw == null, this);
+        private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(raw == null && bitmap == null, this);
         public void Dispose()
         {
-            lock (sync) { raw = null; xyz = null; xyzBuffer?.Dispose(); xyzBuffer = null; }
+            lock (sync) { raw = null; bitmap = null; xyz = null; xyzBuffer?.Dispose(); xyzBuffer = null; }
         }
     }
 }
