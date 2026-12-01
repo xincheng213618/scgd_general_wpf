@@ -3507,20 +3507,28 @@ void runAngleShiftTilingCoverage()
 }
 
 #if defined(_M_X64) && !defined(_M_ARM64EC)
-void verifyPoiPercentBatchFloatingState()
+void verifyPoiBatchFloatingState(bool preserveNonPositiveValues)
 {
-    constexpr int width = 257, height = 223;
-    constexpr std::size_t pixels = width * height;
+    const int width = preserveNonPositiveValues ? 769 : 257;
+    const int height = preserveNonPositiveValues ? 701 : 223;
+    const std::size_t pixels = static_cast<std::size_t>(width) * height;
     std::vector<float> cie(pixels * 3);
     for (std::size_t i = 0; i < cie.size(); ++i) {
         cie[i] = static_cast<float>((i * 17) % 1021) / 97.0F;
     }
-    cie[pixels + 192 * width + 220] = std::numeric_limits<float>::infinity();
+    if (preserveNonPositiveValues) {
+        for (std::size_t i = 0; i < pixels; ++i) cie[i] = -cie[i];
+    }
+    cie[pixels + (height - 31) * width + (width - 37)] = std::numeric_limits<float>::infinity();
     cie[3] = (std::numeric_limits<float>::denorm_min)();
+    const int stepX = preserveNonPositiveValues ? 280 : 90;
+    const int stepY = preserveNonPositiveValues ? 250 : 75;
+    const int regionWidth = preserveNonPositiveValues ? 443 : 99;
+    const int regionHeight = preserveNonPositiveValues ? 391 : 95;
     std::array<MPoiRequestV1, 9> requests;
     for (std::size_t i = 0; i < requests.size(); ++i) {
-        requests[i] = {i % 2 == 0 ? 2 : 1, 35 + static_cast<int>(i % 3) * 90,
-            35 + static_cast<int>(i / 3) * 75, 99, 95};
+        requests[i] = {i % 2 == 0 ? 2 : 1, 35 + static_cast<int>(i % 3) * stepX,
+            35 + static_cast<int>(i / 3) * stepY, regionWidth, regionHeight};
     }
     struct RestoreThreads {
         int original = cv::getNumThreads();
@@ -3529,11 +3537,13 @@ void verifyPoiPercentBatchFloatingState()
     cv::setNumThreads(4);
     MPoiOptionsV2 options{};
     options.structSize = sizeof(options);
-    options.flags = M_POI_OPTION_PERCENT_THRESHOLD;
+    options.flags = preserveNonPositiveValues ? M_POI_OPTION_PRESERVE_NON_POSITIVE_VALUES : M_POI_OPTION_PERCENT_THRESHOLD;
     options.xyzChannel = 1;
     options.maxPercent = 0.25F;
     options.threshold = 0.65F;
-    for (int mode : {1, 2, 3}) {
+    const int firstMode = preserveNonPositiveValues ? 0 : 1;
+    const int lastMode = preserveNonPositiveValues ? 0 : 3;
+    for (int mode = firstMode; mode <= lastMode; ++mode) {
         options.filterMode = mode;
         for (unsigned control : {0U, static_cast<unsigned>(_MM_ROUND_DOWN), 0x8040U}) {
             std::array<MPoiResultV1, requests.size()> serial{}, batch{};
@@ -3552,17 +3562,18 @@ void verifyPoiPercentBatchFloatingState()
             const unsigned batchState = _mm_getcsr();
             _mm_setcsr(original);
             if (!success || batchState != serialState || std::memcmp(serial.data(), batch.data(), sizeof(batch)) != 0)
-                throw std::runtime_error("POI percent batch differs from independent requests or their floating-point state");
+                throw std::runtime_error("POI batch differs from independent requests or their floating-point state");
         }
     }
-    std::cout << "poi_percent_batch_exact_cases,9" << std::endl;
+    std::cout << (preserveNonPositiveValues ? "poi_unfiltered_batch_exact_cases,3" : "poi_percent_batch_exact_cases,9") << std::endl;
 }
 #endif
 
 void runPoiV2SyntheticCoverage()
 {
 #if defined(_M_X64) && !defined(_M_ARM64EC)
-    verifyPoiPercentBatchFloatingState();
+    verifyPoiBatchFloatingState(false);
+    verifyPoiBatchFloatingState(true);
 #endif
     constexpr int width = 5;
     constexpr int height = 5;

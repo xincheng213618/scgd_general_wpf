@@ -541,6 +541,30 @@ bool byteRangesOverlap(const void* first, std::uint64_t firstSize, const void* s
     return a <= b ? b - a < firstSize : a - b < secondSize;
 }
 
+std::uint64_t estimateRegionPixels(const RequestV1& request, int width, int height) noexcept
+{
+    if (request.type == 0) return 1;
+    const auto regionWidth = (std::min<std::uint64_t>)(width, static_cast<std::uint64_t>(request.width) + 1);
+    const auto regionHeight = (std::min<std::uint64_t>)(height,
+        static_cast<std::uint64_t>(request.type == 2 ? request.height : request.width) + 1);
+    return regionWidth * regionHeight;
+}
+
+int unfilteredBatchWorkers(const RequestV1* requests, std::uint32_t count, int width, int height)
+{
+    constexpr std::uint64_t minimumPixelsPerWorker = 262'144;
+    const int available = (std::min)(cv::getNumThreads(), 4);
+    if (available < 2) return 1;
+    const auto targetPixels = minimumPixelsPerWorker * available;
+    std::uint64_t totalPixels = 0;
+    for (std::uint32_t index = 0; index < count && totalPixels < targetPixels; ++index) {
+        // A single large request can occupy only one worker.
+        totalPixels += (std::min)(estimateRegionPixels(requests[index], width, height), minimumPixelsPerWorker);
+    }
+    return static_cast<int>((std::max<std::uint64_t>)(1,
+        (std::min)(totalPixels, targetPixels) / minimumPixelsPerWorker));
+}
+
 int percentBatchWorkers(const RequestV1* requests, std::uint32_t count, int width, int height)
 {
     constexpr std::uint64_t minimumPixels = 65'536;
@@ -550,11 +574,7 @@ int percentBatchWorkers(const RequestV1* requests, std::uint32_t count, int widt
     std::uint64_t totalPixels = 0;
     std::uint64_t largestRegion = 1;
     for (std::uint32_t i = 0; i < count; ++i) {
-        const auto& request = requests[i];
-        const auto regionWidth = (std::min<std::uint64_t>)(width, static_cast<std::uint64_t>(request.width) + 1);
-        const auto regionHeight = (std::min<std::uint64_t>)(height,
-            static_cast<std::uint64_t>(request.type == 2 ? request.height : request.width) + 1);
-        const auto pixels = request.type == 0 ? 1 : regionWidth * regionHeight;
+        const auto pixels = estimateRegionPixels(requests[i], width, height);
         totalPixels += (std::min)(pixels, minimumPixels);
         largestRegion = (std::max)(largestRegion, pixels);
     }
@@ -631,14 +651,18 @@ bool calculateBatchV2(
     constexpr unsigned defaultControls = 0x1f80U;
     const unsigned callerState = _mm_getcsr();
     int workers = 1;
-    if ((options->flags & PercentThreshold) != 0 && requestCount >= 4
+    const bool percentThreshold = (options->flags & PercentThreshold) != 0;
+    const bool preserveUnfiltered = options->filterMode == 0 && options->flags == PreserveNonPositiveValues;
+    if ((percentThreshold || preserveUnfiltered) && requestCount >= 4
         && pixelCount * channels <= (std::numeric_limits<std::size_t>::max)() / sizeof(float)
         && (callerState & ~statusBits) == defaultControls && std::fegetround() == FE_TONEAREST) {
         const auto resultBytes = static_cast<std::uint64_t>(requestCount) * sizeof(*results);
         if (!byteRangesOverlap(results, resultBytes, cieData, pixelCount * channels * sizeof(float))
             && !byteRangesOverlap(results, resultBytes, requests, static_cast<std::uint64_t>(requestCount) * sizeof(*requests))
             && !byteRangesOverlap(results, resultBytes, options, sizeof(*options))) {
-            workers = percentBatchWorkers(requests, requestCount, width, height);
+            workers = percentThreshold
+                ? percentBatchWorkers(requests, requestCount, width, height)
+                : unfilteredBatchWorkers(requests, requestCount, width, height);
         }
     }
     if (workers > 1) {
