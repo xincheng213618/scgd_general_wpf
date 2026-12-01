@@ -93,7 +93,7 @@ bool convertToAnalysisFloat(const cv::Mat& image, int channel, cv::Mat& gray32)
     }
 
     gray.convertTo(gray32, CV_32F, scale);
-    cv::patchNaNs(gray32, 0.0);
+    if (gray.depth() == CV_32F || gray.depth() == CV_64F) cv::patchNaNs(gray32, 0.0);
     return !gray32.empty();
 }
 
@@ -120,8 +120,8 @@ __declspec(noinline) void computeIntegerResidual(const float* source, const floa
 
 void buildSignedRelativeDelta(const cv::Mat& source32, int scale, cv::Mat& delta, [[maybe_unused]] bool integerSource)
 {
-    cv::Mat background;
-    cv::GaussianBlur(source32, background, cv::Size(scale, scale), 0.0, 0.0, cv::BORDER_REPLICATE);
+    // The residual can overwrite the local background after reading each pixel.
+    cv::GaussianBlur(source32, delta, cv::Size(scale, scale), 0.0, 0.0, cv::BORDER_REPLICATE);
 
 #if defined(_M_X64) && !defined(_M_ARM64EC)
     constexpr std::size_t minimumPixels = 256 * 1024;
@@ -129,19 +129,18 @@ void buildSignedRelativeDelta(const cv::Mat& source32, int scale, cv::Mat& delta
     constexpr unsigned defaultControls = 0x1f80U;
     // Integer input yields a finite, nonnegative Gaussian background. Keep the
     // same two Float32 rounding steps without materializing a denominator image.
-    if (integerSource && source32.total() >= minimumPixels && source32.isContinuous() && background.isContinuous()
+    if (integerSource && source32.total() >= minimumPixels && source32.isContinuous() && delta.isContinuous()
         && cv::checkHardwareSupport(CV_CPU_AVX) && (_mm_getcsr() & controlMask) == defaultControls) {
-        delta.create(source32.size(), CV_32F);
-        computeIntegerResidual(source32.ptr<float>(), background.ptr<float>(), delta.ptr<float>(), source32.total());
+        computeIntegerResidual(source32.ptr<float>(), delta.ptr<float>(), delta.ptr<float>(), source32.total());
         return;
     }
 #endif
 
     cv::Mat denominator;
-    cv::absdiff(background, cv::Scalar::all(0.0), denominator);
+    cv::absdiff(delta, cv::Scalar::all(0.0), denominator);
     cv::max(denominator, cv::Scalar::all(1e-6), denominator);
 
-    cv::subtract(source32, background, delta);
+    cv::subtract(source32, delta, delta);
     cv::divide(delta, denominator, delta);
 }
 
@@ -523,8 +522,8 @@ SurfaceDefectResult detectSurfaceDefects(const cv::Mat& image, const SurfaceDefe
     std::vector<SurfaceDefectItem> defects;
     const std::vector<int> scales = normalizedScales(config.scales);
     const bool integerSource = image.depth() == CV_8U || image.depth() == CV_16U;
+    cv::Mat delta;
     for (int scale : scales) {
-        cv::Mat delta;
         buildSignedRelativeDelta(source32, scale, delta, integerSource);
 
         if (config.enableBright && config.brightThreshold > 0.0) {
