@@ -168,6 +168,12 @@ namespace ColorVision.ImageEditor.Algorithms
             int comparedChannelCount = channels == 4 && !parameters.IncludeAlphaInMetrics ? 3 : channels;
             int scannedChannelCount = metricsOnly ? comparedChannelCount : channels;
             var samplingBounds = region.GetSamplingBounds(reference);
+            if ((long)reference.Width * reference.Height >= 32 * 1024)
+            {
+                // Reuse membership throughout pixel metrics, SSIM and alignment. Prepare
+                // the tolerance-expanded bounds while leaving requested geometry intact.
+                region = region.WithCircleScanlines(cancellationToken, samplingBounds).WithPolygonScanlines(cancellationToken, samplingBounds);
+            }
             int minimumX = metricsOnly ? samplingBounds.MinimumX : 0;
             int minimumY = metricsOnly ? samplingBounds.MinimumY : 0;
             int maximumXExclusive = metricsOnly ? samplingBounds.MaximumXExclusive : reference.Width;

@@ -312,6 +312,37 @@ public sealed class ImageComparisonAdvancedV1Tests
         { new CircleAlgorithmRoi(new AlgorithmPoint(-2_100_000_000 + 1.99, 2), 2_100_000_000), 20 },
     };
 
+    [Theory]
+    [MemberData(nameof(PreparedRoiCases))]
+    public void SamplingScanlinesPreserveMembershipAcrossTheFullImage(AlgorithmRoi roi)
+    {
+        const int width = 193, height = 181;
+        using AlgorithmImageBuffer image = new(width, height, width, AlgorithmImageFormat.Gray8, new byte[width * height], 254, 508);
+        var original = AlgorithmPixelRoi.Create(roi, image);
+        var bounds = original.GetSamplingBounds(image);
+        var prepared = original.WithCircleScanlines(CancellationToken.None, bounds).WithPolygonScanlines(CancellationToken.None, bounds);
+        Assert.NotSame(original, prepared);
+        Assert.Same(original.Geometry, prepared.Geometry);
+        Assert.Equal(original.WasClipped, prepared.WasClipped);
+        for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+        {
+            bool expected = original.Contains(x, y);
+            bool actual = prepared.Contains(x, y);
+            Assert.True(actual == expected, $"Membership differs at ({x}, {y}).");
+        }
+    }
+
+    public static TheoryData<AlgorithmRoi> PreparedRoiCases => new()
+    {
+        new CircleAlgorithmRoi(new AlgorithmPoint(7.65, 3.2), 2.3) { CoordinateSpace = AlgorithmCoordinateSpace.Physical },
+        new CircleAlgorithmRoi(new AlgorithmPoint(-2_100_000_000 + 65.99, 80), 2_100_000_000),
+        new PolygonAlgorithmRoi([
+            new(-12.4, 28), new(150.9999999999998, 28), new(150.9999999999998, 61.4),
+            new(90.25, 61.4), new(90.25, 144.9999999999998), new(5.4, 144.9999999999998),
+        ]),
+    };
+
     [Fact]
     public async Task EmptyAndClippedRoiHaveStructuredBehavior()
     {

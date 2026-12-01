@@ -35,6 +35,7 @@ internal sealed class PolygonScanlines
     internal bool Contains(int x, int y)
     {
         int row = y - _firstY;
+        if ((uint)row >= (uint)(_offsets.Length - 1)) return false;
         int low = _offsets[row], high = _offsets[row + 1] - 1;
         while (low <= high)
         {
