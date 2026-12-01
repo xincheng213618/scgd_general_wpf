@@ -236,6 +236,48 @@ public sealed class ImageComparisonAdvancedV1Tests
         Assert.Equal(AlgorithmJson.ToElement(expected.Rows).GetRawText(), AlgorithmJson.ToElement(actual.Rows).GetRawText());
     }
 
+    [Fact]
+    public async Task LargePaddedBgr48ArtifactsMatchScalarOutputRows()
+    {
+        const int width = 1027, height = 1024;
+        using AlgorithmImageBuffer reference = Pattern(AlgorithmImageFormat.Bgr48, width, 2);
+        byte[] reversed = reference.Data.ToArray();
+        Array.Reverse(reversed);
+        using AlgorithmImageBuffer candidate = new(width, 2, reference.Stride, reference.Format, reversed);
+        using AlgorithmImageBuffer largeReference = RepeatPadded(reference, 3);
+        using AlgorithmImageBuffer largeCandidate = RepeatPadded(candidate, 5);
+        ImageComparisonParameters parameters = new()
+        {
+            EnableSsim = false, EnableAlignmentPrecheck = false, HeatmapMaximum = 23117,
+        };
+
+        using AlgorithmResult scalar = await RunAsync(reference, candidate, parameters);
+        using AlgorithmResult large = await RunAsync(largeReference, largeCandidate, parameters);
+        Assert.Equal(AlgorithmResultStatus.Succeeded, scalar.Status);
+        Assert.Equal(AlgorithmResultStatus.Succeeded, large.Status);
+        Assert.Equal(Measurement(scalar, "comparison.mse"), Measurement(large, "comparison.mse"));
+        Assert.Equal(width * height * 3, Measurement(large, "comparison.finite_sample_count"));
+        foreach (AlgorithmImageArtifact expected in scalar.Artifacts.OfType<AlgorithmImageArtifact>())
+        {
+            AlgorithmImageBuffer actual = Image(large, expected.Name);
+            int stride = expected.Image.Stride;
+            Assert.Equal(stride, actual.Stride);
+            for (int y = 0; y < height; y++)
+                Assert.True(expected.Image.Data.Span.Slice((y % 2) * stride, stride)
+                    .SequenceEqual(actual.Data.Span.Slice(y * stride, stride)));
+        }
+
+        static AlgorithmImageBuffer RepeatPadded(AlgorithmImageBuffer source, int padding)
+        {
+            int stride = source.Stride + padding;
+            byte[] data = new byte[stride * height];
+            Array.Fill(data, byte.MaxValue);
+            for (int y = 0; y < height; y++)
+                source.Data.Span.Slice((y % 2) * source.Stride, source.Stride).CopyTo(data.AsSpan(y * stride));
+            return new AlgorithmImageBuffer(source.Width, height, stride, source.Format, data);
+        }
+    }
+
     [Theory]
     [InlineData(ImageComparisonArtifactOutputs.All)]
     [InlineData(ImageComparisonArtifactOutputs.None)]

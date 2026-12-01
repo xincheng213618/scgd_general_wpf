@@ -193,6 +193,15 @@ namespace ColorVision.ImageEditor.Algorithms
                 ScanWordMetrics(reference, candidate, minimumX, minimumY, maximumXExclusive, maximumYExclusive,
                     perChannel, cancellationToken, context.Progress);
             }
+            else if (!metricsOnly && reference.Format == AlgorithmImageFormat.Bgr48 && useWordVisualTables
+                && BitConverter.IsLittleEndian)
+            {
+                ScanBgr48Artifacts(reference, candidate, region, coversScan, perChannel,
+                    absoluteData, signedData, absoluteVisualData, signedVisualData, heatmapData,
+                    rentedDifferenceColors?.Memory ?? Memory<ushort>.Empty,
+                    rentedHeatmapColors?.Memory ?? Memory<uint>.Empty,
+                    cancellationToken, context.Progress);
+            }
             else
             {
                 for (int y = minimumY; y < maximumYExclusive; y++)
@@ -721,6 +730,110 @@ namespace ColorVision.ImageEditor.Algorithms
             Status = AlgorithmResultStatus.Failed,
             Failures = [new AlgorithmFailure(code, message, path)],
         };
+
+        private static void ScanBgr48Artifacts(AlgorithmImageBuffer reference, AlgorithmImageBuffer candidate,
+            AlgorithmPixelRoi region, bool coversScan, ChannelMetrics[] perChannel,
+            byte[]? absoluteData, byte[]? signedData, byte[]? absoluteVisualData, byte[]? signedVisualData, byte[]? heatmapData,
+            ReadOnlyMemory<ushort> differenceColors, ReadOnlyMemory<uint> heatmapColors,
+            CancellationToken cancellationToken, IProgress<AlgorithmProgress>? progress)
+        {
+            int width = reference.Width, height = reference.Height;
+            int rowSamples = checked(width * 3);
+            int rowBytes = checked(rowSamples * sizeof(ushort));
+            int workers = (int)Math.Clamp((long)width * height / (512 * 1024), 1,
+                Math.Min(height, Math.Min(8, Environment.ProcessorCount)));
+            var partitions = new ChannelMetrics[workers][];
+            ReadOnlyMemory<byte> leftData = reference.Data;
+            ReadOnlyMemory<byte> rightData = candidate.Data;
+            object progressLock = new();
+            int completedRows = 0;
+            progress?.Report(new AlgorithmProgress(0.05, "comparison.scan"));
+            Parallel.For(0, workers, new ParallelOptions
+            {
+                MaxDegreeOfParallelism = workers,
+                CancellationToken = cancellationToken,
+                TaskScheduler = TaskScheduler.Default
+            }, worker =>
+            {
+                ChannelMetrics blue = new(), green = new(), red = new();
+                int top = (int)((long)height * worker / workers);
+                int end = (int)((long)height * (worker + 1) / workers);
+                ReadOnlySpan<ushort> colors = differenceColors.Span;
+                ReadOnlySpan<uint> heatmap = heatmapColors.Span;
+                for (int y = top; y < end; y++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var left = MemoryMarshal.Cast<byte, ushort>(leftData.Span.Slice(y * reference.Stride, rowBytes));
+                    var right = MemoryMarshal.Cast<byte, ushort>(rightData.Span.Slice(y * candidate.Stride, rowBytes));
+                    Span<ushort> absolute = absoluteData == null ? []
+                        : MemoryMarshal.Cast<byte, ushort>(absoluteData.AsSpan(y * rowBytes, rowBytes));
+                    Span<float> signed = signedData == null ? []
+                        : MemoryMarshal.Cast<byte, float>(signedData.AsSpan(y * rowSamples * sizeof(float), rowSamples * sizeof(float)));
+                    int visual = y * rowSamples;
+                    for (int x = 0, pixel = 0; x < width; x++, pixel += 3)
+                    {
+                        int db = left[pixel] - right[pixel];
+                        int dg = left[pixel + 1] - right[pixel + 1];
+                        int dr = left[pixel + 2] - right[pixel + 2];
+                        int ab = Math.Abs(db), ag = Math.Abs(dg), ar = Math.Abs(dr);
+                        bool inRegion = coversScan || region.Contains(x, y);
+                        if (inRegion)
+                        {
+                            blue.AddInteger((uint)ab);
+                            green.AddInteger((uint)ag);
+                            red.AddInteger((uint)ar);
+                        }
+
+                        if (absoluteData != null)
+                        {
+                            absolute[pixel] = (ushort)ab;
+                            absolute[pixel + 1] = (ushort)ag;
+                            absolute[pixel + 2] = (ushort)ar;
+                        }
+                        if (signedData != null)
+                        {
+                            signed[pixel] = db;
+                            signed[pixel + 1] = dg;
+                            signed[pixel + 2] = dr;
+                        }
+                        int index = visual + pixel;
+                        if (!colors.IsEmpty)
+                        {
+                            ushort b = colors[db + ushort.MaxValue];
+                            ushort g = colors[dg + ushort.MaxValue];
+                            ushort r = colors[dr + ushort.MaxValue];
+                            if (absoluteVisualData != null)
+                            {
+                                absoluteVisualData[index] = (byte)b;
+                                absoluteVisualData[index + 1] = (byte)g;
+                                absoluteVisualData[index + 2] = (byte)r;
+                            }
+                            if (signedVisualData != null)
+                            {
+                                signedVisualData[index] = (byte)(b >> 8);
+                                signedVisualData[index + 1] = (byte)(g >> 8);
+                                signedVisualData[index + 2] = (byte)(r >> 8);
+                            }
+                        }
+                        if (heatmapData != null)
+                            WritePackedColor(heatmapData, index, inRegion ? heatmap[Math.Max(Math.Max(ab, ag), ar)] : 0);
+                    }
+                }
+
+                partitions[worker] = [blue, green, red];
+                if (progress != null)
+                {
+                    lock (progressLock)
+                    {
+                        completedRows += end - top;
+                        progress.Report(new AlgorithmProgress(0.05 + 0.75 * completedRows / height, "comparison.scan"));
+                    }
+                }
+            });
+            for (int worker = 0; worker < workers; worker++)
+                for (int channel = 0; channel < perChannel.Length; channel++)
+                    perChannel[channel].MergeIntegers(partitions[worker][channel]);
+        }
 
         private static void ScanWordMetrics(AlgorithmImageBuffer reference, AlgorithmImageBuffer candidate,
             int minimumX, int minimumY, int maximumXExclusive, int maximumYExclusive, ChannelMetrics[] perChannel,
