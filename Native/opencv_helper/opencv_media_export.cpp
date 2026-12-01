@@ -582,6 +582,71 @@ cv::Mat SelectRangeChannel(const cv::Mat& mat, int channel, cv::ColorConversionC
 	return temp;
 }
 
+
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+__declspec(noinline) void FindBgr48ChannelRange(const cv::Mat& mat, int channel, double& minimum, double& maximum)
+{
+	constexpr int pixels = 16;
+	constexpr int pixelBytes = 6;
+	alignas(16) std::int8_t bytes[3][16];
+	std::memset(bytes, -1, sizeof(bytes));
+	for (int lane = 0; lane < 16; ++lane) {
+		const int offset = (lane / 2) * pixelBytes + channel * 2 + lane % 2;
+		bytes[offset / 16][lane] = static_cast<std::int8_t>(offset % 16);
+	}
+	const auto mask0 = _mm256_broadcastsi128_si256(_mm_load_si128(reinterpret_cast<const __m128i*>(bytes[0])));
+	const auto mask1 = _mm256_broadcastsi128_si256(_mm_load_si128(reinterpret_cast<const __m128i*>(bytes[1])));
+	const auto mask2 = _mm256_broadcastsi128_si256(_mm_load_si128(reinterpret_cast<const __m128i*>(bytes[2])));
+
+	const int stripeCount = std::max(1, std::min({mat.rows, 32, cv::getNumThreads()}));
+	std::array<std::array<std::uint16_t, 2>, 32> extrema{};
+	cv::parallel_for_(cv::Range(0, stripeCount), [&](const cv::Range& range) {
+		for (int stripe = range.start; stripe < range.end; ++stripe) {
+			const int start = static_cast<int>(static_cast<std::int64_t>(mat.rows) * stripe / stripeCount);
+			const int end = static_cast<int>(static_cast<std::int64_t>(mat.rows) * (stripe + 1) / stripeCount);
+			auto low = _mm256_set1_epi16(-1);
+			auto high = _mm256_setzero_si256();
+			std::uint16_t tailMin = 65535, tailMax = 0;
+			for (int y = start; y < end; ++y) {
+				const auto* row = mat.ptr<unsigned char>(y);
+				int x = 0;
+				for (; x <= mat.cols - pixels; x += pixels) {
+					const auto* p = row + static_cast<std::size_t>(x) * pixelBytes;
+					const auto first = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p));
+					const auto second = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + 32));
+					const auto third = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + 64));
+					// Arrange the two eight-pixel blocks in separate AVX lanes.
+					const auto a = _mm256_shuffle_epi8(_mm256_permute2x128_si256(first, second, 0x30), mask0);
+					const auto b = _mm256_shuffle_epi8(_mm256_permute2x128_si256(first, third, 0x21), mask1);
+					const auto c = _mm256_shuffle_epi8(_mm256_permute2x128_si256(second, third, 0x30), mask2);
+					const auto values = _mm256_or_si256(_mm256_or_si256(a, b), c);
+					low = _mm256_min_epu16(low, values);
+					high = _mm256_max_epu16(high, values);
+				}
+				for (; x < mat.cols; ++x) {
+					std::uint16_t value;
+					std::memcpy(&value, row + static_cast<std::size_t>(x) * pixelBytes + channel * 2, sizeof(value));
+					tailMin = std::min(tailMin, value);
+					tailMax = std::max(tailMax, value);
+				}
+			}
+			alignas(32) std::uint16_t lows[16], highs[16];
+			_mm256_store_si256(reinterpret_cast<__m256i*>(lows), low);
+			_mm256_store_si256(reinterpret_cast<__m256i*>(highs), high);
+			extrema[stripe] = { std::min(tailMin, *std::min_element(std::begin(lows), std::end(lows))),
+				std::max(tailMax, *std::max_element(std::begin(highs), std::end(highs))) };
+		}
+		_mm256_zeroupper();
+	}, stripeCount);
+	minimum = 65535;
+	maximum = 0;
+	for (int stripe = 0; stripe < stripeCount; ++stripe) {
+		minimum = std::min(minimum, static_cast<double>(extrema[stripe][0]));
+		maximum = std::max(maximum, static_cast<double>(extrema[stripe][1]));
+	}
+}
+#endif
+
 void FindIntegerColorRange(const cv::Mat& mat, int channel, cv::ColorConversionCodes grayConversion, double& minimum, double& maximum)
 {
 	constexpr size_t tileBytes = 512 * 1024;
@@ -615,6 +680,13 @@ int GetImageRange(const HImage& image, uint* outMin, uint* outMax, int channel, 
 	if (mat.empty()) return -1;
 
 	double minimum, maximum;
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+	if (mat.total() >= 2'000'000 && mat.type() == CV_16UC3 && mat.cols >= 16
+		&& channel >= 0 && channel < 3 && cv::checkHardwareSupport(CV_CPU_AVX2)) {
+		FindBgr48ChannelRange(mat, channel, minimum, maximum);
+	}
+	else
+#endif
 	if (mat.total() >= 2'000'000 && (mat.channels() == 3 || mat.channels() == 4)
 		&& (mat.depth() == CV_8U || mat.depth() == CV_16U)) {
 		// Reduce each temporary gray tile before reading the next one.
