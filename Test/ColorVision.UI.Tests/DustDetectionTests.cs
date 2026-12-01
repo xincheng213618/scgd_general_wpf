@@ -1,6 +1,8 @@
 using ColorVision.Algorithms;
 using ColorVision.ImageEditor.Algorithms;
+using OpenCvSharp;
 using System.Buffers.Binary;
+using System.Reflection;
 
 namespace ColorVision.UI.Tests;
 
@@ -83,5 +85,44 @@ public sealed class DustDetectionTests
         Assert.Equal(0, mask.Data.Span[weakY * mask.Stride + weakX]);
 
         static bool InsideSpot(int dx, int dy) => dx * dx + dy * dy <= 25;
+    }
+
+    [Fact]
+    public void FusedDustScoreMatchesNativeFloatsAcrossTheBackgroundFloorAndRowTail()
+    {
+        const int width = 19, height = 4, sourceStride = width + 5;
+        float[] levels = [0f, float.Epsilon, MathF.BitDecrement(1e-6f), 1e-6f, MathF.BitIncrement(1e-6f), 0.2f, 0.8f];
+        float[] source = new float[sourceStride * height];
+        float[] background = new float[width * height];
+        float[] initialScore = new float[background.Length];
+        for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+            {
+                int index = y * width + x;
+                source[y * sourceStride + x + 3] = levels[(index * 3) % levels.Length];
+                background[index] = levels[(index + 2) % levels.Length];
+                initialScore[index] = index % 3 == 0 ? 0.25f : 0;
+            }
+
+        using Mat parent = Mat.FromPixelData(height, sourceStride, MatType.CV_32FC1, source);
+        using Mat region = new(parent, new Rect(3, 0, width, height));
+        using Mat backdrop = Mat.FromPixelData(height, width, MatType.CV_32FC1, background);
+        using Mat initial = Mat.FromPixelData(height, width, MatType.CV_32FC1, initialScore);
+        using Mat expected = initial.Clone();
+        using Mat actual = initial.Clone();
+        using Mat denominator = backdrop.Clone();
+        using Mat delta = new();
+        Cv2.Subtract(backdrop, region, delta);
+        Cv2.Max(denominator, 1e-6, denominator);
+        Cv2.Divide(delta, denominator, delta);
+        Cv2.Max(expected, delta, expected);
+
+        var accumulate = typeof(DisplayMetrologyProvider).GetMethod("AccumulateDustScore", BindingFlags.NonPublic | BindingFlags.Static)!
+            .CreateDelegate<Action<Mat, Mat, Mat, CancellationToken>>();
+        accumulate(region, backdrop, actual, CancellationToken.None);
+
+        for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+                Assert.Equal(BitConverter.SingleToInt32Bits(expected.At<float>(y, x)), BitConverter.SingleToInt32Bits(actual.At<float>(y, x)));
     }
 }

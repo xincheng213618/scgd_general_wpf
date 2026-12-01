@@ -3,6 +3,7 @@ using OpenCvSharp;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.Intrinsics;
 using System.Text.Json;
 using System.Threading;
 
@@ -14,8 +15,8 @@ public sealed partial class DisplayMetrologyProvider
     {
         AlgorithmImageBuffer image = context.Inputs[0].Image;
         using AlgorithmImageMatLease source = AlgorithmImageInterop.BorrowReadOnly(image);
-        if (image.Format.BytesPerPixel() / image.Format.Channels() == 4
-            && !Cv2.CheckRange(source.Mat, true, out _, 0, Math.BitIncrement(1.0)))
+        bool floating = image.Format.IsFloatingPoint();
+        if (floating && !Cv2.CheckRange(source.Mat, true, out _, 0, Math.BitIncrement(1.0)))
             throw new MeasurementException("invalid_signal", "浮点输入必须为有限的 [0,1] 相对信号。");
         double reduction = Math.Min(1, (double)p.MaximumAnalysisDimension / Math.Max(image.Width, image.Height));
         int width = Math.Max(1, (int)Math.Round(image.Width * reduction));
@@ -33,17 +34,23 @@ public sealed partial class DisplayMetrologyProvider
         // Only the masked scores can become candidates. The non-isolated ROI
         // lets GaussianBlur read the same parent pixels across the score bounds.
         using Mat smoothedRegion = new(smoothed, scoreBounds);
+        // Floating sources keep the native path's signed-zero handling.
         using (Mat background = new())
-        using (Mat delta = new())
+        using (Mat? delta = floating || !Vector256.IsHardwareAccelerated ? new Mat() : null)
         {
             foreach (int kernel in new[] { 31, 121, p.BackgroundKernel }.Distinct())
             {
                 token.ThrowIfCancellationRequested();
                 Cv2.GaussianBlur(smoothedRegion, background, new Size(kernel, kernel), 0, borderType: BorderTypes.Reflect101);
-                Cv2.Subtract(background, smoothedRegion, delta);
-                Cv2.Max(background, 1e-6, background);
-                Cv2.Divide(delta, background, delta);
-                Cv2.Max(score, delta, score);
+                if (delta == null)
+                    AccumulateDustScore(smoothedRegion, background, score, token);
+                else
+                {
+                    Cv2.Subtract(background, smoothedRegion, delta);
+                    Cv2.Max(background, 1e-6, background);
+                    Cv2.Divide(delta, background, delta);
+                    Cv2.Max(score, delta, score);
+                }
             }
         }
         using Mat candidateMask = new(height, width, MatType.CV_8UC1, Scalar.All(0));
@@ -121,6 +128,41 @@ public sealed partial class DisplayMetrologyProvider
             parameters = p, candidateCount = rows.Count, rejectedBoundary,
             note = "仅检测有效成像区内的暗斑候选；小于分析分辨率、过宽或过浅的污斑及排除边缘可能漏检；不判定灰尘成因或产品合格。",
         })));
+    }
+
+    private static unsafe void AccumulateDustScore(Mat image, Mat background, Mat score, CancellationToken token)
+    {
+        const float minimumBackground = 1e-6f;
+        int width = score.Cols, height = score.Rows;
+        byte* imageData = (byte*)image.Data, backgroundData = (byte*)background.Data, scoreData = (byte*)score.Data;
+        long imageStride = image.Step(), backgroundStride = background.Step(), scoreStride = score.Step();
+        var minimum = Vector256.Create(minimumBackground);
+        for (int y = 0; y < height; y++)
+        {
+            token.ThrowIfCancellationRequested();
+            float* samples = (float*)(imageData + y * imageStride);
+            float* smooth = (float*)(backgroundData + y * backgroundStride);
+            float* destination = (float*)(scoreData + y * scoreStride);
+            int x = 0;
+            if (Vector256.IsHardwareAccelerated)
+            {
+                for (; x <= width - Vector256<float>.Count; x += Vector256<float>.Count)
+                {
+                    var localBackground = Vector256.Load(smooth + x);
+                    var localContrast = (localBackground - Vector256.Load(samples + x)) / Vector256.Max(localBackground, minimum);
+                    Vector256.Max(Vector256.Load(destination + x), localContrast).Store(destination + x);
+                }
+            }
+            for (; x < width; x++)
+            {
+                float localBackground = smooth[x];
+                float localContrast = (localBackground - samples[x]) / MathF.Max(localBackground, minimumBackground);
+                destination[x] = MathF.Max(destination[x], localContrast);
+            }
+        }
+        GC.KeepAlive(image);
+        GC.KeepAlive(background);
+        GC.KeepAlive(score);
     }
 
     private static Mat PrepareDustAnalysisMask(Mat source, Size analysisSize, Mat smoothed, DustDetectionParameters p,
