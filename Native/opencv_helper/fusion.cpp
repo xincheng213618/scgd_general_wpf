@@ -152,6 +152,121 @@ Mat gfocus(const Mat& im, int window) {
 	return focusMeasure;
 }
 
+namespace
+{
+	void blendFusionRange(const vector<Mat>& imgs, const vector<Mat>& focusMaps, Mat& result,
+		const Range& range, const int focusRowOffset, [[maybe_unused]] const bool vectorBlend)
+	{
+		const int P = static_cast<int>(imgs.size());
+		const int N = result.cols;
+		const int channels = result.channels();
+		if (channels == 3) {
+			vector<const float*> focusRows(P);
+			vector<const Vec3b*> sourceRows(P);
+
+			for (int row = range.start; row < range.end; ++row)
+			{
+				for (int p = 0; p < P; ++p)
+				{
+					focusRows[p] = focusMaps[p].ptr<float>(row - focusRowOffset);
+					sourceRows[p] = imgs[p].ptr<Vec3b>(row);
+				}
+
+				Vec3b* dstRow = result.ptr<Vec3b>(row);
+				int col = 0;
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+				if (vectorBlend && defaultFusionControls())
+					col = blendFusionRow<3>(sourceRows.data(), focusRows.data(), P, dstRow, N);
+#endif
+				for (; col < N; ++col)
+				{
+					float weightSum = 0.0f;
+					float blue = 0.0f;
+					float green = 0.0f;
+					float red = 0.0f;
+
+					for (int p = 0; p < P; ++p)
+					{
+						const float weight = focusRows[p][col];
+						const Vec3b& pixel = sourceRows[p][col];
+						weightSum += weight;
+						blue += pixel[0] * weight;
+						green += pixel[1] * weight;
+						red += pixel[2] * weight;
+					}
+
+					// A textureless stack has no focus evidence: retain its mean intensity.
+					if (weightSum <= kEpsilon) {
+						blue = green = red = 0.0f;
+						for (int p = 0; p < P; ++p) {
+							const Vec3b& pixel = sourceRows[p][col];
+							blue += pixel[0]; green += pixel[1]; red += pixel[2];
+						}
+						weightSum = static_cast<float>(P);
+					}
+					const float invWeight = 1.0f / weightSum;
+					dstRow[col] = Vec3b(
+						saturate_cast<uchar>(blue * invWeight),
+						saturate_cast<uchar>(green * invWeight),
+						saturate_cast<uchar>(red * invWeight));
+				}
+			}
+			return;
+		}
+
+		vector<const float*> focusRows(P);
+		vector<const uchar*> sourceRows(P);
+
+		for (int row = range.start; row < range.end; ++row)
+		{
+			for (int p = 0; p < P; ++p)
+			{
+				focusRows[p] = focusMaps[p].ptr<float>(row - focusRowOffset);
+				sourceRows[p] = imgs[p].ptr<uchar>(row);
+			}
+
+			uchar* dstRow = result.ptr<uchar>(row);
+			int col = 0;
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+			if (vectorBlend && defaultFusionControls())
+				col = blendFusionRow<1>(sourceRows.data(), focusRows.data(), P, dstRow, N);
+#endif
+			for (; col < N; ++col)
+			{
+				float weightSum = 0.0f;
+				float value = 0.0f;
+
+				for (int p = 0; p < P; ++p)
+				{
+					const float weight = focusRows[p][col];
+					weightSum += weight;
+					value += sourceRows[p][col] * weight;
+				}
+
+				if (weightSum <= kEpsilon) {
+					value = 0.0f;
+					for (int p = 0; p < P; ++p) value += sourceRows[p][col];
+					weightSum = static_cast<float>(P);
+				}
+				dstRow[col] = saturate_cast<uchar>(value / weightSum);
+			}
+		}
+	}
+
+	Mat buildFusionFocusMap(const Mat& image, const int focusWindow)
+	{
+		Mat gray;
+		if (image.channels() == 3) {
+			cvtColor(image, gray, COLOR_BGR2GRAY);
+		}
+		else {
+			gray = image;
+		}
+		gray.convertTo(gray, CV_32FC1, kFocusScale);
+		return gfocus(gray, focusWindow);
+	}
+}
+
 Mat fusion(const vector<Mat>& imgs, const FusionOptions& options) {
 	if (imgs.empty() || !options.valid()) {
 		return Mat();
@@ -180,19 +295,44 @@ Mat fusion(const vector<Mat>& imgs, const FusionOptions& options) {
 		}
 	}
 
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+	const bool vectorBlend = P <= 4 && imgs[0].total() >= 512 * 1024 && defaultFusionControls()
+		&& cv::checkHardwareSupport(CV_CPU_AVX2);
+#else
+	constexpr bool vectorBlend = false;
+#endif
+
+	// Shallow stacks have no confidence filter between focus measurement and blending.
+	// Limit each worker to a band so large frames do not retain full focus planes.
+	constexpr size_t minBandedPixels = 4 * 1024 * 1024;
+	constexpr int bandRows = 160;
+	constexpr int bandStripes = 4;
+	if (vectorBlend && P < 2 * STEP + 1 && M >= 2 * bandStripes * bandRows && imgs[0].total() >= minBandedPixels) {
+		Mat result(M, N, imgs[0].type());
+		// Each of the two box filters needs half a focus window on either side.
+		const int halo = options.focusWindow - 1;
+		const int bandCount = (M - 1) / bandRows + 1;
+		cv::parallel_for_(Range(0, bandCount), [&](const Range& bands) {
+			vector<Mat> focusMaps(P);
+			for (int band = bands.start; band < bands.end; ++band) {
+				const int start = band * bandRows;
+				const int end = start + std::min(bandRows, M - start);
+				const int focusStart = std::max(0, start - halo);
+				const int focusEnd = end + std::min(halo, M - end);
+				for (int p = 0; p < P; ++p) {
+					focusMaps[p] = buildFusionFocusMap(imgs[p].rowRange(focusStart, focusEnd), options.focusWindow);
+				}
+				blendFusionRange(imgs, focusMaps, result, Range(start, end), focusStart, vectorBlend);
+			}
+		}, bandStripes);
+		return result;
+	}
+
 	vector<Mat> focusMaps(P);
 	const auto buildFocusMaps = [&](const Range& range) {
 		for (int i = range.start; i < range.end; ++i)
 		{
-			Mat gray;
-			if (channels == 3) {
-				cvtColor(imgs[i], gray, COLOR_BGR2GRAY);
-			}
-			else {
-				gray = imgs[i];
-			}
-			gray.convertTo(gray, CV_32FC1, kFocusScale);
-			focusMaps[i] = gfocus(gray, options.focusWindow);
+			focusMaps[i] = buildFusionFocusMap(imgs[i], options.focusWindow);
 		}
 	};
 
@@ -284,106 +424,9 @@ Mat fusion(const vector<Mat>& imgs, const FusionOptions& options) {
 		});
 	}
 
-#if defined(_M_X64) && !defined(_M_ARM64EC)
-	const bool vectorBlend = P <= 4 && imgs[0].total() >= 512 * 1024 && defaultFusionControls()
-		&& cv::checkHardwareSupport(CV_CPU_AVX2);
-#endif
-	if (channels == 3) {
-		Mat result(M, N, CV_8UC3);
-		cv::parallel_for_(Range(0, M), [&](const Range& range) {
-			vector<const float*> focusRows(P);
-			vector<const Vec3b*> sourceRows(P);
-
-			for (int row = range.start; row < range.end; ++row)
-			{
-				for (int p = 0; p < P; ++p)
-				{
-					focusRows[p] = focusMaps[p].ptr<float>(row);
-					sourceRows[p] = imgs[p].ptr<Vec3b>(row);
-				}
-
-				Vec3b* dstRow = result.ptr<Vec3b>(row);
-				int col = 0;
-#if defined(_M_X64) && !defined(_M_ARM64EC)
-				if (vectorBlend && defaultFusionControls())
-					col = blendFusionRow<3>(sourceRows.data(), focusRows.data(), P, dstRow, N);
-#endif
-				for (; col < N; ++col)
-				{
-					float weightSum = 0.0f;
-					float blue = 0.0f;
-					float green = 0.0f;
-					float red = 0.0f;
-
-					for (int p = 0; p < P; ++p)
-					{
-						const float weight = focusRows[p][col];
-						const Vec3b& pixel = sourceRows[p][col];
-						weightSum += weight;
-						blue += pixel[0] * weight;
-						green += pixel[1] * weight;
-						red += pixel[2] * weight;
-					}
-
-					// A textureless stack has no focus evidence: retain its mean intensity.
-					if (weightSum <= kEpsilon) {
-						blue = green = red = 0.0f;
-						for (int p = 0; p < P; ++p) {
-							const Vec3b& pixel = sourceRows[p][col];
-							blue += pixel[0]; green += pixel[1]; red += pixel[2];
-						}
-						weightSum = static_cast<float>(P);
-					}
-					const float invWeight = 1.0f / weightSum;
-					dstRow[col] = Vec3b(
-						saturate_cast<uchar>(blue * invWeight),
-						saturate_cast<uchar>(green * invWeight),
-						saturate_cast<uchar>(red * invWeight));
-				}
-			}
-		});
-		return result;
-	}
-
-	Mat result(M, N, CV_8UC1);
+	Mat result(M, N, imgs[0].type());
 	cv::parallel_for_(Range(0, M), [&](const Range& range) {
-		vector<const float*> focusRows(P);
-		vector<const uchar*> sourceRows(P);
-
-		for (int row = range.start; row < range.end; ++row)
-		{
-			for (int p = 0; p < P; ++p)
-			{
-				focusRows[p] = focusMaps[p].ptr<float>(row);
-				sourceRows[p] = imgs[p].ptr<uchar>(row);
-			}
-
-			uchar* dstRow = result.ptr<uchar>(row);
-			int col = 0;
-#if defined(_M_X64) && !defined(_M_ARM64EC)
-			if (vectorBlend && defaultFusionControls())
-				col = blendFusionRow<1>(sourceRows.data(), focusRows.data(), P, dstRow, N);
-#endif
-			for (; col < N; ++col)
-			{
-				float weightSum = 0.0f;
-				float value = 0.0f;
-
-				for (int p = 0; p < P; ++p)
-				{
-					const float weight = focusRows[p][col];
-					weightSum += weight;
-					value += sourceRows[p][col] * weight;
-				}
-
-				if (weightSum <= kEpsilon) {
-					value = 0.0f;
-					for (int p = 0; p < P; ++p) value += sourceRows[p][col];
-					weightSum = static_cast<float>(P);
-				}
-				dstRow[col] = saturate_cast<uchar>(value / weightSum);
-			}
-		}
+		blendFusionRange(imgs, focusMaps, result, range, 0, vectorBlend);
 	});
 	return result;
 }

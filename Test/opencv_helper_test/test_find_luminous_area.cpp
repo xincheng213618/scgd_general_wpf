@@ -3743,6 +3743,62 @@ bool smokeFusionReturnsOwnedHImage()
     return ok;
 }
 
+bool smokeFusionKeepsFocusAcrossBands()
+{
+    namespace fs = std::filesystem;
+
+    // Odd width exercises both the vector blend and its scalar tail. The
+    // isolated stripes reach across internal bands and touch both image edges.
+    constexpr int width = 2731;
+    constexpr int height = 1603;
+    constexpr int stripeRows[] = { 0, 157, 322, 797, 1442, height - 1 };
+    constexpr uchar background = 27;
+    constexpr uchar stripe = 231;
+    constexpr uchar flat = 105;
+    constexpr uchar mean = (background + flat) / 2;
+    cv::Mat textured(height, width, CV_8UC1, cv::Scalar(background));
+    for (const int row : stripeRows) {
+        textured.row(row).setTo(cv::Scalar(stripe));
+    }
+    const cv::Mat textureless(height, width, CV_8UC1, cv::Scalar(flat));
+
+    const fs::path imageDir = fs::temp_directory_path()
+        / ("colorvision_native_fusion_bands_" + std::to_string(GetCurrentProcessId()));
+    fs::create_directories(imageDir);
+    const fs::path texturedPath = imageDir / "stripes.bmp";
+    const fs::path texturelessPath = imageDir / "flat.bmp";
+    HImage output{};
+    bool ok = cv::imwrite(texturedPath.string(), textured) && cv::imwrite(texturelessPath.string(), textureless);
+    if (ok) {
+        const json files = json::array({ texturedPath.string(), texturelessPath.string() });
+        ok = M_Fusion(files.dump().c_str(), &output) == 0
+            && output.pData && output.rows == height && output.cols == width
+            && output.channels == 1 && output.depth == 8 && output.stride == width;
+    }
+    if (ok) {
+        const cv::Mat actual(height, width, CV_8UC1, output.pData, output.stride);
+        for (int row = 0; row < height; ++row) {
+            // The two five-row box filters extend a stripe's focus by four
+            // rows in each direction. Beyond that support, both weights vanish.
+            const bool hasFocus = std::any_of(std::begin(stripeRows), std::end(stripeRows),
+                [row](int stripeRow) { return std::abs(row - stripeRow) <= 4; });
+            const uchar expected = hasFocus ? textured.ptr<uchar>(row)[0] : mean;
+            const auto* samples = actual.ptr<uchar>(row);
+            if (!std::all_of(samples, samples + width, [expected](uchar value) { return value == expected; })) {
+                std::cerr << "M_Fusion focus-band mismatch at row " << row << std::endl;
+                ok = false;
+                break;
+            }
+        }
+    }
+    M_FreeHImageData(output.pData);
+    std::error_code cleanupError;
+    fs::remove(texturedPath, cleanupError);
+    fs::remove(texturelessPath, cleanupError);
+    fs::remove(imageDir, cleanupError);
+    return ok;
+}
+
 bool smokeStitchImagesReturnsOwnedHImage()
 {
     namespace fs = std::filesystem;
@@ -4192,6 +4248,7 @@ int main(int argc, char* argv[])
             && smokeCalArtculationTenengradMatchesFullFrameReduction()
             && smokeCalArtculationSquaredGradientMatchesOpenCv()
             && smokeFusionReturnsOwnedHImage()
+            && smokeFusionKeepsFocusAcrossBands()
             && smokeRemoveMoireMatchesSeparateWorkBuffers();
         std::cout << "Image helper focused tests: " << (passed ? "PASS" : "FAIL") << std::endl;
         return passed ? 0 : 1;
@@ -4447,6 +4504,11 @@ int main(int argc, char* argv[])
 
     if (!smokeFusionReturnsOwnedHImage()) {
         std::cerr << "M_Fusion ownership test failed" << std::endl;
+        return 1;
+    }
+
+    if (!smokeFusionKeepsFocusAcrossBands()) {
+        std::cerr << "M_Fusion focus-band test failed" << std::endl;
         return 1;
     }
 
