@@ -1405,6 +1405,10 @@ private:
 
     void applySparseVertical16(const ImageView& raw,
         const MapCalibration<float, UniformityOperation>* uniformity) const;
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    void applySparseMirrored16(const ImageView& raw,
+        const MapCalibration<float, UniformityOperation>& uniformity, bool flipRows) const;
+#endif
 
     template<bool distinctOutput>
     bool tryApplyCroppedBgr16(
@@ -1819,6 +1823,77 @@ void MapCalibration<TCorrection, TOperation>::applySparseVertical16(const ImageV
     });
 }
 
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+void reverseBgr16(const std::uint16_t* source, std::uint16_t* destination, std::size_t pixels)
+{
+    // Eight BGR48 pixels occupy exactly three vectors. Reverse whole
+    // six-byte pixels inside the block, preserving their three channels.
+    static constexpr auto masks = [] {
+        std::array<std::array<std::array<std::int8_t, 16>, 3>, 3> table{};
+        for (auto& output : table)
+            for (auto& input : output) input.fill(-1);
+        for (int byte = 0; byte < 48; ++byte) {
+            const int input = (7 - byte / 6) * 6 + byte % 6;
+            table[byte / 16][input / 16][byte % 16] = static_cast<std::int8_t>(input % 16);
+        }
+        return table;
+    }();
+    const auto select = [](const __m128i data, int out, int in) {
+        return _mm_shuffle_epi8(data,
+            _mm_loadu_si128(reinterpret_cast<const __m128i*>(masks[out][in].data())));
+    };
+    std::size_t i = 0;
+    for (; pixels - i >= 8; i += 8) {
+        const auto* input = reinterpret_cast<const __m128i*>(source + i * 3);
+        auto* output = reinterpret_cast<__m128i*>(destination + (pixels - i - 8) * 3);
+        const auto low = _mm_loadu_si128(input);
+        const auto middle = _mm_loadu_si128(input + 1);
+        const auto high = _mm_loadu_si128(input + 2);
+        _mm_storeu_si128(output, _mm_or_si128(select(middle, 0, 1), select(high, 0, 2)));
+        _mm_storeu_si128(output + 1, _mm_or_si128(_mm_or_si128(select(low, 1, 0), select(middle, 1, 1)),
+            select(high, 1, 2)));
+        _mm_storeu_si128(output + 2, _mm_or_si128(select(low, 2, 0), select(middle, 2, 1)));
+    }
+    for (; i < pixels; ++i) {
+        std::memcpy(destination + (pixels - i - 1) * 3, source + i * 3, 3 * sizeof(std::uint16_t));
+    }
+}
+
+template <typename TCorrection, typename TOperation>
+void MapCalibration<TCorrection, TOperation>::applySparseMirrored16(const ImageView& raw,
+    const MapCalibration<float, UniformityOperation>& uniformity, bool flipRows) const
+{
+    constexpr std::size_t blockPixels = 512;
+    const auto width = static_cast<std::size_t>(raw.width);
+    const auto rowSamples = width * 3;
+    auto* pixels = reinterpret_cast<std::uint16_t*>(raw.data);
+    const auto rowCount = flipRows ? raw.height / 2 + raw.height % 2 : raw.height;
+    parallelRows(rowCount, [&](std::uint32_t first, std::uint32_t end) {
+        std::array<std::uint16_t, blockPixels * 3> left, right;
+        for (auto row = first; row < end; ++row) {
+            const auto paired = flipRows ? raw.height - 1 - row : row;
+            const auto firstRow = static_cast<std::size_t>(row) * rowSamples;
+            const auto secondRow = static_cast<std::size_t>(paired) * rowSamples;
+            const auto columns = row == paired ? width / 2 : width;
+            for (std::size_t column = 0; column < columns;) {
+                const auto count = (std::min)(blockPixels, columns - column);
+                const auto a = firstRow + 3 * column;
+                const auto b = secondRow + 3 * (width - column - count);
+                applySparseFused16(uniformity, pixels + a, left.data(), a, count * 3);
+                applySparseFused16(uniformity, pixels + b, right.data(), b, count * 3);
+                reverseBgr16(left.data(), pixels + b, count);
+                reverseBgr16(right.data(), pixels + a, count);
+                column += count;
+            }
+            if (row == paired && width % 2 != 0) {
+                const auto center = firstRow + columns * 3;
+                applySparseFused16(uniformity, pixels + center, pixels + center, center, 3);
+            }
+        }
+    });
+}
+#endif
+
 template <typename TCorrection, typename TOperation>
 template<bool distinctOutput>
 bool MapCalibration<TCorrection, TOperation>::tryApplyCroppedBgr16(
@@ -1941,7 +2016,19 @@ bool MapCalibration<TCorrection, TOperation>::tryApplyWithNext(
             return tryApplyCroppedBgr16<false>(*uniformity, raw,
                 reinterpret_cast<std::uint16_t*>(raw.data), options);
         }
-        if (options.rawOutputFlip != -99 && options.rawOutputFlip != 0) return false;
+        if (options.rawOutputFlip != -99 && options.rawOutputFlip != 0) {
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+            if ((options.rawOutputFlip == 1 || options.rawOutputFlip == -1)
+                && sparseDsnu_ && uniformity->packedUniformity_ && raw.channels == 3
+                && uniformity->nonzeroSpans_.empty()
+                && reinterpret_cast<std::uintptr_t>(raw.data) % alignof(std::uint16_t) == 0
+                && cv::checkHardwareSupport(CV_CPU_SSSE3)) {
+                applySparseMirrored16(raw, *uniformity, options.rawOutputFlip == -1);
+                return true;
+            }
+#endif
+            return false;
+        }
         if (raw.channels == 1) {
 #if defined(_M_X64) && !defined(_M_ARM64EC)
             if (uniformity->hasSafeGains_) {

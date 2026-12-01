@@ -1294,11 +1294,13 @@ bool CalibrationContext::executeStages(
                 return false;
             }
         }
-        const bool flipAfterPair = options.rawOutputFlip == 0 && index + 2 == stages.size();
-        if (index + 1 < stages.size()
-            && item->tryApplyWithNext(*stages[index + 1], current,
-                flipAfterPair ? options : calibrationOptions)) {
-            if (flipAfterPair) fusedRawFlip = true;
+        const bool flipAfterPair = index + 2 == stages.size()
+            && (options.rawOutputFlip == 0 || (!writeCie && (options.rawOutputFlip == 1 || options.rawOutputFlip == -1)));
+        const bool pairedWithFlip = flipAfterPair && item->tryApplyWithNext(*stages[index + 1], current, options);
+        if (pairedWithFlip || (index + 1 < stages.size()
+            && (!flipAfterPair || options.rawOutputFlip != 0)
+            && item->tryApplyWithNext(*stages[index + 1], current, calibrationOptions))) {
+            if (pairedWithFlip) fusedRawFlip = true;
             if (index + 2 < stages.size() && stages[index + 2]->type() == CalibrationType::Distortion) {
                 nextDistortionRows = stages[index + 1]->nonzeroBgrRows(current, calibrationOptions);
             }

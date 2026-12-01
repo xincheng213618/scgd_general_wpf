@@ -1971,6 +1971,28 @@ void verifyLargeUniformityOutput(const std::filesystem::path& directory)
         if (readCalibrationCacheStats().missCount != before.missCount + 1)
             throw std::runtime_error("A same-timestamp packed gain change reused stale cached bits");
     }
+
+    // Keep both sides of the split gain blocks, but remove zero edges so the
+    // packed-gain and sparse-DSNU pair can mirror during the correction write.
+    factors[seamRowStart] = factors[seamRowStart + rowSamples - 1] = 1.0F;
+    const auto mirroredGain = directory / "large_uniformity_mirrored.dat";
+    writeMap(mirroredGain, 32, 16, factors, channels, width, height);
+    Context mirrored = createContext();
+    loadMapAndCheckDigest(mirrored.get(), 4, directory / "large_dsnu_-1.dat");
+    loadMapAndCheckDigest(mirrored.get(), 5, mirroredGain);
+    auto corrected = source;
+    requireResult(M_CalibrationExecute(mirrored.get(), width, height, 16, channels,
+        reinterpret_cast<std::uint8_t*>(corrected.data()), bytes, nullptr, 0, &options), mirrored.get(), "large map mirror reference");
+    for (int flip : {1, -1}) {
+        auto actual = source;
+        requireResult(M_CalibrationExecuteRawWithFlipV1(mirrored.get(), width, height, 16, channels,
+            reinterpret_cast<std::uint8_t*>(actual.data()), bytes, &options, flip), mirrored.get(), "large map mirrored write");
+        cv::Mat reference;
+        cv::flip(cv::Mat(height, width, CV_16UC3, corrected.data()), reference, flip);
+        if (std::memcmp(reference.data, actual.data(), bytes) != 0)
+            throw std::runtime_error("Sparse DSNU and packed gains changed mirrored pixels or the odd centre");
+    }
+    std::cout << "calibration_mirrored_map_pair_exact_cases,2" << std::endl;
     std::cout << "calibration_large_map_exact_cases,21" << std::endl;
 }
 
