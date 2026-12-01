@@ -1733,6 +1733,41 @@ void verifyLegacyBinaryMaps(const std::filesystem::path& directory)
     if (pixels != expected) throw std::runtime_error("V0 calibration payload or failed load changed pixels");
 }
 
+void verifyLateDenseDsnu(const std::filesystem::path& directory)
+{
+    constexpr std::uint32_t width = 1400, height = 1000, channels = 3;
+    constexpr std::size_t samples = static_cast<std::size_t>(width) * height * channels;
+    constexpr std::uint16_t raw = 1000;
+    std::vector<std::uint16_t> offsets(samples, 16), actual(samples);
+    // The tail crosses the sparse exception limit only in the final read.
+    std::fill(offsets.end() - samples / 128 - 1, offsets.end(), std::uint16_t{211});
+    MCalibrationExecutionOptionsV1 options{};
+    options.structSize = sizeof(options);
+    options.interleavedBgr = 1;
+    for (int wideAt : {-1, 0, 1}) {
+        offsets.front() = wideAt == 0 ? 256 : 13;
+        offsets.back() = wideAt == 1 ? 256 : 255;
+        const auto file = directory / ("late_dense_dsnu_" + std::to_string(wideAt) + ".dat");
+        writeMap(file, 16, 16, offsets, channels, width, height);
+        Context context = createContext();
+        loadMapAndCheckDigest(context.get(), 4, file);
+        std::uint64_t retained = 0;
+        requireResult(M_CalibrationGetItemEstimatedBytesV1(context.get(), 0, &retained),
+            context.get(), "read late dense DSNU retained size");
+        const auto sampleBytes = wideAt == -1 ? 1 : sizeof(std::uint16_t);
+        if (retained < samples * sampleBytes || retained >= samples * sampleBytes + samples / 2)
+            throw std::runtime_error("Late dense DSNU used an unexpected sample width");
+        std::fill(actual.begin(), actual.end(), raw);
+        requireResult(M_CalibrationExecute(context.get(), width, height, 16, channels,
+            reinterpret_cast<std::uint8_t*>(actual.data()), samples * sizeof(actual.front()), nullptr, 0, &options),
+            context.get(), "replay late dense DSNU");
+        if (!std::equal(actual.begin(), actual.end(), offsets.begin(),
+                [](std::uint16_t value, std::uint16_t offset) { return value == raw - offset; }))
+            throw std::runtime_error("Late dense DSNU changed an offset during expansion");
+    }
+    std::cout << "late_dense_dsnu_exact_cases,3" << std::endl;
+}
+
 void verifyLargeUniformityOutput(const std::filesystem::path& directory)
 {
     constexpr std::uint32_t width = 3001, height = 1865, channels = 3;
@@ -2620,6 +2655,7 @@ void runSyntheticCoverage()
     verifyMono16MapEquivalence(directory.path);
     verifyLegacyBinaryMaps(directory.path);
     verifyRawOutputFlip(directory.path);
+    verifyLateDenseDsnu(directory.path);
     verifyLargeUniformityOutput(directory.path);
     verifyLargeDistortion(directory.path);
     verifyDistortionOpticalEdgesAtTrueRoi(directory.path);

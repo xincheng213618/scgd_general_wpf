@@ -328,13 +328,21 @@ public:
         return true;
     }
 
-    void copyPrefix(std::uint16_t* destination, std::size_t count) const
+    bool prefixFitsByte(std::size_t count) const noexcept
     {
-        std::fill_n(destination, count, common_);
+        return common_ <= UINT8_MAX && std::all_of(exceptions_.cbegin(), find(count),
+            [](const Exception& entry) { return entry.value <= UINT8_MAX; });
+    }
+
+    template<typename Offset = std::uint16_t>
+    std::vector<Offset> expandPrefix(std::size_t count) const
+    {
+        std::vector<Offset> destination(count_, static_cast<Offset>(common_));
         for (const auto& entry : exceptions_) {
             if (entry.index >= count) break;
-            destination[entry.index] = entry.value;
+            destination[entry.index] = static_cast<Offset>(entry.value);
         }
+        return destination;
     }
 
     std::size_t size() const noexcept { return count_; }
@@ -2323,7 +2331,7 @@ std::unique_ptr<CalibrationItem> loadDefectPoints(
     return std::make_unique<DefectPointCalibration>(type, std::move(points));
 }
 
-bool offsetsFitByte(const std::vector<std::uint16_t>& values)
+bool offsetsFitByte(std::span<const std::uint16_t> values)
 {
     std::size_t index = 0;
 #if defined(_M_X64) && !defined(_M_ARM64EC)
@@ -2342,7 +2350,23 @@ bool offsetsFitByte(const std::vector<std::uint16_t>& values)
         if (_mm_movemask_epi8(_mm_cmpeq_epi8(high, zero)) != 0xFFFF) return false;
     }
 #endif
-    return std::all_of(values.cbegin() + index, values.cend(), [](auto value) { return value <= 255; });
+    return std::all_of(values.begin() + index, values.end(), [](auto value) { return value <= UINT8_MAX; });
+}
+
+void packByteOffsets(std::span<const std::uint16_t> values, std::uint8_t* destination)
+{
+    std::size_t index = 0;
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    for (; values.size() - index >= 16; index += 16) {
+        const auto* offsets = values.data() + index;
+        const auto low = _mm_loadu_si128(reinterpret_cast<const __m128i*>(offsets));
+        const auto high = _mm_loadu_si128(reinterpret_cast<const __m128i*>(offsets + 8));
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(destination + index), _mm_packus_epi16(low, high));
+    }
+#endif
+    std::transform(values.begin() + index, values.end(), destination + index, [](auto value) {
+        return static_cast<std::uint8_t>(value);
+    });
 }
 
 std::unique_ptr<CalibrationItem> makeDenseDsnu(const MapHeader& header, std::vector<std::uint16_t> values)
@@ -2350,18 +2374,7 @@ std::unique_ptr<CalibrationItem> makeDenseDsnu(const MapHeader& header, std::vec
     // Small dark offsets need only one byte in the shared cache and in the per-frame memory stream.
     if (offsetsFitByte(values)) {
         std::vector<std::uint8_t> compact(values.size());
-        std::size_t index = 0;
-#if defined(_M_X64) && !defined(_M_ARM64EC)
-        for (; values.size() - index >= 16; index += 16) {
-            const auto* offsets = values.data() + index;
-            const auto low = _mm_loadu_si128(reinterpret_cast<const __m128i*>(offsets));
-            const auto high = _mm_loadu_si128(reinterpret_cast<const __m128i*>(offsets + 8));
-            _mm_storeu_si128(reinterpret_cast<__m128i*>(compact.data() + index), _mm_packus_epi16(low, high));
-        }
-#endif
-        std::transform(values.cbegin() + index, values.cend(), compact.begin() + index, [](auto value) {
-            return static_cast<std::uint8_t>(value);
-        });
+        packByteOffsets(values, compact.data());
         return std::make_unique<MapCalibration<std::uint8_t, DsnuOperation>>(
             CalibrationType::Dsnu, header, std::move(compact));
     }
@@ -2572,6 +2585,7 @@ private:
         MapSourceHash hash;
         if (!hash.begin(layout_, error)) return nullptr;
         std::vector<std::uint16_t> dense;
+        std::vector<std::uint8_t> compact;
         for (std::size_t first = 0; first < layout_.valueCount;) {
             const auto count = (std::min)(capacity, layout_.valueCount - first);
             const auto bytes = count * sampleBytes;
@@ -2581,14 +2595,20 @@ private:
                 return nullptr;
             }
             if (sparse && !sparse->append({chunk, count}, first)) {
-                // The prefix is already lossless. Recover it from the exceptions
-                // and continue reading the remaining samples into the dense map.
-                dense.resize(layout_.valueCount);
-                sparse->copyPrefix(dense.data(), first);
-                std::memcpy(dense.data() + first, chunk, bytes);
-                chunk = dense.data() + first;
+                // At the last chunk the full range is known, so a byte map can
+                // be completed directly without a temporary 16-bit map.
+                if (count == layout_.valueCount - first && sparse->prefixFitsByte(first)
+                    && offsetsFitByte({chunk, count})) {
+                    compact = sparse->expandPrefix<std::uint8_t>(first);
+                    packByteOffsets({chunk, count}, compact.data() + first);
+                }
+                else {
+                    dense = sparse->expandPrefix(first);
+                    std::memcpy(dense.data() + first, chunk, bytes);
+                    chunk = dense.data() + first;
+                    scratch.reset();
+                }
                 sparse.reset();
-                scratch.reset();
             }
             if (!hash.update(chunk, static_cast<ULONG>(bytes), error)) return nullptr;
             first += count;
@@ -2600,10 +2620,18 @@ private:
         CalibrationFileDigest current{};
         if (end != MapSourceMatch::Equal || !hash.finish(current, error)) return nullptr;
 
-        auto item = sparse
-            ? std::make_unique<MapCalibration<std::uint16_t, DsnuOperation>>(
-                CalibrationType::Dsnu, layout_.header, std::vector<std::uint16_t>{}, std::move(sparse))
-            : makeDenseDsnu(layout_.header, std::move(dense));
+        std::unique_ptr<CalibrationItem> item;
+        if (!compact.empty()) {
+            item = std::make_unique<MapCalibration<std::uint8_t, DsnuOperation>>(
+                CalibrationType::Dsnu, layout_.header, std::move(compact));
+        }
+        else if (sparse) {
+            item = std::make_unique<MapCalibration<std::uint16_t, DsnuOperation>>(
+                CalibrationType::Dsnu, layout_.header, std::vector<std::uint16_t>{}, std::move(sparse));
+        }
+        else {
+            item = makeDenseDsnu(layout_.header, std::move(dense));
+        }
         digest = current;
         return item;
     }
