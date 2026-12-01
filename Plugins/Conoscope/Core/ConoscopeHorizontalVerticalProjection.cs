@@ -189,32 +189,12 @@ namespace Conoscope.Core
                 return false;
             }
 
-            double horizontal = DegreesToRadians(horizontalAngle);
-            double vertical = DegreesToRadians(verticalAngle);
-            double x;
-            double y;
-            double z;
-            switch (coordinateSystem)
-            {
-                case ConoscopeCoordinateSystem.NorthPolar:
-                    x = Math.Cos(vertical) * Math.Sin(horizontal);
-                    y = Math.Sin(vertical);
-                    z = Math.Cos(vertical) * Math.Cos(horizontal);
-                    break;
-                case ConoscopeCoordinateSystem.EastPolar:
-                    x = Math.Sin(horizontal);
-                    y = Math.Cos(horizontal) * Math.Sin(vertical);
-                    z = Math.Cos(horizontal) * Math.Cos(vertical);
-                    break;
-                default:
-                    x = Math.Tan(horizontal);
-                    y = Math.Tan(vertical);
-                    z = 1;
-                    break;
-            }
-
-            polarAngle = RadiansToDegrees(Math.Atan2(Math.Sqrt(x * x + y * y), z));
-            azimuthAngle = NormalizeFullAngle(RadiansToDegrees(Math.Atan2(y, x)));
+            bool azimuthal = coordinateSystem == ConoscopeCoordinateSystem.HorizontalVertical;
+            var horizontal = GetAxisProjection(horizontalAngle, azimuthal);
+            var vertical = GetAxisProjection(verticalAngle, azimuthal);
+            ComposeDirection(coordinateSystem, horizontal, vertical, out double x, out double y, out double z);
+            polarAngle = GetPolarAngle(x, y, z);
+            azimuthAngle = GetAzimuthAngle(x, y);
             return polarAngle <= maxPolarAngle + 0.000001;
         }
 
@@ -286,34 +266,76 @@ namespace Conoscope.Core
 
         private unsafe void BuildReverseMap()
         {
-            Parallel.For(0, OutputSize, row =>
+            bool azimuthal = CoordinateSystem == ConoscopeCoordinateSystem.HorizontalVertical;
+            Parallel.For(0, OutputSize, () =>
+            {
+                // Build reusable terms on the same worker that uses them.
+                var axes = new (double Projected, double Cosine)[OutputSize];
+                for (int index = 0; index < OutputSize; ++index)
+                    axes[index] = GetAxisProjection((index - OutputCenter.X) / OutputPixelsPerDegree, azimuthal);
+                return axes;
+            }, (row, _, axes) =>
             {
                 float* mapXRow = (float*)mapX.Ptr(row);
                 float* mapYRow = (float*)mapY.Ptr(row);
                 byte* invalidRow = (byte*)InvalidMask.Ptr(row);
-                double verticalAngle = (OutputCenter.Y - row) / OutputPixelsPerDegree;
+                // The square grid uses the same angles, reversed along the vertical axis.
+                var vertical = axes[OutputSize - 1 - row];
 
                 for (int column = 0; column < OutputSize; column++)
                 {
-                    double horizontalAngle = (column - OutputCenter.X) / OutputPixelsPerDegree;
-                    bool isValid = TryMapHorizontalVerticalToSource(
-                        CoordinateSystem,
-                        horizontalAngle,
-                        verticalAngle,
-                        SourceCenter,
-                        SourcePixelsPerDegree,
-                        MaxPolarAngle,
-                        SourceWidth,
-                        SourceHeight,
-                        out Point sourcePoint,
-                        out _,
-                        out _);
-
+                    ComposeDirection(CoordinateSystem, axes[column], vertical, out double x, out double y, out double z);
+                    double polarAngle = GetPolarAngle(x, y, z);
+                    Point sourcePoint = default;
+                    bool isValid = polarAngle <= MaxPolarAngle + 0.000001
+                        && TryMapPolarToSource(polarAngle, GetAzimuthAngle(x, y), SourceCenter, SourcePixelsPerDegree,
+                            SourceWidth, SourceHeight, out sourcePoint);
                     mapXRow[column] = isValid ? (float)sourcePoint.X : -1;
                     mapYRow[column] = isValid ? (float)sourcePoint.Y : -1;
                     invalidRow[column] = isValid ? (byte)0 : (byte)255;
                 }
-            });
+                return axes;
+            }, _ => { });
+        }
+
+        private static (double Projected, double Cosine) GetAxisProjection(double angle, bool azimuthal)
+        {
+            if (!(Math.Abs(angle) < 90)) return (double.NaN, double.NaN);
+            double radians = DegreesToRadians(angle);
+            return azimuthal ? (Math.Tan(radians), 1) : (Math.Sin(radians), Math.Cos(radians));
+        }
+
+        private static void ComposeDirection(ConoscopeCoordinateSystem coordinateSystem,
+            (double Projected, double Cosine) horizontal, (double Projected, double Cosine) vertical, out double x, out double y, out double z)
+        {
+            switch (coordinateSystem)
+            {
+                case ConoscopeCoordinateSystem.NorthPolar:
+                    x = vertical.Cosine * horizontal.Projected;
+                    y = vertical.Projected;
+                    z = vertical.Cosine * horizontal.Cosine;
+                    break;
+                case ConoscopeCoordinateSystem.EastPolar:
+                    x = horizontal.Projected;
+                    y = horizontal.Cosine * vertical.Projected;
+                    z = horizontal.Cosine * vertical.Cosine;
+                    break;
+                default:
+                    x = horizontal.Projected;
+                    y = vertical.Projected;
+                    z = 1;
+                    break;
+            }
+        }
+
+        private static double GetPolarAngle(double x, double y, double z)
+            => RadiansToDegrees(Math.Atan2(Math.Sqrt(x * x + y * y), z));
+
+        private static double GetAzimuthAngle(double x, double y)
+        {
+            // atan2 already limits the angle to one half-turn on either side of zero.
+            double angle = RadiansToDegrees(Math.Atan2(y, x));
+            return angle < 0 ? angle + 360 : angle;
         }
 
         internal static bool TryMapHorizontalVerticalToSource(
@@ -335,6 +357,12 @@ namespace Conoscope.Core
                 return false;
             }
 
+            return TryMapPolarToSource(polarAngle, azimuthAngle, sourceCenter, sourcePixelsPerDegree, sourceWidth, sourceHeight, out sourcePoint);
+        }
+
+        private static bool TryMapPolarToSource(double polarAngle, double azimuthAngle, Point sourceCenter, double sourcePixelsPerDegree,
+            int sourceWidth, int sourceHeight, out Point sourcePoint)
+        {
             double radius = polarAngle * sourcePixelsPerDegree;
             double azimuthRadians = DegreesToRadians(azimuthAngle);
             sourcePoint = new Point(
@@ -344,12 +372,6 @@ namespace Conoscope.Core
                 && sourcePoint.Y >= 0
                 && sourcePoint.X <= sourceWidth - 1
                 && sourcePoint.Y <= sourceHeight - 1;
-        }
-
-        private static double NormalizeFullAngle(double angle)
-        {
-            angle %= 360;
-            return angle < 0 ? angle + 360 : angle;
         }
 
         private static double DegreesToRadians(double angle) => angle * Math.PI / 180.0;

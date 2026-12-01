@@ -175,4 +175,40 @@ public sealed class ConoscopeHorizontalVerticalProjectionTests
         Assert.Equal(0, preview.At<byte>(0, 0));
         Assert.Equal(200, preview.At<byte>(50, 100));
     }
+
+    [Theory]
+    [InlineData(ConoscopeCoordinateSystem.HorizontalVertical)]
+    [InlineData(ConoscopeCoordinateSystem.NorthPolar)]
+    [InlineData(ConoscopeCoordinateSystem.EastPolar)]
+    public void ReverseMapMatchesScalarSamplingOnAnOffCenterGrid(ConoscopeCoordinateSystem coordinateSystem)
+    {
+        const int width = 43, height = 31;
+        byte[,] samples = new byte[height, width];
+        for (int row = 0; row < height; row++)
+        for (int column = 0; column < width; column++)
+            samples[row, column] = (byte)((row * 17 + column * 7) % 251);
+        using Mat source = Mat.FromArray(samples);
+        using var projection = ConoscopeHorizontalVerticalProjection.Create(width, height, new Point(17.5, 11.25),
+            0.37, 63, coordinateSystem, maximumPreviewSide: 37);
+        int size = projection.OutputSize;
+        float[,] x = new float[size, size], y = new float[size, size];
+        byte[,] invalid = new byte[size, size];
+        for (int row = 0; row < size; row++)
+        for (int column = 0; column < size; column++)
+        {
+            bool valid = projection.TryMapDisplayPointToSource(new Point(column, row), out Point point,
+                out _, out _, out _, out _);
+            x[row, column] = valid ? (float)point.X : -1;
+            y[row, column] = valid ? (float)point.Y : -1;
+            invalid[row, column] = valid ? (byte)0 : (byte)255;
+        }
+
+        using Mat mapX = Mat.FromArray(x), mapY = Mat.FromArray(y), mask = Mat.FromArray(invalid);
+        using Mat expected = new();
+        Cv2.Remap(source, expected, mapX, mapY, InterpolationFlags.Linear, BorderTypes.Constant, Scalar.All(0));
+        expected.SetTo(Scalar.All(0), mask);
+        using Mat actual = projection.RemapGray8(source);
+        Assert.Equal(0, Cv2.Norm(mask, projection.InvalidMask, NormTypes.INF));
+        Assert.Equal(0, Cv2.Norm(expected, actual, NormTypes.INF));
+    }
 }
