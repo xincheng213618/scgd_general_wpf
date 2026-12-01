@@ -1139,20 +1139,25 @@ public:
                 return true;
             }
 
-            if (options.interleavedBgr && canGatherInterleaved(source, output)) {
+            if (options.interleavedBgr) {
                 const PixelOffset first = channelOffsets_.front();
-                if (std::all_of(channelOffsets_.begin() + 1, channelOffsets_.end(), [first](const PixelOffset& offset) {
-                        return first.x == offset.x && first.y == offset.y;
-                    })) {
-                    applyCommonOffset(source, output, first);
+                const bool common = std::all_of(channelOffsets_.begin() + 1, channelOffsets_.end(), [first](const PixelOffset& offset) {
+                    return first.x == offset.x && first.y == offset.y;
+                });
+                // The common copy is byte-based and does not need the gather's sample alignment.
+                if (common && copyIntegerOffset(source, output, first)) return true;
+                if (canGatherInterleaved(source, output)) {
+                    if (common) {
+                        applyCommonOffset(source, output, first);
+                    }
+                    else if (raw.bitsPerChannel == 8) {
+                        gatherInterleaved<std::uint8_t>(source, output);
+                    }
+                    else {
+                        gatherInterleaved<std::uint16_t>(source, output);
+                    }
+                    return true;
                 }
-                else if (raw.bitsPerChannel == 8) {
-                    gatherInterleaved<std::uint8_t>(source, output);
-                }
-                else {
-                    gatherInterleaved<std::uint16_t>(source, output);
-                }
-                return true;
             }
 
             std::array<cv::Mat, 3> planarViews;
@@ -1223,8 +1228,63 @@ private:
             source.copyTo(output);
             return;
         }
+        if (copyIntegerOffset(source, output, offset)) return;
         warp(source, output, offset);
         preserveLegacyFillBehavior(output, offset);
+    }
+
+    bool copyIntegerOffset(const cv::Mat& source, cv::Mat& output, const PixelOffset& offset) const
+    {
+        constexpr int maximumDimension = (std::numeric_limits<short>::max)();
+        if ((source.depth() != CV_8U && source.depth() != CV_16U)
+            || source.cols >= maximumDimension || source.rows >= maximumDimension
+            || offset.x <= -source.cols || offset.x >= source.cols
+            || offset.y <= -source.rows || offset.y >= source.rows
+            || (fillOffset_ && std::abs(offset.x) > source.cols / 2)) {
+            return false;
+        }
+        // The exported RAW pipeline already keeps these buffers disjoint.
+        // Retain the old warp behavior if another caller supplies overlapping views.
+        if (reinterpret_cast<std::uintptr_t>(source.data) < reinterpret_cast<std::uintptr_t>(output.dataend)
+            && reinterpret_cast<std::uintptr_t>(output.data) < reinterpret_cast<std::uintptr_t>(source.dataend)) {
+            return false;
+        }
+
+        if (offset.x == 0 && offset.y == 0) {
+            source.copyTo(output);
+            return true;
+        }
+
+        const auto pixelBytes = source.elemSize();
+        const auto rowBytes = static_cast<std::size_t>(source.cols) * pixelBytes;
+        const auto leftBytes = static_cast<std::size_t>((std::max)(0, offset.x)) * pixelBytes;
+        const auto rightBytes = static_cast<std::size_t>((std::max)(0, -offset.x)) * pixelBytes;
+        const auto end = rowBytes - rightBytes;
+        const auto copyBytes = end - leftBytes;
+        cv::parallel_for_(cv::Range(0, source.rows), [&](const cv::Range& rows) {
+            for (int row = rows.start; row < rows.end; ++row) {
+                auto* destination = output.ptr(row);
+                const int sourceRow = row - offset.y;
+                if (static_cast<unsigned>(sourceRow) >= static_cast<unsigned>(source.rows)) {
+                    std::memset(destination, 0, rowBytes);
+                    continue;
+                }
+
+                const auto* input = source.ptr(sourceRow);
+                std::memcpy(destination + leftBytes, input + rightBytes, copyBytes);
+                // The legacy horizontal fill samples the unshifted X of the
+                // same source row; its uncovered rows remain black.
+                if (leftBytes != 0) {
+                    if (fillOffset_) std::memcpy(destination, input, leftBytes);
+                    else std::memset(destination, 0, leftBytes);
+                }
+                else if (rightBytes != 0) {
+                    if (fillOffset_) std::memcpy(destination + end, input + end, rightBytes);
+                    else std::memset(destination + end, 0, rightBytes);
+                }
+            }
+        });
+        return true;
     }
 
     bool canGatherInterleaved(const cv::Mat& source, const cv::Mat& output) const

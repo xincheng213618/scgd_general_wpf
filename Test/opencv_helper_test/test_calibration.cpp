@@ -354,21 +354,26 @@ void verifyColorShiftInterleaved(const std::filesystem::path& directory)
 {
     constexpr int width = 13;
     constexpr int height = 7;
-    const std::array<std::array<std::pair<int, int>, 3>, 3> variants{{
-        {{{2, -1}, {0, 0}, {-3, -2}}},
-        {{{2, 1}, {2, 1}, {2, 1}}},
-        {{{6, 0}, {0, 0}, {-6, 0}}},
+    struct ShiftCase {
+        std::array<std::pair<int, int>, 3> shifts;
+        bool singleOffset;
+    };
+    const std::array<ShiftCase, 4> variants{{
+        {{{{2, -1}, {0, 0}, {-3, -2}}}, false},
+        {{{{2, 1}, {2, 1}, {2, 1}}}, false},
+        {{{{6, 0}, {0, 0}, {-6, 0}}}, false},
+        {{{{-6, -2}, {-6, -2}, {-6, -2}}}, true},
     }};
     MCalibrationExecutionOptionsV1 options{};
     options.structSize = sizeof(options);
     options.interleavedBgr = 1;
     int caseNumber = 0;
-    for (const auto& shifts : variants) {
+    for (const auto& [shifts, singleOffset] : variants) {
         for (bool fill : {false, true}) {
             const auto path = directory / ("color_shift_interleaved_" + std::to_string(caseNumber++) + ".json");
             auto offsets = nlohmann::json::array();
             for (const auto& [x, y] : shifts) offsets.push_back({{"X", x}, {"Y", y}});
-            writeText(path, nlohmann::json{{"fillOffset", fill}, {"offset", offsets}}.dump());
+            writeText(path, nlohmann::json{{"fillOffset", fill}, {"offset", singleOffset ? offsets[0] : offsets}}.dump());
             Context context = createContext();
             requireResult(M_CalibrationLoadFileW(context.get(), 12, path.c_str()), context.get(), "load interleaved ColorShift");
             for (std::uint32_t bits : {8U, 16U}) {
@@ -402,6 +407,14 @@ void verifyColorShiftInterleaved(const std::filesystem::path& directory)
                     throw std::runtime_error("Interleaved ColorShift changed samples, source, or output guards");
                 }
 
+                if (singleOffset) {
+                    auto mutableRaw = input;
+                    requireResult(M_CalibrationExecute(context.get(), width, height, bits, 3,
+                        mutableRaw.data(), mutableRaw.size(), nullptr, 0, &options), context.get(), "apply common ColorShift in place");
+                    if (mutableRaw != expected) throw std::runtime_error("Common ColorShift changed in-place samples");
+                    continue;
+                }
+
                 if (bits == 16) {
                     constexpr std::size_t pixelCount = width * height;
                     std::vector<std::uint8_t> planar(input.size());
@@ -422,8 +435,8 @@ void verifyColorShiftInterleaved(const std::filesystem::path& directory)
                         throw std::runtime_error("Planar ColorShift changed source or output samples");
                     }
 
-                    // Reuse the old planar input as caller-owned memory. An odd
-                    // output address forces BGR through the split/warp fallback.
+                    // Reuse the old planar input as caller-owned memory. An
+                    // odd output address prevents the typed channel gather.
                     std::fill(planar.begin(), planar.end(), 0x5A);
                     std::fill(actual.begin(), actual.end(), 0xA5);
                     requireResult(M_CalibrationExecuteToV1(context.get(), width, height, bits, 3, input.data(), input.size(),
