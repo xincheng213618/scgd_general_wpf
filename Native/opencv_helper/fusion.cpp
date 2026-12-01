@@ -12,6 +12,7 @@
 #include <vector>
 #include <algorithm>
 #include <cmath>
+#include <atomic>
 #if defined(_M_X64) && !defined(_M_ARM64EC)
 #include <immintrin.h>
 #endif
@@ -265,6 +266,108 @@ namespace
 		gray.convertTo(gray, CV_32FC1, kFocusScale);
 		return gfocus(gray, focusWindow);
 	}
+	void applyFusionConfidence(vector<Mat>& focusMaps, const FusionOptions& options)
+	{
+		const int P = static_cast<int>(focusMaps.size());
+		const int M = focusMaps[0].rows;
+		const int N = focusMaps[0].cols;
+		const int STEP = options.focusStep;
+	Mat invPsnr(M, N, CV_32FC1);
+	cv::parallel_for_(Range(0, M), [&](const Range& range) {
+		vector<float*> focusRows(P);
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+		const bool reuseSymmetricFit = defaultFusionControls();
+#else
+		constexpr bool reuseSymmetricFit = false;
+#endif
+		vector<float> fittedLeft(reuseSymmetricFit ? P : 0);
+		for (int row = range.start; row < range.end; ++row) {
+			for (int p = 0; p < P; ++p) focusRows[p] = focusMaps[p].ptr<float>(row);
+			float* inverseRow = invPsnr.ptr<float>(row);
+			for (int col = 0; col < N; ++col) {
+				float maximum = focusRows[0][col];
+				int peak = 1;
+				for (int p = 1; p < P; ++p) {
+					if (focusRows[p][col] > maximum) { maximum = focusRows[p][col]; peak = p + 1; }
+				}
+				maximum = clampPositive(maximum);
+				const int center = std::clamp(peak, STEP + 1, P - STEP);
+				const int side = peak <= STEP ? center + STEP : center - STEP;
+				const float centerValue = clampPositive(focusRows[center - 1][col]);
+				// The inherited fit mirrors its endpoints (y3 == y1). In centered
+				// coordinates, u=center, A=centerValue, c=(log(side)-log(center))/step^2.
+				const float curvature = (std::log(clampPositive(focusRows[side - 1][col])) - std::log(centerValue)) / (STEP * STEP);
+				const bool validPeak = curvature < 0.0f;
+				float error = 0.0f;
+				for (int p = 0; p < P; ++p) {
+					float& focus = focusRows[p][col];
+					if (validPeak) {
+						// Reuse the reflected prediction while accumulating residuals in frame order.
+						const int offset = p + 1 - center;
+						float fitted;
+						if (reuseSymmetricFit && offset == 0) {
+							fitted = centerValue;
+						}
+						else if (reuseSymmetricFit && offset > 0 && offset < center) {
+							fitted = fittedLeft[center - 1 - offset];
+						}
+						else {
+							const float delta = static_cast<float>(offset);
+							fitted = centerValue * std::exp(curvature * delta * delta);
+							if (reuseSymmetricFit && offset < 0) fittedLeft[p] = fitted;
+						}
+						error += std::abs(focus - fitted);
+					}
+					focus /= maximum;
+				}
+				// A non-peak cannot describe a Gaussian focus profile. Assign zero-dB
+				// confidence instead of a negative variance and an overflowing exp.
+				inverseRow[col] = validPeak ? error / (P * maximum) : 1.0f;
+			}
+		}
+	});
+	blur(invPsnr, invPsnr, Size(options.consistencyWindow, options.consistencyWindow), Point(-1, -1), BORDER_REPLICATE);
+	max(invPsnr, Scalar(kEpsilon), invPsnr);
+
+	// The confidence image is transformed pointwise before its median filter.
+	log(invPsnr, invPsnr);
+	invPsnr *= kPsnrScale;
+
+	Mat phi = std::move(invPsnr);
+	cv::parallel_for_(Range(0, M), [&](const Range& range) {
+		for (int row = range.start; row < range.end; ++row)
+		{
+			float* phiRow = phi.ptr<float>(row);
+			for (int col = 0; col < N; ++col)
+			{
+				phiRow[col] = 0.5f * (1.0f + std::tanh(options.alpha * (phiRow[col] - options.threshold))) / options.alpha;
+			}
+		}
+	});
+	medianBlur(phi, phi, 3);
+	cv::parallel_for_(Range(0, M), [&](const Range& range) {
+		vector<float*> focusRows(P);
+
+		for (int row = range.start; row < range.end; ++row)
+		{
+			for (int p = 0; p < P; ++p)
+			{
+				focusRows[p] = focusMaps[p].ptr<float>(row);
+			}
+
+			const float* phiRow = phi.ptr<float>(row);
+			for (int col = 0; col < N; ++col)
+			{
+				const float phiValue = phiRow[col];
+				for (int p = 0; p < P; ++p)
+				{
+					focusRows[p][col] = 0.5f + 0.5f * std::tanh(phiValue * (focusRows[p][col] - 1.0f));
+				}
+			}
+		}
+	});
+	}
+
 }
 
 Mat fusion(const vector<Mat>& imgs, const FusionOptions& options) {
@@ -296,36 +399,67 @@ Mat fusion(const vector<Mat>& imgs, const FusionOptions& options) {
 	}
 
 #if defined(_M_X64) && !defined(_M_ARM64EC)
-	const bool vectorBlend = P <= 4 && imgs[0].total() >= 512 * 1024 && defaultFusionControls()
-		&& cv::checkHardwareSupport(CV_CPU_AVX2);
+	const bool optimizedControl = defaultFusionControls() && cv::checkHardwareSupport(CV_CPU_AVX2);
+	const bool vectorBlend = P <= 4 && imgs[0].total() >= 512 * 1024 && optimizedControl;
+	// Wider filters can round the floating-point confidence differently at band seams.
+	const bool bandConfidence = optimizedControl && options.focusWindow == 5 && options.consistencyWindow == 3;
 #else
 	constexpr bool vectorBlend = false;
+	constexpr bool bandConfidence = false;
 #endif
 
-	// Shallow stacks have no confidence filter between focus measurement and blending.
-	// Limit each worker to a band so large frames do not retain full focus planes.
-	constexpr size_t minBandedPixels = 4 * 1024 * 1024;
+	const bool needsConfidence = P >= 2 * STEP + 1;
+	// Keep each focus band large enough to dominate the neighboring rows needed
+	// by the focus and confidence filters.
+	constexpr size_t minShallowBandedPixels = 4 * 1024 * 1024;
+	constexpr size_t minConfidenceBandedPixels = 12 * 1024 * 1024;
+	const size_t minBandedPixels = needsConfidence ? minConfidenceBandedPixels : minShallowBandedPixels;
 	constexpr int bandRows = 160;
 	constexpr int bandStripes = 4;
-	if (vectorBlend && P < 2 * STEP + 1 && M >= 2 * bandStripes * bandRows && imgs[0].total() >= minBandedPixels) {
+	if ((needsConfidence ? bandConfidence : vectorBlend)
+		&& M >= 2 * bandStripes * bandRows && imgs[0].total() >= minBandedPixels) {
 		Mat result(M, N, imgs[0].type());
 		// Each of the two box filters needs half a focus window on either side.
-		const int halo = options.focusWindow - 1;
+		const int focusHalo = options.focusWindow - 1;
+		const int confidenceHalo = needsConfidence ? options.consistencyWindow / 2 + 1 : 0;
 		const int bandCount = (M - 1) / bandRows + 1;
+		int stripes = bandStripes;
+		if (needsConfidence) {
+			// Allow more independent confidence bands while bounding retained focus and filter storage.
+			constexpr size_t concurrentScratchBytes = 256U * 1024U * 1024U;
+			const size_t bandSamples = static_cast<size_t>(N) * (bandRows + 2 * (focusHalo + confidenceHalo));
+			const size_t bytesPerBand = bandSamples * sizeof(float) * (static_cast<size_t>(P) + 3);
+			const int threadLimit = std::clamp(cv::getNumThreads(), 1, 12);
+			stripes = static_cast<int>(std::clamp(concurrentScratchBytes / bytesPerBand, size_t{1}, static_cast<size_t>(threadLimit)));
+		}
+		std::atomic_bool compatible{true};
 		cv::parallel_for_(Range(0, bandCount), [&](const Range& bands) {
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+			if (needsConfidence && !defaultFusionControls()) {
+				compatible.store(false, std::memory_order_relaxed);
+				return;
+			}
+#endif
 			vector<Mat> focusMaps(P);
 			for (int band = bands.start; band < bands.end; ++band) {
 				const int start = band * bandRows;
 				const int end = start + std::min(bandRows, M - start);
-				const int focusStart = std::max(0, start - halo);
-				const int focusEnd = end + std::min(halo, M - end);
+				const int confidenceStart = std::max(0, start - confidenceHalo);
+				const int confidenceEnd = end + std::min(confidenceHalo, M - end);
+				const int focusStart = std::max(0, confidenceStart - focusHalo);
+				const int focusEnd = confidenceEnd + std::min(focusHalo, M - confidenceEnd);
 				for (int p = 0; p < P; ++p) {
-					focusMaps[p] = buildFusionFocusMap(imgs[p].rowRange(focusStart, focusEnd), options.focusWindow);
+					Mat focus = buildFusionFocusMap(imgs[p].rowRange(focusStart, focusEnd), options.focusWindow);
+					focusMaps[p] = needsConfidence
+						? focus.rowRange(confidenceStart - focusStart, confidenceEnd - focusStart)
+						: std::move(focus);
 				}
-				blendFusionRange(imgs, focusMaps, result, Range(start, end), focusStart, vectorBlend);
+				if (needsConfidence) applyFusionConfidence(focusMaps, options);
+				blendFusionRange(imgs, focusMaps, result, Range(start, end),
+					needsConfidence ? confidenceStart : focusStart, vectorBlend);
 			}
-		}, bandStripes);
-		return result;
+		}, stripes);
+		if (compatible.load(std::memory_order_relaxed)) return result;
 	}
 
 	vector<Mat> focusMaps(P);
@@ -344,104 +478,7 @@ Mat fusion(const vector<Mat>& imgs, const FusionOptions& options) {
 	else
 		buildFocusMaps(Range(0, P));
 
-	if (P >= 2 * STEP + 1) {
-#pragma region Compute Smeasure
-		Mat invPsnr(M, N, CV_32FC1);
-		cv::parallel_for_(Range(0, M), [&](const Range& range) {
-			vector<float*> focusRows(P);
-#if defined(_M_X64) && !defined(_M_ARM64EC)
-			const bool reuseSymmetricFit = defaultFusionControls();
-#else
-			constexpr bool reuseSymmetricFit = false;
-#endif
-			vector<float> fittedLeft(reuseSymmetricFit ? P : 0);
-			for (int row = range.start; row < range.end; ++row) {
-				for (int p = 0; p < P; ++p) focusRows[p] = focusMaps[p].ptr<float>(row);
-				float* inverseRow = invPsnr.ptr<float>(row);
-				for (int col = 0; col < N; ++col) {
-					float maximum = focusRows[0][col];
-					int peak = 1;
-					for (int p = 1; p < P; ++p) {
-						if (focusRows[p][col] > maximum) { maximum = focusRows[p][col]; peak = p + 1; }
-					}
-					maximum = clampPositive(maximum);
-					const int center = std::clamp(peak, STEP + 1, P - STEP);
-					const int side = peak <= STEP ? center + STEP : center - STEP;
-					const float centerValue = clampPositive(focusRows[center - 1][col]);
-					// The inherited fit mirrors its endpoints (y3 == y1). In centered
-					// coordinates, u=center, A=centerValue, c=(log(side)-log(center))/step^2.
-					const float curvature = (std::log(clampPositive(focusRows[side - 1][col])) - std::log(centerValue)) / (STEP * STEP);
-					const bool validPeak = curvature < 0.0f;
-					float error = 0.0f;
-					for (int p = 0; p < P; ++p) {
-						float& focus = focusRows[p][col];
-						if (validPeak) {
-							// Reuse the reflected prediction while accumulating residuals in frame order.
-							const int offset = p + 1 - center;
-							float fitted;
-							if (reuseSymmetricFit && offset == 0) {
-								fitted = centerValue;
-							}
-							else if (reuseSymmetricFit && offset > 0 && offset < center) {
-								fitted = fittedLeft[center - 1 - offset];
-							}
-							else {
-								const float delta = static_cast<float>(offset);
-								fitted = centerValue * std::exp(curvature * delta * delta);
-								if (reuseSymmetricFit && offset < 0) fittedLeft[p] = fitted;
-							}
-							error += std::abs(focus - fitted);
-						}
-						focus /= maximum;
-					}
-					// A non-peak cannot describe a Gaussian focus profile. Assign zero-dB
-					// confidence instead of a negative variance and an overflowing exp.
-					inverseRow[col] = validPeak ? error / (P * maximum) : 1.0f;
-				}
-			}
-		});
-		blur(invPsnr, invPsnr, Size(options.consistencyWindow, options.consistencyWindow), Point(-1, -1), BORDER_REPLICATE);
-		max(invPsnr, Scalar(kEpsilon), invPsnr);
-
-		// The confidence image is transformed pointwise before its median filter.
-		log(invPsnr, invPsnr);
-		invPsnr *= kPsnrScale;
-
-		Mat phi = std::move(invPsnr);
-		cv::parallel_for_(Range(0, M), [&](const Range& range) {
-			for (int row = range.start; row < range.end; ++row)
-			{
-				float* phiRow = phi.ptr<float>(row);
-				for (int col = 0; col < N; ++col)
-				{
-					phiRow[col] = 0.5f * (1.0f + std::tanh(options.alpha * (phiRow[col] - options.threshold))) / options.alpha;
-				}
-			}
-		});
-		medianBlur(phi, phi, 3);
-#pragma endregion
-		cv::parallel_for_(Range(0, M), [&](const Range& range) {
-			vector<float*> focusRows(P);
-
-			for (int row = range.start; row < range.end; ++row)
-			{
-				for (int p = 0; p < P; ++p)
-				{
-					focusRows[p] = focusMaps[p].ptr<float>(row);
-				}
-
-				const float* phiRow = phi.ptr<float>(row);
-				for (int col = 0; col < N; ++col)
-				{
-					const float phiValue = phiRow[col];
-					for (int p = 0; p < P; ++p)
-					{
-						focusRows[p][col] = 0.5f + 0.5f * std::tanh(phiValue * (focusRows[p][col] - 1.0f));
-					}
-				}
-			}
-		});
-	}
+	if (needsConfidence) applyFusionConfidence(focusMaps, options);
 
 	Mat result(M, N, imgs[0].type());
 	cv::parallel_for_(Range(0, M), [&](const Range& range) {

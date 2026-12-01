@@ -3879,6 +3879,55 @@ bool smokeFusionKeepsFocusAcrossBands()
     return ok;
 }
 
+bool smokeFusionKeepsConfidenceAcrossBands()
+{
+    namespace fs = std::filesystem;
+    constexpr int height = 1603;
+    const fs::path directory = fs::temp_directory_path()
+        / ("colorvision_native_fusion_confidence_" + std::to_string(GetCurrentProcessId()));
+    fs::create_directories(directory);
+    const fs::path stripesPath = directory / "stripes.bmp";
+    const fs::path flatPath = directory / "flat.bmp";
+    std::vector<cv::Vec3b> reference(height);
+    bool ok = true;
+    // Each row is horizontally constant. The narrow image uses the whole-frame
+    // path and gives an independent reference for the same confidence profile.
+    for (const int width : {73, 8203}) {
+        cv::Mat textured(height, width, CV_8UC3, cv::Scalar(41, 51, 32));
+        const cv::Mat flat(height, width, CV_8UC3, cv::Scalar(158, 104, 73));
+        for (const int row : {0, 158, 160, 317, 642, 1281, height - 1})
+            textured.row(row).setTo(cv::Scalar(197, 226, 173));
+        HImage output{};
+        if (cv::imwrite(stripesPath.string(), textured) && cv::imwrite(flatPath.string(), flat)) {
+            const auto path = flatPath.string();
+            const json files = json::array({path, path, stripesPath.string(), path, path, path});
+            ok = M_Fusion(files.dump().c_str(), &output) == 0 && output.pData
+                && output.rows == height && output.cols == width && output.channels == 3
+                && output.depth == 8 && output.stride == width * 3;
+        }
+        else ok = false;
+        if (ok) {
+            const cv::Mat actual(height, width, CV_8UC3, output.pData, output.stride);
+            for (int row = 0; row < height; ++row) {
+                const auto* pixels = actual.ptr<cv::Vec3b>(row);
+                if (width == 73) reference[row] = pixels[0];
+                if (!std::all_of(pixels, pixels + width, [&](const cv::Vec3b& pixel) { return pixel == reference[row]; })) {
+                    std::cerr << "M_Fusion confidence-band mismatch at row " << row << std::endl;
+                    ok = false;
+                    break;
+                }
+            }
+        }
+        M_FreeHImageData(output.pData);
+        if (!ok) break;
+    }
+    std::error_code cleanupError;
+    fs::remove(stripesPath, cleanupError);
+    fs::remove(flatPath, cleanupError);
+    fs::remove(directory, cleanupError);
+    return ok;
+}
+
 bool smokeStitchImagesReturnsOwnedHImage()
 {
     namespace fs = std::filesystem;
@@ -4331,6 +4380,7 @@ int main(int argc, char* argv[])
             && smokeCalArtculationGray32FloatKeepsRoiAndNaNs()
             && smokeFusionReturnsOwnedHImage()
             && smokeFusionKeepsFocusAcrossBands()
+            && smokeFusionKeepsConfidenceAcrossBands()
             && smokeRemoveMoireMatchesSeparateWorkBuffers();
         std::cout << "Image helper focused tests: " << (passed ? "PASS" : "FAIL") << std::endl;
         return passed ? 0 : 1;
@@ -4589,8 +4639,8 @@ int main(int argc, char* argv[])
         return 1;
     }
 
-    if (!smokeFusionKeepsFocusAcrossBands()) {
-        std::cerr << "M_Fusion focus-band test failed" << std::endl;
+    if (!smokeFusionKeepsFocusAcrossBands() || !smokeFusionKeepsConfidenceAcrossBands()) {
+        std::cerr << "M_Fusion band test failed" << std::endl;
         return 1;
     }
 
