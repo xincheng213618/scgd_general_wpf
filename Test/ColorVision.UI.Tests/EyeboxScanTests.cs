@@ -124,4 +124,61 @@ public sealed class EyeboxScanTests
 
         double Decode(ushort code) => (float)Math.Pow(wide ? code / (double)ushort.MaxValue : (code >> 8) / (double)byte.MaxValue, 2);
     }
+
+    [Fact]
+    public async Task LinearBgr48UsesTheExactDoubleCoverageCutoffInPackedBlocksAndTail()
+    {
+        const int width = 521, height = 513, stride = width * 6 + 3;
+        const int channel = 2;
+        const ushort referenceCode = 32768, belowCode = 16384, aboveCode = 16385;
+        float reference = (float)(referenceCode / 65535d);
+        float below = (float)(belowCode / 65535d);
+        double ratio = Math.BitIncrement((double)below / reference);
+        while (reference * ratio <= below) ratio = Math.BitIncrement(ratio);
+        Assert.Equal(below, (float)(reference * ratio));
+        int[] includedColumns = [7, 8, 79, width - 1];
+
+        AlgorithmImageBuffer[] frames = Enumerable.Range(0, 4).Select(index =>
+        {
+            var data = new byte[stride * height];
+            for (int y = 0; y < height; y++)
+                foreach (int x in includedColumns)
+                {
+                    ushort code = index switch
+                    {
+                        0 => belowCode, 1 => aboveCode, 2 => referenceCode,
+                        _ => x == 7 || x == width - 1 ? aboveCode : belowCode,
+                    };
+                    BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(y * stride + x * 6 + channel * sizeof(ushort)), code);
+                }
+            return new AlgorithmImageBuffer(width, height, stride, AlgorithmImageFormat.Bgr48, data);
+        }).ToArray();
+
+        try
+        {
+            using AlgorithmResult result = await ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
+            {
+                Invocation = AlgorithmInvocation.Create(DisplayMetrologyIds.Eyebox, new EyeboxScanParameters
+                {
+                    Rows = 2, Columns = 2, ReferenceIndex = 2, Channel = channel,
+                    MinimumPixelRatio = ratio,
+                }),
+                Inputs = frames.Select((image, index) => new AlgorithmInput
+                {
+                    Name = $"sample-{index}", Image = image, ColorSpace = "linear",
+                }).ToArray(),
+                RequiredCapabilities = AlgorithmHostCapabilities.Headless | AlgorithmHostCapabilities.Local | AlgorithmHostCapabilities.MultiInput,
+            });
+
+            Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+            var rows = result.GetArtifact<AlgorithmTableArtifact>("eyebox-scan")!.Rows;
+            Assert.Equal(new[] { 0d, 1d, 1d, 0.5d }, rows.Select(row => row["coverage"].GetDouble()));
+            var summary = result.GetArtifact<AlgorithmMeasurementArtifact>("summary-1")!;
+            Assert.Equal(4 * height, summary.Measurements.Single(measurement => measurement.Name == "reference_valid_pixels").Value);
+        }
+        finally
+        {
+            foreach (AlgorithmImageBuffer frame in frames) frame.Dispose();
+        }
+    }
 }

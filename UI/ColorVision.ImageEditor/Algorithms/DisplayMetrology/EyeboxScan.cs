@@ -3,6 +3,10 @@ using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using System.Text.Json;
 using System.Threading;
 
@@ -25,14 +29,22 @@ public sealed partial class DisplayMetrologyProvider
         float[] baseline = decoder != null
             ? ReadOpaqueUInt16Signal(reference, p.Channel, decoder, token, new float[pixelCount])
             : ReadSignal(reference, p.Channel, p.DecodeExponent, token);
+        bool vectorLinear = reference.Format == AlgorithmImageFormat.Bgr48 && p.DecodeExponent == 1
+            && BitConverter.IsLittleEndian && Avx2.IsSupported && Ssse3.IsSupported && reference.Width >= Vector256<float>.Count
+            && pixelCount >= 262_144;
         int validPixels = 0;
         double baselineSum = 0;
-        foreach (float value in baseline)
+        if (vectorLinear)
+            (validPixels, baselineSum) = PrepareLinearEyeboxCutoffs(baseline, p.ReferenceSignalFloor, p.MinimumPixelRatio, token);
+        else
         {
-            if (value >= p.ReferenceSignalFloor)
+            foreach (float value in baseline)
             {
-                validPixels++;
-                baselineSum += value;
+                if (value >= p.ReferenceSignalFloor)
+                {
+                    validPixels++;
+                    baselineSum += value;
+                }
             }
         }
         if (validPixels == 0) throw new MeasurementException("invalid_scan_reference", "参考帧没有高于有效信号下限的像素。");
@@ -40,8 +52,9 @@ public sealed partial class DisplayMetrologyProvider
         var accepted = new bool[context.Inputs.Count];
         var map = new byte[context.Inputs.Count];
         int decoderBudget = (int)Math.Min(baseline.Length, (long)validPixels * (context.Inputs.Count - 1));
-        decoder ??= CreateIntegerSignalDecoder(reference.Format, p.DecodeExponent, decoderBudget,
-            validateAlphaSeparately: reference.Format == AlgorithmImageFormat.Bgra32);
+        if (!vectorLinear)
+            decoder ??= CreateIntegerSignalDecoder(reference.Format, p.DecodeExponent, decoderBudget,
+                validateAlphaSeparately: reference.Format == AlgorithmImageFormat.Bgra32);
         float[]? movingSignal = null;
         for (int index = 0; index < context.Inputs.Count; index++)
         {
@@ -54,6 +67,8 @@ public sealed partial class DisplayMetrologyProvider
                 // The validated pixel ratio is at most one, so every valid reference pixel covers itself.
                 (sum, covered) = (baselineSum, validPixels);
             }
+            else if (vectorLinear)
+                (sum, covered) = MeasureEyeboxLinearBgr48Frame(context.Inputs[index].Image, baseline, p.Channel, token);
             else if (decoder != null)
                 (sum, covered) = MeasureEyeboxIntegerFrame(context.Inputs[index].Image, baseline, decoder, p, token);
             else
@@ -81,6 +96,92 @@ public sealed partial class DisplayMetrologyProvider
             ("sampled_span_x", (p.Columns - 1) * p.StepXMillimeters, "mm"), ("sampled_span_y", (p.Rows - 1) * p.StepYMillimeters, "mm"));
         artifacts.Add(new AlgorithmImageArtifact("eyebox-sample-grid", "visualization", new AlgorithmImageBuffer(p.Columns, p.Rows, p.Columns, AlgorithmImageFormat.Gray8, map),
             new Dictionary<string, string> { ["coordinates"] = "scan-grid, not image pixels", ["area"] = "mesh cells with four accepted sampled corners; unsampled interior is not verified" }));
+    }
+
+    private static (int ValidPixels, double Sum) PrepareLinearEyeboxCutoffs(float[] baseline,
+        double floor, double minimumRatio, CancellationToken token)
+    {
+        int validPixels = 0;
+        double sum = 0;
+        for (int i = 0; i < baseline.Length; i++)
+        {
+            if ((i & 4095) == 0) token.ThrowIfCancellationRequested();
+            float reference = baseline[i];
+            if (reference < floor)
+            {
+                baseline[i] = float.PositiveInfinity;
+                continue;
+            }
+            validPixels++;
+            sum += reference;
+            // Reuse the private baseline buffer. A decoded float meets the double
+            // cutoff exactly when it meets its rounding toward positive infinity.
+            double exact = reference * minimumRatio;
+            float cutoff = (float)exact;
+            baseline[i] = cutoff < exact ? MathF.BitIncrement(cutoff) : cutoff;
+        }
+        return (validPixels, sum);
+    }
+
+    private static (double Sum, int Covered) MeasureEyeboxLinearBgr48Frame(AlgorithmImageBuffer image, float[] cutoffs,
+        int channel, CancellationToken token)
+    {
+        const int pixelBytes = 6, lanes = 8, loadBytes = 16;
+        int channelOffset = channel * sizeof(ushort);
+        var firstMask = SelectBgr48ChannelBytes(channelOffset, 0);
+        var secondMask = SelectBgr48ChannelBytes(channelOffset, loadBytes);
+        var thirdMask = SelectBgr48ChannelBytes(channelOffset, loadBytes * 2);
+        var peak = Vector256.Create((float)ushort.MaxValue);
+        var excluded = Vector256.Create(float.PositiveInfinity);
+        ReadOnlySpan<byte> input = image.Data.Span;
+        double sum = 0;
+        int covered = 0;
+        for (int y = 0; y < image.Height; y++)
+        {
+            token.ThrowIfCancellationRequested();
+            int rowIndex = y * image.Width;
+            ReadOnlySpan<byte> row = input.Slice(y * image.Stride, image.Width * pixelBytes);
+            ref byte source = ref MemoryMarshal.GetReference(row);
+            ref float cutoff = ref cutoffs[rowIndex];
+            int x = 0;
+            for (; x <= image.Width - lanes; x += lanes)
+            {
+                if ((x & 4095) == 0) token.ThrowIfCancellationRequested();
+                var threshold = Vector256.LoadUnsafe(ref cutoff, (nuint)x);
+                var active = Vector256.LessThan(threshold, excluded);
+                if (active.ExtractMostSignificantBits() == 0) continue;
+                int offset = x * pixelBytes;
+                var first = Ssse3.Shuffle(Vector128.LoadUnsafe(ref source, (nuint)offset), firstMask);
+                var second = Ssse3.Shuffle(Vector128.LoadUnsafe(ref source, (nuint)(offset + loadBytes)), secondMask);
+                var third = Ssse3.Shuffle(Vector128.LoadUnsafe(ref source, (nuint)(offset + loadBytes * 2)), thirdMask);
+                var codes = Avx2.ConvertToVector256Int32((first | second | third).AsUInt16());
+                // UInt16 / 65535 rounds to the same float via either precision.
+                var samples = Avx.ConvertToVector256Single(codes) / peak;
+                covered += BitOperations.PopCount(Vector256.GreaterThanOrEqual(samples, threshold).ExtractMostSignificantBits());
+                samples &= active;
+                // Keep row-major double additions, including their rounding.
+                var low = Avx.ConvertToVector256Double(samples.GetLower());
+                var high = Avx.ConvertToVector256Double(samples.GetUpper());
+                sum += low.GetElement(0);
+                sum += low.GetElement(1);
+                sum += low.GetElement(2);
+                sum += low.GetElement(3);
+                sum += high.GetElement(0);
+                sum += high.GetElement(1);
+                sum += high.GetElement(2);
+                sum += high.GetElement(3);
+            }
+            for (; x < image.Width; x++)
+            {
+                float threshold = cutoffs[rowIndex + x];
+                if (float.IsPositiveInfinity(threshold)) continue;
+                ushort code = BinaryPrimitives.ReadUInt16LittleEndian(row.Slice(x * pixelBytes + channelOffset, sizeof(ushort)));
+                float value = (float)(code / (double)ushort.MaxValue);
+                sum += value;
+                if (value >= threshold) covered++;
+            }
+        }
+        return (sum, covered);
     }
 
     private static (double Sum, int Covered) MeasureEyeboxIntegerFrame(AlgorithmImageBuffer image, float[] baseline,
