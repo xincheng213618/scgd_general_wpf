@@ -193,8 +193,10 @@ public sealed class EyeboxScanTests
         }
     }
 
-    [Fact]
-    public async Task PackedLinearBgr48PreservesTheRasterSumWhenLowCodesAppearInTheLastRowTail()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PackedLinearBgr48PreservesTheRasterSumWhenLowCodesAppearInTheLastRowTail(bool lowCodesInReference)
     {
         const int width = 2051, height = 1025, stride = width * 6 + 3, tailCount = width % 8;
         const int validPixels = width * height;
@@ -210,7 +212,12 @@ public sealed class EyeboxScanTests
         using AlgorithmResult result = await ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
         {
             Invocation = AlgorithmInvocation.Create(DisplayMetrologyIds.Eyebox,
-                new EyeboxScanParameters { Rows = 2, Columns = 2, ReferenceIndex = 0, Channel = 0 }),
+                new EyeboxScanParameters
+                {
+                    Rows = 2, Columns = 2, Channel = 0,
+                    ReferenceIndex = lowCodesInReference ? 1 : 0,
+                    ReferenceSignalFloor = lowCodesInReference ? 1e-6 : 0.01,
+                }),
             Inputs = frames.Select((image, index) => new AlgorithmInput
             {
                 Name = $"sample-{index}", Image = image, ColorSpace = "linear",
@@ -219,13 +226,15 @@ public sealed class EyeboxScanTests
         });
 
         Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
-        var row = result.GetArtifact<AlgorithmTableArtifact>("eyebox-scan")!.Rows[1];
+        var row = result.GetArtifact<AlgorithmTableArtifact>("eyebox-scan")!.Rows[lowCodesInReference ? 0 : 1];
         double low = (float)(1d / ushort.MaxValue);
         double rasterSum = validPixels - tailCount;
         double regroupedSum = rasterSum + tailCount * low;
         for (int index = 0; index < tailCount; index++) rasterSum += low;
         Assert.NotEqual(regroupedSum, rasterSum);
-        Assert.Equal(rasterSum / validPixels, row["meanOverReference"].GetDouble());
-        Assert.Equal((validPixels - tailCount) / (double)validPixels, row["coverage"].GetDouble());
+        double expectedRatio = lowCodesInReference ? validPixels / rasterSum : rasterSum / validPixels;
+        double expectedCoverage = lowCodesInReference ? 1 : (validPixels - tailCount) / (double)validPixels;
+        Assert.Equal(expectedRatio, row["meanOverReference"].GetDouble());
+        Assert.Equal(expectedCoverage, row["coverage"].GetDouble());
     }
 }

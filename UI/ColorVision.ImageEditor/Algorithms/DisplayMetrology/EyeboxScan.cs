@@ -209,7 +209,12 @@ public sealed partial class DisplayMetrologyProvider
     {
         const int pixelBytes = 6;
         ReadOnlySpan<float> decoded = LinearEyeboxCodeTable.Values;
-        var cutoffByReferenceCode = new ushort[decoded.Length];
+        // A safe floor excludes every code that could make an earlier sum round.
+        int countExponent = BitOperations.Log2((uint)(cutoffs.Length - 1)) + 1;
+        int minimumExactCode = 1 << Math.Max(0, countExponent - 14);
+        bool useExactVectorSum = p.ReferenceSignalFloor > decoded[minimumExactCode - 1];
+        // Gather reads a word pair, including immediately after UInt16.MaxValue.
+        var cutoffByReferenceCode = new ushort[decoded.Length + (useExactVectorSum ? 1 : 0)];
         // Valid references and the minimum ratio are positive, so code zero can mark excluded pixels.
         int next = 1;
         for (int code = 1; code < decoded.Length; code++)
@@ -221,6 +226,9 @@ public sealed partial class DisplayMetrologyProvider
             while (decoded[next] < required) next++;
             cutoffByReferenceCode[code] = (ushort)next;
         }
+
+        if (useExactVectorSum)
+            return PreparePackedEyeboxCutoffsVector(image, cutoffs, cutoffByReferenceCode, decoded, p.Channel, token);
 
         int validPixels = 0;
         double sum = 0;
@@ -244,6 +252,68 @@ public sealed partial class DisplayMetrologyProvider
         }
 
         return (validPixels, sum);
+    }
+
+    private static unsafe (int ValidPixels, double Sum) PreparePackedEyeboxCutoffsVector(AlgorithmImageBuffer image,
+        ushort[] cutoffs, ushort[] cutoffByReferenceCode, ReadOnlySpan<float> decoded, int channel, CancellationToken token)
+    {
+        const int pixelBytes = 6, lanes = 8, loadBytes = 16;
+        var sumLow = Vector256<double>.Zero;
+        var sumHigh = Vector256<double>.Zero;
+        var codeMask = Vector256.Create((uint)ushort.MaxValue);
+        var peak = Vector256.Create((float)ushort.MaxValue);
+        var zero = Vector128<ushort>.Zero;
+        int validPixels = 0;
+        double sum = 0;
+        int channelOffset = channel * sizeof(ushort);
+        var firstMask = SelectBgr48ChannelBytes(channelOffset, 0);
+        var secondMask = SelectBgr48ChannelBytes(channelOffset, loadBytes);
+        var thirdMask = SelectBgr48ChannelBytes(channelOffset, loadBytes * 2);
+        ReadOnlySpan<byte> data = image.Data.Span;
+        fixed (ushort* lookup = cutoffByReferenceCode)
+        {
+            for (int y = 0; y < image.Height; y++)
+            {
+                token.ThrowIfCancellationRequested();
+                ReadOnlySpan<byte> row = data.Slice(y * image.Stride, image.Width * pixelBytes);
+                Span<ushort> output = cutoffs.AsSpan(y * image.Width, image.Width);
+                ref byte source = ref MemoryMarshal.GetReference(row);
+                ref ushort destination = ref MemoryMarshal.GetReference(output);
+                int x = 0;
+                for (; x <= output.Length - lanes; x += lanes)
+                {
+                    if ((x & 4095) == 0) token.ThrowIfCancellationRequested();
+                    int offset = x * pixelBytes;
+                    var first = Ssse3.Shuffle(Vector128.LoadUnsafe(ref source, (nuint)offset), firstMask);
+                    var second = Ssse3.Shuffle(Vector128.LoadUnsafe(ref source, (nuint)(offset + loadBytes)), secondMask);
+                    var third = Ssse3.Shuffle(Vector128.LoadUnsafe(ref source, (nuint)(offset + loadBytes * 2)), thirdMask);
+                    var codes = (first | second | third).AsUInt16();
+                    var indexed = Avx2.ConvertToVector256Int32(codes);
+                    var gathered = Avx2.GatherVector256((int*)lookup, indexed, sizeof(ushort)).AsUInt32() & codeMask;
+                    var thresholds = Vector128.Narrow(gathered.GetLower(), gathered.GetUpper());
+                    thresholds.StoreUnsafe(ref destination, (nuint)x);
+                    var active = ~Vector128.Equals(thresholds, zero);
+                    uint activeBits = active.ExtractMostSignificantBits();
+                    if (activeBits == 0) continue;
+                    validPixels += BitOperations.PopCount(activeBits);
+                    var normalized = Avx.ConvertToVector256Single(Avx2.ConvertToVector256Int32(codes & active)) / peak;
+                    var low = Avx.ConvertToVector256Double(normalized.GetLower());
+                    var high = Avx.ConvertToVector256Double(normalized.GetUpper());
+                    sumLow += low;
+                    sumHigh += high;
+                }
+                for (int offset = x * pixelBytes + channelOffset; x < output.Length; x++, offset += pixelBytes)
+                {
+                    ushort code = BinaryPrimitives.ReadUInt16LittleEndian(row.Slice(offset, sizeof(ushort)));
+                    ushort cutoff = cutoffByReferenceCode[code];
+                    output[x] = cutoff;
+                    if (cutoff == 0) continue;
+                    validPixels++;
+                    sum += decoded[code];
+                }
+            }
+        }
+        return (validPixels, sum + Vector256.Sum(sumLow + sumHigh));
     }
 
     private static (double Sum, int Covered) MeasureEyeboxPackedBgr48Frame(AlgorithmImageBuffer image, ushort[] cutoffs,
