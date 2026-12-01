@@ -9,7 +9,7 @@ namespace Conoscope.Core
 
     public static class ConoscopeColorimetry
     {
-        private const int ColorDifferenceBandRows = 128;
+        private const int PlaneBandRows = 128;
 
         public static ConoscopeChromaticity Calculate(double X, double Y, double Z)
         {
@@ -79,10 +79,8 @@ namespace Conoscope.Core
                 ExportChannel.X => XMat.Clone(),
                 ExportChannel.Y => YMat.Clone(),
                 ExportChannel.Z => ZMat.Clone(),
-                ExportChannel.CieX => CreateXyChannelMat(XMat, YMat, ZMat, XMat),
-                ExportChannel.CieY => CreateXyChannelMat(XMat, YMat, ZMat, YMat),
-                ExportChannel.CieU => CreateUvChannelMat(XMat, YMat, ZMat, XMat, 4.0),
-                ExportChannel.CieV => CreateUvChannelMat(XMat, YMat, ZMat, YMat, 9.0),
+                ExportChannel.CieX or ExportChannel.CieY or ExportChannel.CieU or ExportChannel.CieV
+                    => CreateChromaticityChannelMat(XMat, YMat, ZMat, channel),
                 ExportChannel.ColorDifference => throw new InvalidOperationException(Conoscope.Properties.Resources.ColorDiffNeedsUVRef),
                 ExportChannel.Contrast => throw new InvalidOperationException(Conoscope.Properties.Resources.MsgContrastReferenceRequired),
                 _ => YMat.Clone()
@@ -99,7 +97,7 @@ namespace Conoscope.Core
 
         public static OpenCvSharp.Mat CreateColorDifferenceMat(OpenCvSharp.Mat XMat, OpenCvSharp.Mat YMat, OpenCvSharp.Mat ZMat, double referenceU, double referenceV)
         {
-            if (CanBandColorDifference(XMat, YMat, ZMat))
+            if (CanBandXyz(XMat, YMat, ZMat))
             {
                 return CreateBandedColorDifferenceMat(XMat, YMat, ZMat, (u, v, _, _) =>
                 {
@@ -124,7 +122,7 @@ namespace Conoscope.Core
             EnsureSameSize(XMat, referenceUMat, Properties.Resources.UReferenceImage);
             EnsureSameSize(XMat, referenceVMat, Properties.Resources.Conoscope_VReferenceImage);
 
-            if (CanBandColorDifference(XMat, YMat, ZMat)
+            if (CanBandXyz(XMat, YMat, ZMat)
                 && IsPackedFloatPlane(referenceUMat) && IsPackedFloatPlane(referenceVMat))
             {
                 return CreateBandedColorDifferenceMat(XMat, YMat, ZMat, (u, v, first, end) =>
@@ -158,11 +156,11 @@ namespace Conoscope.Core
             }
         }
 
-        private static bool CanBandColorDifference(Mat x, Mat y, Mat z)
+        private static bool CanBandXyz(Mat x, Mat y, Mat z)
         {
             const long minimumBandedPixels = 8L * 1024 * 1024;
             return x is not null && y is not null && z is not null
-                && x.Total() >= minimumBandedPixels && x.Rows > ColorDifferenceBandRows && x.Cols <= 32768
+                && x.Total() >= minimumBandedPixels && x.Rows > PlaneBandRows && x.Cols <= 32768
                 && IsPackedFloatPlane(x) && IsPackedFloatPlane(y) && IsPackedFloatPlane(z)
                 && y.Rows == x.Rows && z.Rows == x.Rows && y.Cols == x.Cols && z.Cols == x.Cols;
         }
@@ -180,7 +178,7 @@ namespace Conoscope.Core
                 for (int first = 0; first < rows;)
                 {
                     // Complete bands keep packed arithmetic tails on the same pixels as the full image.
-                    int end = first + Math.Min(ColorDifferenceBandRows, rows - first);
+                    int end = first + Math.Min(PlaneBandRows, rows - first);
                     using Mat xBand = x.RowRange(first, end), yBand = y.RowRange(first, end), zBand = z.RowRange(first, end);
                     using Mat output = result.RowRange(first, end);
                     CreateUvChannelMats(xBand, yBand, zBand, deltaU, deltaV);
@@ -239,18 +237,48 @@ namespace Conoscope.Core
             return converted;
         }
 
-        private static OpenCvSharp.Mat CreateXyChannelMat(OpenCvSharp.Mat XMat, OpenCvSharp.Mat YMat, OpenCvSharp.Mat ZMat, OpenCvSharp.Mat numerator)
+        private static Mat CreateChromaticityChannelMat(Mat x, Mat y, Mat z, ExportChannel channel)
         {
-            using OpenCvSharp.Mat denominator = new OpenCvSharp.Mat();
-            OpenCvSharp.Cv2.Add(XMat, YMat, denominator);
-            OpenCvSharp.Cv2.Add(denominator, ZMat, denominator);
-            return DivideWithZeroGuard(numerator, denominator);
-        }
+            bool useUvDenominator = channel is ExportChannel.CieU or ExportChannel.CieV;
+            bool useX = channel is ExportChannel.CieX or ExportChannel.CieU;
+            double scale = channel switch { ExportChannel.CieU => 4.0, ExportChannel.CieV => 9.0, _ => 1.0 };
+            using Mat denominator = new();
+            if (!CanBandXyz(x, y, z))
+            {
+                ComputeChromaticityDenominator(x, y, z, useUvDenominator, denominator);
+                return DivideWithZeroGuard(useX ? x : y, denominator, scale);
+            }
 
-        private static OpenCvSharp.Mat CreateUvChannelMat(OpenCvSharp.Mat XMat, OpenCvSharp.Mat YMat, OpenCvSharp.Mat ZMat, OpenCvSharp.Mat sourceNumerator, double numeratorScale)
-        {
-            using OpenCvSharp.Mat denominator = CreateUvDenominator(XMat, YMat, ZMat);
-            return DivideWithZeroGuard(sourceNumerator, denominator, numeratorScale);
+            int rows = x.Rows, cols = x.Cols;
+            Mat result = new(rows, cols, MatType.CV_32FC1);
+            try
+            {
+                using Mat zeroMask = new();
+                for (int first = 0; first < rows;)
+                {
+                    // A complete band leaves the scalar tails at the same pixels as the full image.
+                    int end = first + Math.Min(PlaneBandRows, rows - first);
+                    using Mat xBand = x.RowRange(first, end), yBand = y.RowRange(first, end), zBand = z.RowRange(first, end);
+                    using Mat output = result.RowRange(first, end);
+                    ComputeChromaticityDenominator(xBand, yBand, zBand, useUvDenominator, denominator);
+                    nint target = output.Data;
+                    DivideWithZeroGuardInto(useX ? xBand : yBand, denominator, output, zeroMask, scale);
+                    if (output.Data != target)
+                    {
+                        using Mat destination = result.RowRange(first, end);
+                        output.CopyTo(destination);
+                    }
+
+                    first = end;
+                }
+
+                return result;
+            }
+            catch
+            {
+                result.Dispose();
+                throw;
+            }
         }
 
         internal static void CreateUvChannelMats(
@@ -260,7 +288,8 @@ namespace Conoscope.Core
             OpenCvSharp.Mat uMat,
             OpenCvSharp.Mat vMat)
         {
-            using OpenCvSharp.Mat denominator = CreateUvDenominator(XMat, YMat, ZMat);
+            using Mat denominator = new();
+            ComputeChromaticityDenominator(XMat, YMat, ZMat, useUvDenominator: true, denominator);
             using OpenCvSharp.Mat nonPositiveMask = new OpenCvSharp.Mat();
             OpenCvSharp.Cv2.Compare(denominator, OpenCvSharp.Scalar.All(0), nonPositiveMask, OpenCvSharp.CmpTypes.LE);
 
@@ -270,23 +299,33 @@ namespace Conoscope.Core
             vMat.SetTo(OpenCvSharp.Scalar.All(0), nonPositiveMask);
         }
 
-        private static OpenCvSharp.Mat CreateUvDenominator(OpenCvSharp.Mat XMat, OpenCvSharp.Mat YMat, OpenCvSharp.Mat ZMat)
+        private static void ComputeChromaticityDenominator(Mat x, Mat y, Mat z, bool useUvDenominator, Mat denominator)
         {
-            OpenCvSharp.Mat denominator = new OpenCvSharp.Mat();
-            OpenCvSharp.Cv2.AddWeighted(XMat, 1.0, YMat, 15.0, 0, denominator);
-            OpenCvSharp.Cv2.AddWeighted(denominator, 1.0, ZMat, 3.0, 0, denominator);
-            return denominator;
+            if (useUvDenominator)
+            {
+                Cv2.AddWeighted(x, 1.0, y, 15.0, 0, denominator);
+                Cv2.AddWeighted(denominator, 1.0, z, 3.0, 0, denominator);
+            }
+            else
+            {
+                Cv2.Add(x, y, denominator);
+                Cv2.Add(denominator, z, denominator);
+            }
         }
 
         private static OpenCvSharp.Mat DivideWithZeroGuard(OpenCvSharp.Mat numerator, OpenCvSharp.Mat denominator, double scale = 1.0)
         {
             OpenCvSharp.Mat result = new OpenCvSharp.Mat();
             using OpenCvSharp.Mat zeroMask = new OpenCvSharp.Mat();
-
-            OpenCvSharp.Cv2.Compare(denominator, OpenCvSharp.Scalar.All(0), zeroMask, OpenCvSharp.CmpTypes.LE);
-            OpenCvSharp.Cv2.Divide(numerator, denominator, result, scale);
-            result.SetTo(OpenCvSharp.Scalar.All(0), zeroMask);
+            DivideWithZeroGuardInto(numerator, denominator, result, zeroMask, scale);
             return result;
+        }
+
+        private static void DivideWithZeroGuardInto(Mat numerator, Mat denominator, Mat result, Mat zeroMask, double scale)
+        {
+            Cv2.Compare(denominator, Scalar.All(0), zeroMask, CmpTypes.LE);
+            Cv2.Divide(numerator, denominator, result, scale);
+            result.SetTo(Scalar.All(0), zeroMask);
         }
 
         public static string GetChannelLabel(ExportChannel channel)

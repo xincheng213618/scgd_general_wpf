@@ -129,6 +129,55 @@ public class ConoscopeColorimetryTests
     }
 
     [Fact]
+    public void LargeChromaticityChannelsMatchFullImageAcrossBandEdges()
+    {
+        const int rows = 1025, cols = 8193;
+        using Mat x = new(rows, cols, MatType.CV_32FC1, Scalar.All(1.125));
+        using Mat y = new(rows, cols, MatType.CV_32FC1, Scalar.All(2.75));
+        using Mat z = new(rows, cols, MatType.CV_32FC1, Scalar.All(3.125));
+        var xRows = x.AsRows<float>();
+        var yRows = y.AsRows<float>();
+        for (int row = 0; row < rows; row++)
+            yRows[row][cols - 1] = -0.0f;
+        for (int row = 127; row < rows; row += 128)
+        {
+            xRows[row].Fill(-75f);
+            xRows[row + 1].Fill(row == 127 ? float.NaN : row / 37f);
+        }
+
+        using Mat denominator = new(), mask = new(), expected = new();
+        foreach (ExportChannel channel in new[] { ExportChannel.CieX, ExportChannel.CieY, ExportChannel.CieU, ExportChannel.CieV })
+        {
+            if (channel is ExportChannel.CieU or ExportChannel.CieV)
+            {
+                Cv2.AddWeighted(x, 1.0, y, 15.0, 0, denominator);
+                Cv2.AddWeighted(denominator, 1.0, z, 3.0, 0, denominator);
+            }
+            else
+            {
+                Cv2.Add(x, y, denominator);
+                Cv2.Add(denominator, z, denominator);
+            }
+
+            Cv2.Compare(denominator, Scalar.All(0), mask, CmpTypes.LE);
+            Mat numerator = channel is ExportChannel.CieX or ExportChannel.CieU ? x : y;
+            double scale = channel switch { ExportChannel.CieU => 4.0, ExportChannel.CieV => 9.0, _ => 1.0 };
+            Cv2.Divide(numerator, denominator, expected, scale);
+            expected.SetTo(Scalar.All(0), mask);
+
+            using Mat actual = ConoscopeColorimetry.CreateChannelMat(x, y, z, channel);
+            Assert.Equal(expected.Size(), actual.Size());
+            var expectedRows = expected.AsRows<float>();
+            var actualRows = actual.AsRows<float>();
+            for (int row = 0; row < rows; row++)
+            {
+                Assert.True(MemoryMarshal.Cast<float, int>(expectedRows[row])
+                    .SequenceEqual(MemoryMarshal.Cast<float, int>(actualRows[row])), $"Different {channel} bits at row {row}.");
+            }
+        }
+    }
+
+    [Fact]
     public void PairedReferenceChannelsMatchSeparateReferencePlanesBitForBit()
     {
         using Mat x = Mat.FromArray(new float[,] { { 2, -16, float.NaN, -0f, 0 }, { 1, 0, 8, float.PositiveInfinity, -4 } });
