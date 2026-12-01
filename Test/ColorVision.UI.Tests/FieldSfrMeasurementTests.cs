@@ -8,15 +8,17 @@ namespace ColorVision.UI.Tests;
 public sealed class FieldSfrMeasurementTests
 {
     [Theory]
-    [InlineData(0, 137, 65)]
-    [InlineData(1, 137, 65)]
-    [InlineData(2, 137, 65)]
-    [InlineData(1, 1027, 513)]
-    public async Task PackedBgr48ChannelMatchesExactGrayReference(int selectedChannel, int width, int height)
+    [InlineData(0, 137, 65, 1)]
+    [InlineData(1, 137, 65, 1)]
+    [InlineData(2, 137, 65, 1)]
+    [InlineData(1, 1027, 513, 1)]
+    [InlineData(2, 539, 509, 1.25)]
+    public async Task IntegerSignalsMatchTheExactlyDecodedFloatReference(int selectedChannel, int width, int height, double exponent)
     {
-        int colorStride = width * 6 + 3, grayStride = width * 4;
+        int colorStride = width * 6 + 3, grayStride = width * 4, gray16Stride = width * 2 + 5;
         double centerX = (width - 1) / 2d, centerY = (height - 1) / 2d;
         byte[] colorPixels = new byte[colorStride * height], grayPixels = new byte[grayStride * height];
+        byte[] gray16Pixels = new byte[gray16Stride * height];
         for (int y = 0; y < height; y++)
         for (int x = 0; x < width; x++)
         for (int channel = 0; channel < 3; channel++)
@@ -25,25 +27,32 @@ public sealed class FieldSfrMeasurementTests
             ushort code = (ushort)Math.Round(1000 + channel * 1201 + (channel == 1 ? 1 - edge : edge) * 48000);
             BinaryPrimitives.WriteUInt16LittleEndian(colorPixels.AsSpan(y * colorStride + x * 6 + channel * 2), code);
             if (channel == selectedChannel)
-                BinaryPrimitives.WriteSingleLittleEndian(grayPixels.AsSpan(y * grayStride + x * 4), (float)(code / 65535.0));
+            {
+                BinaryPrimitives.WriteUInt16LittleEndian(gray16Pixels.AsSpan(y * gray16Stride + x * 2), code);
+                BinaryPrimitives.WriteSingleLittleEndian(grayPixels.AsSpan(y * grayStride + x * 4), (float)Math.Pow(code / 65535.0, exponent));
+            }
         }
 
         using AlgorithmImageBuffer packed = new(width, height, colorStride, AlgorithmImageFormat.Bgr48, colorPixels);
+        using AlgorithmImageBuffer gray16 = new(width, height, gray16Stride, AlgorithmImageFormat.Gray16, gray16Pixels);
         using AlgorithmImageBuffer gray = new(width, height, grayStride, AlgorithmImageFormat.Gray32Float, grayPixels);
-        using AlgorithmResult actual = await Run(packed, selectedChannel);
-        using AlgorithmResult expected = await Run(gray, 0);
+        using AlgorithmResult expected = await Run(gray, 0, 1);
 
-        Assert.Equal(AlgorithmResultStatus.Succeeded, actual.Status);
         Assert.Equal(AlgorithmResultStatus.Succeeded, expected.Status);
-        foreach (string artifact in new[] { "field-sfr", "sfr-curves" })
-            Assert.Equal(JsonSerializer.Serialize(expected.GetArtifact<AlgorithmTableArtifact>(artifact)!.Rows),
-                JsonSerializer.Serialize(actual.GetArtifact<AlgorithmTableArtifact>(artifact)!.Rows));
+        foreach (var (source, channel) in new[] { (packed, selectedChannel), (gray16, 0) })
+        {
+            using AlgorithmResult actual = await Run(source, channel, exponent);
+            Assert.Equal(AlgorithmResultStatus.Succeeded, actual.Status);
+            foreach (string artifact in new[] { "field-sfr", "sfr-curves" })
+                Assert.Equal(JsonSerializer.Serialize(expected.GetArtifact<AlgorithmTableArtifact>(artifact)!.Rows),
+                    JsonSerializer.Serialize(actual.GetArtifact<AlgorithmTableArtifact>(artifact)!.Rows));
+        }
 
-        static ValueTask<AlgorithmResult> Run(AlgorithmImageBuffer image, int channel)
+        static ValueTask<AlgorithmResult> Run(AlgorithmImageBuffer image, int channel, double exponent)
             => ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
             {
                 Invocation = AlgorithmInvocation.Create(DisplayMetrologyIds.FieldSfr,
-                    new FieldSfrParameters { Columns = 1, Rows = 1, Channel = channel }),
+                    new FieldSfrParameters { Columns = 1, Rows = 1, Channel = channel, DecodeExponent = exponent }),
                 Inputs = [new AlgorithmInput { Name = "source", Image = image }],
                 RequiredCapabilities = AlgorithmHostCapabilities.Headless | AlgorithmHostCapabilities.Local,
             });

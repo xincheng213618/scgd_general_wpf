@@ -115,6 +115,9 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
         public string Code { get; } = code;
     }
 
+    private sealed record UShortSignalDecoder(double Exponent, float[] Values);
+    private static UShortSignalDecoder? LatestUShortSignalDecoder;
+
     private static float[]? CreateIntegerSignalDecoder(AlgorithmImageFormat format, double exponent, int entryBudget, bool validateAlphaSeparately = false)
     {
         // Alpha must be validated even at excluded reference positions.
@@ -123,6 +126,9 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
         // Callers limit the table by both the available scratch space and the number of samples to decode.
         if (entryBudget < codes) return null;
 
+        bool cacheable = codes == ushort.MaxValue + 1 && exponent != 1;
+        if (cacheable && Volatile.Read(ref LatestUShortSignalDecoder) is { } cached && cached.Exponent == exponent)
+            return cached.Values;
         var decoder = new float[codes];
         double peak = codes - 1;
         bool identity = codes > 256 && exponent == 1;
@@ -131,6 +137,8 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
             double sample = code / peak;
             decoder[code] = (float)(identity ? sample : Math.Pow(sample, exponent));
         }
+        // The immutable entries are reusable across channels and integer formats.
+        if (cacheable) Volatile.Write(ref LatestUShortSignalDecoder, new UShortSignalDecoder(exponent, decoder));
         return decoder;
     }
 
@@ -221,6 +229,9 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
         float[]? decoder = identity ? null : CreateIntegerSignalDecoder(image.Format, exponent, image.Width * image.Height / 4, validateAlphaSeparately: true);
         if (decoder != null && hasAlpha)
             return ReadOpaqueUInt16Signal(image, channel, decoder, token, signal);
+        if (decoder != null && BitConverter.IsLittleEndian && Avx2.IsSupported && Ssse3.IsSupported
+            && image.Width >= Vector128<ushort>.Count)
+            return ReadDecodedUInt16Signal(image, channel, channels, decoder, token, signal);
 
         for (int y = 0; y < image.Height; y++)
         {
@@ -239,6 +250,52 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
                     throw TransparentInput();
                 double value = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(offset, sizeof(ushort))) / 65535.0;
                 output[x] = (float)(identity ? value : Math.Pow(value, exponent));
+            }
+        }
+        return signal;
+    }
+
+    private static unsafe float[] ReadDecodedUInt16Signal(AlgorithmImageBuffer image, int channel, int channels,
+        float[] decoder, CancellationToken token, float[] signal)
+    {
+        int pixelBytes = channels * sizeof(ushort);
+        int channelOffset = channel * sizeof(ushort);
+        const int lanes = 8, loadBytes = 16;
+        Vector128<byte> firstMask = SelectBgr48ChannelBytes(channelOffset, 0);
+        Vector128<byte> secondMask = SelectBgr48ChannelBytes(channelOffset, loadBytes);
+        Vector128<byte> thirdMask = SelectBgr48ChannelBytes(channelOffset, loadBytes * 2);
+        ReadOnlySpan<byte> data = image.Data.Span;
+        fixed (float* table = decoder)
+        {
+            for (int y = 0; y < image.Height; y++)
+            {
+                token.ThrowIfCancellationRequested();
+                ReadOnlySpan<byte> row = data.Slice(y * image.Stride, image.Width * pixelBytes);
+                Span<float> output = signal.AsSpan(y * image.Width, image.Width);
+                ref byte source = ref MemoryMarshal.GetReference(row);
+                ref float destination = ref MemoryMarshal.GetReference(output);
+                int x = 0;
+                for (; x <= image.Width - lanes; x += lanes)
+                {
+                    int offset = x * pixelBytes;
+                    Vector128<ushort> codes;
+                    if (channels == 1)
+                        codes = Vector128.LoadUnsafe(ref source, (nuint)offset).AsUInt16();
+                    else
+                    {
+                        Vector128<byte> first = Ssse3.Shuffle(Vector128.LoadUnsafe(ref source, (nuint)offset), firstMask);
+                        Vector128<byte> second = Ssse3.Shuffle(Vector128.LoadUnsafe(ref source, (nuint)(offset + loadBytes)), secondMask);
+                        Vector128<byte> third = Ssse3.Shuffle(Vector128.LoadUnsafe(ref source, (nuint)(offset + loadBytes * 2)), thirdMask);
+                        codes = (first | second | third).AsUInt16();
+                    }
+                    Vector256<float> samples = Avx2.GatherVector256(table, Avx2.ConvertToVector256Int32(codes), sizeof(float));
+                    samples.StoreUnsafe(ref destination, (nuint)x);
+                }
+                for (; x < image.Width; x++)
+                {
+                    ushort code = BinaryPrimitives.ReadUInt16LittleEndian(row.Slice(x * pixelBytes + channelOffset, sizeof(ushort)));
+                    output[x] = decoder[code];
+                }
             }
         }
         return signal;
