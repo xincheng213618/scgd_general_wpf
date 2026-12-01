@@ -752,31 +752,41 @@ SlantedEdgeModel fitLowPassEdgeModel(const cv::Mat1d& signal, SlantedEdgeFitWork
     if (!workspace.isValidFor(signal) || signal.cols < 12) return model;
 
     cv::Mat1d localized;
-    // Nine taps, sigma 1.5 px: suppress pixel-scale structure along the profile
-    // only. Its four-pixel radius stays within the existing 12-pixel support guard.
-    cv::GaussianBlur(signal, localized, {9, 1}, 1.5, 0.0, cv::BORDER_REPLICATE);
     const double polarity = cv::mean(signal.colRange(signal.cols - 4, signal.cols))[0]
         >= cv::mean(signal.colRange(0, 4))[0] ? 1.0 : -1.0;
     workspace.loc.resize(signal.rows);
-    for (int y = 0; y < signal.rows; ++y) {
-        const double* row = localized.ptr<double>(y);
-        auto derivative = [&](int x) { return polarity * (row[x + 1] - row[x - 1]) * 0.5; };
-        int peak = 5;
-        double center = derivative(peak);
-        for (int x = 6; x < signal.cols - 5; ++x) {
-            const double candidate = derivative(x);
-            if (candidate > center) {
-                peak = x;
-                center = candidate;
-            }
+    // The 9×1 kernel filters each row independently. Keep only one band of
+    // filtered pixels while scanning derivative peaks in their original order.
+    constexpr int bandRows = 128;
+    for (int top = 0; top < signal.rows; top += bandRows) {
+        const int bottom = std::min(top + bandRows, signal.rows);
+        if (top == 0 && bottom == signal.rows) {
+            cv::GaussianBlur(signal, localized, {9, 1}, 1.5, 0.0, cv::BORDER_REPLICATE);
         }
-        const double left = derivative(peak - 1), right = derivative(peak + 1);
-        const double curvature = left - 2.0 * center + right;
-        if (center <= 0.0 || curvature >= -1e-12) return model;
-        // Subpixel parabola around the derivative maximum, in input-pixel units.
-        const double offset = 0.5 * (left - right) / curvature;
-        if (!std::isfinite(offset) || std::abs(offset) > 0.5) return model;
-        workspace.loc[y] = peak + offset;
+        else {
+            cv::GaussianBlur(signal.rowRange(top, bottom), localized, {9, 1}, 1.5, 0.0,
+                cv::BORDER_REPLICATE | cv::BORDER_ISOLATED);
+        }
+        for (int y = top; y < bottom; ++y) {
+            const double* row = localized.ptr<double>(y - top);
+            auto derivative = [&](int x) { return polarity * (row[x + 1] - row[x - 1]) * 0.5; };
+            int peak = 5;
+            double center = derivative(peak);
+            for (int x = 6; x < signal.cols - 5; ++x) {
+                const double candidate = derivative(x);
+                if (candidate > center) {
+                    peak = x;
+                    center = candidate;
+                }
+            }
+            const double left = derivative(peak - 1), right = derivative(peak + 1);
+            const double curvature = left - 2.0 * center + right;
+            if (center <= 0.0 || curvature >= -1e-12) return model;
+            // Subpixel parabola around the derivative maximum, in input-pixel units.
+            const double offset = 0.5 * (left - right) / curvature;
+            if (!std::isfinite(offset) || std::abs(offset) > 0.5) return model;
+            workspace.loc[y] = peak + offset;
+        }
     }
 
     model.fit = workspace.edgeFitter.fit(workspace.loc);
@@ -990,8 +1000,12 @@ std::vector<SfrChannelAnalysis> analyzeSlantedEdge(const cv::Mat& image, const S
         decoded.push_back(signal);
         clipping.push_back(clipped / static_cast<double>(signal.total()));
     }
+    inputChannels.clear();
+
     cv::Mat1d luminance = channelCount == 1 ? decoded[0] : 0.072 * decoded[0] + 0.715 * decoded[1] + 0.213 * decoded[2];
     OrientedImage orientedLuminance = orientEdgeVertical(luminance);
+    luminance.release();
+    if (channelCount == 1) decoded[0].release();
     std::vector<SfrChannelAnalysis> output;
     const std::vector<std::string> names = channelCount == 1 ? std::vector<std::string>{"L"} : std::vector<std::string>{"L", "R", "G", "B"};
     for (const auto& name : names) {
@@ -1000,6 +1014,7 @@ std::vector<SfrChannelAnalysis> analyzeSlantedEdge(const cv::Mat& image, const S
         result.rotated = orientedLuminance.rotated;
         const int index = name == "R" ? 2 : name == "G" ? 1 : 0;
         cv::Mat1d signal = name == "L" ? std::move(orientedLuminance.image) : applyOrientation(decoded[index], result.rotated);
+        if (name != "L") decoded[index].release();
         result.clippedFraction = name == "L" ? *std::max_element(clipping.begin(), clipping.end()) : clipping[index];
         auto reject = [&](const char* reason) { result.reason = reason; output.push_back(std::move(result)); };
         if (signal.cols < 40 || signal.rows < 32) { reject("roi_too_small"); continue; }
