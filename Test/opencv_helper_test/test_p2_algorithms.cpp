@@ -1380,7 +1380,7 @@ cv::Point ProjectStereoPoint(
 bool TestBinocularColorRoiNormalization()
 {
     const RoiRect roi{397, 640, 755, 405};
-    cv::Mat gray(1557, 1591, CV_8UC1, cv::Scalar(25));
+    cv::Mat gray(3063, 2797, CV_8UC1, cv::Scalar(25));
     // Both extrema lie outside the retained rows. The top cross reaches into the blur halo.
     gray.at<uchar>(0, 0) = 0;
     gray.at<uchar>(gray.rows - 1, gray.cols - 1) = 255;
@@ -1407,12 +1407,19 @@ bool TestBinocularColorRoiNormalization()
         }, output);
     };
 
-    json reference;
-    json actual;
-    if (!run(gray, reference) || !run(bgr16, actual)) return false;
+    struct RestoreThreads {
+        int count;
+        ~RestoreThreads() { cv::setNumThreads(count); }
+    } restoreThreads{cv::getNumThreads()};
+    json reference, serial, parallel;
+    cv::setNumThreads(1);
+    if (!run(gray, reference) || !run(bgr16, serial)) return false;
+    cv::setNumThreads(4);
+    if (!run(bgr16, parallel)) return false;
 
     bool success = true;
-    Expect(reference.value("success", false) && reference.at("candidates").size() == 5 && actual == reference,
+    Expect(reference.value("success", false) && reference.at("candidates").size() == 5
+        && serial == reference && parallel == serial,
         "Retained grayscale rows must keep complete-image extrema and the surrounding Gaussian samples.", success);
     return success;
 }

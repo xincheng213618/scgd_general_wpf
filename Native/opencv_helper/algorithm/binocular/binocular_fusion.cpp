@@ -160,41 +160,81 @@ bool toGray8(const cv::Mat& image, cv::Range retainedRows, cv::Mat& gray8)
         const int conversion = image.channels() == 3 ? cv::COLOR_BGR2GRAY : cv::COLOR_BGRA2GRAY;
         const int bandRows = std::max(1, static_cast<int>(bandPixelBudget / image.cols));
         gray32.create(retainedRows.size(), image.cols, CV_32F);
-        cv::Mat floatBand;
-        cv::Mat temporaryGray;
+        struct BandExtrema {
+            double minimum = std::numeric_limits<double>::max();
+            double maximum = std::numeric_limits<double>::lowest();
+            bool complete = false;
+        };
+        const int bandCount = 1 + (image.rows - 1) / bandRows;
+        constexpr int maximumStripes = 4;
+        int stripeCount = 1;
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+        const auto compatibleWorker = [] {
+            constexpr unsigned controlMask = 0xffc0U, defaultControls = 0x1f80U;
+            return (_mm_getcsr() & controlMask) == defaultControls
+                && cv::useOptimized() && cv::ipp::useIPP() && !cv::ipp::useIPP_NotExact();
+        };
+        // Alternate OpenCV dispatch can round luma differently on worker calls.
+        if (image.total() >= 8 * 1024 * 1024 && compatibleWorker()) {
+            const int limit = retainedRows.size() == image.rows ? maximumStripes : 2;
+            stripeCount = std::min({bandCount, cv::getNumThreads(), limit});
+        }
+#endif
+        std::array<BandExtrema, maximumStripes> extrema;
+        const auto convertStripe = [&](int stripe) {
+            const int first = static_cast<int>(std::int64_t{stripe} * bandCount / stripeCount);
+            const int last = static_cast<int>(std::int64_t{stripe + 1} * bandCount / stripeCount);
+            auto& summary = extrema[stripe];
+            cv::Mat floatBand;
+            cv::Mat temporaryGray;
+            for (int index = first; index < last; ++index) {
+                const int top = index * bandRows;
+                const int bottom = top + std::min(bandRows, image.rows - top);
+                image.rowRange(top, bottom).convertTo(floatBand, CV_32F);
+                const int keepTop = std::max(top, retainedRows.start);
+                const int keepBottom = std::min(bottom, retainedRows.end);
+                const bool keepBand = keepTop == top && keepBottom == bottom && bottom - top < gray32.rows;
+                cv::Mat grayBand;
+                if (keepBand) {
+                    grayBand = gray32.rowRange(top - retainedRows.start, bottom - retainedRows.start);
+                }
+                else {
+                    if (temporaryGray.empty()) {
+                        temporaryGray.create(1, (bandRows + 1) * image.cols + GrayRowAlignment - 1, CV_32F);
+                    }
+                    // Match the full-width band's address alignment with bounded padding.
+                    const auto offset = (std::int64_t{top} * image.cols) % GrayRowAlignment;
+                    // The guard row keeps the destination a real submatrix.
+                    const cv::Mat bandStorage(bottom - top + 1, image.cols, CV_32F, temporaryGray.ptr<float>() + offset);
+                    grayBand = bandStorage.rowRange(0, bottom - top);
+                }
+                cv::cvtColor(floatBand, grayBand, conversion);
+                if (!keepBand && keepTop < keepBottom) {
+                    grayBand.rowRange(keepTop - top, keepBottom - top).copyTo(
+                        gray32.rowRange(keepTop - retainedRows.start, keepBottom - retainedRows.start));
+                }
+                double bandMinimum = 0.0, bandMaximum = 0.0;
+                cv::minMaxLoc(grayBand, &bandMinimum, &bandMaximum);
+                summary.minimum = std::min(summary.minimum, bandMinimum);
+                summary.maximum = std::max(summary.maximum, bandMaximum);
+            }
+            summary.complete = true;
+        };
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+        if (stripeCount > 1) {
+            cv::parallel_for_(cv::Range(0, stripeCount), [&](const cv::Range& work) {
+                if (compatibleWorker()) {
+                    for (int stripe = work.start; stripe < work.end; ++stripe) convertStripe(stripe);
+                }
+            }, stripeCount);
+        }
+#endif
         minValue = std::numeric_limits<double>::max();
         maxValue = std::numeric_limits<double>::lowest();
-        for (int top = 0; top < image.rows;) {
-            const int bottom = top + std::min(bandRows, image.rows - top);
-            image.rowRange(top, bottom).convertTo(floatBand, CV_32F);
-            const int keepTop = std::max(top, retainedRows.start);
-            const int keepBottom = std::min(bottom, retainedRows.end);
-            const bool keepBand = keepTop == top && keepBottom == bottom && bottom - top < gray32.rows;
-            cv::Mat grayBand;
-            if (keepBand) {
-                grayBand = gray32.rowRange(top - retainedRows.start, bottom - retainedRows.start);
-            }
-            else {
-                if (temporaryGray.empty()) {
-                    temporaryGray.create(1, (bandRows + 1) * image.cols + GrayRowAlignment - 1, CV_32F);
-                }
-                // Match the full-width band's address alignment with bounded padding.
-                const auto offset = (std::int64_t{top} * image.cols) % GrayRowAlignment;
-                // The guard row keeps the destination a real submatrix.
-                const cv::Mat bandStorage(bottom - top + 1, image.cols, CV_32F, temporaryGray.ptr<float>() + offset);
-                grayBand = bandStorage.rowRange(0, bottom - top);
-            }
-            cv::cvtColor(floatBand, grayBand, conversion);
-            if (!keepBand && keepTop < keepBottom) {
-                grayBand.rowRange(keepTop - top, keepBottom - top).copyTo(
-                    gray32.rowRange(keepTop - retainedRows.start, keepBottom - retainedRows.start));
-            }
-            // Unsigned integer conversion produces finite grayscale values.
-            double bandMin = 0.0, bandMax = 0.0;
-            cv::minMaxLoc(grayBand, &bandMin, &bandMax);
-            minValue = std::min(minValue, bandMin);
-            maxValue = std::max(maxValue, bandMax);
-            top = bottom;
+        for (int stripe = 0; stripe < stripeCount; ++stripe) {
+            if (!extrema[stripe].complete) convertStripe(stripe);
+            minValue = std::min(minValue, extrema[stripe].minimum);
+            maxValue = std::max(maxValue, extrema[stripe].maximum);
         }
     }
     else if (image.depth() == CV_16U && image.channels() == 1) {
