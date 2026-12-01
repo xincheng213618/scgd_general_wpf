@@ -1691,6 +1691,16 @@ class BrowsePaginationTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()["items"], [])
 
+    def test_public_root_filename_does_not_make_directory_children_public(self):
+        changelog = self.storage / "CHANGELOG.md"
+        changelog.mkdir()
+        (changelog / "private.txt").write_text("private")
+
+        response = self.client.get("/api/site/browse/CHANGELOG.md")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["items"], [])
+
     def test_browse_file_payload_has_a_frontend_file_detail_contract(self):
         target = self.browse_dir / "manual.pdf"
         target.write_bytes(b"pdf")

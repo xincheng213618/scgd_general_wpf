@@ -329,7 +329,10 @@ def load_spectrum_release(storage: Path, version: str) -> StoredSpectrumRelease:
     release_root = _release_root(storage, version)
     if not release_root.is_dir():
         raise SpectrumReleaseNotFound(f"Spectrum release {version} not found")
+    return _load_spectrum_release_files(release_root, version)
 
+
+def _load_spectrum_release_files(release_root: Path, version: str) -> StoredSpectrumRelease:
     manifest_bytes = _read_file_limited(release_root / "manifest.json", MAX_MANIFEST_BYTES, "manifest")
     signature_bytes = _read_file_limited(release_root / "manifest.sig", MAX_SIGNATURE_BYTES, "signature")
     manifest = parse_and_validate_manifest(manifest_bytes, expected_version=version)
@@ -396,7 +399,8 @@ def list_spectrum_releases(storage: Path) -> list[dict[str, Any]]:
         if not entry.is_dir() or not is_spectrum_version(entry.name):
             continue
         try:
-            releases.append(spectrum_release_payload(load_spectrum_release(storage, entry.name)))
+            release = _load_spectrum_release_files(entry, entry.name)
+            releases.append(spectrum_release_payload(release))
         except (OSError, SpectrumReleaseError):
             continue
     releases.sort(key=lambda item: version_key(item["version"]), reverse=True)

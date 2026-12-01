@@ -222,6 +222,27 @@ class SpectrumApiTests(unittest.TestCase):
         self.assertEqual(conditional.status_code, 304)
         conditional.close()
 
+    def test_release_list_revalidates_each_signature_and_excludes_invalid_archives(self):
+        archived = self._release_parts("2.3.3.4")
+        current = self._release_parts("2.3.3.5")
+        for parts in (archived, current):
+            self.assertEqual(self._publish(parts).status_code, 201)
+
+        url = "/api/tool/spectrum/releases"
+        releases = self.client.get(url).get_json()
+        self.assertEqual([item["version"] for item in releases["releases"]], [current["version"], archived["version"]])
+
+        releases_dir = self.storage / "Spectrum" / "releases"
+        archived_signature = releases_dir / archived["version"] / "manifest.sig"
+        archived_signature.write_bytes(b"invalid signature")
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["count"], 1)
+
+        current_signature = releases_dir / current["version"] / "manifest.sig"
+        current_signature.write_bytes(b"invalid signature")
+        self.assertEqual(self.client.get(url).status_code, 500)
+
     def test_background_imports_existing_card_and_retains_it_if_storage_is_unavailable(self):
         parts = self._release_parts()
         self.assertEqual(self._publish(parts).status_code, 201)

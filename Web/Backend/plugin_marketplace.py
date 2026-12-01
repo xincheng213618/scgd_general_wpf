@@ -582,14 +582,20 @@ def load_plugin_icon_payload(storage: Path, plugin_id: str) -> tuple[bytes | Non
     if not package_path:
         return None, None
 
+    icon_basename = "packageicon.png"
     try:
         with zipfile.ZipFile(package_path) as archive:
-            icon_name = _archive_member_map(archive).get("packageicon.png")
-            if not icon_name:
-                return None, None
-            return archive.read(icon_name), "image/png"
+            for member in archive.infolist():
+                name = member.filename
+                if (
+                    icon_basename in name.lower()
+                    and not name.endswith("/")
+                    and Path(name).name.lower() == icon_basename
+                ):
+                    return archive.read(name), "image/png"
     except (OSError, KeyError, zipfile.BadZipFile):
-        return None, None
+        pass
+    return None, None
 
 
 def _read_archive_metadata(

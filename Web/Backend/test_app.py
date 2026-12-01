@@ -1147,12 +1147,20 @@ class MarketplaceAppTests(unittest.TestCase):
 
     def test_plugin_icon_url_can_serve_archive_icon_when_directory_icon_missing(self):
         icon_payload = b"archive-icon-bytes"
-        self._create_plugin_archive_with_metadata(
+        archive_path = self._create_plugin_archive_with_metadata(
             "ArchiveIconPlugin",
             "1.0.0",
             manifest_text='{"id":"ArchiveIconPlugin","name":"Archive Icon Plugin","description":"archive icon"}',
             icon_bytes=icon_payload,
         )
+        with zipfile.ZipFile(archive_path, "a") as archive:
+            archive.writestr("PackageIcon.png", b"later icon")
+
+        icon_url = "/plugins/ArchiveIconPlugin/icon"
+        self.assertEqual(self.client.get(f"{icon_url}?indexed=1").status_code, 404)
+        with self.client.get(icon_url) as response:
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.get_data(), icon_payload)
 
         self._refresh_plugin_catalog()
         list_response = self.client.get("/api/plugins")

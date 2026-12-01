@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+import stat
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -19,21 +21,21 @@ def _format_modified_timestamps(timestamp: float) -> tuple[str, str]:
 
 def _build_listing_item(entry: Path, relative_path: str) -> dict[str, Any] | None:
     try:
-        stat = entry.stat()
+        metadata = entry.stat()
     except OSError:
         return None
 
-    modified_iso, modified_display = _format_modified_timestamps(stat.st_mtime)
+    modified_iso, modified_display = _format_modified_timestamps(metadata.st_mtime)
     item: dict[str, Any] = {
         "name": entry.name,
-        "is_dir": entry.is_dir(),
+        "is_dir": stat.S_ISDIR(metadata.st_mode),
         "path": relative_path,
         "relative_path": relative_path,
         "modified": modified_display,
         "modified_iso": modified_iso,
     }
     if not item["is_dir"]:
-        item["size"] = stat.st_size
+        item["size"] = metadata.st_size
     return item
 
 
@@ -59,8 +61,16 @@ def build_entry_record(storage: Path, entry: Path, relative_path: str) -> dict[s
     return item
 
 
-def _visible_entries(target: Path) -> list[Path]:
-    return [entry for entry in target.iterdir() if not entry.name.startswith(".")]
+def _entry_matches_type(entry: os.DirEntry[str], *, directory: bool) -> bool:
+    try:
+        # Windows directory entries can report a dangling junction as a directory.
+        # Classify reparse points with the same Path methods used before the scan.
+        if os.name != "nt" or not entry.stat(follow_symlinks=False).st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            return entry.is_dir() if directory else entry.is_file()
+    except OSError:
+        pass
+    path = Path(entry.path)
+    return path.is_dir() if directory else path.is_file()
 
 
 def list_directory_contents(
@@ -73,7 +83,10 @@ def list_directory_contents(
     query: str = "",
     item_type: str = "all",
 ) -> tuple[list[dict[str, Any]], int, int]:
-    entries = _visible_entries(target)
+    # Use the directory scan's type information for filtering and sorting.
+    # Fetch detailed metadata only for the entries on the requested page.
+    with os.scandir(target) as scan:
+        entries = [entry for entry in scan if not entry.name.startswith(".")]
     if include_entry is not None:
         entries = [
             entry
@@ -85,10 +98,10 @@ def list_directory_contents(
     if normalized_query:
         entries = [entry for entry in entries if normalized_query in entry.name.casefold()]
     if item_type == "directory":
-        entries = [entry for entry in entries if entry.is_dir()]
+        entries = [entry for entry in entries if _entry_matches_type(entry, directory=True)]
     elif item_type == "file":
-        entries = [entry for entry in entries if entry.is_file()]
-    entries.sort(key=lambda entry: (entry.is_file(), entry.name.casefold()))
+        entries = [entry for entry in entries if _entry_matches_type(entry, directory=False)]
+    entries.sort(key=lambda entry: (_entry_matches_type(entry, directory=False), entry.name.casefold()))
     total_count = len(entries)
     if limit is not None:
         entries = entries[offset:offset + limit]
@@ -98,7 +111,7 @@ def list_directory_contents(
     items: list[dict[str, Any]] = []
     for entry in entries:
         relative_path = f"{subpath}/{entry.name}" if subpath else entry.name
-        info = _build_listing_item(entry, relative_path)
+        info = _build_listing_item(Path(entry.path), relative_path)
         if info:
             items.append(info)
     return items, total_count, available_count

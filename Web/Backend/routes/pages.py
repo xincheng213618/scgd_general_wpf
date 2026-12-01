@@ -325,7 +325,7 @@ def api_site_tools():
 @pages.route("/api/site/browse/<path:subpath>")
 def api_site_browse(subpath: str = ""):
     from page_contexts import build_browse_page_context
-    from services.public_storage import is_public_storage_path
+    from services.public_storage import is_public_storage_directory, is_public_storage_path
 
     normalized = _ctx.normalize_relative_path(subpath)
     auth_result = _require_transfer_auth_for_storage_path(normalized)
@@ -361,12 +361,13 @@ def api_site_browse(subpath: str = ""):
     item_type = request.args.get("type", "all").strip().lower() or "all"
     if item_type not in {"all", "directory", "file"}:
         abort(400, description="Invalid browse item type")
+    all_children_visible = has_admin_access or is_transfer_path or is_public_storage_directory(normalized)
     payload = build_browse_page_context(
         storage,
         normalized,
         limit=limit,
         offset=offset,
-        include_entry=None if has_admin_access or is_transfer_path else is_public_storage_path,
+        include_entry=None if all_children_visible else is_public_storage_path,
         query=query,
         item_type=item_type,
     )
