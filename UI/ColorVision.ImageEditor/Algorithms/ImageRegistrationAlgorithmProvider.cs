@@ -265,9 +265,18 @@ namespace ColorVision.ImageEditor.Algorithms
                     0,
                     []);
             }
-            using Mat window = new();
-            if (parameters.UseHannWindow) Cv2.CreateHanningWindow(window, reference.Size(), MatType.CV_32FC1);
-            Point2d shift = Cv2.PhaseCorrelate(reference, moving, window, out double response);
+            Point2d shift;
+            double response;
+            if (parameters.UseHannWindow && reference.Total() >= 4 * 1024 * 1024)
+            {
+                shift = CorrelateWithHannWindow(reference, moving, out response);
+            }
+            else
+            {
+                using Mat window = new();
+                if (parameters.UseHannWindow) Cv2.CreateHanningWindow(window, reference.Size(), MatType.CV_32FC1);
+                shift = Cv2.PhaseCorrelate(reference, moving, window, out response);
+            }
             cancellationToken.ThrowIfCancellationRequested();
             if (!double.IsFinite(shift.X) || !double.IsFinite(shift.Y) || !double.IsFinite(response))
                 return RegistrationEstimate.Fail("phase_estimate_nonfinite", "Phase correlation produced a non-finite estimate.", "inputs");
@@ -280,6 +289,40 @@ namespace ColorVision.ImageEditor.Algorithms
             double boundedResponse = Math.Clamp(response, 0, 1);
             double confidence = Math.Sqrt(boundedResponse * Math.Clamp(peakQuality.Uniqueness, 0, 1));
             return new RegistrationEstimate(matrix, confidence, double.NaN, 1 - boundedResponse, shift.X, shift.Y, response, peakQuality.Uniqueness, 0, 0, []);
+        }
+
+        private static Point2d CorrelateWithHannWindow(Mat reference, Mat moving, out double response)
+        {
+            int rows = reference.Rows;
+            int columns = reference.Cols;
+            int padRows = Cv2.GetOptimalDFTSize(rows) - rows;
+            int padColumns = Cv2.GetOptimalDFTSize(columns) - columns;
+            bool padded = padRows != 0 || padColumns != 0;
+            using Mat paddedReference = new();
+            using Mat paddedMoving = new();
+            if (padded)
+            {
+                Cv2.CopyMakeBorder(reference, paddedReference, 0, padRows, 0, padColumns, BorderTypes.Constant, Scalar.All(0));
+                Cv2.CopyMakeBorder(moving, paddedMoving, 0, padRows, 0, padColumns, BorderTypes.Constant, Scalar.All(0));
+            }
+
+            Mat first = padded ? paddedReference : reference;
+            Mat second = padded ? paddedMoving : moving;
+            // Match PhaseCorrelate's input mutation for already optimal dimensions.
+            // For padded inputs, the zero border needs no window multiplication.
+            using (Mat window = new())
+            {
+                Cv2.CreateHanningWindow(window, reference.Size(), MatType.CV_32FC1);
+                var region = new Rect(0, 0, columns, rows);
+                using Mat firstRegion = new(first, region);
+                using Mat secondRegion = new(second, region);
+                Cv2.Multiply(window, firstRegion, firstRegion);
+                Cv2.Multiply(window, secondRegion, secondRegion);
+            }
+
+            // Release the full-size window before OpenCV allocates its FFT buffers.
+            using Mat emptyWindow = new();
+            return Cv2.PhaseCorrelate(first, second, emptyWindow, out response);
         }
 
         private static unsafe PhasePeakQuality MeasurePhasePeakQuality(Mat reference, Mat moving, bool useHannWindow, CancellationToken cancellationToken)
