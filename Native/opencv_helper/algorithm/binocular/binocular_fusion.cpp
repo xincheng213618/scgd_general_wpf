@@ -114,25 +114,54 @@ bool toGray8(const cv::Mat& image, cv::Mat& gray8)
         return true;
     }
 
-    cv::Mat floatImage;
-    image.convertTo(floatImage, CV_MAKETYPE(CV_32F, image.channels()));
     cv::Mat gray32;
-    if (floatImage.channels() == 1) {
-        gray32 = floatImage;
-    }
-    else if (floatImage.channels() == 3) {
-        cv::cvtColor(floatImage, gray32, cv::COLOR_BGR2GRAY);
-    }
-    else {
-        cv::cvtColor(floatImage, gray32, cv::COLOR_BGRA2GRAY);
-    }
-    if (!cv::checkRange(gray32, true, nullptr)) {
-        return false;
-    }
-
     double minValue = 0.0;
     double maxValue = 0.0;
-    cv::minMaxLoc(gray32, &minValue, &maxValue);
+    constexpr size_t bandPixelBudget = 512 * 1024;
+    if (image.depth() == CV_16U && image.channels() > 1 && image.total() > bandPixelBudget) {
+        // Measure the same full-image float grayscale extrema while its
+        // intermediate color conversion stays within a single row band.
+        const int conversion = image.channels() == 3 ? cv::COLOR_BGR2GRAY : cv::COLOR_BGRA2GRAY;
+        const int bandRows = std::max(1, static_cast<int>(bandPixelBudget / image.cols));
+        gray32.create(image.size(), CV_32F);
+        cv::Mat floatBand;
+        minValue = std::numeric_limits<double>::max();
+        maxValue = std::numeric_limits<double>::lowest();
+        for (int top = 0; top < image.rows;) {
+            const int bottom = top + std::min(bandRows, image.rows - top);
+            image.rowRange(top, bottom).convertTo(floatBand, CV_32F);
+            cv::Mat grayBand = gray32.rowRange(top, bottom);
+            cv::cvtColor(floatBand, grayBand, conversion);
+            // Unsigned integer conversion produces finite grayscale values.
+            double bandMin = 0.0, bandMax = 0.0;
+            cv::minMaxLoc(grayBand, &bandMin, &bandMax);
+            minValue = std::min(minValue, bandMin);
+            maxValue = std::max(maxValue, bandMax);
+            top = bottom;
+        }
+    }
+    else if (image.depth() == CV_16U && image.channels() == 1) {
+        gray32 = image;
+        cv::minMaxLoc(gray32, &minValue, &maxValue);
+    }
+    else {
+        cv::Mat floatImage;
+        image.convertTo(floatImage, CV_MAKETYPE(CV_32F, image.channels()));
+        if (floatImage.channels() == 1) {
+            gray32 = floatImage;
+        }
+        else if (floatImage.channels() == 3) {
+            cv::cvtColor(floatImage, gray32, cv::COLOR_BGR2GRAY);
+        }
+        else {
+            cv::cvtColor(floatImage, gray32, cv::COLOR_BGRA2GRAY);
+        }
+        if (!cv::checkRange(gray32, true, nullptr)) {
+            return false;
+        }
+
+        cv::minMaxLoc(gray32, &minValue, &maxValue);
+    }
     if (maxValue - minValue <= Epsilon) {
         gray8 = cv::Mat(gray32.size(), CV_8U, cv::Scalar(0));
     }
