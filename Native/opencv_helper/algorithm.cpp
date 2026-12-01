@@ -230,6 +230,31 @@ void LampBeadDetection(cv::Mat image, int rows, int cols)
 
 }
 
+#if defined(_M_X64)
+enum class PackedCleanup { Close, Dilate };
+
+template<PackedCleanup Cleanup>
+static bool preparePackedBinary(const cv::Mat& gray, int threshold, cv::Mat& binary);
+#endif
+
+static cv::Mat prepareLegacyLuminousMask(const cv::Mat& source, const cv::Mat& gray, int threshold)
+{
+    cv::Mat mask;
+#if defined(_M_X64)
+    // Borrowed grayscale input still holds the in-place Gaussian and CLAHE result.
+    if (gray.data != source.data) mask = gray;
+    if (preparePackedBinary<PackedCleanup::Dilate>(gray, threshold, mask)) return mask;
+    mask.release();
+#endif
+    const int type = threshold < 0 ? cv::THRESH_BINARY | cv::THRESH_OTSU : cv::THRESH_BINARY;
+    cv::threshold(gray, mask, threshold < 0 ? 0 : threshold, 255, type);
+    const auto opening = cv::getStructuringElement(cv::MORPH_RECT, cv::Size(3, 3));
+    cv::morphologyEx(mask, mask, cv::MORPH_OPEN, opening);
+    const auto dilation = cv::getStructuringElement(cv::MORPH_RECT, cv::Size(5, 5));
+    cv::dilate(mask, mask, dilation, cv::Point(-1, -1), 2);
+    return mask;
+}
+
 // 返回0正常，-1图像空，-2未找到发光区
 // points 返回发光区四个角点（顺序为 minAreaRect 顺序）
 int findLuminousAreaCorners(cv::Mat& src, std::vector<cv::Point2f>& points, int threshold)
@@ -255,20 +280,7 @@ int findLuminousAreaCorners(cv::Mat& src, std::vector<cv::Point2f>& points, int 
     cv::Ptr<cv::CLAHE> clahe = cv::createCLAHE(2.0, cv::Size(8, 8));
     clahe->apply(gray, gray);
 
-    Mat thresh;
-    if (threshold < 0) {
-        cv::threshold(gray, thresh, 0, 255, THRESH_BINARY | THRESH_OTSU);
-    }
-    else {
-        cv::threshold(gray, thresh, threshold, 255, THRESH_BINARY);
-    }
-
-    // 改进形态学操作
-    Mat kernelOpen = getStructuringElement(MORPH_RECT, Size(3, 3));
-    morphologyEx(thresh, thresh, MORPH_OPEN, kernelOpen);
-
-    Mat kernelDilate = getStructuringElement(MORPH_RECT, Size(5, 5));
-    dilate(thresh, thresh, kernelDilate, Point(-1, -1), 2);
+    Mat thresh = prepareLegacyLuminousMask(src, gray, threshold);
 
     std::vector<std::vector<Point>> contours;
     findContours(thresh, contours, RETR_EXTERNAL, CHAIN_APPROX_SIMPLE);
@@ -347,21 +359,7 @@ int findLuminousArea(cv::Mat& src, cv::Rect& largestRect,int threshold)
     cv::Ptr<cv::CLAHE> clahe = cv::createCLAHE(2.0, cv::Size(8, 8));
     clahe->apply(gray, gray);
 
-    // 阈值分割
-    Mat thresh;
-    if (threshold < 0) {
-        cv::threshold(gray, thresh, 0, 255, THRESH_BINARY | THRESH_OTSU);
-    }
-    else {
-        cv::threshold(gray, thresh, threshold, 255, THRESH_BINARY);
-    }
-
-    // 形态学操作：先开运算去噪，再膨胀合并相邻区域
-    Mat kernelOpen = getStructuringElement(MORPH_RECT, Size(3, 3));
-    morphologyEx(thresh, thresh, MORPH_OPEN, kernelOpen);
-
-    Mat kernelDilate = getStructuringElement(MORPH_RECT, Size(5, 5));
-    dilate(thresh, thresh, kernelDilate, Point(-1, -1), 2);
+    Mat thresh = prepareLegacyLuminousMask(src, gray, threshold);
 
     // 轮廓检测
     std::vector<std::vector<Point>> contours;
@@ -1332,14 +1330,14 @@ static cv::Mat prepareKeyRegionGray(const cv::Mat& source)
 
 #if defined(_M_X64)
 template<bool Dilate>
-std::uint64_t combineKeyRegionWords(std::uint64_t left, std::uint64_t right)
+std::uint64_t combineBinaryWords(std::uint64_t left, std::uint64_t right)
 {
     if constexpr (Dilate) return left | right;
     else return left & right;
 }
 
 template<int Radius, bool Dilate>
-void morphKeyRegionWords(const std::vector<std::uint64_t>& source, std::vector<std::uint64_t>& output,
+void morphBinaryWords(const std::vector<std::uint64_t>& source, std::vector<std::uint64_t>& output,
     int height, int wordsPerRow, std::uint64_t lastMask, int workers)
 {
     constexpr std::uint64_t border = Dilate ? 0 : ~std::uint64_t{0};
@@ -1353,7 +1351,7 @@ void morphKeyRegionWords(const std::vector<std::uint64_t>& source, std::vector<s
             for (int k = first + 1; k <= last; ++k) {
                 const auto* neighbor = source.data() + static_cast<std::size_t>(k) * wordsPerRow;
                 for (int x = 0; x < wordsPerRow; ++x) {
-                    row[x] = combineKeyRegionWords<Dilate>(row[x], neighbor[x]);
+                    row[x] = combineBinaryWords<Dilate>(row[x], neighbor[x]);
                 }
             }
             // Padding past the right edge must be neutral for this pass.
@@ -1363,8 +1361,8 @@ void morphKeyRegionWords(const std::vector<std::uint64_t>& source, std::vector<s
                 const auto left = row[x - 1], center = row[x], right = row[x + 1];
                 auto result = center;
                 for (int shift = 1; shift <= Radius; ++shift) {
-                    result = combineKeyRegionWords<Dilate>(result, (center << shift) | (left >> (64 - shift)));
-                    result = combineKeyRegionWords<Dilate>(result, (center >> shift) | (right << (64 - shift)));
+                    result = combineBinaryWords<Dilate>(result, (center << shift) | (left >> (64 - shift)));
+                    result = combineBinaryWords<Dilate>(result, (center >> shift) | (right << (64 - shift)));
                 }
                 dst[x] = result;
             }
@@ -1372,7 +1370,8 @@ void morphKeyRegionWords(const std::vector<std::uint64_t>& source, std::vector<s
     }, workers);
 }
 
-bool preparePackedKeyRegionBinary(const cv::Mat& gray, int threshold, cv::Mat& binary)
+template<PackedCleanup Cleanup>
+static bool preparePackedBinary(const cv::Mat& gray, int threshold, cv::Mat& binary)
 {
     if (gray.type() != CV_8UC1 || gray.total() < 4 * 1024 * 1024
         || gray.total() > static_cast<std::size_t>((std::numeric_limits<int>::max)())
@@ -1415,10 +1414,17 @@ bool preparePackedKeyRegionBinary(const cv::Mat& gray, int threshold, cv::Mat& b
         }
     }, workers);
 
-    morphKeyRegionWords<1, false>(primary, scratch, gray.rows, words, lastMask, workers);
-    morphKeyRegionWords<1, true>(scratch, primary, gray.rows, words, lastMask, workers);
-    morphKeyRegionWords<3, true>(primary, scratch, gray.rows, words, lastMask, workers);
-    morphKeyRegionWords<3, false>(scratch, primary, gray.rows, words, lastMask, workers);
+    morphBinaryWords<1, false>(primary, scratch, gray.rows, words, lastMask, workers);
+    morphBinaryWords<1, true>(scratch, primary, gray.rows, words, lastMask, workers);
+    if constexpr (Cleanup == PackedCleanup::Close) {
+        morphBinaryWords<3, true>(primary, scratch, gray.rows, words, lastMask, workers);
+        morphBinaryWords<3, false>(scratch, primary, gray.rows, words, lastMask, workers);
+    }
+    else {
+        // Two passes of a filled 5x5 kernel give one radius-four dilation.
+        morphBinaryWords<4, true>(primary, scratch, gray.rows, words, lastMask, workers);
+    }
+    const auto& result = Cleanup == PackedCleanup::Close ? primary : scratch;
 
     static constexpr auto unpack = [] {
         std::array<std::uint64_t, 256> table{};
@@ -1432,7 +1438,7 @@ bool preparePackedKeyRegionBinary(const cv::Mat& gray, int threshold, cv::Mat& b
     binary.create(gray.size(), CV_8UC1);
     cv::parallel_for_(cv::Range(0, gray.rows), [&](const cv::Range& range) {
         for (int y = range.start; y < range.end; ++y) {
-            const auto* bits = primary.data() + static_cast<std::size_t>(y) * words;
+            const auto* bits = result.data() + static_cast<std::size_t>(y) * words;
             auto* samples = binary.ptr<unsigned char>(y);
             for (int x = 0; x < fullWords; ++x, samples += 64) {
                 const auto word = bits[x];
@@ -1472,7 +1478,7 @@ int detectKeyRegions(
     if (gray.data != src.data) binary = gray;
     bool packed = false;
 #if defined(_M_X64)
-    packed = preparePackedKeyRegionBinary(gray, threshold, binary);
+    packed = preparePackedBinary<PackedCleanup::Close>(gray, threshold, binary);
 #endif
     if (!packed) {
         if (threshold < 0) {

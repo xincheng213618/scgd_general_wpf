@@ -3503,6 +3503,40 @@ bool smokeDetectKeyRegionsKeepsOrderAndCoordinates()
     return true;
 }
 
+bool smokeLegacyLuminousLargeMasksKeepGeometry()
+{
+    for (int type : {CV_16UC3, CV_8UC1}) {
+        cv::Mat original(2081, 2294, type, cv::Scalar::all(0));
+        const cv::Scalar bright = type == CV_16UC3 ? cv::Scalar(41000, 52000, 62000) : cv::Scalar(220);
+        cv::rectangle(original, {607, 471}, {1512, 1200}, bright, cv::FILLED);
+        const RoiRect roi{53, 37, 2175, 2013};
+
+        for (const bool rotated : {true, false}) {
+            cv::Mat storage = original.clone();
+            cv::Mat image = storage(cv::Rect(0, 0, 2281, 2081));
+            const auto config = json{{"Threshold", rotated ? 20 : -1}, {"UseRotatedRect", rotated}}.dump();
+            const auto expected = rotated
+                ? json{{"Corners", {{549.0, 429.0}, {549.0, 1168.0}, {1464.0, 1168.0}, {1464.0, 429.0}}}}
+                : json{{"Height", 738}, {"Width", 914}, {"X", 550}, {"Y", 430}};
+            char* result = nullptr;
+            const int length = M_FindLuminousArea(createHImageFromMat(image), roi, config.c_str(), &result);
+            json output;
+            if (length > 0 && result != nullptr) output = json::parse(result, result + length - 1, nullptr, false);
+            FreeResult(result);
+            if (output != expected) return false;
+
+            cv::Mat expectedStorage = original.clone();
+            if (type == CV_8UC1) {
+                cv::Mat gray = expectedStorage(cv::Rect(roi.x, roi.y, roi.width, roi.height));
+                cv::GaussianBlur(gray, gray, cv::Size(5, 5), 0);
+                cv::createCLAHE(2.0, cv::Size(8, 8))->apply(gray, gray);
+            }
+            if (cv::norm(storage, expectedStorage, cv::NORM_INF) != 0.0) return false;
+        }
+    }
+    return true;
+}
+
 bool smokeDrawPoiImageInvalidArgsClearOutput()
 {
     cv::Mat image(8, 8, CV_8UC3, cv::Scalar(20, 40, 60));
@@ -4379,6 +4413,7 @@ int main(int argc, char* argv[])
             && smokeConvertImageClearsOutputsOnFailure()
             && smokeFindLightBeadsKeepsDarkCandidateCoordinates()
             && smokeDetectKeyRegionsKeepsOrderAndCoordinates()
+            && smokeLegacyLuminousLargeMasksKeepGeometry()
             && smokeDrawPoiImageInvalidArgsClearOutput()
             && smokeDrawPoiImageWritesOwnedPackedOutput()
             && smokeCalArtculationLaplacianMatchesFullFrameReduction()
@@ -4614,6 +4649,11 @@ int main(int argc, char* argv[])
 
     if (!smokeDetectKeyRegionsKeepsOrderAndCoordinates()) {
         std::cerr << "M_DetectKeyRegions ordered coordinates test failed" << std::endl;
+        return 1;
+    }
+
+    if (!smokeLegacyLuminousLargeMasksKeepGeometry()) {
+        std::cerr << "M_FindLuminousArea large mask geometry test failed" << std::endl;
         return 1;
     }
 
