@@ -66,7 +66,11 @@ public partial class ImageView
         if (!_contentProviders.Exists(item => item.GetType() == provider.GetType())) _contentProviders.Add(provider);
     }
 
-    public async Task PublishDecodedImageContentAsync(DecodedImageContent content, BitmapSource displaySource, CancellationToken cancellationToken = default)
+    public Task PublishDecodedImageContentAsync(DecodedImageContent content, BitmapSource displaySource, CancellationToken cancellationToken = default)
+        => PublishDecodedImageContentAsync(content, displaySource, cancellationToken, channelSourceMatchesDisplay: false);
+
+    internal async Task PublishDecodedImageContentAsync(DecodedImageContent content, BitmapSource displaySource,
+        CancellationToken cancellationToken, bool channelSourceMatchesDisplay)
     {
         Dispatcher.VerifyAccess();
         long version = _document.ContentVersion;
@@ -97,8 +101,10 @@ public partial class ImageView
                     || !ReferenceEquals(_document.Source, publishedSource)
                     || !string.Equals(content.FilePath, Config.GetProperties<string>(ImageViewPropertyKeys.FilePath), StringComparison.OrdinalIgnoreCase))
                     throw new OperationCanceledException("The target image content changed during source publication.");
-                _document.Content = content.Parameters != null || content.Pixels.Format == System.Windows.Media.PixelFormats.Gray32Float
+                DecodedImageContent retainedContent = content.Parameters != null || content.Pixels.Format == System.Windows.Media.PixelFormats.Gray32Float
                     ? content : new DecodedImageContent((BitmapSource)ViewBitmapSource, null, content.FilePath);
+                _document.SetDecodedContent(retainedContent, channelSourceMatchesDisplay && retainedContent.HasIndependentPixelSnapshot
+                    && retainedContent.Pixels.Format == PixelFormats.Rgb48 && publishedSource.Format == PixelFormats.Rgb48);
                 _document.ParameterRecord = content.Parameters;
                 IImageContentCapability? publishingCapability = capability;
                 capability = null;

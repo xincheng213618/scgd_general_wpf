@@ -49,7 +49,7 @@ related: ["ui.image-editor", "ui.discovery", "ui.configuration", "algorithms.pla
 
 源赋值与显示发布要求 UI Dispatcher；`NotifySourcePixelsChanged()` 保留后台生产者的通知入口。帧存储同步退役旧版本、原子失效显示请求，随后算法与图元清理调度到 UI。同步回调为新版本创建的 preview、analysis 或 overlay 必须保留，不能让迟到的旧版本清理将它移除。文档释放后拒绝源赋值，失败的提交也不能重新挂回像素引用。
 
-异步显示请求通过 `BeginRequest()` 捕获 `(DocumentId, SourceRevision, Generation)`，`TryPublish` 只接受仍有效的请求；新的显示选择或文档变更使旧请求失效。单通道提取持有读取租约直到后台读取完成，迟到输出即使仍拥有有效内存，也不能覆盖新的显示选择。`Publish` 是 UI 同步发布边界，不提供文件、像素运算或任意外部回调的整体事务。
+异步显示请求通过 `BeginRequest()` 捕获 `(DocumentId, SourceRevision, Generation)`，`TryPublish` 只接受仍有效的请求。单通道提取在后台持有源帧租约或匹配初始显示的大幅 RGB48 TIFF 不可变像素，后者可直接分块读取。更换源图或提交像素编辑后按当前源取帧，迟到输出也不能覆盖新的显示选择。`Publish` 是 UI 同步发布边界，不提供文件、像素运算或任意外部回调的整体事务。
 
 文档变更会使旧显示和算法范围失效。算法提交的 claim、回滚及重入仲裁由 `ImageOperationCoordinator` 负责。 [统一算法平台](../../02-developer-guide/core-concepts/image-algorithm-platform-v1.md)
 

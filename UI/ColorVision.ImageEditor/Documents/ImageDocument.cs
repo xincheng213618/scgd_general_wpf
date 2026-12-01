@@ -18,6 +18,7 @@ public sealed class ImageDocument : IDisposable
     private ImageSource? _cachedSource;
     private DecodedImageContent? _content;
     private ImageSource? _contentDisplaySource;
+    private bool _decodedChannelSourceMatchesDisplay;
     private int _disposed;
     private long _contentVersion;
     private readonly object _contentSync = new();
@@ -32,10 +33,16 @@ public sealed class ImageDocument : IDisposable
     public DecodedImageContent? Content
     {
         get => _content;
-        internal set
+        internal set => SetDecodedContent(value, channelSourceMatchesDisplay: false);
+    }
+
+    internal void SetDecodedContent(DecodedImageContent? content, bool channelSourceMatchesDisplay)
+    {
+        lock (_contentSync)
         {
-            _content = value;
-            _contentDisplaySource = value == null ? null : _source;
+            _content = content;
+            _contentDisplaySource = content == null ? null : _source;
+            _decodedChannelSourceMatchesDisplay = channelSourceMatchesDisplay;
         }
     }
     public ColorVisionTiffParameters? ParameterRecord { get; internal set; }
@@ -163,6 +170,18 @@ public sealed class ImageDocument : IDisposable
     internal BitmapSource? GetOriginalGray32Float()
         => ReferenceEquals(_contentDisplaySource, _source) && Content?.Pixels is { } original
             && original.Format == PixelFormats.Gray32Float ? original : null;
+
+    internal (BitmapSource Pixels, ImageSource Source, long Revision)? CaptureFrozenRgb48ChannelSource()
+    {
+        _dispatcher.VerifyAccess();
+        lock (_contentSync)
+        {
+            if (!_decodedChannelSourceMatchesDisplay || !ReferenceEquals(_contentDisplaySource, _source)
+                || _source == null || _content is not { HasIndependentPixelSnapshot: true } decoded)
+                return null;
+            return (decoded.Pixels, _source, Revision);
+        }
+    }
 
     internal ImageFrameLease? AcquireFrame()
     {

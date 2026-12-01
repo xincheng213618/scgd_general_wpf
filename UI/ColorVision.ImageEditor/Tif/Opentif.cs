@@ -139,7 +139,7 @@ namespace ColorVision.ImageEditor.Tif
                 {
                     IndependentPixelSnapshot = original?.IsFrozen == true ? original : null,
                 },
-                writeableBitmap, cancellationToken);
+                writeableBitmap, cancellationToken, channelSourceMatchesDisplay: original?.Format == PixelFormats.Rgb48);
         }
 
         private static DecodedImage DecodeImage(string filePath)

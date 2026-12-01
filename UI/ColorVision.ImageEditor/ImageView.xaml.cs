@@ -1157,7 +1157,8 @@ namespace ColorVision.ImageEditor
             SelectedLayer = layer;
             if (_layerController is BitmapImageLayerController)
             {
-                if (_channels.SelectChannel(layer.SourceChannelIndex ?? -1, preferStream: true) != ChannelSelectionResult.Ordinary) return;
+                if (_channels.SelectChannel(layer.SourceChannelIndex ?? -1, preferStream: true,
+                    frozenSource: _document.CaptureFrozenRgb48ChannelSource()) != ChannelSelectionResult.Ordinary) return;
             }
             else _layerController.SelectLayer(layer);
             EditorContext.ProcessingContext.DisplayEffects.RefreshForSelectedLayer();
@@ -1173,7 +1174,7 @@ namespace ColorVision.ImageEditor
 
         public void ExtractChannel(int channel)
         {
-            _channels.SelectChannel(channel);
+            _channels.SelectChannel(channel, frozenSource: _document.CaptureFrozenRgb48ChannelSource());
         }
         public void UpdateZoomAndScale() => _drawing.ZoomToFit();
 

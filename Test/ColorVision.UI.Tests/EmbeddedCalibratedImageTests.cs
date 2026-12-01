@@ -224,6 +224,24 @@ public sealed class EmbeddedCalibratedImageTests
                 string[] previewIds = ["cie-x", "cie-y", "cie-z"];
                 (int X, int Y)[] previewPoints = [(0, 0), (centerX, centerY), (49, 29), (width - 1, height - 1)];
                 var layers = Assert.IsAssignableFrom<IReadOnlyList<ImageLayerDescriptor>>(view.ComboBoxLayers.ItemsSource);
+                WriteableBitmap initialEditable = Assert.IsType<WriteableBitmap>(view.ViewBitmapSource);
+                long initialRevision = view.ImageRevision;
+                long initialContentVersion = view.ContentVersion;
+                foreach (string channel in new[] { "red", "blue" })
+                {
+                    await SelectFileLayer(view, layers.Single(layer => layer.Id == channel));
+                    foreach (var (x, y) in previewPoints)
+                    {
+                        ushort expected = (ushort)(channel == "red" ? 100 + (x & 31) : 300 + ((x + y) & 31));
+                        AssertChannelPixel(x, y, expected);
+                    }
+                }
+                Assert.Same(initialEditable, view.ViewBitmapSource);
+                Assert.False(initialEditable.IsFrozen);
+                Assert.Equal(initialRevision, view.ImageRevision);
+                Assert.Equal(initialContentVersion, view.ContentVersion);
+                Assert.True(raw.HasDeferredBitmap);
+
                 byte[] gray = new byte[1];
                 for (int channel = 0; channel < previewIds.Length; channel++)
                 {
@@ -246,11 +264,7 @@ public sealed class EmbeddedCalibratedImageTests
                 long contentVersion = view.ContentVersion;
                 bool rawDeferred = raw.HasDeferredBitmap;
                 await SelectFileLayer(view, layers.Single(layer => layer.Id == "red"));
-                BitmapSource redPreview = Assert.IsAssignableFrom<BitmapSource>(view.Presentation.DisplaySource);
-                Assert.Equal(PixelFormats.Gray16, redPreview.Format);
-                ushort[] redPixel = new ushort[1];
-                redPreview.CopyPixels(new Int32Rect(centerX, centerY, 1, 1), redPixel, sizeof(ushort), 0);
-                Assert.Equal((ushort)(100 + (centerX & 31)), redPixel[0]);
+                AssertChannelPixel(centerX, centerY, (ushort)(100 + (centerX & 31)));
                 AssertRestoredColor();
 
                 await SelectFileLayer(view, layers.Single(layer => layer.Id == "cie-y"));
@@ -262,6 +276,15 @@ public sealed class EmbeddedCalibratedImageTests
                 Assert.Same(capability, view.ImageContentCapability);
                 Assert.Same(buffer, await capability.PrepareMeasurementAsync());
                 Assert.Same(profileOption, Assert.Single(view.EditorContext.ProcessingContext.ProfileMeasurementSources!));
+
+                void AssertChannelPixel(int x, int y, ushort expected)
+                {
+                    BitmapSource preview = Assert.IsAssignableFrom<BitmapSource>(view.Presentation.DisplaySource);
+                    Assert.Equal(PixelFormats.Gray16, preview.Format);
+                    ushort[] pixel = new ushort[1];
+                    preview.CopyPixels(new Int32Rect(x, y, 1, 1), pixel, sizeof(ushort), 0);
+                    Assert.Equal(expected, pixel[0]);
+                }
 
                 void AssertRestoredColor()
                 {
@@ -309,6 +332,20 @@ public sealed class EmbeddedCalibratedImageTests
                 Assert.Null(await pending!);
                 Assert.Throws<ObjectDisposedException>(() => raw.Calculate([probe], false));
                 Assert.Throws<ObjectDisposedException>(() => profile.Read(centerX, centerY, 0));
+
+                // A public publisher can pair the old decoded record with different display pixels.
+                DecodedImageContent retained = Assert.IsType<DecodedImageContent>(view.ImageContent);
+                var location = new Int32Rect(centerX, centerY, 1, 1);
+                initialEditable.WritePixels(location, new ushort[] { 42151, 59212, 61479 }, 3 * sizeof(ushort), 0);
+                await view.PublishDecodedImageContentAsync(retained, initialEditable);
+                await SelectFileLayer(view, view.ComboBoxLayers.Items.Cast<ImageLayerDescriptor>().Single(layer => layer.Id == "green"));
+                AssertChannelPixel(centerX, centerY, 59212);
+
+                initialEditable.WritePixels(location, new ushort[] { 42151, 59212, 64003 }, 3 * sizeof(ushort), 0);
+                view.NotifySourcePixelsChanged();
+                Assert.Null(view.ImageContentCapability);
+                await ObserveChannelPresentation(view, () => view.ExtractChannel(2));
+                AssertChannelPixel(centerX, centerY, 64003);
                 view.Clear();
             });
         }
@@ -868,8 +905,26 @@ public sealed class EmbeddedCalibratedImageTests
 
     private static async Task SelectFileLayer(ImageView view, ImageLayerDescriptor layer)
     {
+        if (layer.Kind == ImageLayerKind.Channel)
+        {
+            await ObserveChannelPresentation(view, () => view.ComboBoxLayers.SelectedItem = layer);
+            return;
+        }
+
         TaskCompletionSource loaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
         EventHandler<ImageViewImageSourceLoadedEventArgs> sourceLoaded = (_, _) => loaded.TrySetResult();
+        view.ImageSourceLoaded += sourceLoaded;
+        try
+        {
+            view.ComboBoxLayers.SelectedItem = layer;
+            await loaded.Task.WaitAsync(TimeSpan.FromSeconds(20));
+        }
+        finally { view.ImageSourceLoaded -= sourceLoaded; }
+    }
+
+    private static async Task ObserveChannelPresentation(ImageView view, Action select)
+    {
+        TaskCompletionSource loaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
         var descriptor = DependencyPropertyDescriptor.FromProperty(Image.SourceProperty, typeof(DrawCanvas));
         var canvas = view.EditorContext.ProcessingContext.ImageShow;
         EventHandler displayLoaded = (_, _) =>
@@ -877,18 +932,13 @@ public sealed class EmbeddedCalibratedImageTests
             if (view.Presentation.DisplaySource is BitmapSource source && (source.Format == PixelFormats.Gray8 || source.Format == PixelFormats.Gray16))
                 loaded.TrySetResult();
         };
-        if (layer.Kind == ImageLayerKind.Channel) descriptor.AddValueChanged(canvas, displayLoaded);
-        else view.ImageSourceLoaded += sourceLoaded;
+        descriptor.AddValueChanged(canvas, displayLoaded);
         try
         {
-            view.ComboBoxLayers.SelectedItem = layer;
+            select();
             await loaded.Task.WaitAsync(TimeSpan.FromSeconds(20));
         }
-        finally
-        {
-            if (layer.Kind == ImageLayerKind.Channel) descriptor.RemoveValueChanged(canvas, displayLoaded);
-            else view.ImageSourceLoaded -= sourceLoaded;
-        }
+        finally { descriptor.RemoveValueChanged(canvas, displayLoaded); }
     }
 
     private static async Task<ImageView> OpenMonochromeFixture()
