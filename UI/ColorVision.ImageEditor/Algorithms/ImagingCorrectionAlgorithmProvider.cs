@@ -376,6 +376,9 @@ namespace ColorVision.ImageEditor.Algorithms
             int pixelChannels = dark.Format.Channels();
             int rowBytes = dark.Width * dark.Format.BytesPerPixel();
             int correctedChannels = sums.Length;
+            if (correctedChannels == 3)
+                return ScanIntegerDarkColor<T>(dark, channelValid, sums, levels, firstRejectedCode, pixelChannels, rowBytes, cancellationToken);
+
             long validPixels = 0;
             for (int y = 0; y < dark.Height; y++)
             {
@@ -398,6 +401,51 @@ namespace ColorVision.ImageEditor.Algorithms
                 }
             }
             return validPixels;
+        }
+
+        private static long ScanIntegerDarkColor<T>(AlgorithmImageBuffer dark, long[] channelValid, double[] sums, double[] levels,
+            int firstRejectedCode, int pixelChannels, int rowBytes, CancellationToken cancellationToken)
+            where T : unmanaged, IBinaryInteger<T>, IUnsignedNumber<T>
+        {
+            double blueSum = 0, greenSum = 0, redSum = 0;
+            long invalidBlue = 0, invalidGreen = 0, invalidRed = 0, invalidPixels = 0;
+            for (int y = 0; y < dark.Height; y++)
+            {
+                if ((y & 31) == 0) cancellationToken.ThrowIfCancellationRequested();
+                var row = MemoryMarshal.Cast<byte, T>(dark.Data.Span.Slice(y * dark.Stride, rowBytes));
+                for (int index = 0; index < row.Length; index += pixelChannels)
+                {
+                    int blue = int.CreateChecked(row[index]);
+                    int green = int.CreateChecked(row[index + 1]);
+                    int red = int.CreateChecked(row[index + 2]);
+                    bool blueValid = blue < firstRejectedCode;
+                    bool greenValid = green < firstRejectedCode;
+                    bool redValid = red < firstRejectedCode;
+                    // Each channel keeps its original raster-order sum, including on partially invalid pixels.
+                    if (blueValid & greenValid & redValid)
+                    {
+                        blueSum += levels[blue];
+                        greenSum += levels[green];
+                        redSum += levels[red];
+                        continue;
+                    }
+                    if (blueValid) blueSum += levels[blue];
+                    else invalidBlue++;
+                    if (greenValid) greenSum += levels[green];
+                    else invalidGreen++;
+                    if (redValid) redSum += levels[red];
+                    else invalidRed++;
+                    invalidPixels++;
+                }
+            }
+            sums[0] = blueSum;
+            sums[1] = greenSum;
+            sums[2] = redSum;
+            long total = (long)dark.Width * dark.Height;
+            channelValid[0] = total - invalidBlue;
+            channelValid[1] = total - invalidGreen;
+            channelValid[2] = total - invalidRed;
+            return total - invalidPixels;
         }
 
         private static StageStatistics ScanFlat(

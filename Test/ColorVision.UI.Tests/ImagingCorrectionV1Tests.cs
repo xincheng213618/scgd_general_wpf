@@ -209,6 +209,46 @@ public sealed class ImagingCorrectionV1Tests
     }
 
     [Fact]
+    public async Task PaddedBgra64DarkKeepsPerChannelCountsAndRasterOrderMeans()
+    {
+        const int width = 3, height = 2, packedStride = width * 8, darkStride = packedStride + 1;
+        const int boundary = 30001;
+        ushort[] darkCodes =
+        [
+            30000, 13, 101, 65535,   1, boundary, 209, 65535,  boundary, 774, 30000, 65535,
+            923, 21, 30002, 65535,   30002, 881, 23, 65535,   83, 16385, 11, 65535,
+        ];
+        byte[] sourcePixels = new byte[height * packedStride], darkPixels = new byte[height * darkStride];
+        Array.Fill(darkPixels, byte.MaxValue);
+        for (int index = 0; index < darkCodes.Length; index++)
+        {
+            BinaryPrimitives.WriteUInt16LittleEndian(sourcePixels.AsSpan(index * 2), index % 4 == 3 ? (ushort)77 : (ushort)40000);
+            BinaryPrimitives.WriteUInt16LittleEndian(darkPixels.AsSpan(index / (width * 4) * darkStride + index % (width * 4) * 2), darkCodes[index]);
+        }
+        using var source = new AlgorithmImageBuffer(width, height, packedStride, AlgorithmImageFormat.Bgra64, sourcePixels);
+        using var dark = new AlgorithmImageBuffer(width, height, darkStride, AlgorithmImageFormat.Bgra64, darkPixels);
+        using AlgorithmResult result = await RunAsync(source, new ImagingCorrectionParameters
+        {
+            EnableDarkFrame = true,
+            ReferenceSaturationThresholdNormalized = Normalize(boundary),
+            MinimumValidReferenceFraction = 0,
+        }, [Input("dark-frame", dark)]);
+
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        Assert.Equal(new byte[] { 255, 0, 0, 0, 0, 255 }, Image(result, "correction-validity-mask").Data.ToArray());
+        var stage = Assert.Single(result.GetArtifact<AlgorithmTableArtifact>("imaging-correction-stages")!.Rows,
+            row => row["Stage"].GetString() == "dark-frame");
+        Assert.Equal(2, stage["ValidPixels"].GetInt64());
+        Assert.Equal(14, stage["ValidSamples"].GetInt64());
+        Assert.Equal(4, stage["InvalidSamples"].GetInt64());
+        Assert.Equal((Normalize(30000) + Normalize(1) + Normalize(923) + Normalize(83)) / 4, stage["Target0"].GetDouble());
+        Assert.Equal((Normalize(13) + Normalize(774) + Normalize(21) + Normalize(881) + Normalize(16385)) / 5, stage["Target1"].GetDouble());
+        Assert.Equal((Normalize(101) + Normalize(209) + Normalize(30000) + Normalize(23) + Normalize(11)) / 5, stage["Target2"].GetDouble());
+
+        static double Normalize(ushort sample) => sample / 65535d;
+    }
+
+    [Fact]
     public async Task PaddedGray16FlatFieldKeepsStrictBoundsAndRasterOrderTargets()
     {
         using AlgorithmImageBuffer source = UShortBuffer(3, 2, [9000, 9000, 9000, 9000, 9000, 9000]);
