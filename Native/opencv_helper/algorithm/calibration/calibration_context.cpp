@@ -1243,10 +1243,10 @@ bool CalibrationContext::executeStages(
     CalibrationItem* colorItem, const ColorTransform* preparedColor)
 {
     const bool writeCie = colorItem != nullptr && cieData != nullptr;
-    // A trailing deferred color item has already done its work. Exclude it so
-    // the final basic stage can use the same fast paths as a RAW-only plan.
+    // Prepared color runs after all basic stages, independently of its position
+    // in the template. A trailing color item should not hide the final geometry.
     auto stages = std::span(items_);
-    if (preparedColor != nullptr && !writeCie && stages.back().get() == colorItem) {
+    if (preparedColor != nullptr && stages.back().get() == colorItem) {
         stages = stages.first(stages.size() - 1);
     }
     const bool requiresScratch = std::any_of(
@@ -1259,11 +1259,12 @@ bool CalibrationContext::executeStages(
     // in template order; the sole RAW-to-CIE transform always runs last.
     const bool endsInColorDiff = !stages.empty() && stages.back()->type() == CalibrationType::ColorDiff;
     const bool endsInDistortion = !stages.empty() && stages.back()->type() == CalibrationType::Distortion;
-    const bool canSeedScratchFromPair = !writeCie && stages.size() >= 3
+    const bool canSeedScratch = !writeCie || (preparedColor != nullptr && options.rawOutputFlip == -99);
+    const bool canSeedScratchFromPair = canSeedScratch && stages.size() >= 3
         && stages[stages.size() - 3]->type() == CalibrationType::Dsnu
         && stages[stages.size() - 2]->type() == CalibrationType::Uniformity
         && (endsInColorDiff || endsInDistortion);
-    const bool canSeedScratchFromUniformity = !writeCie && endsInDistortion
+    const bool canSeedScratchFromUniformity = canSeedScratch && endsInDistortion
         && options.interleavedBgr && options.rgbType == 0 && raw.channels == 3 && raw.bitsPerChannel == 16
         && reinterpret_cast<std::uintptr_t>(raw.data) % alignof(std::uint16_t) == 0;
     bool fusedRawFlip = options.rawOutputFlip == 0 && endsInColorDiff;
@@ -1315,7 +1316,10 @@ bool CalibrationContext::executeStages(
                         if (options.rawOutputFlip == -99 && endsInDistortion) {
                             geometryOptions.correctedBgrRows = uniformity->nonzeroBgrRows(scratch, calibrationOptions);
                         }
-                        if (geometry->applyOutOfPlace(scratch, raw, geometryOptions, error)) return true;
+                        if (geometry->applyOutOfPlace(scratch, raw, geometryOptions, error)) {
+                            if (writeCie) writeColorTransform(raw, options.interleavedBgr, *preparedColor, cieData);
+                            return true;
+                        }
                     }
                     catch (...) {
                         restoreMapOutput();

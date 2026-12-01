@@ -2086,6 +2086,40 @@ void verifyLargeUniformityOutput(const std::filesystem::path& directory)
     corrected = source;
     runChain(fused, corrected);
     if (corrected != expected) throw std::runtime_error("Sparse fusion changed the ordered overlapping defect repairs");
+
+    const auto matrixFile = directory / "large_sparse_map_matrix.json";
+    writeText(matrixFile, R"({"bpp":16,"a":1,"b":0.5,"c":0,"d":0,"e":2,"f":0.5,"g":0.25,"h":0,"i":4})");
+    requireResult(M_CalibrationLoadFileW(fused.get(), 8, matrixFile.c_str()), fused.get(), "load ordered chain matrix");
+    MCalibrationFrameRequestV2 request{};
+    request.structSize = sizeof(request);
+    request.width = width;
+    request.height = height;
+    request.bitsPerChannel = 16;
+    request.rawLayout = M_CALIBRATION_BGR_INTERLEAVED;
+    request.outputMode = M_CALIBRATION_FULL_CIE;
+    request.exposure[0] = 2.0F;
+    request.exposure[1] = 4.0F;
+    request.exposure[2] = 8.0F;
+    std::vector<float> cie(samples);
+    MRawColorTransformV1 transform{};
+    corrected = source;
+    requireResult(M_CalibrationExecuteFrameV2(fused.get(), &request,
+        reinterpret_cast<std::uint8_t*>(corrected.data()), bytes, cie.data(), cie.size() * sizeof(float), &transform),
+        fused.get(), "execute large ordered defect chain with FullCie");
+    const MRawColorTransformV1 expectedTransform{sizeof(MRawColorTransformV1), 8, 3, 0, 1, 0,
+        {0.5, 0.125, 0, 0, 0.5, 0.0625, 0.125, 0, 0.5}};
+    if (corrected != expected || std::memcmp(&transform, &expectedTransform, sizeof(transform)) != 0)
+        throw std::runtime_error("FullCie changed corrected RAW or prepared matrix parameters");
+    const auto pixels = samples / channels;
+    for (std::size_t index = 0; index < pixels; ++index) {
+        const auto* bgr = expected.data() + index * channels;
+        if (cie[index] != 0.5F * bgr[2] + 0.125F * bgr[1]
+            || cie[pixels + index] != 0.5F * bgr[1] + 0.0625F * bgr[0]
+            || cie[2 * pixels + index] != 0.125F * bgr[2] + 0.5F * bgr[0]) {
+            throw std::runtime_error("FullCie changed XYZ from the independently corrected RAW");
+        }
+    }
+    std::cout << "calibration_sparse_defect_full_cie_exact_cases,1" << std::endl;
     std::cout << "calibration_sparse_defect_chain_exact_cases,1" << std::endl;
     std::cout << "calibration_mirrored_map_pair_exact_cases,2" << std::endl;
     std::cout << "calibration_large_map_exact_cases,21" << std::endl;
