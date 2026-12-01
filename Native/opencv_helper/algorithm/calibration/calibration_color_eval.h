@@ -45,6 +45,8 @@ inline float matrixPlane(const double* factors, double red, double green, double
 #if defined(_M_X64) && !defined(_M_ARM64EC)
 bool tryStreamBgr24Matrix(const std::uint8_t* source, float* destination, std::size_t pixels, const double* factor);
 
+bool tryStreamPlanar16Matrix(const std::uint16_t* source, float* destination, std::size_t pixels, const double* factor);
+
 inline constexpr double BgrMatrixFactorLimit = (std::numeric_limits<double>::max)() / 262144.0;
 
 inline bool defaultMatrixControls() noexcept
@@ -109,6 +111,56 @@ __declspec(noinline) void matrixBgrBlocks(
             green = decode(greenLow, greenHigh);
             blue = decode(blueLow, blueHigh);
         }
+        const auto dotProduct = [=](__m256d r, __m256d g, __m256d b) {
+            // Match the scalar double-precision multiply and left-to-right add order.
+            const auto redGreen = _mm256_add_pd(_mm256_mul_pd(r, red), _mm256_mul_pd(g, green));
+            return _mm256_cvtpd_ps(_mm256_add_pd(redGreen, _mm256_mul_pd(b, blue)));
+        };
+        store(outX + index, dotProduct(xr, xg, xb));
+        if constexpr (!SinglePlane) {
+            store(outY + index, dotProduct(yr, yg, yb));
+            store(outZ + index, dotProduct(zr, zg, zb));
+        }
+    }
+    if constexpr (Streaming) _mm_sfence();
+    _mm256_zeroupper();
+}
+template<bool Streaming, bool SinglePlane = false, typename Source>
+__declspec(noinline) void matrixPlanarBlocks(
+    const Source* source, float* outX, float* outY, float* outZ, std::size_t pixels,
+    const double* factor, std::size_t planeSamples)
+{
+    const auto xr = _mm256_set1_pd(factor[0]);
+    const auto xg = _mm256_set1_pd(factor[1]);
+    const auto xb = _mm256_set1_pd(factor[2]);
+    __m256d yr{}, yg{}, yb{}, zr{}, zg{}, zb{};
+    if constexpr (!SinglePlane) {
+        yr = _mm256_set1_pd(factor[3]);
+        yg = _mm256_set1_pd(factor[4]);
+        yb = _mm256_set1_pd(factor[5]);
+        zr = _mm256_set1_pd(factor[6]);
+        zg = _mm256_set1_pd(factor[7]);
+        zb = _mm256_set1_pd(factor[8]);
+    }
+    const auto store = [](float* output, __m128 values) {
+        if constexpr (Streaming) _mm_stream_ps(output, values);
+        else _mm_storeu_ps(output, values);
+    };
+    for (std::size_t index = 0; index < pixels; index += 4, source += 4) {
+        const auto decode = [](const Source* samples) {
+            if constexpr (std::is_same_v<Source, std::uint8_t>) {
+                std::int32_t bytes;
+                std::memcpy(&bytes, samples, sizeof(bytes));
+                return _mm256_cvtepi32_pd(_mm_cvtepu8_epi32(_mm_cvtsi32_si128(bytes)));
+            }
+            else {
+                return _mm256_cvtepi32_pd(_mm_cvtepu16_epi32(_mm_loadl_epi64(
+                    reinterpret_cast<const __m128i*>(samples))));
+            }
+        };
+        const auto red = decode(source);
+        const auto green = decode(source + planeSamples);
+        const auto blue = decode(source + planeSamples * 2);
         const auto dotProduct = [=](__m256d r, __m256d g, __m256d b) {
             // Match the scalar double-precision multiply and left-to-right add order.
             const auto redGreen = _mm256_add_pd(_mm256_mul_pd(r, red), _mm256_mul_pd(g, green));

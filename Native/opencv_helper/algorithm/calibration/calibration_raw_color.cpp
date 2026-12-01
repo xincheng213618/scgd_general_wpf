@@ -120,10 +120,10 @@ void transformColor(int width, int height, const Source* raw, const double* coef
     };
 
 #if defined(_M_X64) && !defined(_M_ARM64EC)
-    constexpr bool isBgrMatrix = Interleaved && !OneColor;
+    constexpr bool isRgbMatrix = !OneColor;
     constexpr unsigned maskedExceptions = 0x1f80U;
     const auto canUseVectors = [=](const double* factors, std::size_t planeCount) {
-        if constexpr (isBgrMatrix) {
+        if constexpr (isRgbMatrix) {
             if constexpr (std::is_same_v<Source, std::uint8_t>) {
                 if (!color::defaultMatrixControls()) return false;
             }
@@ -159,7 +159,7 @@ void transformColor(int width, int height, const Source* raw, const double* coef
                 }
             };
 #if defined(_M_X64) && !defined(_M_ARM64EC)
-            if constexpr (isBgrMatrix) {
+            if constexpr (isRgbMatrix) {
                 // Preserve scalar processing order when the caller unmasks FP traps.
                 if (useVectors && allowVectorWorker()) {
                     if (preferStreaming) {
@@ -172,8 +172,14 @@ void transformColor(int width, int height, const Source* raw, const double* coef
                         if (last - first >= prefix + linePixels) {
                             scalar(prefix);
                             const auto pixelsToStream = (last - first) / linePixels * linePixels;
-                            color::matrixBgrBlocks<true, true>(
-                                raw + first * 3, output + first, nullptr, nullptr, pixelsToStream, m);
+                            if constexpr (Interleaved) {
+                                color::matrixBgrBlocks<true, true>(raw + first * 3,
+                                    output + first, nullptr, nullptr, pixelsToStream, m);
+                            }
+                            else {
+                                color::matrixPlanarBlocks<true, true>(raw + first,
+                                    output + first, nullptr, nullptr, pixelsToStream, m, pixels);
+                            }
                             first += pixelsToStream;
                             scalar(last - first);
                             return;
@@ -182,8 +188,14 @@ void transformColor(int width, int height, const Source* raw, const double* coef
 
                     const auto vectorPixels = (last - first) / 4 * 4;
                     if (vectorPixels != 0) {
-                        color::matrixBgrBlocks<false, true>(
-                            raw + first * 3, output + first, nullptr, nullptr, vectorPixels, m);
+                        if constexpr (Interleaved) {
+                            color::matrixBgrBlocks<false, true>(raw + first * 3,
+                                output + first, nullptr, nullptr, vectorPixels, m);
+                        }
+                        else {
+                            color::matrixPlanarBlocks<false, true>(raw + first,
+                                output + first, nullptr, nullptr, vectorPixels, m, pixels);
+                        }
                         first += vectorPixels;
                     }
                 }
@@ -201,7 +213,13 @@ void transformColor(int width, int height, const Source* raw, const double* coef
     const double* m = coefficients;
 #if defined(_M_X64) && !defined(_M_ARM64EC)
     const bool useVectors = canUseVectors(m, 3);
-    if constexpr (isBgrMatrix && std::is_same_v<Source, std::uint8_t>) {
+    if constexpr (!Interleaved && isRgbMatrix && std::is_same_v<Source, std::uint16_t>) {
+        if (useVectors && reinterpret_cast<std::uintptr_t>(output) % alignof(float) == 0
+            && color::tryStreamPlanar16Matrix(raw, output, pixels, m)) {
+            return;
+        }
+    }
+    if constexpr (Interleaved && isRgbMatrix && std::is_same_v<Source, std::uint8_t>) {
         constexpr std::size_t streamingMinimumPixels = 8'000'000;
         if (useVectors && pixels >= streamingMinimumPixels
             && reinterpret_cast<std::uintptr_t>(output) % alignof(float) == 0
@@ -212,12 +230,19 @@ void transformColor(int width, int height, const Source* raw, const double* coef
 #endif
     transformRows(width, height, [=](std::size_t first, std::size_t last) {
 #if defined(_M_X64) && !defined(_M_ARM64EC)
-        if constexpr (isBgrMatrix) {
+        if constexpr (isRgbMatrix) {
             const auto vectorPixels = (last - first) / 4 * 4;
             // Retain the original processing order when the caller unmasks FP traps.
             if (useVectors && vectorPixels != 0 && allowVectorWorker()) {
                 // Replay consumers use these samples immediately, so retain the output in cache.
-                color::matrixBgrBlocks<false>(raw + first * 3, output + first, outY + first, outZ + first, vectorPixels, m);
+                if constexpr (Interleaved) {
+                    color::matrixBgrBlocks<false>(raw + first * 3,
+                        output + first, outY + first, outZ + first, vectorPixels, m);
+                }
+                else {
+                    color::matrixPlanarBlocks<false, false>(raw + first,
+                        output + first, outY + first, outZ + first, vectorPixels, m, pixels);
+                }
                 first += vectorPixels;
             }
         }

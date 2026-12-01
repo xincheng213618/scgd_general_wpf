@@ -33,6 +33,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -4244,7 +4245,7 @@ static void verifyLargeRawPoiBatch()
         throw std::runtime_error("Invalid RAW POI options wrote results");
 }
 
-static void verifyPackedRawColorReplay()
+static void verifyRawColorMatrixReplay()
 {
     struct RestoreOptimizations {
         bool wasEnabled = cv::useOptimized();
@@ -4324,6 +4325,40 @@ static void verifyPackedRawColorReplay()
         }
     }
     if (raw24 != raw24Input) throw std::runtime_error("BGR24 replay modified the input RAW");
+
+    const auto verifyPlanar = [&](const auto* packed) {
+        using Sample = std::remove_cv_t<std::remove_pointer_t<decltype(packed)>>;
+        std::vector<Sample> input(pixels * 3 + 1);
+        Sample* planar = input.data() + 1;
+        for (int channel = 0; channel < 3; ++channel) {
+            for (int index = 0; index < pixels; ++index) {
+                planar[channel * pixels + index] = packed[index * 3 + 2 - channel];
+            }
+        }
+        const auto original = input;
+        auto planarTransform = transform;
+        planarTransform.interleavedBgr = 0;
+        constexpr int bits = sizeof(Sample) * 8;
+        constexpr auto bytes = pixels * 3 * sizeof(Sample);
+        std::fill(xyz.begin(), xyz.end(), sentinel);
+        if (M_TransformRawColorV1(pixels, 1, bits, planar, bytes, &planarTransform, -1, xyz.data() + 1, pixels * 3) != M_POI_OK
+            || xyz.front() != sentinel || xyz.back() != sentinel) {
+            throw std::runtime_error("Planar XYZ replay failed or changed padding");
+        }
+        for (int channel = 0; channel < 3; ++channel) {
+            readScalarPlane(pixels, 1, packed, transform, channel, expected);
+            std::fill(plane.begin(), plane.end(), sentinel);
+            if (M_TransformRawColorV1(pixels, 1, bits, planar, bytes, &planarTransform, channel, plane.data() + 1, pixels) != M_POI_OK
+                || plane.front() != sentinel || plane.back() != sentinel
+                || std::memcmp(xyz.data() + 1 + channel * pixels, expected.data(), pixels * sizeof(float)) != 0
+                || std::memcmp(plane.data() + 1, expected.data(), pixels * sizeof(float)) != 0) {
+                throw std::runtime_error("Planar RAW color replay differs from the packed scalar result");
+            }
+        }
+        if (input != original) throw std::runtime_error("Planar color replay modified the input RAW");
+    };
+    verifyPlanar(bgr);
+    verifyPlanar(bgr24);
 
     // A selected plane in a large frame also exercises streaming blocks,
     // with partial cache lines at the start and end of the output.
@@ -4434,7 +4469,7 @@ bool RunCalibrationApiSmokeTests()
         runAngleShiftTilingCoverage();
         runPoiV2SyntheticCoverage();
         runRawColorApiCoverage();
-        verifyPackedRawColorReplay();
+        verifyRawColorMatrixReplay();
         verifyRawCircularPoiMatchesRuns();
         verifyLargeRawPoiBatch();
         std::array<wchar_t, 32768> baselinePath{};
