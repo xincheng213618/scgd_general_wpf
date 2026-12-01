@@ -349,6 +349,12 @@ Mat fusion(const vector<Mat>& imgs, const FusionOptions& options) {
 		Mat invPsnr(M, N, CV_32FC1);
 		cv::parallel_for_(Range(0, M), [&](const Range& range) {
 			vector<float*> focusRows(P);
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+			const bool reuseSymmetricFit = defaultFusionControls();
+#else
+			constexpr bool reuseSymmetricFit = false;
+#endif
+			vector<float> fittedLeft(reuseSymmetricFit ? P : 0);
 			for (int row = range.start; row < range.end; ++row) {
 				for (int p = 0; p < P; ++p) focusRows[p] = focusMaps[p].ptr<float>(row);
 				float* inverseRow = invPsnr.ptr<float>(row);
@@ -370,8 +376,21 @@ Mat fusion(const vector<Mat>& imgs, const FusionOptions& options) {
 					for (int p = 0; p < P; ++p) {
 						float& focus = focusRows[p][col];
 						if (validPeak) {
-							const float delta = static_cast<float>(p + 1 - center);
-							error += std::abs(focus - centerValue * std::exp(curvature * delta * delta));
+							// Reuse the reflected prediction while accumulating residuals in frame order.
+							const int offset = p + 1 - center;
+							float fitted;
+							if (reuseSymmetricFit && offset == 0) {
+								fitted = centerValue;
+							}
+							else if (reuseSymmetricFit && offset > 0 && offset < center) {
+								fitted = fittedLeft[center - 1 - offset];
+							}
+							else {
+								const float delta = static_cast<float>(offset);
+								fitted = centerValue * std::exp(curvature * delta * delta);
+								if (reuseSymmetricFit && offset < 0) fittedLeft[p] = fitted;
+							}
+							error += std::abs(focus - fitted);
 						}
 						focus /= maximum;
 					}
