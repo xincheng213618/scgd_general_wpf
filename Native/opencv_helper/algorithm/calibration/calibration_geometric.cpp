@@ -1218,6 +1218,34 @@ private:
                 mapY);
         }
 
+        constexpr std::size_t minimumPixelsForReuse = 5'000'000;
+        constexpr int maximumRemapDimension = (std::numeric_limits<short>::max)();
+        if (!useFisheye_ && !roi && imageSize.width < maximumRemapDimension
+            && imageSize.height < maximumRemapDimension && mapX.total() >= minimumPixelsForReuse
+            && mapX.isContinuous() && mapY.isContinuous()) {
+            auto fixedCoordinates = mapX.reinterpret(CV_16SC2);
+            if (fixedCoordinates.data == mapX.data) {
+                cv::Mat indices(imageSize, CV_16UC1);
+                // Full bands have a multiple of the flattened converter's SIMD lanes.
+                constexpr int bandRows = 16;
+                cv::Mat temporary(bandRows, imageSize.width, CV_16SC2);
+                for (int first = 0; first < imageSize.height;) {
+                    const int rows = (std::min)(bandRows, imageSize.height - first);
+                    auto fixedBand = temporary.rowRange(0, rows);
+                    auto indexBand = indices.rowRange(first, first + rows);
+                    cv::convertMaps(mapX.rowRange(first, first + rows), mapY.rowRange(first, first + rows),
+                        fixedBand, indexBand, CV_16SC2);
+                    // The conversion has consumed these float samples. Keep their
+                    // allocation for the equally sized fixed coordinate pairs.
+                    std::memcpy(fixedCoordinates.ptr(first), fixedBand.data, fixedBand.total() * fixedBand.elemSize());
+                    first += rows;
+                }
+                coordinates = std::move(fixedCoordinates);
+                interpolation = std::move(indices);
+                return;
+            }
+        }
+
         // Cache remap's fixed-point coordinates and interpolation indices once.
         cv::convertMaps(mapX, mapY, coordinates, interpolation, CV_16SC2);
     }
