@@ -4,6 +4,7 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using System.Text.Json;
@@ -669,6 +670,9 @@ namespace ColorVision.ImageEditor.Algorithms
                 gains = BuildIntegerFlatGains(levels, flatTargets, parameters, cancellationToken);
             }
 
+            bool packedBgr = gains != null && source.Format == AlgorithmImageFormat.Bgr48
+                && parameters.InvalidReferencePolicy != InvalidReferencePixelPolicy.RejectInvocation;
+
             // Integer radiometric output rows are independent. Keep rejecting invocations in raster order.
             int workers = Math.Min(source.Height, Math.Min(Environment.ProcessorCount, 4));
             bool useParallel = workers > 1
@@ -707,6 +711,11 @@ namespace ColorVision.ImageEditor.Algorithms
                 {
                     ApplyRadiometricRows(source, dark, flat, shading, destination, validity, correctedChannels, parameters,
                         flatTargets, shadingTarget, local, start, end, cancellationToken, rowProgress);
+                }
+                else if (packedBgr)
+                {
+                    ApplyBgr48FlatRows(source, flat!, destination, validity, levels!, gains, parameters,
+                        local, start, end, cancellationToken, rowProgress);
                 }
                 else if (levels!.Length == 256)
                 {
@@ -794,6 +803,69 @@ namespace ColorVision.ImageEditor.Algorithms
                     }
                 }
             }
+        }
+
+        private static void ApplyBgr48FlatRows(AlgorithmImageBuffer source, AlgorithmImageBuffer flat, byte[] destination,
+            byte[] validity, double[] levels, double[][] gains, ImagingCorrectionParameters parameters, CorrectionStatistics statistics,
+            int firstRow, int endRow, CancellationToken token, IProgress<AlgorithmProgress>? progress)
+        {
+            const int channels = 3;
+            int samples = source.Width * channels;
+            int rowBytes = samples * sizeof(ushort);
+            ushort fill = (ushort)QuantizeIntegerSample(parameters.InvalidReferenceFillNormalized, ushort.MaxValue);
+            bool fillInvalid = parameters.InvalidReferencePolicy == InvalidReferencePixelPolicy.FillConstant;
+            var sourceBytes = source.Data.Span;
+            var flatBytes = flat.Data.Span;
+            double[] blue = gains[0], green = gains[1], red = gains[2];
+            // The existing UInt16 level table has one entry for every possible sample code.
+            ref double levelTable = ref MemoryMarshal.GetArrayDataReference(levels);
+            long clipped = 0, invalidPixels = 0;
+            for (int y = firstRow; y < endRow; y++)
+            {
+                if ((y & 15) == 0)
+                {
+                    token.ThrowIfCancellationRequested();
+                    progress?.Report(new AlgorithmProgress(0.2 + 0.55 * y / Math.Max(1, source.Height), "imaging-correction.apply"));
+                }
+                var original = MemoryMarshal.Cast<byte, ushort>(sourceBytes.Slice(y * source.Stride, rowBytes));
+                var reference = MemoryMarshal.Cast<byte, ushort>(flatBytes.Slice(y * flat.Stride, rowBytes));
+                var output = MemoryMarshal.Cast<byte, ushort>(destination.AsSpan(y * rowBytes, rowBytes));
+                var mask = validity.AsSpan(y * source.Width, source.Width);
+                int sample = 0;
+                for (int x = 0; x < mask.Length; x++, sample += channels)
+                {
+                    ushort b = original[sample], g = original[sample + 1], r = original[sample + 2];
+                    double gainB = blue[reference[sample]], gainG = green[reference[sample + 1]], gainR = red[reference[sample + 2]];
+                    bool invalid = (gainB < 0) | (gainG < 0) | (gainR < 0);
+                    if (invalid)
+                    {
+                        output[sample] = gainB < 0 ? (fillInvalid ? fill : b) : ApplyBgr48FlatGain(b, gainB, ref levelTable, ref clipped);
+                        output[sample + 1] = gainG < 0 ? (fillInvalid ? fill : g) : ApplyBgr48FlatGain(g, gainG, ref levelTable, ref clipped);
+                        output[sample + 2] = gainR < 0 ? (fillInvalid ? fill : r) : ApplyBgr48FlatGain(r, gainR, ref levelTable, ref clipped);
+                        mask[x] = 0;
+                        invalidPixels++;
+                        continue;
+                    }
+
+                    output[sample] = ApplyBgr48FlatGain(b, gainB, ref levelTable, ref clipped);
+                    output[sample + 1] = ApplyBgr48FlatGain(g, gainG, ref levelTable, ref clipped);
+                    output[sample + 2] = ApplyBgr48FlatGain(r, gainR, ref levelTable, ref clipped);
+                }
+            }
+            statistics.InvalidOutputPixels += invalidPixels;
+            statistics.ClippedHighSamples += clipped;
+        }
+
+        private static ushort ApplyBgr48FlatGain(ushort source, double gain, ref double levelTable, ref long clipped)
+        {
+            double corrected = Unsafe.Add(ref levelTable, source) * gain;
+            if (corrected > 1)
+            {
+                clipped++;
+                return ushort.MaxValue;
+            }
+            // Valid gains and normalized UInt16 levels are nonnegative.
+            return (ushort)Math.Round(corrected * ushort.MaxValue, MidpointRounding.AwayFromZero);
         }
 
         private static void ApplyRadiometricRows(
