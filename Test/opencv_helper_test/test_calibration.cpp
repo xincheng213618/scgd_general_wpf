@@ -2140,6 +2140,37 @@ void verifyLargeUniformityOutput(const std::filesystem::path& directory)
     std::cout << "calibration_sparse_defect_chain_exact_cases,1" << std::endl;
     std::cout << "calibration_mirrored_map_pair_exact_cases,2" << std::endl;
     std::cout << "calibration_large_map_exact_cases,21" << std::endl;
+
+    // Repeat the existing gain buffer to cross the 128 MiB streaming gate.
+    std::fill(factors.begin(), factors.end(), 1.25F);
+    factors.front() = 0.5F;
+    factors[chunkSeam - 1] = 0.0F;
+    factors[chunkSeam] = 1.5F;
+    factors.back() = 2.0F;
+    constexpr std::uint32_t streamedHeight = 2 * height;
+    const auto streamedGain = directory / "large_uniformity_streamed_hash.dat";
+    writeMap(streamedGain, 32, 16, factors, channels, width, streamedHeight);
+    {
+        std::ofstream output(streamedGain, std::ios::binary | std::ios::app);
+        if (!output.write(reinterpret_cast<const char*>(factors.data()),
+                static_cast<std::streamsize>(factors.size() * sizeof(float))))
+            throw std::runtime_error("Unable to append repeated gain payload");
+    }
+    const Context streamed = createContext();
+    std::array<std::uint8_t, 32> digest{};
+    requireResult(M_CalibrationLoadMapWithSha256V1W(streamed.get(), 5, streamedGain.c_str(), digest.data(),
+        static_cast<std::uint32_t>(digest.size())), streamed.get(), "load repeated gain with SHA-256");
+    constexpr std::array<std::uint8_t, 32> expectedDigest{
+        0xdf, 0x92, 0x78, 0x70, 0xf3, 0xe8, 0x91, 0x3c, 0x45, 0x36, 0x49, 0x0c, 0xb0, 0x38, 0x24, 0x28,
+        0x69, 0x5f, 0x3e, 0x45, 0x5f, 0x44, 0xa4, 0xb4, 0xe8, 0xe3, 0x61, 0xb4, 0xcc, 0x96, 0xd3, 0xf3};
+    if (digest != expectedDigest) throw std::runtime_error("Streamed Uniformity changed the original file digest");
+    corrected.assign(samples * 2, 4096);
+    requireResult(M_CalibrationExecute(streamed.get(), width, streamedHeight, 16, channels,
+        reinterpret_cast<std::uint8_t*>(corrected.data()), bytes * 2, nullptr, 0, &options),
+        streamed.get(), "execute repeated gain");
+    requireHash("streamed Uniformity RAW", sha256(corrected.data(), bytes * 2),
+        "28A377134517FABB539AFD727D207FCC21F217D346BDF3BB6DAF8294AED7E407");
+    std::cout << "calibration_streamed_uniformity_hash_exact_cases,1" << std::endl;
 }
 
 void verifyLargeColorDiffOutput(const std::filesystem::path& directory)

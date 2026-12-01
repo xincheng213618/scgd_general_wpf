@@ -15,17 +15,22 @@
 #endif
 
 #include <algorithm>
+#include <atomic>
 #include <array>
 #include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <exception>
 #include <fstream>
 #include <limits>
+#include <optional>
+#include <semaphore>
 #include <stdexcept>
 #include <string_view>
 #include <system_error>
+#include <thread>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -3144,36 +3149,125 @@ private:
             return nullptr;
         }
 
-        const auto capacity = PackedUniformity::streamSamples;
-        auto scratch = std::make_unique_for_overwrite<float[]>(capacity);
         const auto rowSamples = static_cast<std::size_t>(layout_.header.width) * layout_.header.channels;
         std::vector<NonzeroSampleSpan> spans(layout_.header.height, {rowSamples, rowSamples});
-        MapSourceHash hash;
-        if (!hash.begin(layout_, error)) return nullptr;
-        for (std::size_t first = 0; first < layout_.valueCount;) {
-            const auto count = (std::min)(capacity, layout_.valueCount - first);
-            const auto bytes = count * sizeof(float);
-            if (std::fread(scratch.get(), 1, bytes, stream_.get()) != bytes) {
-                error = "Calibration file ended before all data was read";
-                return nullptr;
-            }
-            const std::span<const float> block(scratch.get(), count);
-            if (!packed->append(block)) return nullptr;
-            extendUniformitySpans(block, first, rowSamples, spans);
-            if (!hash.update(scratch.get(), static_cast<ULONG>(bytes), error)) return nullptr;
-            first += count;
-        }
-        const auto end = checkEnd(error);
-        if (end == MapSourceMatch::Different) {
-            error = "Calibration map length/header does not match V0 or V1 format";
-        }
         CalibrationFileDigest current{};
-        if (end != MapSourceMatch::Equal || !hash.finish(current, error)) return nullptr;
+        std::optional<bool> streamed;
+        constexpr std::uint64_t minimumConcurrentHashBytes = 128ULL * 1024 * 1024;
+        if (layout_.byteCount >= minimumConcurrentHashBytes && cv::getNumThreads() >= 4) {
+            streamed = packAndHashConcurrently(*packed, spans, rowSamples, current, error);
+        }
+        if (!streamed.has_value()) {
+            streamed = packAndHash(*packed, spans, rowSamples, current, error);
+        }
+        if (!*streamed) return nullptr;
 
         auto item = std::make_unique<MapCalibration<float, UniformityOperation>>(
             CalibrationType::Uniformity, layout_.header, std::vector<float>{}, nullptr, std::move(packed), std::move(spans));
         digest = current;
         return item;
+    }
+
+    bool readUniformityChunk(float* destination, std::size_t bytes, std::string& error)
+    {
+        if (std::fread(destination, 1, bytes, stream_.get()) == bytes) return true;
+        error = "Calibration file ended before all data was read";
+        return false;
+    }
+
+    bool checkUniformityEnd(std::string& error)
+    {
+        const auto end = checkEnd(error);
+        if (end == MapSourceMatch::Different) {
+            error = "Calibration map length/header does not match V0 or V1 format";
+        }
+        return end == MapSourceMatch::Equal;
+    }
+
+    bool packAndHash(PackedUniformity& packed, std::span<NonzeroSampleSpan> spans,
+        std::size_t rowSamples, CalibrationFileDigest& digest, std::string& error)
+    {
+        constexpr auto capacity = PackedUniformity::streamSamples;
+        auto scratch = std::make_unique_for_overwrite<float[]>(capacity);
+        MapSourceHash hash;
+        if (!hash.begin(layout_, error)) return false;
+        for (std::size_t first = 0; first < layout_.valueCount;) {
+            const auto count = (std::min)(capacity, layout_.valueCount - first);
+            const std::span<const float> block(scratch.get(), count);
+            if (!readUniformityChunk(scratch.get(), block.size_bytes(), error)
+                || !packed.append(block)) return false;
+            extendUniformitySpans(block, first, rowSamples, spans);
+            if (!hash.update(block.data(), static_cast<ULONG>(block.size_bytes()), error)) return false;
+            first += count;
+        }
+        return checkUniformityEnd(error) && hash.finish(digest, error);
+    }
+
+    // Each published buffer stays immutable until the SHA-256 worker releases it.
+    // The caller keeps ownership of the stream and packs the same bytes in order.
+    std::optional<bool> packAndHashConcurrently(PackedUniformity& packed, std::span<NonzeroSampleSpan> spans,
+        std::size_t rowSamples, CalibrationFileDigest& digest, std::string& error)
+    {
+        constexpr auto capacity = PackedUniformity::streamSamples;
+        std::array<std::unique_ptr<float[]>, 2> buffers;
+        // An extra token permits the stop/error wake even when both slots are free.
+        std::counting_semaphore<3> ready(0), released(2);
+        std::atomic<bool> hashFailed = false;
+        std::string hashError;
+        std::exception_ptr hashException;
+        std::jthread worker;
+        try {
+            for (auto& buffer : buffers) buffer = std::make_unique_for_overwrite<float[]>(capacity);
+            worker = std::jthread([&](std::stop_token stop) {
+                const std::stop_callback wakeOnStop(stop, [&] { ready.release(); });
+                try {
+                    MapSourceHash hash;
+                    if (hash.begin(layout_, hashError)) {
+                        for (std::size_t first = 0, slot = 0; first < layout_.valueCount; slot ^= 1) {
+                            ready.acquire();
+                            if (stop.stop_requested()) return;
+                            const auto count = (std::min)(capacity, layout_.valueCount - first);
+                            const auto bytes = static_cast<ULONG>(count * sizeof(float));
+                            if (!hash.update(buffers[slot].get(), bytes, hashError)) break;
+                            first += count;
+                            released.release();
+                        }
+                        if (hashError.empty() && hash.finish(digest, hashError)) return;
+                    }
+                }
+                catch (...) {
+                    hashException = std::current_exception();
+                }
+                hashFailed.store(true, std::memory_order_release);
+                released.release();
+            });
+        }
+        catch (const std::bad_alloc&) {
+            return std::nullopt;
+        }
+        catch (const std::system_error&) {
+            return std::nullopt;
+        }
+
+        for (std::size_t first = 0, slot = 0; first < layout_.valueCount; slot ^= 1) {
+            released.acquire();
+            if (hashFailed.load(std::memory_order_acquire)) break;
+            const auto count = (std::min)(capacity, layout_.valueCount - first);
+            const std::span<const float> block(buffers[slot].get(), count);
+            if (!readUniformityChunk(buffers[slot].get(), block.size_bytes(), error)) return false;
+            ready.release();
+            if (!packed.append(block)) return false;
+            extendUniformitySpans(block, first, rowSamples, spans);
+            first += count;
+        }
+
+        worker.join();
+        if (hashException) std::rethrow_exception(hashException);
+        if (!hashError.empty()) {
+            error = std::move(hashError);
+            return false;
+        }
+        return checkUniformityEnd(error);
     }
 
     std::unique_ptr<CalibrationItem> tryLoadSparseDsnu(CalibrationFileDigest& digest, std::string& error)
