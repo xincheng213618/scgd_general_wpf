@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cmath>
 #include <cstddef>
@@ -1474,26 +1475,12 @@ public:
         try {
             buildMaps(
                 width_, height_, centerColumn_, centerRow_,
-                mapGr_, mapGb_);
+                mapGr_, mapGb_, &runs_);
         }
         catch (const cv::Exception& exception) {
             error = "Unable to create ColorDiff maps: " + std::string(exception.what());
             return false;
         }
-#if defined(_M_X64)
-        if (mapGr_.type() == CV_8UC1 && mapGr_.total() * 6ULL >= 32ULL * 1024 * 1024) {
-            // Keep the dense pair if a compact run table cannot be built.
-            try {
-                runs_ = buildRuns(mapGr_, mapGb_);
-            }
-            catch (const std::bad_alloc&) {
-            }
-            if (runs_) {
-                mapGr_.release();
-                mapGb_.release();
-            }
-        }
-#endif
         return true;
     }
 
@@ -1534,8 +1521,11 @@ public:
                 return false;
             }
             const JointRuns* runs = selectedGr == &mapGr_ ? runs_.get() : nullptr;
-            return runs != nullptr || selectedGr->type() == CV_8UC1
-                ? applyTyped<std::uint8_t>(raw, destination, options, *selectedGr, *selectedGb, error, runs)
+            if (runs) {
+                return applyTyped<RunOffset>(raw, destination, options, *selectedGr, *selectedGb, error, runs);
+            }
+            return selectedGr->type() == CV_8UC1
+                ? applyTyped<std::uint8_t>(raw, destination, options, *selectedGr, *selectedGb, error, nullptr)
                 : applyTyped<MapEntry>(raw, destination, options, *selectedGr, *selectedGb, error, nullptr);
         }
         catch (const cv::Exception& exception) {
@@ -1563,11 +1553,12 @@ private:
     }
 
     using MapEntry = cv::Vec<std::uint16_t, 2>;
+    using RunOffset = std::uint16_t;
 
     struct JointRun {
         std::uint16_t end;
-        std::uint8_t red;
-        std::uint8_t blue;
+        RunOffset red;
+        RunOffset blue;
     };
 
     struct JointRuns {
@@ -1575,38 +1566,66 @@ private:
         std::vector<JointRun> values;
     };
 
-#if defined(_M_X64)
-    static std::shared_ptr<const JointRuns> buildRuns(const cv::Mat& red, const cv::Mat& blue)
+    template <typename Entry>
+    static bool packOffsets(int row, int column, const MapEntry& red, const MapEntry& blue,
+        Entry& packedRed, Entry& packedBlue)
     {
-        auto runs = std::make_shared<JointRuns>();
-        runs->rowOffsets.reserve(static_cast<std::size_t>(red.rows) + 1);
-        // Cap the number of runs at one per eight pixels, so even with
-        // vector growth the compressed pair occupies less than the dense pair.
-        const auto maxEntries = red.total() / 8;
-        for (int row = 0; row < red.rows; ++row) {
-            runs->rowOffsets.push_back(static_cast<std::uint32_t>(runs->values.size()));
-            const auto* gr = red.ptr<std::uint8_t>(row);
-            const auto* gb = blue.ptr<std::uint8_t>(row);
-            for (int column = 0; column < red.cols;) {
-                const auto redOffset = gr[column];
-                const auto blueOffset = gb[column];
-                const auto redBytes = _mm_set1_epi8(static_cast<char>(redOffset));
-                const auto blueBytes = _mm_set1_epi8(static_cast<char>(blueOffset));
-                ++column;
-                for (; column + 16 <= red.cols; column += 16) {
-                    const auto reds = _mm_loadu_si128(reinterpret_cast<const __m128i*>(gr + column));
-                    const auto blues = _mm_loadu_si128(reinterpret_cast<const __m128i*>(gb + column));
-                    const auto same = _mm_and_si128(_mm_cmpeq_epi8(reds, redBytes), _mm_cmpeq_epi8(blues, blueBytes));
-                    const auto changed = static_cast<unsigned>(_mm_movemask_epi8(same)) ^ 0xFFFFU;
-                    if (changed != 0) {
-                        column += static_cast<int>(std::countr_zero(changed));
-                        break;
+        // Dense entries use two biased four-bit offsets. Runs can use a
+        // byte per axis while retaining less than one byte per image pixel.
+        constexpr int axisBits = sizeof(Entry) * 4;
+        constexpr int bias = 1 << (axisBits - 1);
+        const auto redX = static_cast<unsigned>(red[0] - column + bias);
+        const auto redY = static_cast<unsigned>(red[1] - row + bias);
+        const auto blueX = static_cast<unsigned>(blue[0] - column + bias);
+        const auto blueY = static_cast<unsigned>(blue[1] - row + bias);
+        if ((redX | redY | blueX | blueY) >= (1u << axisBits)) return false;
+        packedRed = static_cast<Entry>(redX | (redY << axisBits));
+        packedBlue = static_cast<Entry>(blueX | (blueY << axisBits));
+        return true;
+    }
+
+#if defined(_M_X64)
+    template <typename ComputeRow>
+    static std::shared_ptr<const JointRuns> buildRuns(int width, int height, const ComputeRow& computeRow)
+    {
+        const auto maxEntries = static_cast<std::size_t>(width) * height / 8;
+        std::atomic<std::size_t> entryCount = 0;
+        std::atomic<bool> failed = false;
+        std::vector<std::vector<JointRun>> rows(height);
+        cv::parallel_for_(cv::Range(0, height), [&](const cv::Range& range) {
+            for (int row = range.start; row < range.end; ++row) {
+                if (failed.load(std::memory_order_relaxed)) return;
+                auto& output = rows[row];
+                RunOffset previousRed = 0, previousBlue = 0;
+                const bool complete = computeRow(row, [&](int column, const MapEntry& red, const MapEntry& blue) {
+                    RunOffset packedRed, packedBlue;
+                    if (!packOffsets(row, column, red, blue, packedRed, packedBlue)) return false;
+                    if (packedRed != previousRed || packedBlue != previousBlue) {
+                        if (column > 0) output.push_back({static_cast<std::uint16_t>(column), previousRed, previousBlue});
+                        previousRed = packedRed;
+                        previousBlue = packedBlue;
                     }
+                    return true;
+                });
+                if (!complete) {
+                    failed.store(true, std::memory_order_relaxed);
+                    return;
                 }
-                while (column < red.cols && gr[column] == redOffset && gb[column] == blueOffset) ++column;
-                if (runs->values.size() >= maxEntries) return {};
-                runs->values.push_back({static_cast<std::uint16_t>(column), redOffset, blueOffset});
+                output.push_back({static_cast<std::uint16_t>(width), previousRed, previousBlue});
+                const auto previous = entryCount.fetch_add(output.size(), std::memory_order_relaxed);
+                if (previous + output.size() > maxEntries) {
+                    failed.store(true, std::memory_order_relaxed);
+                    return;
+                }
             }
+        });
+        if (failed.load(std::memory_order_relaxed)) return {};
+        auto runs = std::make_shared<JointRuns>();
+        runs->rowOffsets.reserve(static_cast<std::size_t>(height) + 1);
+        runs->values.reserve(entryCount.load(std::memory_order_relaxed));
+        for (const auto& row : rows) {
+            runs->rowOffsets.push_back(static_cast<std::uint32_t>(runs->values.size()));
+            runs->values.insert(runs->values.end(), row.begin(), row.end());
         }
         runs->rowOffsets.push_back(static_cast<std::uint32_t>(runs->values.size()));
         return runs;
@@ -1625,7 +1644,7 @@ private:
 
         const Entry* get(int row)
         {
-            if constexpr (std::is_same_v<Entry, std::uint8_t>) {
+            if constexpr (std::is_same_v<Entry, RunOffset>) {
                 if (runs_) {
                     int begin = 0;
                     for (auto index = runs_->rowOffsets[row]; index < runs_->rowOffsets[row + 1]; ++index) {
@@ -1649,9 +1668,11 @@ private:
     template<typename Entry>
     static std::size_t sourcePixel(const Entry& entry, std::size_t pixel, int width)
     {
-        if constexpr (std::is_same_v<Entry, std::uint8_t>) {
-            const auto dx = static_cast<int>(entry & 15) - 8;
-            const auto dy = static_cast<int>(entry >> 4) - 8;
+        if constexpr (std::is_integral_v<Entry>) {
+            constexpr int axisBits = sizeof(Entry) * 4;
+            constexpr int bias = 1 << (axisBits - 1);
+            const auto dx = static_cast<int>(entry & ((1u << axisBits) - 1)) - bias;
+            const auto dy = static_cast<int>(entry >> axisBits) - bias;
             return static_cast<std::size_t>(static_cast<std::ptrdiff_t>(pixel)
                 + static_cast<std::ptrdiff_t>(dy) * width + dx);
         }
@@ -1740,8 +1761,76 @@ private:
         int centerColumn,
         int centerRow,
         cv::Mat& destinationGr,
-        cv::Mat& destinationGb) const
+        cv::Mat& destinationGb,
+        [[maybe_unused]] std::shared_ptr<const JointRuns>* destinationRuns = nullptr) const
     {
+        const auto sharedTerms = (std::min)(coefficientsGr_.size(), coefficientsGb_.size());
+        const auto computeRow = [&](int row, const auto& write) {
+            const double deltaRow = static_cast<double>(row - centerRow);
+            const double rowSquared = std::pow(deltaRow, 2.0);
+            for (int column = 0; column < width; ++column) {
+                const double deltaColumn = static_cast<double>(column - centerColumn);
+                const double radius = std::sqrt(std::pow(deltaColumn, 2.0) + rowSquared);
+                const double angle = std::atan2(deltaColumn, deltaRow);
+                const double angleSin = std::sin(angle);
+                const double angleCos = std::cos(angle);
+
+                // The first two powers are exactly 1 and radius. Keep the
+                // original accumulation order before rounding coordinates.
+                double targetRadiusGr = 0.0 + coefficientsGr_.front();
+                double targetRadiusGb = 0.0 + coefficientsGb_.front();
+                if (sharedTerms > 1) {
+                    targetRadiusGr += coefficientsGr_[1] * radius;
+                    targetRadiusGb += coefficientsGb_[1] * radius;
+                }
+                for (std::size_t index = 2; index < sharedTerms; ++index) {
+                    const double radiusPower = std::pow(radius, static_cast<int>(index));
+                    targetRadiusGr += coefficientsGr_[index] * radiusPower;
+                    targetRadiusGb += coefficientsGb_[index] * radiusPower;
+                }
+
+                const auto computeEntry = [&](double targetRadius, const std::vector<double>& coefficients,
+                                            const std::array<double, 2>& columnRowShift) {
+                    for (std::size_t index = sharedTerms; index < coefficients.size(); ++index) {
+                        const double radiusPower = index == 1 ? radius : std::pow(radius, static_cast<int>(index));
+                        targetRadius += coefficients[index] * radiusPower;
+                    }
+                    targetRadius = targetRadius
+                        / measurementDistance_ * calibrationDistance_;
+
+                    const double mappedRow = (radius - targetRadius) * angleCos
+                        + centerRow - columnRowShift[1];
+                    const double mappedColumn = (radius - targetRadius) * angleSin
+                        + centerColumn - columnRowShift[0];
+                    int sourceRow = static_cast<int>(mappedRow + 0.5);
+                    int sourceColumn = static_cast<int>(mappedColumn + 0.5);
+                    sourceRow = (std::max)(1, (std::min)(sourceRow, height - 2));
+                    sourceColumn = (std::max)(1, (std::min)(sourceColumn, width - 2));
+
+                    return MapEntry(static_cast<std::uint16_t>(sourceColumn),
+                        static_cast<std::uint16_t>(sourceRow));
+                };
+                const MapEntry red = computeEntry(targetRadiusGr, coefficientsGr_, shiftGr_);
+                const MapEntry blue = computeEntry(targetRadiusGb, coefficientsGb_, shiftGb_);
+                if (!write(column, red, blue)) return false;
+            }
+            return true;
+        };
+
+#if defined(_M_X64)
+        if (destinationRuns && static_cast<std::uint64_t>(width) * height * 6 >= 32ULL * 1024 * 1024) {
+            // Full-frame maps with small smooth displacements compress before a dense allocation.
+            // A large or irregular shift continues through the original compact/wide builder.
+            try {
+                if (auto runs = buildRuns(width, height, computeRow)) {
+                    *destinationRuns = std::move(runs);
+                    return;
+                }
+            }
+            catch (const std::bad_alloc&) {
+            }
+        }
+#endif
         cv::Mat compactGr(height, width, CV_8UC1);
         cv::Mat compactGb(height, width, CV_8UC1);
         cv::Mat wideGr;
@@ -1760,70 +1849,16 @@ private:
                 blue[column] = expand(compactBlue[column], column);
             }
         };
-        const auto sharedTerms = (std::min)(coefficientsGr_.size(), coefficientsGb_.size());
         cv::parallel_for_(cv::Range(0, height), [&](const cv::Range& range) {
             for (int row = range.start; row < range.end; ++row) {
                 auto* compactRed = compactGr.ptr<std::uint8_t>(row);
                 auto* compactBlue = compactGb.ptr<std::uint8_t>(row);
                 MapEntry* wideRed = nullptr;
                 MapEntry* wideBlue = nullptr;
-                const double deltaRow = static_cast<double>(row - centerRow);
-                const double rowSquared = std::pow(deltaRow, 2.0);
-                for (int column = 0; column < width; ++column) {
-                    const double deltaColumn = static_cast<double>(column - centerColumn);
-                    const double radius = std::sqrt(std::pow(deltaColumn, 2.0) + rowSquared);
-                    const double angle = std::atan2(deltaColumn, deltaRow);
-                    const double angleSin = std::sin(angle);
-                    const double angleCos = std::cos(angle);
-
-                    // The first two powers are exactly 1 and radius. Keep the
-                    // original accumulation order before rounding coordinates.
-                    double targetRadiusGr = 0.0 + coefficientsGr_.front();
-                    double targetRadiusGb = 0.0 + coefficientsGb_.front();
-                    if (sharedTerms > 1) {
-                        targetRadiusGr += coefficientsGr_[1] * radius;
-                        targetRadiusGb += coefficientsGb_[1] * radius;
-                    }
-                    for (std::size_t index = 2; index < sharedTerms; ++index) {
-                        const double radiusPower = std::pow(radius, static_cast<int>(index));
-                        targetRadiusGr += coefficientsGr_[index] * radiusPower;
-                        targetRadiusGb += coefficientsGb_[index] * radiusPower;
-                    }
-
-                    const auto computeEntry = [&](double targetRadius, const std::vector<double>& coefficients,
-                                                const std::array<double, 2>& columnRowShift) {
-                        for (std::size_t index = sharedTerms; index < coefficients.size(); ++index) {
-                            const double radiusPower = index == 1 ? radius : std::pow(radius, static_cast<int>(index));
-                            targetRadius += coefficients[index] * radiusPower;
-                        }
-                        targetRadius = targetRadius
-                            / measurementDistance_ * calibrationDistance_;
-
-                        const double mappedRow = (radius - targetRadius) * angleCos
-                            + centerRow - columnRowShift[1];
-                        const double mappedColumn = (radius - targetRadius) * angleSin
-                            + centerColumn - columnRowShift[0];
-                        int sourceRow = static_cast<int>(mappedRow + 0.5);
-                        int sourceColumn = static_cast<int>(mappedColumn + 0.5);
-                        sourceRow = (std::max)(1, (std::min)(sourceRow, height - 2));
-                        sourceColumn = (std::max)(1, (std::min)(sourceColumn, width - 2));
-
-                        return MapEntry(static_cast<std::uint16_t>(sourceColumn),
-                            static_cast<std::uint16_t>(sourceRow));
-                    };
-                    const MapEntry red = computeEntry(targetRadiusGr, coefficientsGr_, shiftGr_);
-                    const MapEntry blue = computeEntry(targetRadiusGb, coefficientsGb_, shiftGb_);
+                computeRow(row, [&](int column, const MapEntry& red, const MapEntry& blue) {
                     if (wideRed == nullptr) {
-                        // Each nibble represents a signed offset in [-8, 7], biased by 8.
-                        const auto redX = static_cast<unsigned>(red[0] - column + 8);
-                        const auto redY = static_cast<unsigned>(red[1] - row + 8);
-                        const auto blueX = static_cast<unsigned>(blue[0] - column + 8);
-                        const auto blueY = static_cast<unsigned>(blue[1] - row + 8);
-                        if ((redX | redY | blueX | blueY) < 16) {
-                            compactRed[column] = static_cast<std::uint8_t>(redX | (redY << 4));
-                            compactBlue[column] = static_cast<std::uint8_t>(blueX | (blueY << 4));
-                            continue;
-                        }
+                        if (packOffsets(row, column, red, blue, compactRed[column], compactBlue[column]))
+                            return true;
                         // Expand the prefix and finish this row with absolute coordinates.
                         std::call_once(allocateWideMaps, [&] {
                             wideGr.create(height, width, CV_16UC2);
@@ -1836,7 +1871,8 @@ private:
                     }
                     wideRed[column] = red;
                     wideBlue[column] = blue;
-                }
+                    return true;
+                });
             }
         });
         if (wideGr.empty()) {
@@ -1916,14 +1952,13 @@ private:
         const JointRuns* runs)
     {
 #if defined(_M_X64)
-        if constexpr (std::is_same_v<Sample, std::uint16_t> && std::is_same_v<Entry, std::uint8_t>) {
+        if constexpr (std::is_same_v<Sample, std::uint16_t> && std::is_integral_v<Entry>) {
             // Large outputs exceed the useful cache working set. Stream complete
             // blocks without fetching the old destination pixels into the cache.
             if (imageByteCount(raw) >= 32ULL * 1024 * 1024
                 && (reinterpret_cast<std::uintptr_t>(output.data) & 1U) == 0) {
-                return runs
-                    ? applyInterleavedStream16<true>(raw, output, mapGr, mapGb, flipRows, runs)
-                    : applyInterleavedStream16<false>(raw, output, mapGr, mapGb, flipRows, nullptr);
+                return applyInterleavedStream16<std::is_same_v<Entry, RunOffset>>(
+                    raw, output, mapGr, mapGb, flipRows, runs);
             }
         }
 #endif
@@ -1972,13 +2007,14 @@ private:
         bool flipRows,
         const JointRuns* runs)
     {
+        using Entry = std::conditional_t<useRuns, RunOffset, std::uint8_t>;
         constexpr int blockPixels = 32;
         const int width = static_cast<int>(raw.width);
         const int height = static_cast<int>(raw.height);
         const auto* source = reinterpret_cast<const std::uint16_t*>(raw.data);
         auto* destination = reinterpret_cast<std::uint16_t*>(output.data);
         cv::parallel_for_(cv::Range(0, height), [&](const cv::Range& range) {
-            constexpr std::uint8_t identity = 0x88;
+            constexpr auto identity = static_cast<Entry>(useRuns ? 0x8080 : 0x88);
             const auto evenBlue = _mm_setr_epi16(-1, 0, 0, -1, 0, 0, -1, 0);
             const auto evenGreen = _mm_setr_epi16(0, -1, 0, 0, -1, 0, 0, -1);
             const auto evenRed = _mm_setr_epi16(0, 0, -1, 0, 0, -1, 0, 0);
@@ -2034,8 +2070,8 @@ private:
                     // With a constant map entry, the corrected channel comes
                     // from a contiguous run. Keep the sensor borders scalar.
                     if ((!flipRows || useRuns) && row != 0 && row != height - 1 && column > 0 && column + blockPixels < width) {
-                        std::uint8_t red = 0;
-                        std::uint8_t blue = 0;
+                        Entry red = 0;
+                        Entry blue = 0;
                         bool uniform;
                         if constexpr (useRuns) {
                             const auto& offsets = runAt(column);
@@ -2128,7 +2164,7 @@ private:
         const auto* source = reinterpret_cast<const Sample*>(raw.data);
         auto* destination = reinterpret_cast<Sample*>(output.data);
 #if defined(_M_X64)
-        constexpr bool canStream = std::is_same_v<Sample, std::uint16_t> && std::is_same_v<Entry, std::uint8_t>;
+        constexpr bool canStream = std::is_same_v<Sample, std::uint16_t> && std::is_integral_v<Entry>;
         [[maybe_unused]] const bool streamOutput = canStream && imageByteCount(raw) >= 32ULL * 1024 * 1024;
 #endif
         cv::parallel_for_(cv::Range(0, height), [&](const cv::Range& range) {

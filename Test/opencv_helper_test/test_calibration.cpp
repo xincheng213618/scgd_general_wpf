@@ -1943,7 +1943,7 @@ void verifyLargeColorDiffOutput(const std::filesystem::path& directory)
     for (std::size_t index = 0; index < samples; ++index)
         source[index] = static_cast<std::uint16_t>(index * 37 + 11);
     const auto pristine = source;
-    const auto updateReference = [&](bool moveBlue, bool moveRed) {
+    const auto updateReference = [&](int blueX, int blueY, int redX, int redY) {
         for (int row = 0; row < height; ++row) {
             for (int column = 0; column < width; ++column) {
                 const auto pixel = (static_cast<std::size_t>(row) * width + column) * 3;
@@ -1953,12 +1953,12 @@ void verifyLargeColorDiffOutput(const std::filesystem::path& directory)
                     return (static_cast<std::size_t>(std::clamp(row + dy, 1, height - 2)) * width
                         + std::clamp(column + dx, 1, width - 2)) * 3;
                 };
-                expected[pixel] = source[moveBlue ? mapped(1, -2) : pixel];
-                expected[pixel + 2] = source[(moveRed ? mapped(-2, 1) : pixel) + 2];
+                expected[pixel] = source[mapped(blueX, blueY)];
+                expected[pixel + 2] = source[mapped(redX, redY) + 2];
             }
         }
     };
-    updateReference(true, true);
+    updateReference(1, -2, -2, 1);
     MCalibrationExecutionOptionsV1 options{};
     options.structSize = sizeof(options);
     options.interleavedBgr = 1;
@@ -2012,10 +2012,23 @@ void verifyLargeColorDiffOutput(const std::filesystem::path& directory)
             {"h", height}, {"w", width}}.dump());
         Context selected = createContext();
         requireResult(M_CalibrationLoadFileW(selected.get(), 14, path.c_str()), selected.get(), "load ColorDiff with an unchanged channel");
-        updateReference(moveBlue, moveRed);
+        updateReference(moveBlue ? 1 : 0, moveBlue ? -2 : 0, moveRed ? -2 : 0, moveRed ? 1 : 0);
         checkDistinct(selected);
     }
-    std::cout << "calibration_stream_exact_cases,9" << std::endl;
+
+    const auto byteOffsets = directory / "large_color_diff_byte_offsets.json";
+    writeText(byteOffsets, R"({"CalibDis":1,"MeasDis":1,"CenterCol":1500,"CenterRow":932,"ColRowCoeffs_GB":[-32,47],"ColRowCoeffs_GR":[65,-16],"ColorDiffCoeffs_GB":[0],"ColorDiffCoeffs_GR":[0],"h":1865,"w":3001})");
+    Context shifted = createContext();
+    requireResult(M_CalibrationLoadFileW(shifted.get(), 14, byteOffsets.c_str()), shifted.get(), "load ColorDiff byte offsets");
+#if defined(_M_X64)
+    std::uint64_t retainedBytes = 0;
+    requireResult(M_CalibrationGetItemEstimatedBytesV1(shifted.get(), 0, &retainedBytes), shifted.get(), "measure ColorDiff byte offsets");
+    if (retainedBytes >= samples / 3 * 2)
+        throw std::runtime_error("ColorDiff byte offsets were expanded to a dense map");
+#endif
+    updateReference(32, -47, -65, 16);
+    checkDistinct(shifted);
+    std::cout << "calibration_stream_exact_cases,10" << std::endl;
 }
 
 void verifyColorDiffMixedOffsets(const std::filesystem::path& directory)
