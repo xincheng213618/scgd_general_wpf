@@ -1,6 +1,8 @@
 using ColorVision.Algorithms;
 using ColorVision.ImageEditor.Algorithms;
+using System.Buffers.Binary;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 
 namespace ColorVision.UI.Tests;
 
@@ -52,5 +54,44 @@ public sealed class GhostMeasurementTests
         var metrics = result.GetArtifact<AlgorithmMeasurementArtifact>("summary-1")!.Measurements;
         Assert.Equal(3 / 576.25, metrics.Single(value => value.Name == "outside_integral_over_primary_region").Value);
         Assert.Equal(3d / (width * height - 32 * 36) / .75, metrics.Single(value => value.Name == "outside_mean_over_primary_peak").Value);
+    }
+
+    [Fact]
+    public async Task LargePaddedGray16MatchesExactlyDecodedGhostMeasurement()
+    {
+        const int width = 1031, height = 1021, packedStride = width * sizeof(ushort) + 3, decodedStride = width * sizeof(float);
+        const int primaryX = width / 4, primaryY = height / 4, primaryWidth = width / 2, primaryHeight = height / 2;
+        byte[] packed = new byte[packedStride * height], decoded = new byte[decodedStride * height];
+        for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+            {
+                bool primary = x >= primaryX && x < primaryX + primaryWidth && y >= primaryY && y < primaryY + primaryHeight;
+                bool ghost = (x < 32 && y is >= 31 and < 48) || (x >= width - 25 && y >= height - 17);
+                ushort code = (ushort)(primary ? 20000 + (x + y) % 1901 : ghost ? 3000 + (x + y * 9) % 997 : 65 + (x + y) % 7);
+                BinaryPrimitives.WriteUInt16LittleEndian(packed.AsSpan(y * packedStride + x * sizeof(ushort)), code);
+                BinaryPrimitives.WriteSingleLittleEndian(decoded.AsSpan(y * decodedStride + x * sizeof(float)), (float)(code / 65535.0));
+            }
+
+        using var raw = new AlgorithmImageBuffer(width, height, packedStride, AlgorithmImageFormat.Gray16, packed);
+        using var normalized = new AlgorithmImageBuffer(width, height, decodedStride, AlgorithmImageFormat.Gray32Float, decoded);
+        using AlgorithmResult expected = await Run(normalized);
+        using AlgorithmResult actual = await Run(raw);
+
+        Assert.Equal(AlgorithmResultStatus.Succeeded, expected.Status);
+        Assert.Equal(AlgorithmResultStatus.Succeeded, actual.Status);
+        Assert.Equal(2, actual.GetArtifact<AlgorithmTableArtifact>("stray-light-candidates")!.Rows.Count);
+        Assert.Equal(JsonSerializer.Serialize(expected.Artifacts), JsonSerializer.Serialize(actual.Artifacts));
+
+        static ValueTask<AlgorithmResult> Run(AlgorithmImageBuffer image)
+            => ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
+            {
+                Invocation = AlgorithmInvocation.Create(DisplayMetrologyIds.Ghost, new GhostMeasurementParameters
+                {
+                    PrimaryX = .25, PrimaryY = .25, PrimaryWidth = .5, PrimaryHeight = .5,
+                    Background = (float)(65 / 65535.0), RelativeThreshold = .05,
+                }),
+                Inputs = [new AlgorithmInput { Image = image, Name = "source", ColorSpace = "sensor" }],
+                RequiredCapabilities = AlgorithmHostCapabilities.Headless | AlgorithmHostCapabilities.Local,
+            });
     }
 }

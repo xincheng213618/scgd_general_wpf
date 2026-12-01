@@ -3,6 +3,8 @@ using OpenCvSharp;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading;
 
@@ -120,13 +122,62 @@ public sealed partial class DisplayMetrologyProvider
         Overlay(artifacts, shapes);
     }
 
-    private static void MeasureGhost(float[] signal, int width, int height, GhostMeasurementParameters p, List<AlgorithmArtifact> artifacts, CancellationToken token)
+    private static void MeasureGhost(AlgorithmImageBuffer image, GhostMeasurementParameters p,
+        List<AlgorithmArtifact> artifacts, CancellationToken token)
     {
+        int width = image.Width, height = image.Height;
+        int pixelCount = checked(width * height);
+        bool usePacked = image.Format == AlgorithmImageFormat.Gray16 && p.DecodeExponent == 1 && p.Background > 0
+            && pixelCount >= 1024 * 1024 && BitConverter.IsLittleEndian;
+        float[]? signal = usePacked ? null : ReadSignal(image, p.Channel, p.DecodeExponent, token);
         var primary = new Rect((int)Math.Floor(p.PrimaryX * width), (int)Math.Floor(p.PrimaryY * height),
             (int)Math.Floor(p.PrimaryWidth * width), (int)Math.Floor(p.PrimaryHeight * height));
         if (primary.Width < 3 || primary.Height < 3) throw new MeasurementException("primary_too_small", "主像区域至少需要 3×3 像素。");
-        if ((long)primary.Width * primary.Height >= signal.Length) throw new MeasurementException("outside_region_missing", "主像区域必须留出外部杂散光测量区。");
-        double background = p.Background;
+        if ((long)primary.Width * primary.Height >= pixelCount) throw new MeasurementException("outside_region_missing", "主像区域必须留出外部杂散光测量区。");
+
+        PackedGhostSamples packed = signal == null ? new PackedGhostSamples(image, p.Background, token) : default;
+        GhostScan scan = signal != null
+            ? ScanDecodedGhost(signal, width, height, primary, p.Background, p.RelativeThreshold, token)
+            : ScanPackedGhost(packed, width, height, primary, p.RelativeThreshold, token);
+        var rows = new List<IReadOnlyDictionary<string, JsonElement>>();
+        var shapes = new List<AlgorithmGeometry> { Box("primary", primary) };
+        IEnumerable<Component> candidates = [];
+        if (scan.Mask is { } mask)
+        {
+            var queue = new int[scan.Foreground];
+            candidates = signal != null ? Components(mask, signal, width, height, token, queue)
+                : Components(mask, packed, width, height, token, queue);
+        }
+        foreach (var candidate in candidates.Where(v => v.Area >= p.MinimumArea))
+        {
+            bool touchesPrimary = candidate.Bounds.IntersectsWith(new Rect(Math.Max(0, primary.X - 1), Math.Max(0, primary.Y - 1), primary.Width + 2, primary.Height + 2));
+            double aspect = (double)Math.Max(candidate.Bounds.Width, candidate.Bounds.Height) / Math.Min(candidate.Bounds.Width, candidate.Bounds.Height);
+            string kind = touchesPrimary ? "connected_flare_candidate" : aspect >= 5 ? "streak_candidate" : "ghost_or_stray_light_candidate";
+            rows.Add(Row(("kind", kind), ("x_px", candidate.X), ("y_px", candidate.Y), ("area_px2", candidate.Area),
+                ("width_px", candidate.Bounds.Width), ("height_px", candidate.Bounds.Height),
+                ("peakOverPrimaryPeak", candidate.Peak / scan.PrimaryPeak), ("energyOverPrimaryRegion", candidate.Sum / scan.PrimarySum)));
+            shapes.Add(Box($"{kind}-{rows.Count}", candidate.Bounds));
+        }
+        Table(artifacts, "stray-light-candidates", ["kind", "x_px", "y_px", "area_px2", "width_px", "height_px", "peakOverPrimaryPeak", "energyOverPrimaryRegion"], rows);
+        Metrics(artifacts, ("candidate_count", rows.Count, "count"), ("primary_peak_above_background", scan.PrimaryPeak, "relative-signal"),
+            ("outside_integral_over_primary_region", scan.OutsideSum / scan.PrimarySum, "ratio"),
+            ("outside_mean_over_primary_peak", scan.OutsideSum / (pixelCount - primary.Width * primary.Height) / scan.PrimaryPeak, "ratio"));
+        Overlay(artifacts, shapes);
+    }
+
+    private readonly record struct GhostScan(double PrimarySum, double PrimaryPeak, double OutsideSum, byte[]? Mask, int Foreground);
+
+    private static MeasurementException SaturatedGhostPrimary()
+        => new("saturated_primary", "主像包含满量程像素，强度比不可可靠测量。");
+
+    private static void CheckGhostPrimary(double peak)
+    {
+        if (peak <= 1e-6) throw new MeasurementException("primary_missing", "主像区域没有高于背景的有效信号。");
+    }
+
+    private static GhostScan ScanDecodedGhost(float[] signal, int width, int height, Rect primary,
+        double background, double relativeThreshold, CancellationToken token)
+    {
         double primarySum = 0, primaryPeak = 0;
         for (int y = primary.Y; y < primary.Bottom; y++)
         {
@@ -134,15 +185,15 @@ public sealed partial class DisplayMetrologyProvider
             int row = y * width;
             for (int i = row + primary.X; i < row + primary.Right; i++)
             {
-                if (signal[i] >= 1) throw new MeasurementException("saturated_primary", "主像包含满量程像素，强度比不可可靠测量。");
+                if (signal[i] >= 1) throw SaturatedGhostPrimary();
                 float value = (float)Math.Max(0, signal[i] - background);
                 primarySum += value;
                 primaryPeak = Math.Max(primaryPeak, value);
             }
         }
-        if (primaryPeak <= 1e-6) throw new MeasurementException("primary_missing", "主像区域没有高于背景的有效信号。");
+        CheckGhostPrimary(primaryPeak);
 
-        double threshold = primaryPeak * p.RelativeThreshold;
+        double threshold = primaryPeak * relativeThreshold;
         double outsideSum = 0;
         byte[]? mask = null;
         int foregroundPixels = 0;
@@ -157,25 +208,7 @@ public sealed partial class DisplayMetrologyProvider
             }
             else MeasureOutside(row, row + width);
         }
-
-        var rows = new List<IReadOnlyDictionary<string, JsonElement>>();
-        var shapes = new List<AlgorithmGeometry> { Box("primary", primary) };
-        IEnumerable<Component> candidates = mask == null ? [] : Components(mask, signal, width, height, token, new int[foregroundPixels]);
-        foreach (var candidate in candidates.Where(v => v.Area >= p.MinimumArea))
-        {
-            bool touchesPrimary = candidate.Bounds.IntersectsWith(new Rect(Math.Max(0, primary.X - 1), Math.Max(0, primary.Y - 1), primary.Width + 2, primary.Height + 2));
-            double aspect = (double)Math.Max(candidate.Bounds.Width, candidate.Bounds.Height) / Math.Min(candidate.Bounds.Width, candidate.Bounds.Height);
-            string kind = touchesPrimary ? "connected_flare_candidate" : aspect >= 5 ? "streak_candidate" : "ghost_or_stray_light_candidate";
-            rows.Add(Row(("kind", kind), ("x_px", candidate.X), ("y_px", candidate.Y), ("area_px2", candidate.Area),
-                ("width_px", candidate.Bounds.Width), ("height_px", candidate.Bounds.Height),
-                ("peakOverPrimaryPeak", candidate.Peak / primaryPeak), ("energyOverPrimaryRegion", candidate.Sum / primarySum)));
-            shapes.Add(Box($"{kind}-{rows.Count}", candidate.Bounds));
-        }
-        Table(artifacts, "stray-light-candidates", ["kind", "x_px", "y_px", "area_px2", "width_px", "height_px", "peakOverPrimaryPeak", "energyOverPrimaryRegion"], rows);
-        Metrics(artifacts, ("candidate_count", rows.Count, "count"), ("primary_peak_above_background", primaryPeak, "relative-signal"),
-            ("outside_integral_over_primary_region", outsideSum / primarySum, "ratio"),
-            ("outside_mean_over_primary_peak", outsideSum / (signal.Length - primary.Width * primary.Height) / primaryPeak, "ratio"));
-        Overlay(artifacts, shapes);
+        return new GhostScan(primarySum, primaryPeak, outsideSum, mask, foregroundPixels);
 
         void MeasureOutside(int start, int end)
         {
@@ -210,6 +243,99 @@ public sealed partial class DisplayMetrologyProvider
                     foregroundPixels++;
                 }
             }
+        }
+    }
+
+    private readonly ref struct PackedGhostSamples : IComponentSamples
+    {
+        private readonly ReadOnlySpan<byte> _data;
+        private readonly int _stride;
+        private readonly int _rowBytes;
+        private readonly double _background;
+        public readonly float[] Residuals;
+
+        public PackedGhostSamples(AlgorithmImageBuffer image, double background, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            _data = image.Data.Span;
+            _stride = image.Stride;
+            _rowBytes = image.Width * sizeof(ushort);
+            _background = background;
+            Residuals = GC.AllocateUninitializedArray<float>(ushort.MaxValue + 1);
+            for (int code = 0; code < Residuals.Length; code++)
+            {
+                float sample = (float)(code / (double)ushort.MaxValue);
+                Residuals[code] = (float)Math.Max(0, sample - background);
+            }
+        }
+
+        public ReadOnlySpan<ushort> Row(int y) => MemoryMarshal.Cast<byte, ushort>(_data.Slice(y * _stride, _rowBytes));
+
+        public float Read(int index, int x, int y)
+        {
+            // Component coordinates come from validated indices in the same image.
+            int offset = y * _stride + x * sizeof(ushort);
+            ushort code = Unsafe.ReadUnaligned<ushort>(ref Unsafe.Add(ref MemoryMarshal.GetReference(_data), offset));
+            // UInt16 / 65535 is separated from every Float32 rounding midpoint by
+            // more than the error of multiplying by the double reciprocal.
+            float sample = (float)(code * (1d / ushort.MaxValue));
+            // Every queued pixel passed the positive residual threshold.
+            return (float)(sample - _background);
+        }
+    }
+
+    private static GhostScan ScanPackedGhost(PackedGhostSamples samples, int width, int height, Rect primary,
+        double relativeThreshold, CancellationToken token)
+    {
+        float[] residuals = samples.Residuals;
+        double primarySum = 0, primaryPeak = 0;
+        for (int y = primary.Y; y < primary.Bottom; y++)
+        {
+            token.ThrowIfCancellationRequested();
+            ReadOnlySpan<ushort> primaryRow = samples.Row(y).Slice(primary.X, primary.Width);
+            foreach (ushort code in primaryRow)
+            {
+                if (code == ushort.MaxValue) throw SaturatedGhostPrimary();
+                float value = residuals[code];
+                primarySum += value;
+                primaryPeak = Math.Max(primaryPeak, value);
+            }
+        }
+        CheckGhostPrimary(primaryPeak);
+
+        double threshold = primaryPeak * relativeThreshold;
+        double outsideSum = 0;
+        byte[]? mask = null;
+        int foregroundPixels = 0;
+        for (int y = 0; y < height; y++)
+        {
+            token.ThrowIfCancellationRequested();
+            ReadOnlySpan<ushort> row = samples.Row(y);
+            int offset = y * width;
+            if (y >= primary.Y && y < primary.Bottom)
+            {
+                MeasureOutside(row[..primary.X], offset);
+                MeasureOutside(row[primary.Right..], offset + primary.Right);
+            }
+            else MeasureOutside(row, offset);
+        }
+        return new GhostScan(primarySum, primaryPeak, outsideSum, mask, foregroundPixels);
+
+        void MeasureOutside(ReadOnlySpan<ushort> row, int offset)
+        {
+            // Lookup incorporates the same float decoding and residual rounding.
+            double sum = outsideSum;
+            for (int x = 0; x < row.Length; x++)
+            {
+                float value = residuals[row[x]];
+                sum += value;
+                if (value >= threshold)
+                {
+                    (mask ??= new byte[width * height])[offset + x] = byte.MaxValue;
+                    foregroundPixels++;
+                }
+            }
+            outsideSum = sum;
         }
     }
 }

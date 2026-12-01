@@ -75,11 +75,11 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
                 float[] signal = ReadRingSignal(first, p.Channel, p.DecodeExponent, cancellationToken);
                 MeasureRingGhost(signal, first, (RingGhostMeasurementParameters)p, artifacts, cancellationToken);
             }
+            else if (context.Descriptor.Id == DisplayMetrologyIds.Ghost) MeasureGhost(first, (GhostMeasurementParameters)p, artifacts, cancellationToken);
             else
             {
                 float[] signal = ReadSignal(first, p.Channel, p.DecodeExponent, cancellationToken);
-                if (context.Descriptor.Id == DisplayMetrologyIds.Ghost) MeasureGhost(signal, first.Width, first.Height, (GhostMeasurementParameters)p, artifacts, cancellationToken);
-                else if (context.Descriptor.Id == DisplayMetrologyIds.Defects) MeasureDefects(signal, first.Width, first.Height, (DisplayDefectParameters)p, artifacts, cancellationToken);
+                if (context.Descriptor.Id == DisplayMetrologyIds.Defects) MeasureDefects(signal, first.Width, first.Height, (DisplayDefectParameters)p, artifacts, cancellationToken);
                 else throw new MeasurementException("unsupported_algorithm", "不支持的显示计量算法。");
             }
             artifacts.Add(new AlgorithmStructuredDataArtifact("measurement-context", "colorvision.display.context/v1", AlgorithmJson.ToElement(new
@@ -436,9 +436,23 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
 
     private sealed record Component(Rect Bounds, int Area, double Sum, double Peak, double X, double Y);
 
-    // Bounded four-connected flood fill. A budget failure rejects the run, never silently reports a partial defect count.
+    private interface IComponentSamples
+    {
+        float Read(int index, int x, int y);
+    }
+
+    private readonly struct ArrayComponentSamples(float[] values) : IComponentSamples
+    {
+        public float Read(int index, int x, int y) => values[index];
+    }
+
     private static List<Component> Components(byte[] mask, float[] signal, int width, int height, CancellationToken token,
         int[]? scratchQueue = null, byte foregroundMarker = byte.MaxValue)
+        => Components(mask, new ArrayComponentSamples(signal), width, height, token, scratchQueue, foregroundMarker);
+
+    // Bounded four-connected flood fill. A budget failure rejects the run, never silently reports a partial defect count.
+    private static List<Component> Components<TSamples>(byte[] mask, TSamples samples, int width, int height, CancellationToken token,
+        int[]? scratchQueue = null, byte foregroundMarker = byte.MaxValue) where TSamples : struct, IComponentSamples, allows ref struct
     {
         const int scanBlockSize = 4096;
         int pixelCount = width * height;
@@ -469,7 +483,7 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
                 if ((head & 4095) == 0) token.ThrowIfCancellationRequested();
                 int index = queue[head++], x = index % width, y = index / width;
                 minX = Math.Min(minX, x); maxX = Math.Max(maxX, x); minY = Math.Min(minY, y); maxY = Math.Max(maxY, y);
-                double value = Math.Abs(signal[index]); sum += value; peak = Math.Max(peak, value); sx += value * x; sy += value * y;
+                double value = Math.Abs(samples.Read(index, x, y)); sum += value; peak = Math.Max(peak, value); sx += value * x; sy += value * y;
                 if (x > 0) Visit(index - 1);
                 if (x + 1 < width) Visit(index + 1);
                 if (y > 0) Visit(index - width);
