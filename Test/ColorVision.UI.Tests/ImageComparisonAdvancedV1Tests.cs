@@ -2,6 +2,7 @@ using ColorVision.Algorithms;
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Algorithms;
 using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.ImageComparison;
+using System.Buffers.Binary;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
@@ -451,6 +452,37 @@ public sealed class ImageComparisonAdvancedV1Tests
         AlgorithmImageBuffer MakeImage(float[] values) => floating
             ? Floats(values, width, height, AlgorithmImageFormat.Bgra128Float)
             : UShort(values.Select(value => (ushort)(value * ushort.MaxValue)).ToArray(), width, height, AlgorithmImageFormat.Bgra64);
+    }
+
+    [Fact]
+    public async Task PackedBgr48AlignmentPreservesShiftAndEdgesWithOddStride()
+    {
+        const int width = 253, height = 251, pixelBytes = 6, stride = width * pixelBytes + 3;
+        const int shiftX = 7, shiftY = -5;
+        byte[] left = new byte[stride * height], right = new byte[stride * height];
+        var random = new Random(3670);
+        for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+        {
+            Span<byte> pixel = left.AsSpan(y * stride + x * pixelBytes, pixelBytes);
+            for (int c = 0; c < pixelBytes; c += 2)
+                BinaryPrimitives.WriteUInt16LittleEndian(pixel[c..], (ushort)random.Next(ushort.MaxValue + 1));
+            int targetX = x + shiftX, targetY = y + shiftY;
+            if (targetX < width && targetY >= 0)
+                pixel.CopyTo(right.AsSpan(targetY * stride + targetX * pixelBytes, pixelBytes));
+        }
+        using AlgorithmImageBuffer reference = new(width, height, stride, AlgorithmImageFormat.Bgr48, left);
+        using AlgorithmImageBuffer candidate = new(width, height, stride, AlgorithmImageFormat.Bgr48, right);
+        using AlgorithmResult result = await RunAsync(reference, candidate, new ImageComparisonParameters { EnableSsim = false });
+
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        var row = Assert.Single(result.GetArtifact<AlgorithmTableArtifact>("image-comparison-alignment")!.Rows);
+        Assert.Equal("ok", row["Status"].GetString());
+        Assert.Equal(shiftX, row["EstimatedShiftX"].GetInt32());
+        Assert.Equal(shiftY, row["EstimatedShiftY"].GetInt32());
+        Assert.Equal(4, row["SampleStep"].GetInt32());
+        Assert.Equal(62 * 61, row["SampleCount"].GetInt32());
+        Assert.Equal(1, row["BestCorrelation"].GetDouble(), 12);
     }
 
     [Fact]

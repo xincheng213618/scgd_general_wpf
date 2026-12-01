@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -450,8 +451,8 @@ namespace ColorVision.ImageEditor.Algorithms
             int bottom = (int)Math.Min(candidate.Height, (long)region.MaximumYExclusive + radius);
             int width = right - left;
             long pixels = (long)width * (bottom - top);
-            // Overlapping shift neighborhoods reuse candidate RGB luminance. Keep the
-            // original reader for sparse samples, inexpensive gray reads and large planes.
+            // Overlapping shift neighborhoods reuse candidate RGB luminance. Read samples
+            // directly when the cache would be large or the shifts have little overlap.
             if (channels == 1 || step >= side || pairs < MinimumCachedAlignmentPairs
                 || pixels > MaximumCachedAlignmentPixels || pairs < pixels * 3)
             {
@@ -509,12 +510,11 @@ namespace ColorVision.ImageEditor.Algorithms
                     ReadOnlySpan<AlignmentSample> sampled = samples.AsSpan(0, sampleCount);
                     int start = row * side;
                     int column = 0;
-                    if (Vector256.IsHardwareAccelerated && !candidate.Format.IsFloatingPoint()
-                        && luminance is CachedAlignmentLuminance cached)
+                    if (Vector256.IsHardwareAccelerated && !candidate.Format.IsFloatingPoint() && luminance.SupportsAdjacentRead)
                     {
                         for (; column <= side - Vector256<double>.Count; column += Vector256<double>.Count)
                         {
-                            CorrelateAdjacentShifts(candidate, sampled, column - radius, row - radius, cached,
+                            CorrelateAdjacentShifts(candidate, sampled, column - radius, row - radius, luminance,
                                 scores.AsSpan(start + column, Vector256<double>.Count), cancellationToken);
                         }
                     }
@@ -621,12 +621,14 @@ namespace ColorVision.ImageEditor.Algorithms
             return FinishCorrelation(dx, dy, samples.Length, count, sumX, sumY, sumX2, sumY2, sumXY);
         }
 
-        private static void CorrelateAdjacentShifts(AlgorithmImageBuffer candidate, ReadOnlySpan<AlignmentSample> samples,
-            int dx, int dy, CachedAlignmentLuminance cached, Span<CorrelationCandidate> scores, CancellationToken cancellationToken)
+        private static void CorrelateAdjacentShifts<TLuminance>(AlgorithmImageBuffer candidate, ReadOnlySpan<AlignmentSample> samples,
+            int dx, int dy, TLuminance luminance, Span<CorrelationCandidate> scores, CancellationToken cancellationToken)
+            where TLuminance : struct, IAlignmentLuminance
         {
             Vector256<double> sumX = default, sumY = default, sumX2 = default, sumY2 = default, sumXY = default;
             Vector256<double> edgeCount = default;
             int sharedCount = 0;
+            ReadOnlySpan<byte> data = candidate.Data.Span;
             for (int i = 0; i < samples.Length; i++)
             {
                 if ((i & 1023) == 0) cancellationToken.ThrowIfCancellationRequested();
@@ -638,7 +640,7 @@ namespace ColorVision.ImageEditor.Algorithms
                 if (x >= 0 && x <= candidate.Width - Vector256<double>.Count)
                 {
                     left = Vector256.Create(sample.Luminance);
-                    right = cached.ReadAdjacent(x, y);
+                    right = luminance.ReadAdjacent(data, x, y);
                     sharedCount++;
                 }
                 else
@@ -649,10 +651,10 @@ namespace ColorVision.ImageEditor.Algorithms
                     bool fourth = (uint)(x + 3) < (uint)candidate.Width;
                     double value = sample.Luminance;
                     left = Vector256.Create(first ? value : 0, second ? value : 0, third ? value : 0, fourth ? value : 0);
-                    right = Vector256.Create(first ? cached.Read(default, x, y) : 0,
-                        second ? cached.Read(default, x + 1, y) : 0,
-                        third ? cached.Read(default, x + 2, y) : 0,
-                        fourth ? cached.Read(default, x + 3, y) : 0);
+                    right = Vector256.Create(first ? luminance.Read(data, x, y) : 0,
+                        second ? luminance.Read(data, x + 1, y) : 0,
+                        third ? luminance.Read(data, x + 2, y) : 0,
+                        fourth ? luminance.Read(data, x + 3, y) : 0);
                     edgeCount += Vector256.Create(first ? 1.0 : 0, second ? 1.0 : 0, third ? 1.0 : 0, fourth ? 1.0 : 0);
                 }
                 // One shift per lane keeps each score's scalar sample order. Zero contributions
@@ -683,20 +685,53 @@ namespace ColorVision.ImageEditor.Algorithms
 
         private interface IAlignmentLuminance
         {
+            bool SupportsAdjacentRead { get; }
             double Read(ReadOnlySpan<byte> data, int x, int y);
+            Vector256<double> ReadAdjacent(ReadOnlySpan<byte> data, int x, int y);
         }
 
         private readonly record struct RawAlignmentLuminance(int Stride, int Channels, int BytesPerChannel) : IAlignmentLuminance
         {
+            public bool SupportsAdjacentRead => Channels == 3 && BytesPerChannel == 2 && Ssse3.IsSupported && Avx.IsSupported;
+
             public double Read(ReadOnlySpan<byte> data, int x, int y)
                 => Luminance(data, y * Stride + x * (Channels * BytesPerChannel), Channels, BytesPerChannel);
+
+            public Vector256<double> ReadAdjacent(ReadOnlySpan<byte> data, int x, int y)
+            {
+                // Four packed BGR48 pixels occupy exactly 24 bytes. The two overlapping
+                // loads stay inside those bytes, including at a tightly packed row end.
+                ref byte start = ref MemoryMarshal.GetReference(data.Slice(y * Stride + x * 6, 24));
+                var first = Vector128.LoadUnsafe(ref start);
+                var last = Vector128.LoadUnsafe(ref start, 8);
+                const byte zero = 0x80;
+                // Expand each color into four nonnegative Int32 lanes.
+                var blue = Ssse3.Shuffle(first, Vector128.Create(
+                    (byte)0, 1, zero, zero, 6, 7, zero, zero, 12, 13, zero, zero, zero, zero, zero, zero))
+                    | Ssse3.Shuffle(last, Vector128.Create(
+                        zero, zero, zero, zero, zero, zero, zero, zero, zero, zero, zero, zero, (byte)10, 11, zero, zero));
+                var green = Ssse3.Shuffle(first, Vector128.Create(
+                    (byte)2, 3, zero, zero, 8, 9, zero, zero, 14, 15, zero, zero, zero, zero, zero, zero))
+                    | Ssse3.Shuffle(last, Vector128.Create(
+                        zero, zero, zero, zero, zero, zero, zero, zero, zero, zero, zero, zero, (byte)12, 13, zero, zero));
+                var red = Ssse3.Shuffle(first, Vector128.Create(
+                    (byte)4, 5, zero, zero, 10, 11, zero, zero, zero, zero, zero, zero, zero, zero, zero, zero))
+                    | Ssse3.Shuffle(last, Vector128.Create(
+                        zero, zero, zero, zero, zero, zero, zero, zero, (byte)8, 9, zero, zero, 14, 15, zero, zero));
+                return Vector256.Create(0.114) * Avx.ConvertToVector256Double(blue.AsInt32())
+                    + Vector256.Create(0.587) * Avx.ConvertToVector256Double(green.AsInt32())
+                    + Vector256.Create(0.299) * Avx.ConvertToVector256Double(red.AsInt32());
+            }
         }
 
         private readonly record struct CachedAlignmentLuminance(double[] Values, int Left, int Top, int Width) : IAlignmentLuminance
         {
+            public bool SupportsAdjacentRead => true;
+
             public double Read(ReadOnlySpan<byte> data, int x, int y) => Values[(y - Top) * Width + (x - Left)];
 
-            public Vector256<double> ReadAdjacent(int x, int y) => Vector256.LoadUnsafe(ref Values[(y - Top) * Width + (x - Left)]);
+            public Vector256<double> ReadAdjacent(ReadOnlySpan<byte> data, int x, int y)
+                => Vector256.LoadUnsafe(ref Values[(y - Top) * Width + (x - Left)]);
         }
 
         private static double Luminance(ReadOnlySpan<byte> data, int offset, int channels, int bytesPerChannel)
