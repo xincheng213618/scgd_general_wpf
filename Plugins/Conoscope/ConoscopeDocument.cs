@@ -5,6 +5,7 @@ using Conoscope.Processing.Preprocess;
 using log4net;
 using OpenCvSharp;
 using System;
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.IO;
 using System.Threading;
@@ -160,27 +161,12 @@ namespace Conoscope
             try
             {
                 using CalibratedRawFileReader? rawSource = OpenRawSource(fileName);
-                using (CVCIEFile file = ReadChannel(fileName, 0, rawSource))
-                {
-                    x = CreateMat(file);
-                }
-
-                int cols;
-                int rows;
-                int bpp;
-                using (CVCIEFile file = ReadChannel(fileName, 1, rawSource))
-                {
-                    y = CreateMat(file);
-                    ExposureSummary ??= FormatExposureSummary(file);
-                    cols = file.Cols;
-                    rows = file.Rows;
-                    bpp = file.Bpp;
-                }
-
-                using (CVCIEFile file = ReadChannel(fileName, 2, rawSource))
-                {
-                    z = CreateMat(file);
-                }
+                x = ReadChannelMat(fileName, 0, rawSource, out _);
+                y = ReadChannelMat(fileName, 1, rawSource, out string? exposureSummary);
+                ExposureSummary ??= exposureSummary;
+                int cols = y.Cols;
+                int rows = y.Rows;
+                z = ReadChannelMat(fileName, 2, rawSource, out _);
 
                 int clampedX = ClampIfEnabled(x, options);
                 int clampedY = ClampIfEnabled(y, options);
@@ -198,7 +184,7 @@ namespace Conoscope
                 y = null;
                 z = null;
                 MarkDataChanged();
-                log.Info($"已加载 CIE XYZ 数据: {cols}x{rows}, Bpp={bpp}");
+                log.Info($"已加载 CIE XYZ 数据: {cols}x{rows}, Bpp=32");
             }
             finally
             {
@@ -359,8 +345,9 @@ namespace Conoscope
             Mat? y = null;
             try
             {
-                using CVCIEFile file = ReadChannel(fileName, 1, rawSource, cancellationToken);
-                y = CreateMat(file);
+                y = ReadChannelMat(fileName, 1, rawSource, out string? exposureSummary, cancellationToken);
+                int cols = y.Cols;
+                int rows = y.Rows;
                 cancellationToken.ThrowIfCancellationRequested();
                 ClampIfEnabled(y, options);
                 double loadMilliseconds = stopwatch.Elapsed.TotalMilliseconds;
@@ -377,9 +364,9 @@ namespace Conoscope
                 cancellationToken.ThrowIfCancellationRequested();
                 InitialLoadResult result = new(
                     y!,
-                    FormatExposureSummary(file),
-                    file.Cols,
-                    file.Rows,
+                    exposureSummary,
+                    cols,
+                    rows,
                     loadMilliseconds,
                     preprocessMilliseconds,
                     applyPreprocess,
@@ -408,17 +395,11 @@ namespace Conoscope
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                using (CVCIEFile file = ReadChannel(fileName, 0, rawSource, cancellationToken))
-                {
-                    x = CreateMat(file);
-                }
+                x = ReadChannelMat(fileName, 0, rawSource, out _, cancellationToken);
                 ClampIfEnabled(x, options);
                 cancellationToken.ThrowIfCancellationRequested();
 
-                using (CVCIEFile file = ReadChannel(fileName, 2, rawSource, cancellationToken))
-                {
-                    z = CreateMat(file);
-                }
+                z = ReadChannelMat(fileName, 2, rawSource, out _, cancellationToken);
                 ClampIfEnabled(z, options);
                 cancellationToken.ThrowIfCancellationRequested();
 
@@ -445,6 +426,81 @@ namespace Conoscope
                 x?.Dispose();
                 y?.Dispose();
                 z?.Dispose();
+            }
+        }
+
+        private static Mat ReadChannelMat(string fileName, int channelIndex, CalibratedRawFileReader? rawSource,
+            out string? exposureSummary, CancellationToken cancellationToken = default)
+        {
+            if (rawSource == null && string.Equals(Path.GetExtension(fileName), ".cvcie", StringComparison.OrdinalIgnoreCase)
+                && TryReadCvcieMat(fileName, channelIndex, out exposureSummary, cancellationToken) is { } direct)
+                return direct;
+
+            using CVCIEFile file = ReadChannel(fileName, channelIndex, rawSource, cancellationToken);
+            exposureSummary = channelIndex == 1 ? FormatExposureSummary(file) : null;
+            return CreateMat(file);
+        }
+
+        private static unsafe Mat? TryReadCvcieMat(string fileName, int channelIndex, out string? exposureSummary,
+            CancellationToken cancellationToken)
+        {
+            exposureSummary = null;
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                // CVCIE is read from disk with FileShare.Read by the standard channel reader.
+                using FileStream stream = File.OpenRead(fileName);
+                int headerEnd = CVFileUtil.ReadCIEFileHeader(stream, out CVCIEFile file, maximumChannels: 3);
+                using (file)
+                {
+                    if (headerEnd <= 0 || file.Version is < 1 or > 3 || file.Bpp != 32 || file.Channels != 3
+                        || file.Cols <= 0 || file.Rows <= 0)
+                        return null;
+
+                    long planeBytes = checked((long)file.Cols * file.Rows * sizeof(float));
+                    if (planeBytes > Array.MaxLength)
+                        return null;
+
+                    stream.Position = headerEnd;
+                    int prefixSize = file.Version == 2 ? sizeof(long) : sizeof(int);
+                    Span<byte> length = stackalloc byte[sizeof(long)];
+                    stream.ReadExactly(length[..prefixSize]);
+                    long declaredBytes = file.Version == 2 ? BinaryPrimitives.ReadInt64LittleEndian(length) : BinaryPrimitives.ReadInt32LittleEndian(length);
+                    if (declaredBytes < planeBytes * file.Channels || declaredBytes > stream.Length - stream.Position)
+                        return null;
+
+                    stream.Position += planeBytes * channelIndex;
+                    cancellationToken.ThrowIfCancellationRequested();
+                    Mat? plane = new(file.Rows, file.Cols, MatType.CV_32FC1);
+                    try
+                    {
+                        nint data = plane.Data;
+                        if (data == 0 || plane.Step() != (long)file.Cols * sizeof(float))
+                            return null;
+
+                        Span<byte> pixels = new(data.ToPointer(), (int)planeBytes);
+                        int blockBytes = cancellationToken.CanBeCanceled ? 81920 : 1024 * 1024;
+                        while (!pixels.IsEmpty)
+                        {
+                            cancellationToken.ThrowIfCancellationRequested();
+                            int count = Math.Min(blockBytes, pixels.Length);
+                            stream.ReadExactly(pixels[..count]);
+                            pixels = pixels[count..];
+                        }
+
+                        cancellationToken.ThrowIfCancellationRequested();
+                        exposureSummary = channelIndex == 1 ? FormatExposureSummary(file) : null;
+                        Mat result = plane;
+                        plane = null;
+                        return result;
+                    }
+                    finally { plane?.Dispose(); }
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or OverflowException or NotSupportedException)
+            {
+                // Retry unusual or unreadable files through the established validation/error path.
+                return null;
             }
         }
 
