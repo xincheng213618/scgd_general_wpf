@@ -53,6 +53,40 @@ public sealed class CvcieSparsePoiTests
     }
 
     [Fact]
+    public void MappedLargeMixedRegionsMatchSerialResultsAndRetainTheFirstError()
+    {
+        const int width = 1025, height = 1403;
+        using var fixture = new Fixture(width, height, 3, 2);
+        CvcieFilePoiRequest[] requests =
+        [
+            new(new(17, 10, 1, 1, PoiMeasurementShape.Point), null, "first point"),
+            new(default, ClosedPixelRegion.Ellipse(new(170, 170), 130, 130, 17), "first ellipse"),
+            new(default, ClosedPixelRegion.Polygon([new(450, 40), new(710, 40), new(710, 300), new(450, 300)]), "second region"),
+            new(new(200, 300, 49, 43, PoiMeasurementShape.Rect), null, "legacy rectangle"),
+            new(default, ClosedPixelRegion.Ellipse(new(170, 680), 130, 130, 25), "third ellipse"),
+            new(default, ClosedPixelRegion.Polygon([new(450, 550), new(710, 550), new(710, 810), new(450, 810)]), "fourth region"),
+        ];
+        Assert.Null(fixture.Source.TryCalculateSparse(requests, CancellationToken.None));
+        var mapped = fixture.Source.TryCalculateMapped(requests, CancellationToken.None);
+        if (mapped is not { } actual) return; // The temporary volume may not support fixed-disk mapping.
+
+        using PoiMeasurementBuffer full = fixture.Source.Load(CancellationToken.None);
+        PoiMeasurementResult[] expected = CvcieFileMeasurements.CalculateBatch(requests, 3, CancellationToken.None,
+            region => PoiMeasurementService.CalculateRegion(full, region, true),
+            points => PoiMeasurementService.CalculateRaw(full, points)).Results;
+        Assert.Equal(3, actual.Channels);
+        Assert.True(MemoryMarshal.AsBytes(expected.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(actual.Results.AsSpan())));
+
+        var empty = ClosedPixelRegion.Polygon([new(10, 20), new(30, 50), new(10, 20), new(30, 50)]);
+        CvcieFilePoiRequest[] invalid = [.. requests.Take(2), new(default, empty, "first empty region"),
+            .. requests.Skip(2), new(default, empty, "last empty region")];
+        var error = Assert.Throws<ArgumentException>(() => fixture.Source.TryCalculateMapped(invalid, CancellationToken.None));
+        Assert.Contains("first empty region", error.Message);
+        Assert.Throws<OperationCanceledException>(() => fixture.Source.TryCalculateMapped(requests, new CancellationToken(true)));
+        using (File.Open(fixture.Path, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
+    }
+
+    [Fact]
     public void SparsePlanningDeclinesDenseAndHighRowCountRequestsBeforeReading()
     {
         const int width = 1025, height = 683;

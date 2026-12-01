@@ -5,6 +5,8 @@ using System;
 using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.ExceptionServices;
+using System.Threading.Tasks;
 using System.Threading;
 using System.Windows;
 
@@ -128,13 +130,16 @@ internal sealed class CvcieFileMeasurements(string path, CvcieFileRevision revis
         if (requiredBytes < PackedByteBudget || requests.Count == 0) return null;
         // Near-full reads are faster when streamed into a reusable snapshot.
         long remainingPixels = (long)width * height / 4;
+        int largeRegions = 0;
         foreach (CvcieFilePoiRequest request in requests)
         {
             token.ThrowIfCancellationRequested();
             if (request.Region == null && !IsValidPoint(request.Point)) return null;
             Int32Rect crop = request.Region is { } region ? GetRegionCrop(region.Bounds) : GetPointCrop(request.Point);
             if (crop.Width == 0 || crop.Height == 0) return null;
-            remainingPixels -= (long)crop.Width * crop.Height;
+            long cropPixels = (long)crop.Width * crop.Height;
+            remainingPixels -= cropPixels;
+            if (request.Region != null && cropPixels >= 65_536) largeRegions++;
             if (remainingPixels < 0) return null;
         }
 
@@ -146,19 +151,40 @@ internal sealed class CvcieFileMeasurements(string path, CvcieFileRevision revis
             if (mapping == null) return null;
 
             IntPtr pointer = mapping.Pointer;
-            return CalculateBatch(requests, channels, token,
-                region => PoiMeasurementService.CalculateRegionCore(pointer, width, height, channels,
-                    region.GetRuns(width, height), preserveNonPositiveValues: true),
+            Func<ClosedPixelRegion, PoiMeasurementResult> measureRegion = region =>
+                PoiMeasurementService.CalculateRegionCore(pointer, width, height, channels,
+                    region.GetRuns(width, height), preserveNonPositiveValues: true);
+            return CalculateBatch(requests, channels, token, measureRegion,
                 points => PoiMeasurementService.CalculateCore(pointer, requiredBytes, width, height,
-                    bitsPerChannel, channels, points, preserveNonPositiveValues: true));
+                    bitsPerChannel, channels, points, preserveNonPositiveValues: true),
+                parallelRegions: largeRegions >= 4 && Environment.ProcessorCount > 1);
         }
     }
 
     internal static (int Channels, PoiMeasurementResult[] Results) CalculateBatch(IReadOnlyList<CvcieFilePoiRequest> requests,
         int channels, CancellationToken token, Func<ClosedPixelRegion, PoiMeasurementResult> calculateRegion,
-        Func<IReadOnlyList<PoiMeasurementPoint>, PoiMeasurementResult[]> calculatePoints)
+        Func<IReadOnlyList<PoiMeasurementPoint>, PoiMeasurementResult[]> calculatePoints, bool parallelRegions = false)
     {
         var results = new PoiMeasurementResult[requests.Count];
+        ExceptionDispatchInfo?[]? regionErrors = null;
+        if (parallelRegions)
+        {
+            var errors = new ExceptionDispatchInfo?[requests.Count];
+            Parallel.For(0, requests.Count, new ParallelOptions
+            {
+                MaxDegreeOfParallelism = Math.Min(Environment.ProcessorCount, 4),
+                TaskScheduler = TaskScheduler.Default,
+                CancellationToken = token,
+            }, index =>
+            {
+                if (requests[index].Region is not { } region) return;
+                try { results[index] = calculateRegion(region); }
+                catch (Exception error) { errors[index] = ExceptionDispatchInfo.Capture(error); }
+            });
+            // Preserve request order and the first region diagnostic before ordinary POI.
+            regionErrors = errors;
+        }
+
         var standard = new List<PoiMeasurementPoint>();
         var indices = new List<int>();
         for (int index = 0; index < requests.Count; index++)
@@ -167,7 +193,11 @@ internal sealed class CvcieFileMeasurements(string path, CvcieFileRevision revis
             CvcieFilePoiRequest request = requests[index];
             if (request.Region is { } region)
             {
-                try { results[index] = calculateRegion(region); }
+                try
+                {
+                    if (regionErrors == null) results[index] = calculateRegion(region);
+                    else regionErrors[index]?.Throw();
+                }
                 catch (ArgumentException error) { throw new ArgumentException($"区域 {request.Name}：{error.Message}", error); }
             }
             else
