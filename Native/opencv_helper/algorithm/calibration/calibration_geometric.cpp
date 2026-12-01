@@ -1998,6 +1998,37 @@ private:
     }
 
 #if defined(_M_X64)
+    // The destination starts on a cache line and each run spans whole 32-pixel blocks.
+    static __declspec(noinline) void streamColorRunAvx2(const std::uint16_t* original,
+        const std::uint16_t* shiftedBlue, const std::uint16_t* shiftedRed, std::uint16_t* output, int samples)
+    {
+        if (original == shiftedBlue && original == shiftedRed) {
+            for (int index = 0; index < samples; index += 16) {
+                _mm256_stream_si256(reinterpret_cast<__m256i*>(output + index),
+                    _mm256_loadu_si256(reinterpret_cast<const __m256i*>(original + index)));
+            }
+        }
+        else {
+            const auto blue = _mm256_setr_epi16(-1, 0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1);
+            const auto green = _mm256_setr_epi16(0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0);
+            const auto red = _mm256_setr_epi16(0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1, 0);
+            const auto stream = [&](int index, __m256i blueMask, __m256i redMask) {
+                const auto g = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(original + index));
+                const auto b = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(shiftedBlue + index));
+                const auto r = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(shiftedRed + index));
+                const auto corrected = _mm256_blendv_epi8(_mm256_blendv_epi8(g, b, blueMask), r, redMask);
+                _mm256_stream_si256(reinterpret_cast<__m256i*>(output + index), corrected);
+            };
+            // Advancing sixteen samples rotates the BGR lane masks by one.
+            for (int index = 0; index < samples; index += 48) {
+                stream(index, blue, red);
+                stream(index + 16, red, green);
+                stream(index + 32, green, blue);
+            }
+        }
+        _mm256_zeroupper();
+    }
+
     template<bool useRuns>
     bool applyInterleavedStream16(
         const ImageView& raw,
@@ -2013,6 +2044,7 @@ private:
         const int height = static_cast<int>(raw.height);
         const auto* source = reinterpret_cast<const std::uint16_t*>(raw.data);
         auto* destination = reinterpret_cast<std::uint16_t*>(output.data);
+        const bool useAvx2 = useRuns && cv::checkHardwareSupport(CV_CPU_AVX2);
         cv::parallel_for_(cv::Range(0, height), [&](const cv::Range& range) {
             constexpr auto identity = static_cast<Entry>(useRuns ? 0x8080 : 0x88);
             const auto evenBlue = _mm_setr_epi16(-1, 0, 0, -1, 0, 0, -1, 0);
@@ -2061,23 +2093,52 @@ private:
                         pixel[2] = source[sourcePixel(gr[column], index, width) * 3 + 2];
                     }
                 };
+                const auto writePixels = [&](int first, int end, std::uint16_t* out) {
+                    if constexpr (useRuns) {
+                        if (row != 0 && row != height - 1) {
+                            if (first == 0 && first < end) {
+                                writePixel(first++, out);
+                                out += 3;
+                            }
+                            const int interiorEnd = (std::min)(end, width - 1);
+                            while (first < interiorEnd) {
+                                const auto& offsets = runAt(first);
+                                const auto pixel = rowBase + first;
+                                const auto* blue = source + sourcePixel(offsets.blue, pixel, width) * 3;
+                                const auto* red = source + sourcePixel(offsets.red, pixel, width) * 3 + 2;
+                                const auto* green = source + pixel * 3 + 1;
+                                const int runEnd = (std::min)(interiorEnd, static_cast<int>(offsets.end));
+                                for (; first < runEnd; ++first, out += 3, blue += 3, green += 3, red += 3) {
+                                    out[0] = *blue;
+                                    out[1] = *green;
+                                    out[2] = *red;
+                                }
+                            }
+                        }
+                    }
+                    for (; first < end; ++first, out += 3) writePixel(first, out);
+                };
                 int column = 0;
                 // Keep streamed cache lines separate from scalar heads/tails,
                 // including cache lines shared by two adjacent image rows.
-                for (; column < width && (reinterpret_cast<std::uintptr_t>(outputRow + column * 3) & 63U) != 0; ++column)
-                    writePixel(column, outputRow + column * 3);
-                for (; column + blockPixels <= width; column += blockPixels) {
+                while (column < width && (reinterpret_cast<std::uintptr_t>(outputRow + column * 3) & 63U) != 0)
+                    ++column;
+                writePixels(0, column, outputRow);
+                for (; column + blockPixels <= width;) {
                     // With a constant map entry, the corrected channel comes
                     // from a contiguous run. Keep the sensor borders scalar.
                     if ((!flipRows || useRuns) && row != 0 && row != height - 1 && column > 0 && column + blockPixels < width) {
                         Entry red = 0;
                         Entry blue = 0;
-                        bool uniform;
+                        int uniformEnd = column + blockPixels;
+                        bool uniform = false;
                         if constexpr (useRuns) {
                             const auto& offsets = runAt(column);
                             red = offsets.red;
                             blue = offsets.blue;
-                            uniform = column + blockPixels <= offsets.end;
+                            const int available = (std::min)(static_cast<int>(offsets.end), width - 1) - column;
+                            uniformEnd = column + available / blockPixels * blockPixels;
+                            uniform = uniformEnd != column;
                         }
                         else {
                             red = gr[column];
@@ -2088,8 +2149,14 @@ private:
                             const auto pixel = rowBase + column;
                             const auto* original = source + pixel * 3;
                             auto* out = outputRow + column * 3;
-                            if (red == identity && blue == identity) {
-                                for (int index = 0; index < blockPixels * 3; index += 8) {
+                            const int samples = (uniformEnd - column) * 3;
+                            if (useAvx2) {
+                                const auto* shiftedBlue = source + sourcePixel(blue, pixel, width) * 3;
+                                const auto* shiftedRed = source + sourcePixel(red, pixel, width) * 3;
+                                streamColorRunAvx2(original, shiftedBlue, shiftedRed, out, samples);
+                            }
+                            else if (red == identity && blue == identity) {
+                                for (int index = 0; index < samples; index += 8) {
                                     _mm_stream_si128(reinterpret_cast<__m128i*>(out + index),
                                         _mm_loadu_si128(reinterpret_cast<const __m128i*>(original + index)));
                                 }
@@ -2106,7 +2173,7 @@ private:
                                     const auto corrected = _mm_or_si128(_mm_andnot_si128(mask, base), _mm_and_si128(mask, moved));
                                     _mm_stream_si128(reinterpret_cast<__m128i*>(out + index), corrected);
                                 };
-                                for (int index = 0; index < blockPixels * 3; index += 24) {
+                                for (int index = 0; index < samples; index += 24) {
                                     writeBlend(index, firstMask);
                                     writeBlend(index + 8, secondMask);
                                     writeBlend(index + 16, thirdMask);
@@ -2114,7 +2181,7 @@ private:
                             }
                             else {
                                 // The clamped source coordinates and constant
-                                // offsets keep each 32-pixel load run in one row.
+                                // offsets keep these loads within their respective source rows.
                                 const auto* shiftedBlue = source + sourcePixel(blue, pixel, width) * 3;
                                 const auto* shiftedRed = source + sourcePixel(red, pixel, width) * 3;
                                 const auto writeBlend = [&](int index, __m128i blueMask, __m128i greenMask, __m128i redMask) {
@@ -2125,23 +2192,24 @@ private:
                                         _mm_or_si128(_mm_and_si128(g, greenMask), _mm_and_si128(r, redMask)));
                                     _mm_stream_si128(reinterpret_cast<__m128i*>(out + index), corrected);
                                 };
-                                for (int index = 0; index < blockPixels * 3; index += 24) {
+                                for (int index = 0; index < samples; index += 24) {
                                     writeBlend(index, evenBlue, evenGreen, evenRed);
                                     writeBlend(index + 8, evenGreen, evenRed, evenBlue);
                                     writeBlend(index + 16, evenRed, evenBlue, evenGreen);
                                 }
                             }
+                            column = uniformEnd;
                             continue;
                         }
                     }
-                    for (int index = 0; index < blockPixels; ++index)
-                        writePixel(column + index, block + index * 3);
+                    writePixels(column, column + blockPixels, block);
                     for (int index = 0; index < blockPixels * 3; index += 8) {
                         _mm_stream_si128(reinterpret_cast<__m128i*>(outputRow + column * 3 + index),
                             _mm_load_si128(reinterpret_cast<const __m128i*>(block + index)));
                     }
+                    column += blockPixels;
                 }
-                for (; column < width; ++column) writePixel(column, outputRow + column * 3);
+                writePixels(column, width, outputRow + column * 3);
             }
             // Fence on every worker before it publishes completion to parallel_for_.
             _mm_sfence();
