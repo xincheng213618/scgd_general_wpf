@@ -211,6 +211,31 @@ public sealed class ImageComparisonAdvancedV1Tests
     }
 
     [Theory]
+    [InlineData(AlgorithmImageFormat.Gray8, 3)]
+    [InlineData(AlgorithmImageFormat.Bgr48, 11)]
+    [InlineData(AlgorithmImageFormat.Bgra64, 255)]
+    public async Task IntegerSsimMatchesScalarPolygonForTheSameOddWidthRegion(AlgorithmImageFormat format, int windowSize)
+    {
+        using AlgorithmImageBuffer reference = Pattern(format, 35, 31);
+        byte[] candidatePixels = reference.Data.ToArray();
+        Array.Reverse(candidatePixels);
+        using AlgorithmImageBuffer candidate = new(reference.Width, reference.Height, reference.Stride, format, candidatePixels);
+        RectangleAlgorithmRoi rectangle = new(2, 3, 31, 25);
+        PolygonAlgorithmRoi polygon = new([new(2, 3), new(32, 3), new(32, 27), new(2, 27)]);
+        ImageComparisonParameters parameters = new() { SsimWindowSize = windowSize, EnableAlignmentPrecheck = false };
+
+        using AlgorithmResult rectangular = await RunAsync(reference, candidate, parameters, rectangle);
+        using AlgorithmResult scalar = await RunAsync(reference, candidate, parameters, polygon);
+        Assert.Equal(AlgorithmResultStatus.Succeeded, rectangular.Status);
+        Assert.Equal(AlgorithmResultStatus.Succeeded, scalar.Status);
+        Assert.Equal(31 * 25 * format.Channels(), Measurement(rectangular, "comparison.ssim.valid_window_count"));
+        Assert.Equal(Measurement(scalar, "comparison.ssim"), Measurement(rectangular, "comparison.ssim"));
+        var actual = rectangular.GetArtifact<AlgorithmTableArtifact>("image-comparison-channels")!;
+        var expected = scalar.GetArtifact<AlgorithmTableArtifact>("image-comparison-channels")!;
+        Assert.Equal(AlgorithmJson.ToElement(expected.Rows).GetRawText(), AlgorithmJson.ToElement(actual.Rows).GetRawText());
+    }
+
+    [Theory]
     [InlineData(ImageComparisonArtifactOutputs.All)]
     [InlineData(ImageComparisonArtifactOutputs.None)]
     public async Task RoiRestrictsMetricsAndSsimAndProducesRequestedArtifacts(ImageComparisonArtifactOutputs outputs)

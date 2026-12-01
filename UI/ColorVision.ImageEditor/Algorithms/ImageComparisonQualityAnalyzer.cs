@@ -166,8 +166,15 @@ namespace ColorVision.ImageEditor.Algorithms
                 {
                     int remove = y - radius - 1;
                     int add = y + radius;
-                    if (remove >= minimumY) AddRow<TSamples>(reference, candidate, region, channel, remove, -1, minimumX, columns);
-                    if (add < maximumYExclusive) AddRow<TSamples>(reference, candidate, region, channel, add, 1, minimumX, columns);
+                    if (!TSamples.RequiresChecks && BitConverter.IsLittleEndian && remove >= minimumY && add < maximumYExclusive)
+                    {
+                        ReplaceIntegerRow(reference, candidate, channel, remove, add, minimumX, columns);
+                    }
+                    else
+                    {
+                        if (remove >= minimumY) AddRow<TSamples>(reference, candidate, region, channel, remove, -1, minimumX, columns);
+                        if (add < maximumYExclusive) AddRow<TSamples>(reference, candidate, region, channel, add, 1, minimumX, columns);
+                    }
                 }
 
                 SsimSums window = default;
@@ -180,8 +187,15 @@ namespace ColorVision.ImageEditor.Algorithms
                     {
                         int remove = column - radius - 1;
                         int add = column + radius;
-                        if (remove >= 0) window.AddColumn(in columns[remove], -1);
-                        if (add < columns.Length) window.AddColumn(in columns[add], 1);
+                        if (!TSamples.RequiresChecks && remove >= 0 && add < columns.Length)
+                        {
+                            window.ReplaceIntegerColumn(in columns[remove], in columns[add]);
+                        }
+                        else
+                        {
+                            if (remove >= 0) window.AddColumn(in columns[remove], -1);
+                            if (add < columns.Length) window.AddColumn(in columns[add], 1);
+                        }
                     }
                     if (TSamples.RequiresChecks)
                     {
@@ -265,6 +279,47 @@ namespace ColorVision.ImageEditor.Algorithms
             }
         }
 
+        private static void ReplaceIntegerRow(
+            AlgorithmImageBuffer reference, AlgorithmImageBuffer candidate, int channel,
+            int remove, int add, int minimumX, SsimSums[] columns)
+        {
+            int channels = reference.Format.Channels();
+            int bytesPerChannel = reference.Format.BitsPerChannel() / 8;
+            int firstSample = checked((minimumX * channels + channel) * bytesPerChannel);
+            ReadOnlySpan<byte> referenceData = reference.Data.Span;
+            ReadOnlySpan<byte> candidateData = candidate.Data.Span;
+            ReadOnlySpan<byte> previousReference = referenceData[checked(remove * reference.Stride + firstSample)..];
+            ReadOnlySpan<byte> previousCandidate = candidateData[checked(remove * candidate.Stride + firstSample)..];
+            ReadOnlySpan<byte> nextReference = referenceData[checked(add * reference.Stride + firstSample)..];
+            ReadOnlySpan<byte> nextCandidate = candidateData[checked(add * candidate.Stride + firstSample)..];
+            if (bytesPerChannel == sizeof(byte))
+                ReplaceIntegerRow(previousReference, previousCandidate, nextReference, nextCandidate, channels, columns);
+            else
+                ReplaceIntegerRow(MemoryMarshal.Cast<byte, ushort>(previousReference), MemoryMarshal.Cast<byte, ushort>(previousCandidate),
+                    MemoryMarshal.Cast<byte, ushort>(nextReference), MemoryMarshal.Cast<byte, ushort>(nextCandidate), channels, columns);
+        }
+
+        private static void ReplaceIntegerRow<T>(ReadOnlySpan<T> previousReference, ReadOnlySpan<T> previousCandidate,
+            ReadOnlySpan<T> nextReference, ReadOnlySpan<T> nextCandidate, int channels, SsimSums[] columns)
+            where T : unmanaged, IBinaryInteger<T>, IUnsignedNumber<T>
+        {
+            for (int column = 0, sample = 0; column < columns.Length; column++, sample += channels)
+            {
+                double oldLeft = double.CreateChecked(previousReference[sample]);
+                double oldRight = double.CreateChecked(previousCandidate[sample]);
+                double newLeft = double.CreateChecked(nextReference[sample]);
+                double newRight = double.CreateChecked(nextCandidate[sample]);
+                double deltaLeft = newLeft - oldLeft, deltaRight = newRight - oldRight;
+                ref SsimSums sums = ref columns[column];
+                // All moments fit exactly in double for a UInt16 window of up to 255 × 255.
+                sums.X += deltaLeft;
+                sums.Y += deltaRight;
+                sums.X2 += deltaLeft * (newLeft + oldLeft);
+                sums.Y2 += deltaRight * (newRight + oldRight);
+                sums.XY += newLeft * newRight - oldLeft * oldRight;
+            }
+        }
+
         private interface ISsimSamples
         {
             static abstract bool RequiresChecks { get; }
@@ -309,6 +364,15 @@ namespace ColorVision.ImageEditor.Algorithms
                 XY += direction * column.XY;
                 Count += direction * column.Count;
                 PossibleCount += direction * column.PossibleCount;
+            }
+
+            public void ReplaceIntegerColumn(in SsimSums previous, in SsimSums next)
+            {
+                X += next.X - previous.X;
+                Y += next.Y - previous.Y;
+                X2 += next.X2 - previous.X2;
+                Y2 += next.Y2 - previous.Y2;
+                XY += next.XY - previous.XY;
             }
         }
 
