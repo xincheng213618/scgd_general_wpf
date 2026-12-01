@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <exception>
+#include <iterator>
 #include <limits>
 #include <utility>
 
@@ -288,13 +290,11 @@ RotatedTemplateModel rotateTemplate(const cv::Mat& templ, double angle)
     cv::Mat rotatedMask;
     cv::warpAffine(sourceMask, rotatedMask, matrix, canvasSize, cv::INTER_NEAREST, cv::BORDER_CONSTANT, cv::Scalar(0));
 
-    std::vector<cv::Point> nonZero;
-    cv::findNonZero(rotatedMask, nonZero);
-    if (nonZero.empty()) {
+    const cv::Rect contentBounds = cv::boundingRect(rotatedMask);
+    if (contentBounds.empty()) {
         return model;
     }
 
-    const cv::Rect contentBounds = cv::boundingRect(nonZero);
     model.image = rotatedImage(contentBounds).clone();
     model.mask = rotatedMask(contentBounds).clone();
     for (size_t i = 0; i < sourceCorners.size(); ++i) {
@@ -774,6 +774,26 @@ RotatedTemplateMatchingResult matchRotatedTemplate(
             0.0, config.scoreThreshold - 0.75 * config.occlusionTolerance);
         std::vector<RotatedTemplateMatch> candidates;
         bool pyramidReduced = false;
+        // Each pose uses private correlation scratch. Bound their combined
+        // search area to limit the additional working set.
+        constexpr size_t concurrentSearchPixels = 2 * 1024 * 1024;
+        constexpr int maxPoseWorkers = 8;
+        const size_t searchPixels = searchImage.total();
+        const int poseWorkers = searchPixels >= 64 * 1024 && angles.size() >= 5
+            ? std::max(1, std::min({maxPoseWorkers, cv::getNumThreads(), static_cast<int>(angles.size()),
+                static_cast<int>(concurrentSearchPixels / searchPixels)}))
+            : 1;
+        struct AngleStatus
+        {
+            bool evaluated = false;
+            std::exception_ptr error;
+        };
+        struct AngleMatches
+        {
+            std::vector<RotatedTemplateMatch> matches;
+            AngleStatus status;
+        };
+        std::vector<AngleMatches> staged(static_cast<size_t>(poseWorkers > 1 ? poseWorkers : 0));
 
         for (double templateScale : scales) {
             cv::Mat templateFeature;
@@ -793,22 +813,20 @@ RotatedTemplateMatchingResult matchRotatedTemplate(
                 searchImage, templateFeature, config.pyramidLevels, searchPyramid, templatePyramid);
             pyramidReduced = pyramidReduced || effectiveLevels < config.pyramidLevels;
 
-            for (double angle : angles) {
+            const auto evaluateAngle = [&](double angle, std::vector<RotatedTemplateMatch>& matches, bool& evaluated) {
                 const RotatedTemplateModel fullModel = rotateTemplate(templatePyramid.front(), angle);
                 if (!fullModel.valid() || fullModel.image.cols > searchImage.cols || fullModel.image.rows > searchImage.rows) {
-                    ++result.skippedAngles;
-                    continue;
+                    return;
                 }
+                evaluated = true;
 
-                ++result.evaluatedAngles;
-                ++result.evaluatedModels;
                 const auto addCandidate = [&](const ResponsePeak& peak) {
                     double score = 0.0;
                     double visibleFraction = 1.0;
                     if (robustCandidateScore(
                         searchImage, fullModel, peak, config.occlusionTolerance, score, visibleFraction) &&
                         score >= config.scoreThreshold) {
-                        candidates.push_back(buildMatch(
+                        matches.push_back(buildMatch(
                             peak, fullModel, angle, templateScale, score, visibleFraction, result.searchRoi.tl()));
                     }
                 };
@@ -828,7 +846,7 @@ RotatedTemplateMatchingResult matchRotatedTemplate(
                 if (level == 0) {
                     cv::Mat response;
                     if (!calculateResponse(searchImage, fullModel, response)) {
-                        continue;
+                        return;
                     }
                     const std::vector<ResponsePeak> peaks = extractPeaks(
                         response, preliminaryThreshold, candidateLimit,
@@ -836,12 +854,12 @@ RotatedTemplateMatchingResult matchRotatedTemplate(
                     for (const ResponsePeak& peak : peaks) {
                         addCandidate(peak);
                     }
-                    continue;
+                    return;
                 }
 
                 cv::Mat coarseResponse;
                 if (!calculateResponse(searchPyramid[static_cast<size_t>(level)], coarseModel, coarseResponse)) {
-                    continue;
+                    return;
                 }
 
                 const double pyramidScale = static_cast<double>(1 << level);
@@ -859,6 +877,50 @@ RotatedTemplateMatchingResult matchRotatedTemplate(
                         refined.score >= preliminaryThreshold) {
                         addCandidate(refined);
                     }
+                }
+            };
+            const auto runAngle = [&](double angle, std::vector<RotatedTemplateMatch>& matches) {
+                AngleStatus status;
+                try {
+                    evaluateAngle(angle, matches, status.evaluated);
+                }
+                catch (...) {
+                    status.error = std::current_exception();
+                }
+                return status;
+            };
+            const auto countAngle = [&](const AngleStatus& status) {
+                if (status.evaluated) {
+                    ++result.evaluatedAngles;
+                    ++result.evaluatedModels;
+                }
+                else if (!status.error) {
+                    ++result.skippedAngles;
+                }
+                if (status.error) std::rethrow_exception(status.error);
+            };
+            if (poseWorkers == 1) {
+                for (double angle : angles) countAngle(runAngle(angle, candidates));
+                continue;
+            }
+
+            const int count = static_cast<int>(angles.size());
+            for (int first = 0; first < count; first += poseWorkers) {
+                const int batch = std::min(poseWorkers, count - first);
+                cv::parallel_for_(cv::Range(0, batch), [&](const cv::Range& range) {
+                    for (int index = range.start; index < range.end; ++index) {
+                        auto& angle = staged[static_cast<size_t>(index)];
+                        angle.matches.clear();
+                        angle.status = runAngle(angles[static_cast<size_t>(first + index)], angle.matches);
+                    }
+                }, batch);
+                // Fold back in the configured angle order, including candidates
+                // with equal scores, before the existing global ranking.
+                for (int index = 0; index < batch; ++index) {
+                    auto& angle = staged[static_cast<size_t>(index)];
+                    countAngle(angle.status);
+                    candidates.insert(candidates.end(),
+                        std::make_move_iterator(angle.matches.begin()), std::make_move_iterator(angle.matches.end()));
                 }
             }
         }

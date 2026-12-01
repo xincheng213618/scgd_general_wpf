@@ -799,13 +799,25 @@ bool TestRotatedTemplateExport()
     HImage templateView = MakeImageView(templ);
 
     json output;
-    if (!InvokeJsonExport("M_MatchRotatedTemplate", [&](char** result) {
-        return M_MatchRotatedTemplate(sourceView, templateView, RoiRect{}, configText.c_str(), result);
-    }, output)) {
-        return false;
+    json serialOutput;
+    {
+        struct RestoreThreads {
+            int count = cv::getNumThreads();
+            ~RestoreThreads() { cv::setNumThreads(count); }
+        } restore;
+        const auto run = [&](json& result) {
+            return InvokeJsonExport("M_MatchRotatedTemplate", [&](char** raw) {
+                return M_MatchRotatedTemplate(sourceView, templateView, RoiRect{}, configText.c_str(), raw);
+            }, result);
+        };
+        cv::setNumThreads(4);
+        if (!run(output)) return false;
+        cv::setNumThreads(1);
+        if (!run(serialOutput)) return false;
     }
 
     bool success = true;
+    Expect(output == serialOutput, "Parallel template poses changed the candidate result or order.", success);
     Expect(output.value("success", false), "Rotated-template matching did not succeed.", success);
     if (output.contains("matches") && output.at("matches").is_array()) {
         const json& matches = output.at("matches");
