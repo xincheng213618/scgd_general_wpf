@@ -368,16 +368,15 @@ namespace ColorVision.ImageEditor.Algorithms
             int firstRejectedCode = levels.Length;
             if (parameters.RejectSaturatedReferencePixels)
             {
-                // Search the original normalized values so codes on the strict boundary round the same way.
-                int position = Array.BinarySearch(levels, parameters.ReferenceSaturationThresholdNormalized);
-                firstRejectedCode = position < 0 ? ~position : position;
+                firstRejectedCode = FirstCodeAtOrAbove(levels, parameters.ReferenceSaturationThresholdNormalized);
             }
 
             int pixelChannels = dark.Format.Channels();
             int rowBytes = dark.Width * dark.Format.BytesPerPixel();
             int correctedChannels = sums.Length;
             if (correctedChannels == 3)
-                return ScanIntegerDarkColor<T>(dark, channelValid, sums, levels, firstRejectedCode, pixelChannels, rowBytes, cancellationToken);
+                return ScanIntegerColorReference<T, ReferenceCodeUpperBound>(dark, channelValid, sums, levels,
+                    new(firstRejectedCode), pixelChannels, rowBytes, cancellationToken);
 
             long validPixels = 0;
             for (int y = 0; y < dark.Height; y++)
@@ -403,24 +402,49 @@ namespace ColorVision.ImageEditor.Algorithms
             return validPixels;
         }
 
-        private static long ScanIntegerDarkColor<T>(AlgorithmImageBuffer dark, long[] channelValid, double[] sums, double[] levels,
-            int firstRejectedCode, int pixelChannels, int rowBytes, CancellationToken cancellationToken)
+        private static int FirstCodeAtOrAbove(double[] levels, double threshold)
+        {
+            // Search the original normalized values to keep the strict threshold boundaries.
+            int position = Array.BinarySearch(levels, threshold);
+            return position < 0 ? ~position : position;
+        }
+
+        private interface IReferenceCodeRange
+        {
+            bool Contains(int code);
+        }
+
+        private readonly struct ReferenceCodeUpperBound(int end) : IReferenceCodeRange
+        {
+            public bool Contains(int code) => code < end;
+        }
+
+        private readonly struct ReferenceCodeInterval(int start, int end) : IReferenceCodeRange
+        {
+            private readonly uint _count = (uint)Math.Max(0, end - start);
+
+            public bool Contains(int code) => (uint)(code - start) < _count;
+        }
+
+        private static long ScanIntegerColorReference<T, TRange>(AlgorithmImageBuffer reference, long[] channelValid, double[] sums, double[] levels,
+            TRange allowedCodes, int pixelChannels, int rowBytes, CancellationToken cancellationToken)
             where T : unmanaged, IBinaryInteger<T>, IUnsignedNumber<T>
+            where TRange : struct, IReferenceCodeRange
         {
             double blueSum = 0, greenSum = 0, redSum = 0;
             long invalidBlue = 0, invalidGreen = 0, invalidRed = 0, invalidPixels = 0;
-            for (int y = 0; y < dark.Height; y++)
+            for (int y = 0; y < reference.Height; y++)
             {
                 if ((y & 31) == 0) cancellationToken.ThrowIfCancellationRequested();
-                var row = MemoryMarshal.Cast<byte, T>(dark.Data.Span.Slice(y * dark.Stride, rowBytes));
+                var row = MemoryMarshal.Cast<byte, T>(reference.Data.Span.Slice(y * reference.Stride, rowBytes));
                 for (int index = 0; index < row.Length; index += pixelChannels)
                 {
                     int blue = int.CreateChecked(row[index]);
                     int green = int.CreateChecked(row[index + 1]);
                     int red = int.CreateChecked(row[index + 2]);
-                    bool blueValid = blue < firstRejectedCode;
-                    bool greenValid = green < firstRejectedCode;
-                    bool redValid = red < firstRejectedCode;
+                    bool blueValid = allowedCodes.Contains(blue);
+                    bool greenValid = allowedCodes.Contains(green);
+                    bool redValid = allowedCodes.Contains(red);
                     // Each channel keeps its original raster-order sum, including on partially invalid pixels.
                     if (blueValid & greenValid & redValid)
                     {
@@ -441,7 +465,7 @@ namespace ColorVision.ImageEditor.Algorithms
             sums[0] = blueSum;
             sums[1] = greenSum;
             sums[2] = redSum;
-            long total = (long)dark.Width * dark.Height;
+            long total = (long)reference.Width * reference.Height;
             channelValid[0] = total - invalidBlue;
             channelValid[1] = total - invalidGreen;
             channelValid[2] = total - invalidRed;
@@ -518,6 +542,14 @@ namespace ColorVision.ImageEditor.Algorithms
             int pixelChannels = flat.Format.Channels();
             int rowBytes = flat.Width * flat.Format.BytesPerPixel();
             int correctedChannels = sums.Length;
+            if (dark == null && correctedChannels == 3 && !double.IsNaN(zeroThreshold))
+            {
+                int zeroPosition = Array.BinarySearch(levels, zeroThreshold);
+                int firstAcceptedCode = zeroPosition < 0 ? ~zeroPosition : zeroPosition + 1;
+                int firstRejectedCode = FirstCodeAtOrAbove(levels, saturation);
+                return ScanIntegerColorReference<T, ReferenceCodeInterval>(flat, channelValid, sums, levels,
+                    new(firstAcceptedCode, firstRejectedCode), pixelChannels, rowBytes, cancellationToken);
+            }
             long validPixels = 0;
             for (int y = 0; y < flat.Height; y++)
             {

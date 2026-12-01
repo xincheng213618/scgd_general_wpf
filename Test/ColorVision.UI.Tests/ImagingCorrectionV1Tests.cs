@@ -349,6 +349,14 @@ public sealed class ImagingCorrectionV1Tests
         Assert.Equal(expectedMask, Image(result, "correction-validity-mask").Data.ToArray());
         Assert.Equal(invalid, Measurement(result, "imaging-correction.invalid_pixel_count"));
         Assert.Equal(clipped, Measurement(result, "imaging-correction.clipped_high_samples"));
+        var stage = Assert.Single(result.GetArtifact<AlgorithmTableArtifact>("imaging-correction-stages")!.Rows,
+            row => row["Stage"].GetString() == "flat-field");
+        Assert.Equal(width * height - invalid, stage["ValidPixels"].GetInt64());
+        Assert.Equal(counts.Sum(), stage["ValidSamples"].GetInt64());
+        Assert.Equal(width * height * 3 - counts.Sum(), stage["InvalidSamples"].GetInt64());
+        Assert.Equal(targets[0], stage["Target0"].GetDouble());
+        Assert.Equal(targets[1], stage["Target1"].GetDouble());
+        Assert.Equal(targets[2], stage["Target2"].GetDouble());
     }
 
     [Fact]
