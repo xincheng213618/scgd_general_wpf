@@ -3399,11 +3399,63 @@ private:
 
     using IndexEntry = std::array<std::int32_t, 3>;
 
+    struct SourceCoordinate {
+        int x = -1;
+        int y = -1;
+
+        bool valid() const noexcept { return x >= 0; }
+        int index(int width) const noexcept { return valid() ? y * width + x : -1; }
+    };
+
+    struct CoordinateOffset {
+        std::int8_t x;
+        std::int8_t y;
+    };
+
+    struct CompactIndexEntry {
+        std::int32_t anchor;
+        CoordinateOffset blue;
+        CoordinateOffset red;
+    };
+    static_assert(sizeof(CompactIndexEntry) == 8);
+    static constexpr auto invalidOffset = (std::numeric_limits<std::int8_t>::min)();
+
     struct IndexRow {
         int first = 0;
         int end = 0;
         std::size_t offset = 0;
     };
+
+    bool compactSampleIndices(const SourceCoordinate& blue, const SourceCoordinate& green,
+        const SourceCoordinate& red, CompactIndexEntry& compact) const noexcept
+    {
+        const auto& anchor = green.valid() ? green : blue.valid() ? blue : red;
+        const auto encode = [&](const SourceCoordinate& sample, CoordinateOffset& offset) {
+            if (!sample.valid()) {
+                offset = {invalidOffset, 0};
+                return true;
+            }
+            const int x = sample.x - anchor.x;
+            const int y = sample.y - anchor.y;
+            if (x < -127 || x > 127 || y < -127 || y > 127) return false;
+            offset = {static_cast<std::int8_t>(x), static_cast<std::int8_t>(y)};
+            return true;
+        };
+        const int base = anchor.valid() ? anchor.index(resizedColumns_) : 0;
+        // A complemented anchor records that green is outside the source.
+        compact.anchor = green.valid() ? base : ~base;
+        return encode(blue, compact.blue) && encode(red, compact.red);
+    }
+
+    IndexEntry expandSampleIndices(const CompactIndexEntry& compact) const noexcept
+    {
+        const bool validGreen = compact.anchor >= 0;
+        const int base = validGreen ? compact.anchor : ~compact.anchor;
+        const auto decode = [&](CoordinateOffset offset) {
+            return offset.x == invalidOffset ? -1 : base + (offset.y * resizedColumns_ + offset.x);
+        };
+        return {decode(compact.blue), validGreen ? base : -1, decode(compact.red)};
+    }
 
     struct ResizeTile {
         cv::Rect source;
@@ -3444,6 +3496,7 @@ private:
         tiles_.clear();
         tileScratch_.clear();
         resized_.release();
+        compactSourceIndices_.reset();
         sourceIndices_.reset();
         indexRows_.resize(targetRows_);
 
@@ -3489,29 +3542,61 @@ private:
             row.offset = entries;
             entries += static_cast<std::size_t>(row.end - row.first);
         }
-        sourceIndices_ = std::make_unique_for_overwrite<IndexEntry[]>(entries);
-        cv::parallel_for_(cv::Range(0, targetRows_), [&](const cv::Range& range) {
+        // Most calibrated color shifts are small. Very wide maps go directly
+        // to the full representation to avoid building an unusable compact map.
+        const auto compactCandidate = [maxRadius](const std::vector<double>& coefficients) {
+            double bound = 0.0;
+            double power = 1.0;
+            for (double coefficient : coefficients) {
+                bound += std::abs(coefficient) * power;
+                if (!(bound <= 48.0)) return false;
+                power *= maxRadius;
+            }
+            return true;
+        };
+        const bool tryCompact = !allowTiles && entries >= 512U * 1024U
+            && compactCandidate(coefficientsBlue_) && compactCandidate(coefficientsGreen_) && compactCandidate(coefficientsRed_);
+        std::atomic<bool> compactFailed{false};
+        const auto buildRows = [&]<typename Entry>(const cv::Range& range, Entry* storage) {
             for (int row = range.start; row < range.end; ++row) {
+                if constexpr (std::is_same_v<Entry, CompactIndexEntry>) {
+                    if (compactFailed.load(std::memory_order_relaxed)) return;
+                }
                 const auto& indices = indexRows_[row];
-                auto* entry = sourceIndices_.get() + indices.offset;
+                auto* entry = storage + indices.offset;
                 const double deltaRow = row * interpolationRatio_ - opticalRow;
-                for (int column = indices.first; column < indices.end; ++column) {
+                for (int column = indices.first; column < indices.end; ++column, ++entry) {
                     const double deltaColumn = column * interpolationRatio_ - opticalColumn;
                     const double radius = std::sqrt(deltaRow * deltaRow + deltaColumn * deltaColumn);
                     const double denominator = radius + 1.0e-12;
                     const double angleCos = deltaColumn / denominator;
                     const double angleSin = deltaRow / denominator;
 
-                    const int blue = correctedIndex(coefficientsBlue_, radius, angleCos, angleSin,
-                        opticalColumn, opticalRow);
-                    const int green = correctedIndex(coefficientsGreen_, radius, angleCos, angleSin,
-                        opticalColumn, opticalRow);
-                    const int red = correctedIndex(coefficientsRed_, radius, angleCos, angleSin,
-                        opticalColumn, opticalRow);
-                    *entry++ = {blue, green, red};
+                    const auto blue = correctedCoordinate(coefficientsBlue_, radius, angleCos, angleSin, opticalColumn, opticalRow);
+                    const auto green = correctedCoordinate(coefficientsGreen_, radius, angleCos, angleSin, opticalColumn, opticalRow);
+                    const auto red = correctedCoordinate(coefficientsRed_, radius, angleCos, angleSin, opticalColumn, opticalRow);
+                    if constexpr (std::is_same_v<Entry, CompactIndexEntry>) {
+                        if (!compactSampleIndices(blue, green, red, *entry)) {
+                            compactFailed.store(true, std::memory_order_relaxed);
+                            return;
+                        }
+                    }
+                    else {
+                        *entry = {blue.index(resizedColumns_), green.index(resizedColumns_), red.index(resizedColumns_)};
+                    }
                 }
             }
-        });
+        };
+        const cv::Range rows(0, targetRows_);
+        if (tryCompact) {
+            compactSourceIndices_ = std::make_unique_for_overwrite<CompactIndexEntry[]>(entries);
+            cv::parallel_for_(rows, [&](const cv::Range& range) { buildRows(range, compactSourceIndices_.get()); });
+            if (compactFailed.load(std::memory_order_relaxed)) compactSourceIndices_.reset();
+        }
+        if (!compactSourceIndices_) {
+            sourceIndices_ = std::make_unique_for_overwrite<IndexEntry[]>(entries);
+            cv::parallel_for_(rows, [&](const cv::Range& range) { buildRows(range, sourceIndices_.get()); });
+        }
 
         if (allowTiles) {
             prepareTiles(inputColumns, inputRows);
@@ -3656,7 +3741,7 @@ private:
         });
     }
 
-    std::int32_t correctedIndex(
+    SourceCoordinate correctedCoordinate(
         const std::vector<double>& coefficients,
         double radius,
         double angleCos,
@@ -3680,9 +3765,9 @@ private:
 
         if (sourceColumn < 0 || sourceColumn >= resizedColumns_
             || sourceRow < 0 || sourceRow >= resizedRows_) {
-            return -1;
+            return {};
         }
-        return sourceRow * resizedColumns_ + sourceColumn;
+        return {sourceColumn, sourceRow};
     }
 
     template<typename Sample>
@@ -3698,16 +3783,24 @@ private:
                 std::fill(outputRow, values, Sample{0});
                 std::fill(outputRow + static_cast<std::size_t>(indices.end) * 3,
                     outputRow + static_cast<std::size_t>(targetColumns_) * 3, Sample{0});
-                auto* indicesData = sourceIndices_.get() + indices.offset;
-                for (int column = indices.first; column < indices.end; ++column) {
-                    const auto& entry = *indicesData++;
-                    for (int channel = 0; channel < 3; ++channel) {
-                        const auto sourcePixel = entry[channel];
-                        values[channel] = sourcePixel < 0 ? Sample{0}
-                            : source[static_cast<std::size_t>(sourcePixel) * 3 + channel];
+                const int count = indices.end - indices.first;
+                if (count == 0) continue;
+                const auto renderEntries = [&]<typename Entry>(const Entry* entries) {
+                    for (int index = 0; index < count; ++index) {
+                        const auto entry = [&] {
+                            if constexpr (std::is_same_v<Entry, CompactIndexEntry>) return expandSampleIndices(entries[index]);
+                            else return entries[index];
+                        }();
+                        for (int channel = 0; channel < 3; ++channel) {
+                            const auto sourcePixel = entry[channel];
+                            values[channel] = sourcePixel < 0 ? Sample{0}
+                                : source[static_cast<std::size_t>(sourcePixel) * 3 + channel];
+                        }
+                        values += 3;
                     }
-                    values += 3;
-                }
+                };
+                if (compactSourceIndices_) renderEntries(compactSourceIndices_.get() + indices.offset);
+                else renderEntries(sourceIndices_.get() + indices.offset);
             }
         });
     }
@@ -3733,6 +3826,7 @@ private:
     std::vector<cv::Mat> tileScratch_;
     std::vector<IndexRow> indexRows_;
     std::unique_ptr<IndexEntry[]> sourceIndices_;
+    std::unique_ptr<CompactIndexEntry[]> compactSourceIndices_;
     cv::Mat resized_;
     cv::Mat fallbackScratch_;
 };

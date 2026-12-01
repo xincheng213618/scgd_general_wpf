@@ -3399,7 +3399,7 @@ std::vector<std::uint8_t> referenceAngleShift(const RawImage& raw, const nlohman
     cv::Mat source(raw.height, raw.width, type, const_cast<std::uint8_t*>(raw.data.data()));
     cv::Mat enlarged;
     // Independent legacy oracle: materialize the entire cubic resize and
-    // gather global coordinates, without using the new tile plan or offsets.
+    // gather global coordinates without using the tile plan or cached offsets.
     cv::resize(source, enlarged, cv::Size(width, height), 0.0, 0.0, cv::INTER_CUBIC);
     std::vector<std::uint8_t> result(raw.data.size(), 0);
     const std::size_t sampleBytes = raw.bitsPerChannel / 8;
@@ -3436,11 +3436,15 @@ void runAngleShiftTilingCoverage()
         / ("colorvision_angle_shift_" + std::to_string(GetCurrentProcessId())));
     cv::RNG random(0x29A753);
     int number = 0;
-    for (const auto size : { cv::Size(641, 479), cv::Size(131, 129), cv::Size(1, 257), cv::Size(257, 1) }) {
+    for (const auto size : { cv::Size(641, 479), cv::Size(131, 129), cv::Size(1, 257), cv::Size(257, 1), cv::Size(1091, 997) }) {
+        const bool largeMap = size.width == 1091;
+        const int variants = largeMap ? 3 : size.width == 641 ? 5 : 1;
         for (const double ratio : { 1.0, 1.001, 1.5, 2.0, 3.0, 4.0 }) {
-            for (int variant = 0; variant < (size.width == 641 ? 5 : 1); ++variant) {
+            if (largeMap && ratio != 1.0 && ratio != 2.0) continue;
+            for (int variant = 0; variant < variants; ++variant) {
                 // Unit scale isolates the exact radial boundary from cubic resize rounding.
                 if (variant == 3 && ratio != 1.0) continue;
+                if (largeMap && ratio == 2.0 && variant != 0) continue;
                 const auto path = directory.path / ("angle_" + std::to_string(number++) + ".json");
                 nlohmann::json config{
                     { "optical_center_x", size.width / 2.0 + 0.5 },
@@ -3451,6 +3455,14 @@ void runAngleShiftTilingCoverage()
                     { "coeff_g", { 0.5, -0.04, -0.00002 } },
                     { "coeff_r", { 2.25, 0.06, 0.00001 } },
                     { "rowColShift", { -1.75, 2.5 } } };
+                if (largeMap) {
+                    // Small displacements let a large map use relative offsets.
+                    // At the left edge, green can be invalid while red and blue are valid.
+                    config["coeff_b"] = { -2.0, 0.0, 0.0 };
+                    config["coeff_g"] = { -14.0, 0.0, 0.0 };
+                    config["coeff_r"] = { 4.0, 0.0, 0.0 };
+                    config["rowColShift"] = { 0.0, 52.0 };
+                }
                 if (variant == 1) config["rowColShift"] = { 1.0e6, -1.0e6 }; // Entirely zero output.
                 if (variant == 2) {
                     // A nonlocal map exercises the bounded tiling fallback.
@@ -3495,11 +3507,11 @@ void runAngleShiftTilingCoverage()
                     const auto expected = referenceAngleShift(raw, config);
                     auto actual = raw.data;
                     execute(context.get(), raw, actual);
-                    if (actual != expected) throw std::runtime_error("AngleShift tile/legacy mismatch: " + path.string() + " pass=" + std::to_string(pass));
+                    if (actual != expected) throw std::runtime_error("AngleShift map/legacy mismatch: " + path.string() + " pass=" + std::to_string(pass));
                     std::fill(actual.begin(), actual.end(), 0xA5);
                     executeTo(context.get(), raw, raw.data, &actual, nullptr);
                     if (actual != expected || raw.data != original)
-                        throw std::runtime_error("AngleShift read-only tile output or source mismatch");
+                        throw std::runtime_error("AngleShift read-only output or source mismatch");
                 }
             }
         }
