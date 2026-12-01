@@ -1472,6 +1472,17 @@ void verifyAdjacentMapEquivalence(const std::filesystem::path& directory, bool c
     loadDefect(defects.get());
     requireResult(M_CalibrationLoadFileW(prefixedGain.get(), 5, prefixedUniformity.c_str()),
         prefixedGain.get(), "load adjacent prefixed Uniformity");
+    const auto loadSeparatedChain = [&](const std::filesystem::path& geometryFile) {
+        Context context = createContext();
+        requireResult(M_CalibrationLoadFileW(context.get(), 4, dsnu.c_str()), context.get(), "load separated DSNU");
+        loadDefect(context.get());
+        requireResult(M_CalibrationLoadFileW(context.get(), 5, prefixedUniformity.c_str()),
+            context.get(), "load separated Uniformity");
+        loadGeometry(context.get(), 11, geometryFile);
+        return context;
+    };
+    const Context separated = loadSeparatedChain(distortion);
+    const Context badSeparated = loadSeparatedChain(mismatchedDistortion);
 
     // The same ordered stages must be byte-identical both when combined and
     // when executed independently, including zero clamp, fractions and saturation.
@@ -1556,6 +1567,22 @@ void verifyAdjacentMapEquivalence(const std::filesystem::path& directory, bool c
                         : M_CalibrationExecute(context, imageWidth, imageHeight, 16,
                             channels, data, bytes, nullptr, 0, &options);
                 };
+                auto separatedPrefix = prefixSource;
+                run(first.get(), separatedPrefix);
+                run(defects.get(), separatedPrefix);
+                run(prefixedGain.get(), separatedPrefix);
+                auto separatedResult = separatedPrefix;
+                run(geometry[0].get(), separatedResult);
+                auto separatedActual = prefixSource;
+                run(separated.get(), separatedActual);
+                if (separatedActual != separatedResult)
+                    throw std::runtime_error("Distortion changed output after non-adjacent DSNU and Uniformity");
+                separatedActual = prefixSource;
+                if (execute(badSeparated.get(), separatedActual, false) != M_CALIBRATION_EXECUTE_FAILED
+                    || separatedActual != separatedPrefix
+                    || nativeError(badSeparated.get()) != "RAW dimensions do not match the distortion calibration") {
+                    throw std::runtime_error("Failed Distortion lost the non-adjacent map prefix");
+                }
                 for (std::size_t index = 0; index < prefixedChains.size(); ++index) {
                     auto geometryExpected = prefixExpected;
                     run(geometry[index].get(), geometryExpected);

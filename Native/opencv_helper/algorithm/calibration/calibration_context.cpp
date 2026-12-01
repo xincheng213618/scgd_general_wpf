@@ -1247,10 +1247,14 @@ bool CalibrationContext::executeStages(
     // Preserve LocalCalibrationCacheManager semantics: every basic item runs
     // in template order; the sole RAW-to-CIE transform always runs last.
     const bool endsInColorDiff = !stages.empty() && stages.back()->type() == CalibrationType::ColorDiff;
+    const bool endsInDistortion = !stages.empty() && stages.back()->type() == CalibrationType::Distortion;
     const bool canSeedScratchFromPair = !writeCie && stages.size() >= 3
         && stages[stages.size() - 3]->type() == CalibrationType::Dsnu
         && stages[stages.size() - 2]->type() == CalibrationType::Uniformity
-        && (endsInColorDiff || stages.back()->type() == CalibrationType::Distortion);
+        && (endsInColorDiff || endsInDistortion);
+    const bool canSeedScratchFromUniformity = !writeCie && endsInDistortion
+        && options.interleavedBgr && options.rgbType == 0 && raw.channels == 3 && raw.bitsPerChannel == 16
+        && reinterpret_cast<std::uintptr_t>(raw.data) % alignof(std::uint16_t) == 0;
     bool fusedRawFlip = options.rawOutputFlip == 0 && endsInColorDiff;
     const bool canFuseHorizontalFlip = (options.rawOutputFlip == 1 || options.rawOutputFlip == -1)
         && options.interleavedBgr && options.rgbType == 0 && raw.channels == 3
@@ -1268,30 +1272,38 @@ bool CalibrationContext::executeStages(
         if (item->isColorTransform()) {
             continue;
         }
-        // Once preceding stages have run, seed scratch from the adjacent maps
-        // so final geometry can write back to RAW without a full-frame copy.
-        if (canSeedScratchFromPair && index + 3 == stages.size() && current.data == raw.data) {
+        // Seed scratch with corrected samples so geometry can write back
+        // to RAW directly, even when a DefectPoint separates the two maps.
+        const bool seedPair = canSeedScratchFromPair && index + 3 == stages.size();
+        const bool seedUniformity = canSeedScratchFromUniformity && index + 2 == stages.size()
+            && item->type() == CalibrationType::Uniformity;
+        if ((seedPair || seedUniformity) && current.data == raw.data) {
             const auto& geometry = stages.back();
-            if ((options.rawOutputFlip == -99 || fusedRawFlip || canFuseHorizontalFlip
-                    || geometry->canFuseRawFlip(scratch, raw, options))
-                && item->tryApplyWithNextTo(*stages[index + 1], current, scratch, calibrationOptions)) {
-                const auto restorePairOutput = [&] { std::memcpy(raw.data, scratch.data, requiredRawBytes); };
+            if (options.rawOutputFlip == -99 || fusedRawFlip || canFuseHorizontalFlip
+                || geometry->canFuseRawFlip(scratch, raw, options)) {
+                const auto& uniformity = seedPair ? stages[index + 1] : item;
                 std::string error;
-                try {
-                    auto geometryOptions = options;
-                    if (options.rawOutputFlip == -99 && geometry->type() == CalibrationType::Distortion) {
-                        geometryOptions.correctedBgrRows = stages[index + 1]->nonzeroBgrRows(scratch, calibrationOptions);
+                const bool seeded = seedPair
+                    ? item->tryApplyWithNextTo(*uniformity, current, scratch, calibrationOptions)
+                    : uniformity->applyOutOfPlace(current, scratch, calibrationOptions, error);
+                if (seeded) {
+                    const auto restoreMapOutput = [&] { std::memcpy(raw.data, scratch.data, requiredRawBytes); };
+                    try {
+                        auto geometryOptions = options;
+                        if (options.rawOutputFlip == -99 && endsInDistortion) {
+                            geometryOptions.correctedBgrRows = uniformity->nonzeroBgrRows(scratch, calibrationOptions);
+                        }
+                        if (geometry->applyOutOfPlace(scratch, raw, geometryOptions, error)) return true;
                     }
-                    if (geometry->applyOutOfPlace(scratch, raw, geometryOptions, error)) return true;
+                    catch (...) {
+                        restoreMapOutput();
+                        throw;
+                    }
+                    // The ordinary path exposes all preceding corrections on failure.
+                    restoreMapOutput();
+                    lastError_ = error.empty() ? "Basic calibration failed" : std::move(error);
+                    return false;
                 }
-                catch (...) {
-                    restorePairOutput();
-                    throw;
-                }
-                // The ordinary path exposes all preceding corrections on failure.
-                restorePairOutput();
-                lastError_ = error.empty() ? "Basic calibration failed" : std::move(error);
-                return false;
             }
         }
         const bool flipAfterPair = index + 2 == stages.size()
