@@ -2,6 +2,7 @@ using FlowEngineLib.Base;
 using FlowEngineLib.Algorithm;
 using System;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using System.Threading;
 using ColorVision.ImageEditor.Tif;
 using Microsoft.Win32.SafeHandles;
@@ -452,7 +453,19 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                 ReadOnlySpan<byte> input = new((void*)RawPointer, samples);
                 SharedRawStorage result = new(checked(samples * sizeof(ushort)), null);
                 Span<ushort> output = new((void*)result.RawPointer, samples);
-                for (int i = 0; i < samples; i++) output[i] = (ushort)(input[i] << 8);
+                int sample = 0;
+                if (Vector256.IsHardwareAccelerated)
+                {
+                    ref byte sourcePixels = ref MemoryMarshal.GetReference(input);
+                    ref ushort destinationPixels = ref MemoryMarshal.GetReference(output);
+                    for (; samples - sample >= Vector256<byte>.Count; sample += Vector256<byte>.Count)
+                    {
+                        var (low, high) = Vector256.Widen(Vector256.LoadUnsafe(ref sourcePixels, (nuint)sample));
+                        (low << 8).StoreUnsafe(ref destinationPixels, (nuint)sample);
+                        (high << 8).StoreUnsafe(ref destinationPixels, (nuint)(sample + Vector256<ushort>.Count));
+                    }
+                }
+                for (; sample < samples; sample++) output[sample] = (ushort)(input[sample] << 8);
                 result.rawFlipState = Volatile.Read(ref rawFlipState);
                 return result;
             }

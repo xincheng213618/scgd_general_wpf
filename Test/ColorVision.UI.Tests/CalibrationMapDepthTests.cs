@@ -62,6 +62,35 @@ public sealed class CalibrationMapDepthTests
         finally { File.Delete(path); }
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void SixteenBitMapPromotesPackedRawAcrossVectorBlocksAndTail(int channels)
+    {
+        const int width = 19, height = 3;
+        byte[] samples = Enumerable.Range(0, width * height * channels).Select(index => (byte)(index * 37)).ToArray();
+        string path = Path.GetTempFileName();
+        try
+        {
+            var map = WriteMap(path, CalibrationType.DSNU, 16, 1, width, height, channels);
+            using var cache = new LocalCalibrationCacheManager("raw-depth-vector-tail");
+            var plan = cache.Prepare([map], "map");
+            using var frame = LocalFlowFrame.Allocate(new LocalFrameMetadata
+                { Width = width, Height = height, Channels = channels, SourceBpp = 8 }, samples.Length, 0);
+            using var source = frame.Acquire();
+            Marshal.Copy(samples, 0, source.RawPointer, samples.Length);
+
+            plan.Apply(frame, CalibrationOutputMode.RawOnly);
+
+            using var result = frame.Acquire();
+            Assert.Equal(16, result.Metadata.SourceBpp);
+            Assert.Equal(samples, source.CopyRawToArray());
+            ushort[] actual = MemoryMarshal.Cast<byte, ushort>(result.CopyRawToArray().AsSpan()).ToArray();
+            Assert.Equal(samples.Select(sample => (ushort)Math.Max(0, (sample << 8) - 1)), actual);
+        }
+        finally { File.Delete(path); }
+    }
+
     [Fact]
     public void MapsWithDifferentSourceDepthsConflictDuringPreparation()
     {
@@ -92,20 +121,22 @@ public sealed class CalibrationMapDepthTests
         finally { File.Delete(path); }
     }
 
-    private static DeviceCameraCalibrationFile WriteMap(string path, CalibrationType type, int? mapDepth, int lastOffset)
+    private static DeviceCameraCalibrationFile WriteMap(string path, CalibrationType type, int? mapDepth, int lastOffset,
+        int width = 3, int height = 2, int channels = 1)
     {
         using var writer = new BinaryWriter(File.Create(path));
-        writer.Write(2u);
-        writer.Write(3u);
+        writer.Write((uint)height);
+        writer.Write((uint)width);
         if (mapDepth.HasValue)
         {
             writer.Write(type == CalibrationType.DSNU ? 16u : 32u);
-            writer.Write(1u);
+            writer.Write((uint)channels);
             writer.Write((uint)mapDepth.Value);
         }
-        for (int index = 0; index < 6; index++)
+        int samples = width * height * channels;
+        for (int index = 0; index < samples; index++)
         {
-            if (type == CalibrationType.DSNU) writer.Write((ushort)(index == 5 ? lastOffset : 1));
+            if (type == CalibrationType.DSNU) writer.Write((ushort)(index == samples - 1 ? lastOffset : 1));
             else writer.Write(2f);
         }
         return new(type.ToString(), type, type.ToString(), Path.GetFileName(path), path);
