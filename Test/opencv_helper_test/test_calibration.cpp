@@ -4057,6 +4057,23 @@ static void verifyPackedRawColorReplay()
         || std::memcmp(plane.data() + 1, expected.data(), streamPixels * sizeof(float)) != 0) {
         throw std::runtime_error("Streaming RAW color plane differs from the scalar result");
     }
+
+    // The Mono16 writer shares the output layout but uses a different SIMD kernel.
+    transform.kind = 2;
+    transform.channels = 1;
+    constexpr double factor = -0.00272967219;
+    transform.coefficients[0] = factor;
+    std::fill(plane.begin(), plane.end(), sentinel);
+    if (M_TransformRawColorV1(streamWidth, streamHeight, 16, streamBgr, streamPixels * sizeof(*streamBgr),
+            &transform, 0, plane.data() + 1, streamPixels) != M_POI_OK
+        || plane.front() != sentinel || plane.back() != sentinel) {
+        throw std::runtime_error("Streaming Mono16 luminance replay failed or changed padding");
+    }
+    for (std::size_t index = 0; index < streamPixels; ++index) {
+        const auto value = static_cast<float>(factor * streamBgr[index]);
+        if (std::memcmp(&plane[index + 1], &value, sizeof(value)) != 0)
+            throw std::runtime_error("Streaming Mono16 luminance differs from scalar arithmetic");
+    }
 }
 
 static void runRawColorApiCoverage()

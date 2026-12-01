@@ -295,6 +295,9 @@ template <typename Source>
 void writeLuminance(const Source* source, float* destination, const ImageView& raw, double factor)
 {
     const std::size_t width = raw.width;
+    if constexpr (std::is_same_v<Source, std::uint16_t>) {
+        if (color::tryScaleMono16(source, destination, width * raw.height, factor)) return;
+    }
     parallelRows(raw.height, [=](std::uint32_t row) {
         const std::size_t begin = static_cast<std::size_t>(row) * width;
         const std::size_t end = begin + width;

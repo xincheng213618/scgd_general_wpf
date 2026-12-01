@@ -22,6 +22,8 @@ inline float scale(double factor, double sample) noexcept
     return static_cast<float>(factor * sample);
 }
 
+bool tryScaleMono16(const std::uint16_t* source, float* destination, std::size_t pixels, double factor);
+
 inline float oneColorX(const double* factors, double red, double blue) noexcept
 {
     return static_cast<float>(factors[0] * red + factors[3] * blue);

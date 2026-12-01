@@ -59,9 +59,34 @@ template<class Action> void transformRows(int width, int height, const Action& a
     });
 }
 
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+template<bool Streaming>
+__declspec(noinline) void scaleMono16Blocks(const std::uint16_t* input, float* output,
+    std::size_t count, double factor)
+{
+    const auto multiplier = _mm256_set1_pd(factor);
+    for (std::size_t i = 0; i < count; i += 8) {
+        const auto packed = _mm_loadu_si128(reinterpret_cast<const __m128i*>(input + i));
+        const auto samples = _mm256_cvtepu16_epi32(packed);
+        const auto low = _mm256_cvtepi32_pd(_mm256_castsi256_si128(samples));
+        const auto high = _mm256_cvtepi32_pd(_mm256_extracti128_si256(samples, 1));
+        const auto lowValues = _mm256_cvtpd_ps(_mm256_mul_pd(multiplier, low));
+        const auto highValues = _mm256_cvtpd_ps(_mm256_mul_pd(multiplier, high));
+        const auto values = _mm256_insertf128_ps(_mm256_castps128_ps256(lowValues), highValues, 1);
+        if constexpr (Streaming) _mm256_stream_ps(output + i, values);
+        else _mm256_storeu_ps(output + i, values);
+    }
+    if constexpr (Streaming) _mm_sfence();
+    _mm256_zeroupper();
+}
+#endif
+
 template<int Stride, class Source>
 void transformScaled(int width, int height, const Source* raw, double factor, float* output)
 {
+    if constexpr (Stride == 1 && std::is_same_v<Source, std::uint16_t>) {
+        if (color::tryScaleMono16(raw, output, static_cast<std::size_t>(width) * height, factor)) return;
+    }
     transformRows(width, height, [=](std::size_t first, std::size_t last) {
         for (auto i = first; i < last; ++i) output[i] = color::scale(factor, raw[i * Stride]);
     });
@@ -420,6 +445,54 @@ template<class Source> bool regionTyped(int width, int height, const void* raw, 
         for (int x = runs[k].startX; x < runs[k].endX; ++x) sum.add(reader, static_cast<std::size_t>(runs[k].y) * width + x);
     return sum.finish(t.channels, options, result);
 }
+}
+
+bool cvcore::calibration::color::tryScaleMono16(const std::uint16_t* source, float* destination,
+    std::size_t pixels, double factor)
+{
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    constexpr std::size_t lineBytes = 64, linePixels = lineBytes / sizeof(float);
+    constexpr std::size_t minimumPixels = 65'536, streamingMinimumPixels = 8'000'000;
+    constexpr unsigned controlBits = 0xffc0U, defaultControls = 0x1f80U;
+    constexpr double factorLimit = (std::numeric_limits<float>::max)() / 65536.0;
+    const auto address = reinterpret_cast<std::uintptr_t>(destination);
+    if (pixels < minimumPixels || pixels / 8 > static_cast<std::size_t>((std::numeric_limits<int>::max)())
+        || address % alignof(float) != 0
+        || reinterpret_cast<std::uintptr_t>(source) % alignof(std::uint16_t) != 0
+        || !(std::abs(factor) <= factorLimit) || !cv::checkHardwareSupport(CV_CPU_AVX2)
+        // This path changes how pixels are partitioned among workers.
+        // Nondefault caller controls keep the original row execution.
+        || (_mm_getcsr() & controlBits) != defaultControls) {
+        return false;
+    }
+
+    const bool streaming = pixels >= streamingMinimumPixels;
+    const std::size_t blockPixels = streaming ? linePixels : 8;
+    const std::size_t prefix = streaming ? (lineBytes - address % lineBytes) % lineBytes / sizeof(float) : 0;
+    const auto blocks = static_cast<int>((pixels - prefix) / blockPixels);
+    const auto scalar = [&](std::size_t first, std::size_t count) {
+        for (auto i = first; i < first + count; ++i) destination[i] = scale(factor, source[i]);
+    };
+    scalar(0, prefix);
+    cv::parallel_for_(cv::Range(0, blocks), [&](const cv::Range& range) {
+        const auto first = prefix + static_cast<std::size_t>(range.start) * blockPixels;
+        const auto count = static_cast<std::size_t>(range.size()) * blockPixels;
+        if ((_mm_getcsr() & controlBits) != defaultControls) {
+            scalar(first, count);
+        }
+        else if (streaming) {
+            scaleMono16Blocks<true>(source + first, destination + first, count, factor);
+        }
+        else {
+            scaleMono16Blocks<false>(source + first, destination + first, count, factor);
+        }
+    }, 4.0 * cv::getNumThreads());
+    const auto tail = prefix + static_cast<std::size_t>(blocks) * blockPixels;
+    scalar(tail, pixels - tail);
+    return true;
+#else
+    return false;
+#endif
 }
 
 bool cvcore::calibration::color::frameValuesAreFinite(const void* raw, std::size_t pixels,
