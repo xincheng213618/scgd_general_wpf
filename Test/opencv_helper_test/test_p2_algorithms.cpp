@@ -477,10 +477,15 @@ bool TestKeyboardHaloExport()
     for (const int type : supportedTypes) {
         cv::Mat typedImage = cv::Mat::zeros(160, 160, type);
         const bool is8Bit = typedImage.depth() == CV_8U;
+        const double peak = is8Bit ? 255.0 : 65535.0;
         const double keyValue = is8Bit ? 220.0 : 220.0 * 257.0;
         const double haloValue = is8Bit ? 50.0 : 50.0 * 257.0;
         typedImage(haloBounds).setTo(cv::Scalar::all(haloValue));
         typedImage(keyRect).setTo(cv::Scalar::all(keyValue));
+        typedImage(cv::Rect(65, 65, 1, 1)).setTo(cv::Scalar::all(0));
+        typedImage(cv::Rect(66, 65, 1, 1)).setTo(cv::Scalar::all(peak));
+        typedImage(cv::Rect(47, 47, 1, 1)).setTo(cv::Scalar::all(0));
+        typedImage(cv::Rect(48, 47, 1, 1)).setTo(cv::Scalar::all(peak));
 
         const json typedConfig = {
             { "minimumValidPixels", 10 },
@@ -512,10 +517,20 @@ bool TestKeyboardHaloExport()
                 "Per-key identity was not preserved.", success);
             Expect(typedKey.value("keyValid", false) && typedKey.value("haloValid", false),
                 "Per-key validity is incorrect for a supported image type.", success);
-            Expect(std::abs(typedKey.value("keyMean", -1.0) - 220.0 / 255.0) <= 0.01,
-                "Normalized key mean differs between 8- and 16-bit input.", success);
-            Expect(std::abs(typedKey.value("haloMean", -1.0) - 50.0 / 255.0) <= 0.01,
-                "Normalized halo mean differs between 8- and 16-bit input.", success);
+            const int keyPixels = 32 * 32;
+            const int haloPixels = 68 * 68 - 48 * 48;
+            const double expectedKeyMean = ((keyPixels - 2) * keyValue + peak) / ((keyPixels - 1) * peak);
+            const double expectedHaloMean = ((haloPixels - 2) * haloValue + peak) / ((haloPixels - 1) * peak);
+            Expect(typedKey.value("keyPixelCount", -1) == keyPixels &&
+                typedKey.value("keyValidPixelCount", -1) == keyPixels - 1,
+                "The key threshold should exclude zero and retain the saturated pixel.", success);
+            Expect(typedKey.value("haloPixelCount", -1) == haloPixels &&
+                typedKey.value("haloValidPixelCount", -1) == haloPixels - 1,
+                "The halo threshold should exclude zero and retain the saturated pixel.", success);
+            Expect(std::abs(typedKey.value("keyMean", -1.0) - expectedKeyMean) <= 1e-12,
+                "Normalized key mean differs from the included samples.", success);
+            Expect(std::abs(typedKey.value("haloMean", -1.0) - expectedHaloMean) <= 1e-12,
+                "Normalized halo mean differs from the included samples.", success);
         }
     }
 

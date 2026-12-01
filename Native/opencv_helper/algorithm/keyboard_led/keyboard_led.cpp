@@ -350,6 +350,36 @@ PixelStats calculateStats(
         return stats;
     }
 
+    if (validMax == 1.0) {
+        const int depth = gray32.depth();
+        const double thresholdScale = 1.0 / normalizationScale;
+        // Integer samples already satisfy an upper threshold covering every code.
+        if ((depth == CV_8U && thresholdScale >= 255.0) || (depth == CV_16U && thresholdScale >= 65535.0)) {
+            stats.samplePixels = geometryMask.empty() ? rect.area() : cv::countNonZero(geometryMask);
+            if (stats.samplePixels == 0) {
+                return stats;
+            }
+
+            const cv::Mat samples = gray32(rect);
+            cv::Mat validMask;
+            if (validMin == 0.0) {
+                validMask = geometryMask;
+                stats.validPixels = stats.samplePixels;
+            }
+            else {
+                cv::compare(samples, validMin * thresholdScale, validMask, cv::CMP_GE);
+                if (!geometryMask.empty()) {
+                    cv::bitwise_and(validMask, geometryMask, validMask);
+                }
+                stats.validPixels = cv::countNonZero(validMask);
+            }
+            if (stats.validPixels > 0) {
+                stats.mean = cv::mean(samples, validMask)[0] * normalizationScale;
+            }
+            return stats;
+        }
+    }
+
     cv::Mat sampleMask;
     if (geometryMask.empty()) {
         sampleMask = cv::Mat(rect.size(), CV_8U, cv::Scalar(255));
