@@ -1,6 +1,9 @@
 using ColorVision.Algorithms;
 using OpenCvSharp;
 using System;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -150,8 +153,94 @@ namespace ColorVision.ImageEditor.Algorithms
             return Mat.FromPixelData(source.Rows, source.Cols, source.Depth(), output.Data + (nint)offset, stride);
         }
 
+        private static unsafe (double Minimum, double Maximum) FindBgr48Range(Mat source, int channel, int workers, CancellationToken token)
+        {
+            const int block = 16;
+            int width = source.Cols, height = source.Rows;
+            long stride = source.Step();
+            nint address = source.Data;
+            int component = channel * sizeof(ushort);
+            var firstMask = Bgr48SelectBytes(component, 0);
+            var secondMask = Bgr48SelectBytes(component, block);
+            var thirdMask = Bgr48SelectBytes(component, block * 2);
+            var ranges = new (ushort Minimum, ushort Maximum)[workers];
+            try
+            {
+                Parallel.For(0, workers, new ParallelOptions { CancellationToken = token, MaxDegreeOfParallelism = workers },
+                    worker => ranges[worker] = ScanRows((int)((long)height * worker / workers),
+                        (int)((long)height * (worker + 1) / workers)));
+            }
+            finally
+            {
+                GC.KeepAlive(source);
+            }
+            ushort minimum = ushort.MaxValue, maximum = 0;
+            foreach (var range in ranges)
+            {
+                minimum = Math.Min(minimum, range.Minimum);
+                maximum = Math.Max(maximum, range.Maximum);
+            }
+            return (minimum, maximum);
+
+            (ushort Minimum, ushort Maximum) ScanRows(int top, int end)
+            {
+                var minima = Vector128.Create(ushort.MaxValue);
+                var maxima = Vector128<ushort>.Zero;
+                ushort smallest = ushort.MaxValue, biggest = 0;
+                for (int y = top; y < end; y++)
+                {
+                    token.ThrowIfCancellationRequested();
+                    byte* row = (byte*)(address + y * stride);
+                    int x = 0;
+                    for (; x <= width - 8; x += 8)
+                    {
+                        // Eight packed BGR48 samples occupy exactly three 16-byte loads.
+                        byte* input = row + (long)6 * x;
+                        var first = Ssse3.Shuffle(Vector128.Load(input), firstMask);
+                        var second = Ssse3.Shuffle(Vector128.Load(input + block), secondMask);
+                        var third = Ssse3.Shuffle(Vector128.Load(input + block * 2), thirdMask);
+                        var samples = (first | second | third).AsUInt16();
+                        minima = Sse41.Min(minima, samples);
+                        maxima = Sse41.Max(maxima, samples);
+                    }
+                    for (; x < width; x++)
+                    {
+                        ushort sample = *(ushort*)(row + (long)6 * x + component);
+                        smallest = Math.Min(smallest, sample);
+                        biggest = Math.Max(biggest, sample);
+                    }
+                }
+                for (int i = 0; i < Vector128<ushort>.Count; i++)
+                {
+                    smallest = Math.Min(smallest, minima.GetElement(i));
+                    biggest = Math.Max(biggest, maxima.GetElement(i));
+                }
+                return (smallest, biggest);
+            }
+        }
+
+        private static Vector128<byte> Bgr48SelectBytes(int component, int blockOffset)
+        {
+            Span<byte> indices = stackalloc byte[16];
+            for (int lane = 0; lane < 8; lane++)
+            {
+                int offset = lane * 6 + component - blockOffset;
+                indices[lane * 2] = (uint)offset < 16 ? (byte)offset : (byte)128;
+                indices[lane * 2 + 1] = (uint)offset < 16 ? (byte)(offset + 1) : (byte)128;
+            }
+            return Vector128.LoadUnsafe(ref MemoryMarshal.GetReference(indices));
+        }
+
         private static (double Minimum, double Maximum) FindChannelRange(Mat source, int channel, CancellationToken cancellationToken)
         {
+            if (source.Type() == MatType.CV_16UC3 && source.Cols >= 8 && Ssse3.IsSupported && Sse41.IsSupported)
+            {
+                const int pixelsPerWorker = 1024 * 1024;
+                int workers = Math.Min(source.Rows, Math.Min(Environment.ProcessorCount,
+                    (int)Math.Min(8, (long)source.Rows * source.Cols / pixelsPerWorker)));
+                if (workers > 1) return FindBgr48Range(source, channel, workers, cancellationToken);
+            }
+
             // Keep one small channel buffer for range detection, then map the input channel directly.
             const int scratchBytes = 1024 * 1024;
             int rowsPerBand = (int)Math.Max(1, scratchBytes / (source.Cols * source.ElemSize1()));

@@ -78,14 +78,17 @@ public sealed class PseudoColorProviderTests
         }
     }
 
-    [Fact]
-    public void AutoRangeForALargeSelectedChannelMatchesDetachedSamples()
+    [Theory]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void AutoRangeForALargeSelectedChannelMatchesDetachedSamples(int channels)
     {
         const int width = 2051, height = 1025;
-        using Mat pixels = new(height + 2, width + 4, MatType.CV_16UC4, new Scalar(0, 65535, 45000, 0));
+        using Mat pixels = new(height + 2, width + 4, MatType.MakeType(MatType.CV_16U, channels), new Scalar(0, 65535, 65535, 0));
         using Mat source = new(pixels, new OpenCvSharp.Rect(2, 1, width, height));
-        using Mat first = source.RowRange(0, 1);
-        using Mat last = source.RowRange(height - 1, height);
+        source.SetTo(new Scalar(0, 65535, 45000, 0));
+        using Mat first = new(source, new OpenCvSharp.Rect(width - 1, 0, 1, 1));
+        using Mat last = new(source, new OpenCvSharp.Rect(width - 1, height - 1, 1, 1));
         first.SetTo(new Scalar(0, 65535, 1000, 0));
         last.SetTo(new Scalar(0, 65535, 65000, 0));
         using Mat original = source.Clone();
