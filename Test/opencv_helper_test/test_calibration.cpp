@@ -3757,6 +3757,36 @@ void runPoiV2SyntheticCoverage()
         throw std::runtime_error("POI V2 shared mask changed sample membership or raster-order addition");
     }
 
+    constexpr int sumWidth = 1025, sumHeight = 512;
+    constexpr std::size_t sumPixels = sumWidth * sumHeight;
+    std::vector<float> orderedCie(3 * sumPixels);
+    orderedCie[0] = 1.0e30F;
+    orderedCie[1] = 1.0F;
+    orderedCie[4] = -1.0e30F;
+    orderedCie[5] = 7.0F;
+    orderedCie[sumWidth - 1] = 5.0F;
+    float* orderedY = orderedCie.data() + sumPixels;
+    orderedY[0] = 1.0e30F;
+    orderedY[1] = 2.0F;
+    orderedY[4] = -1.0e30F;
+    orderedY[5] = 13.0F;
+    orderedY[sumWidth - 1] = 3.0F;
+    orderedCie.back() = 11.0F;
+    const MPoiRequestV1 sumRectangle{ 2, sumWidth / 2, sumHeight / 2, sumWidth, sumHeight };
+    MPoiResultV1 orderedResult{}, orderedYResult{};
+    // The original raster order loses the small terms between the large ones.
+    // Odd row widths also keep the final sample outside the four-wide groups.
+    if (M_CalculatePoiBatchV1(sumWidth, sumHeight, 32, 3, orderedCie.data(), orderedCie.size(),
+            &sumRectangle, 1, &orderedResult) != M_POI_OK
+        || M_CalculatePoiBatchV1(sumWidth, sumHeight, 32, 1, orderedY, sumPixels,
+            &sumRectangle, 1, &orderedYResult) != M_POI_OK
+        || orderedResult.X != static_cast<float>(12.0 / sumPixels)
+        || orderedResult.Y != static_cast<float>(16.0 / sumPixels)
+        || orderedResult.Z != static_cast<float>(11.0 / sumPixels)
+        || orderedYResult.Y != orderedResult.Y) {
+        throw std::runtime_error("Unfiltered POI changed its rectangular raster-order sums");
+    }
+
     options = {};
     options.structSize = sizeof(options);
     options.flags = M_POI_OPTION_APPLY_MNP;

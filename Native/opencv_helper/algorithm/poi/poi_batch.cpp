@@ -142,6 +142,89 @@ ChannelAverage calculateCircle(
     return average;
 }
 
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+__declspec(noinline) bool tryAverageColorRectangle(const float* channelX, const float* channelY, const float* channelZ,
+    std::int32_t imageWidth, std::int32_t firstRow, std::int32_t lastRow,
+    std::int32_t firstColumn, std::int32_t lastColumn, ChannelAverage& output) noexcept
+{
+    const unsigned initialState = _mm_getcsr();
+    const auto columns = static_cast<std::size_t>(lastColumn - firstColumn + 1);
+    const auto pixels = columns * (lastRow - firstRow + 1);
+
+    // Each Float64 lane accumulates one plane in the original raster order.
+    __m256d sums = _mm256_setzero_pd();
+    const __m128i magnitudes = _mm_set1_epi32(0x7fffffff);
+    for (std::int32_t row = firstRow; row <= lastRow; ++row) {
+        std::size_t pixel = static_cast<std::size_t>(row) * imageWidth + firstColumn;
+        const std::size_t end = pixel + columns;
+        for (; end - pixel >= 4; pixel += 4) {
+            __m128 x = _mm_loadu_ps(channelX + pixel);
+            __m128 y = _mm_loadu_ps(channelY + pixel);
+            __m128 z = _mm_loadu_ps(channelZ + pixel);
+            const auto bits = _mm_castps_si128(_mm_or_ps(x, _mm_or_ps(y, z)));
+            if (_mm_testz_si128(bits, magnitudes)) continue;
+            __m128 zero = _mm_setzero_ps();
+            _MM_TRANSPOSE4_PS(x, y, z, zero);
+            sums = _mm256_add_pd(sums, _mm256_cvtps_pd(x));
+            sums = _mm256_add_pd(sums, _mm256_cvtps_pd(y));
+            sums = _mm256_add_pd(sums, _mm256_cvtps_pd(z));
+            sums = _mm256_add_pd(sums, _mm256_cvtps_pd(zero));
+        }
+        for (; pixel < end; ++pixel) {
+            const __m128 xyz = _mm_setr_ps(readCieSample(channelX, pixel), readCieSample(channelY, pixel),
+                readCieSample(channelZ, pixel), 0.0F);
+            sums = _mm256_add_pd(sums, _mm256_cvtps_pd(xyz));
+        }
+    }
+    double planes[4];
+    _mm256_storeu_pd(planes, sums);
+    if (!std::isfinite(planes[0]) || !std::isfinite(planes[1]) || !std::isfinite(planes[2])) {
+        // The scalar loop carries forward the original NaN payload and sticky flags.
+        _mm_setcsr(initialState);
+        return false;
+    }
+    output = { planes[0], planes[1], planes[2], static_cast<std::int32_t>(pixels) };
+    return true;
+}
+
+__declspec(noinline) bool tryAverageLuminanceRectangle(const float* channel, std::int32_t imageWidth,
+    std::int32_t firstRow, std::int32_t lastRow, std::int32_t firstColumn, std::int32_t lastColumn,
+    ChannelAverage& output) noexcept
+{
+    const unsigned initialState = _mm_getcsr();
+    const auto columns = static_cast<std::size_t>(lastColumn - firstColumn + 1);
+    const auto pixels = columns * (lastRow - firstRow + 1);
+    // Convert four contiguous samples together and add them in raster order.
+    __m128d sum = _mm_setzero_pd();
+    const __m128i magnitudes = _mm_set1_epi32(0x7fffffff);
+    for (std::int32_t row = firstRow; row <= lastRow; ++row) {
+        std::size_t pixel = static_cast<std::size_t>(row) * imageWidth + firstColumn;
+        const std::size_t end = pixel + columns;
+        for (; end - pixel >= 4; pixel += 4) {
+            const __m128 single = _mm_loadu_ps(channel + pixel);
+            if (_mm_testz_si128(_mm_castps_si128(single), magnitudes)) continue;
+            const __m256d doubles = _mm256_cvtps_pd(single);
+            const __m128d first = _mm256_castpd256_pd128(doubles);
+            const __m128d second = _mm256_extractf128_pd(doubles, 1);
+            sum = _mm_add_sd(sum, first);
+            sum = _mm_add_sd(sum, _mm_unpackhi_pd(first, first));
+            sum = _mm_add_sd(sum, second);
+            sum = _mm_add_sd(sum, _mm_unpackhi_pd(second, second));
+        }
+        for (; pixel < end; ++pixel)
+            sum = _mm_add_sd(sum, _mm_set_sd(readCieSample(channel, pixel)));
+    }
+    const double y = _mm_cvtsd_f64(sum);
+    if (!std::isfinite(y)) {
+        // Preserve the scalar NaN payload and exception state.
+        _mm_setcsr(initialState);
+        return false;
+    }
+    output = { 0.0, y, 0.0, static_cast<std::int32_t>(pixels) };
+    return true;
+}
+#endif
+
 ChannelAverage calculateRectangle(
     const float* channelX,
     const float* channelY,
@@ -164,6 +247,21 @@ ChannelAverage calculateRectangle(
             0.0, static_cast<double>(centerX) - roiWidth / 2 + 0.5));
         const auto lastColumn = static_cast<std::int32_t>(std::min(
             static_cast<double>(imageWidth - 1), static_cast<double>(centerX) + roiWidth / 2));
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+        constexpr unsigned statusBits = 0x3fU;
+        constexpr unsigned defaultControls = 0x1f80U;
+        const auto columns = static_cast<std::size_t>(lastColumn - firstColumn + 1);
+        const auto pixels = columns * (lastRow - firstRow + 1);
+        if (columns >= 128 && pixels >= 512U * 1024U && pixels <= (std::numeric_limits<std::int32_t>::max)()
+            && (_mm_getcsr() & ~statusBits) == defaultControls && cv::checkHardwareSupport(CV_CPU_AVX2)) {
+            const bool computed = channels == 3
+                ? tryAverageColorRectangle(channelX, channelY, channelZ, imageWidth,
+                    firstRow, lastRow, firstColumn, lastColumn, average)
+                : tryAverageLuminanceRectangle(channelX, imageWidth,
+                    firstRow, lastRow, firstColumn, lastColumn, average);
+            if (computed) return average;
+        }
+#endif
         for (std::int32_t row = firstRow; row <= lastRow; ++row) {
             for (std::int32_t column = firstColumn; column <= lastColumn; ++column) {
                 addPixel(average, channelX, channelY, channelZ,
