@@ -124,6 +124,49 @@ public sealed class CvRawProfileTests
     }
 
     [Fact]
+    public void MixedCvcieProfileMatchesScalarAcrossSamplingBlocks()
+    {
+        const int width = 600, height = 7;
+        string ciePath = Path.Combine(Path.GetTempPath(), $"cv-mixed-profile-{Guid.NewGuid():N}.cvcie");
+        string rawPath = Path.ChangeExtension(ciePath, ".cvraw");
+        try
+        {
+            using CVCIEFile raw = RawColorCalibrationTests.CreateRaw(width, height, 16, 3);
+            using CVCIEFile cie = new()
+            {
+                Version = 2, FileExtType = CVType.CIE, Cols = width, Rows = height, Bpp = 32, Channels = 3,
+                SrcFileName = Path.GetFileName(rawPath), Exp = [1, 1, 1], Data = new byte[width * height * 3 * sizeof(float)],
+            };
+            Span<float> xyz = MemoryMarshal.Cast<byte, float>(cie.Data.AsSpan());
+            for (int i = 0; i < xyz.Length; i++) xyz[i] = (i % 113 - 38) / 31f;
+            xyz[3] = float.NaN;
+            Assert.True(CVFileUtil.WriteCIEFile(rawPath, raw));
+            Assert.True(CVFileUtil.WriteCIEFile(ciePath, cie));
+
+            var option = CvcieProfileSource.CreateOptions(ciePath, 3)[0];
+            using var batched = Assert.IsAssignableFrom<IBatchedImageProfileMeasurementSource>(option.Open(default));
+            using var scalar = new ScalarProfileSource(option.Open(default));
+            Assert.Equal(6, batched.RawChannelCount);
+            ImageProfileParameters parameters = new() { SampleSpacingPixels = 0.75 };
+            var invocation = AlgorithmInvocation.Create(StandardAlgorithmIds.ImageProfile, parameters,
+                new PolylineAlgorithmRoi([new(0.15, 0.23), new(width - 1, height - 1)]));
+            var scope = new ImageSelectionScope(Guid.NewGuid(), 1, width, height, 96, 96);
+            var provider = new ImageProfileAlgorithmProvider();
+            using var expected = provider.ExecuteMeasurement(invocation, parameters, scalar, scope, default);
+            using var actual = provider.ExecuteMeasurement(invocation, parameters, batched, scope, default);
+            Assert.Equal(AlgorithmResultStatus.Succeeded, actual.Status);
+            Assert.True(actual.GetArtifact<AlgorithmTableArtifact>()!.Rows.Count > 512);
+            Assert.Equal(JsonSerializer.Serialize(expected.Artifacts, AlgorithmJson.Options),
+                JsonSerializer.Serialize(actual.Artifacts, AlgorithmJson.Options));
+        }
+        finally
+        {
+            File.Delete(ciePath);
+            File.Delete(rawPath);
+        }
+    }
+
+    [Fact]
     public void CacheOnlyCalibratedRawSupportsChannelsAndProfileAfterCacheRelease()
     {
         string path = Path.Combine(Path.GetTempPath(), $"cv-profile-memory-{Guid.NewGuid():N}.cvraw");

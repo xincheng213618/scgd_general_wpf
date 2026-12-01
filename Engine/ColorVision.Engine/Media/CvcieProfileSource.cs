@@ -5,6 +5,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.MemoryMappedFiles;
 using System.Linq;
+using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Threading;
 
 namespace ColorVision.Engine.Media;
@@ -85,13 +87,13 @@ public sealed class CvcieProfileSource : IImageProfileMeasurementSource
         {
             token.ThrowIfCancellationRequested();
             using FileStream verified = revision.OpenRead(path);
-            IImageProfileMeasurementSource source = new CvcieProfileSource(path, indices, token, chromaticity, includeY, allChannels);
+            var source = new CvcieProfileSource(path, indices, token, chromaticity, includeY, allChannels);
             try
             {
                 if (allChannels && openRaw != null)
                 {
                     var raw = openRaw(token);
-                    try { source = new CombinedProfileSource(raw, source); }
+                    try { return new CombinedProfileSource(raw, source); }
                     catch { raw.Dispose(); throw; }
                 }
                 return source;
@@ -206,6 +208,51 @@ public sealed class CvcieProfileSource : IImageProfileMeasurementSource
             64 => _view.ReadDouble(offset),
             _ => throw new InvalidDataException(),
         };
+    }
+
+    internal unsafe void ReadPixels(ReadOnlyMemory<(int X, int Y)> pixels, Memory<double> destination)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _cancellationToken.ThrowIfCancellationRequested();
+        if (destination.Length < (long)pixels.Length * RawChannelCount)
+            throw new ArgumentException("The destination is too small for the profile pixels.", nameof(destination));
+
+        var handle = _view.SafeMemoryMappedViewHandle;
+        byte* mapped = null;
+        handle.AcquirePointer(ref mapped);
+        try
+        {
+            byte* source = mapped + _view.PointerOffset + _payloadStart;
+            switch (_bpp)
+            {
+                case 8: ReadPixelBlock<byte>(source, pixels.Span, destination.Span); break;
+                case 16: ReadPixelBlock<ushort>(source, pixels.Span, destination.Span); break;
+                case 32: ReadPixelBlock<float>(source, pixels.Span, destination.Span); break;
+                case 64: ReadPixelBlock<double>(source, pixels.Span, destination.Span); break;
+                default: throw new InvalidDataException();
+            }
+        }
+        finally { handle.ReleasePointer(); }
+        _cancellationToken.ThrowIfCancellationRequested();
+    }
+
+    private unsafe void ReadPixelBlock<T>(byte* source, ReadOnlySpan<(int X, int Y)> pixels, Span<double> destination)
+        where T : unmanaged, INumberBase<T>
+    {
+        for (int index = 0; index < pixels.Length; index++)
+        {
+            if ((index & 1023) == 0) _cancellationToken.ThrowIfCancellationRequested();
+            var (x, y) = pixels[index];
+            if ((uint)x >= (uint)Width || (uint)y >= (uint)Height)
+                throw new ArgumentOutOfRangeException(nameof(pixels));
+
+            long offset = ((long)y * Width + x) * sizeof(T);
+            for (int channel = 0; channel < _channels.Length; channel++)
+            {
+                byte* sample = source + _planeBytes * _channels[channel] + offset;
+                destination[index * _channels.Length + channel] = double.CreateChecked(Unsafe.ReadUnaligned<T>(sample));
+            }
+        }
     }
 
     public void Dispose()

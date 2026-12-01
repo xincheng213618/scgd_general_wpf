@@ -1,15 +1,16 @@
 using ColorVision.ImageEditor.Algorithms;
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Linq;
 
 namespace ColorVision.Engine.Media;
 
 /// <summary>Owns aligned original pixels and CIE planes, sampled along the same path.</summary>
-internal sealed class CombinedProfileSource : IImageProfileMeasurementSource
+internal sealed class CombinedProfileSource : IBatchedImageProfileMeasurementSource
 {
-    private readonly IImageProfileMeasurementSource _raw;
-    private readonly IImageProfileMeasurementSource _cie;
+    private readonly CvRawProfileSource _raw;
+    private readonly CvcieProfileSource _cie;
     private readonly int[] _rawOutputChannels;
     public int Width => _cie.Width;
     public int Height => _cie.Height;
@@ -18,7 +19,7 @@ internal sealed class CombinedProfileSource : IImageProfileMeasurementSource
     public string FormatName => $"{_raw.FormatName} + {_cie.FormatName}";
     public string ValueDescription => $"{_raw.ValueDescription} {_cie.ValueDescription}";
 
-    internal CombinedProfileSource(IImageProfileMeasurementSource raw, IImageProfileMeasurementSource cie)
+    internal CombinedProfileSource(CvRawProfileSource raw, CvcieProfileSource cie)
     {
         if (raw.Width != cie.Width || raw.Height != cie.Height) throw new ArgumentException("原图与 CIE 测量尺寸不一致。");
         _raw = raw; _cie = cie;
@@ -30,5 +31,33 @@ internal sealed class CombinedProfileSource : IImageProfileMeasurementSource
     public double GetChannelValue(int channel, ReadOnlySpan<double> sampledValues) => channel < _rawOutputChannels.Length
         ? _raw.GetChannelValue(_rawOutputChannels[channel], sampledValues[.._raw.RawChannelCount])
         : _cie.GetChannelValue(channel - _rawOutputChannels.Length, sampledValues[_raw.RawChannelCount..]);
+    public void ReadPixels(ReadOnlyMemory<(int X, int Y)> pixels, Memory<double> destination)
+    {
+        int rawChannels = _raw.RawChannelCount, cieChannels = _cie.RawChannelCount;
+        int channels = rawChannels + cieChannels;
+        if (destination.Length < (long)pixels.Length * channels)
+            throw new ArgumentException("The destination is too small for the profile pixels.", nameof(destination));
+
+        double[] rented = ArrayPool<double>.Shared.Rent(pixels.Length * Math.Max(rawChannels, cieChannels));
+        try
+        {
+            Memory<double> scratch = rented.AsMemory();
+            _raw.ReadPixels(pixels, scratch);
+            CopyComponent(rawChannels, 0);
+            _cie.ReadPixels(pixels, scratch);
+            CopyComponent(cieChannels, rawChannels);
+
+            void CopyComponent(int componentChannels, int offset)
+            {
+                ReadOnlySpan<double> source = scratch.Span;
+                Span<double> target = destination.Span;
+                for (int index = 0; index < pixels.Length; index++)
+                    source.Slice(index * componentChannels, componentChannels)
+                        .CopyTo(target.Slice(index * channels + offset, componentChannels));
+            }
+        }
+        finally { ArrayPool<double>.Shared.Return(rented); }
+    }
+
     public void Dispose() { try { _raw.Dispose(); } finally { _cie.Dispose(); } }
 }
