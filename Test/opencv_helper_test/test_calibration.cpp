@@ -1657,6 +1657,34 @@ void verifyMono16MapEquivalence(const std::filesystem::path& directory)
             reinterpret_cast<std::uint8_t*>(actual.data() + 1), count * sizeof(std::uint16_t),
             &options, 0), combined.get(), "execute fused Mono16 vertical flip");
         if (actual != expected) throw std::runtime_error("Fused Mono16 vertical flip changed RAW samples or guard values");
+
+        auto cropOptions = options;
+        cropOptions.roiX = 2;
+        cropOptions.roiY = 3;
+        cropOptions.roiWidth = 7;
+        cropOptions.roiHeight = 5;
+        // A captured crop fills the output. Legacy Mono16 DSNU can instead
+        // apply the same ROI to only a prefix of a larger caller-owned buffer.
+        for (const auto [rawWidth, rawHeight] : {std::pair{7U, 5U}, std::pair{9U, 7U}}) {
+            const auto samples = static_cast<std::size_t>(rawWidth) * rawHeight;
+            const auto bytes = samples * sizeof(std::uint16_t);
+            std::vector<std::uint16_t> crop(samples + 2, guard);
+            std::copy_n(source.begin() + 1, samples, crop.begin() + 1);
+            for (void* item : {dark.get(), gain.get()}) {
+                auto reference = crop;
+                auto readOnly = crop;
+                std::vector<std::uint16_t> output(samples + 2, guard);
+                requireResult(M_CalibrationExecute(item, rawWidth, rawHeight, 16, 1,
+                    reinterpret_cast<std::uint8_t*>(reference.data() + 1), bytes,
+                    nullptr, 0, &cropOptions), item, "apply Mono16 crop in place");
+                requireResult(M_CalibrationExecuteToV1(item, rawWidth, rawHeight, 16, 1,
+                    reinterpret_cast<const std::uint8_t*>(readOnly.data() + 1), bytes,
+                    reinterpret_cast<std::uint8_t*>(output.data() + 1), bytes,
+                    nullptr, 0, &cropOptions), item, "write separate Mono16 crop output");
+                if (readOnly != crop || output != reference)
+                    throw std::runtime_error("Separate Mono16 crop changed its source, pixels, or untouched tail");
+            }
+        }
     }
 }
 

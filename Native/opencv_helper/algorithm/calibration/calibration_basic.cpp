@@ -1231,10 +1231,11 @@ public:
             return false;
         }
 
-        // Legacy ROI modes intentionally touch only a subset of the RAW image.
-        // Preserve all untouched bytes before applying that subset. The normal
-        // full-frame V1 path writes every sample directly and performs no copy.
-        if (hasLegacyRoi(options, header_.width, header_.height)) {
+        // A V1 map matching an already-cropped mono or packed BGR buffer writes every sample.
+        // Legacy layouts or larger buffers may leave samples untouched.
+        const bool writesEntireCrop = header_.version == 1 && options.interleavedBgr && options.rgbType == 0
+            && source.channels == header_.channels && source.width == options.roi[2] && source.height == options.roi[3];
+        if (!writesEntireCrop && hasLegacyRoi(options, header_.width, header_.height)) {
             std::memcpy(destination.data, source.data, requiredBytes);
         }
         if (source.bitsPerChannel == 8) {
