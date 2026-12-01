@@ -78,7 +78,7 @@ public sealed partial class DisplayMetrologyProvider
                 (sum, covered) = (baselineSum, validPixels);
             }
             else if (linearCutoffs != null)
-                (sum, covered) = MeasureEyeboxPackedBgr48Frame(context.Inputs[index].Image, linearCutoffs, p.Channel, token);
+                (sum, covered) = MeasureEyeboxPackedBgr48Frame(context.Inputs[index].Image, linearCutoffs, p.Channel, validPixels, token);
             else if (vectorLinear)
                 (sum, covered) = MeasureEyeboxLinearBgr48Frame(context.Inputs[index].Image, baseline!, p.Channel, token);
             else if (decoder != null)
@@ -247,7 +247,7 @@ public sealed partial class DisplayMetrologyProvider
     }
 
     private static (double Sum, int Covered) MeasureEyeboxPackedBgr48Frame(AlgorithmImageBuffer image, ushort[] cutoffs,
-        int channel, CancellationToken token)
+        int channel, int validPixels, CancellationToken token)
     {
         const int pixelBytes = 6, lanes = 8, loadBytes = 16;
         int channelOffset = channel * sizeof(ushort);
@@ -256,6 +256,18 @@ public sealed partial class DisplayMetrologyProvider
         var thirdMask = SelectBgr48ChannelBytes(channelOffset, loadBytes * 2);
         var peak = Vector256.Create((float)ushort.MaxValue);
         var excluded = Vector128<ushort>.Zero;
+        // Every nonzero sample at or above the minimum code lies on a common
+        // binary lattice. Its Float32 precision and the total valid-pixel bound
+        // ensure that any sum of those samples is exactly representable in double.
+        // A code of 2^k gives a normalized float spacing of at least 2^(k - 39),
+        // so a 53-bit double can hold the sum of 2^e such samples when k >= e - 14.
+        int countExponent = BitOperations.Log2((uint)(validPixels - 1)) + 1;
+        ushort minimumExactCode = (ushort)(1 << Math.Max(0, countExponent - 14));
+        var minimumBeforeZero = Vector128.Create((ushort)(minimumExactCode - 1));
+        var one = Vector128.Create((ushort)1);
+        var exactLow = Vector256<double>.Zero;
+        var exactHigh = Vector256<double>.Zero;
+        bool exactPrefix = true;
         ReadOnlySpan<byte> input = image.Data.Span;
         double sum = 0;
         int covered = 0;
@@ -280,11 +292,25 @@ public sealed partial class DisplayMetrologyProvider
                 var codes = (first | second | third).AsUInt16();
                 var passes = Vector128.Equals(Sse2.SubtractSaturate(threshold, codes), excluded) & active;
                 covered += BitOperations.PopCount(passes.ExtractMostSignificantBits());
-                // Keep the original decoded sample and raster-order double sum.
-                var samples = Avx.ConvertToVector256Single(Avx2.ConvertToVector256Int32(codes & active)) / peak;
-                // Keep row-major double additions, including their rounding.
+                var activeCodes = codes & active;
+                var samples = Avx.ConvertToVector256Single(Avx2.ConvertToVector256Int32(activeCodes)) / peak;
                 var low = Avx.ConvertToVector256Double(samples.GetLower());
                 var high = Avx.ConvertToVector256Double(samples.GetUpper());
+                if (exactPrefix)
+                {
+                    // Decrementing maps zero to the largest unsigned value.
+                    var belowMinimum = Sse2.SubtractSaturate(minimumBeforeZero, activeCodes - one);
+                    if (Vector128.EqualsAll(belowMinimum, excluded))
+                    {
+                        exactLow += low;
+                        exactHigh += high;
+                        continue;
+                    }
+                    sum += Vector256.Sum(exactLow + exactHigh);
+                    exactPrefix = false;
+                }
+                // An active smaller sample can introduce rounding. Keep its block
+                // and all remaining samples in the original raster order.
                 sum += low.GetElement(0);
                 sum += low.GetElement(1);
                 sum += low.GetElement(2);
@@ -300,10 +326,16 @@ public sealed partial class DisplayMetrologyProvider
                 if (threshold == 0) continue;
                 ushort code = BinaryPrimitives.ReadUInt16LittleEndian(row.Slice(x * pixelBytes + channelOffset, sizeof(ushort)));
                 float value = (float)(code / (double)ushort.MaxValue);
+                if (exactPrefix && code != 0 && code < minimumExactCode)
+                {
+                    sum += Vector256.Sum(exactLow + exactHigh);
+                    exactPrefix = false;
+                }
                 sum += value;
                 if (code >= threshold) covered++;
             }
         }
+        if (exactPrefix) sum += Vector256.Sum(exactLow + exactHigh);
         return (sum, covered);
     }
 

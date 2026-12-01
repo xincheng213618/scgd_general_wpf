@@ -192,4 +192,40 @@ public sealed class EyeboxScanTests
             foreach (AlgorithmImageBuffer frame in frames) frame.Dispose();
         }
     }
+
+    [Fact]
+    public async Task PackedLinearBgr48PreservesTheRasterSumWhenLowCodesAppearInTheLastRowTail()
+    {
+        const int width = 2051, height = 1025, stride = width * 6 + 3, tailCount = width % 8;
+        const int validPixels = width * height;
+        byte[] brightPixels = new byte[stride * height];
+        Array.Fill(brightPixels, byte.MaxValue);
+        byte[] darkTailPixels = (byte[])brightPixels.Clone();
+        for (int x = width - tailCount; x < width; x++)
+            BinaryPrimitives.WriteUInt16LittleEndian(darkTailPixels.AsSpan((height - 1) * stride + x * 6), 1);
+
+        using var reference = new AlgorithmImageBuffer(width, height, stride, AlgorithmImageFormat.Bgr48, brightPixels);
+        using var darkTail = new AlgorithmImageBuffer(width, height, stride, AlgorithmImageFormat.Bgr48, darkTailPixels);
+        AlgorithmImageBuffer[] frames = [reference, darkTail, reference, reference];
+        using AlgorithmResult result = await ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
+        {
+            Invocation = AlgorithmInvocation.Create(DisplayMetrologyIds.Eyebox,
+                new EyeboxScanParameters { Rows = 2, Columns = 2, ReferenceIndex = 0, Channel = 0 }),
+            Inputs = frames.Select((image, index) => new AlgorithmInput
+            {
+                Name = $"sample-{index}", Image = image, ColorSpace = "linear",
+            }).ToArray(),
+            RequiredCapabilities = AlgorithmHostCapabilities.Headless | AlgorithmHostCapabilities.Local | AlgorithmHostCapabilities.MultiInput,
+        });
+
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        var row = result.GetArtifact<AlgorithmTableArtifact>("eyebox-scan")!.Rows[1];
+        double low = (float)(1d / ushort.MaxValue);
+        double rasterSum = validPixels - tailCount;
+        double regroupedSum = rasterSum + tailCount * low;
+        for (int index = 0; index < tailCount; index++) rasterSum += low;
+        Assert.NotEqual(regroupedSum, rasterSum);
+        Assert.Equal(rasterSum / validPixels, row["meanOverReference"].GetDouble());
+        Assert.Equal((validPixels - tailCount) / (double)validPixels, row["coverage"].GetDouble());
+    }
 }
