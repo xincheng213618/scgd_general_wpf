@@ -479,6 +479,14 @@ public sealed class ExportCieTests
                 BitmapFrame frame = ReadFrame(output);
                 Assert.Equal((width, height, PixelFormats.Rgb48), (frame.PixelWidth, frame.PixelHeight, frame.Format));
                 Assert.Equal(expected.ToJson(), (frame.Metadata as BitmapMetadata)?.GetQuery(ColorVisionTiffParameters.PngDescriptionQuery));
+
+                frame.Freeze();
+                string reexport = Path.Combine(root, "reexport.png");
+                File.WriteAllBytes(reexport, [1, 2, 3, 4]);
+                Assert.Equal(reexport, CalibratedImageExport.Save(frame, expected, reexport));
+                using FileStream encoded = File.OpenRead(output);
+                using FileStream repeated = File.OpenRead(reexport);
+                Assert.Equal(SHA256.HashData(encoded), SHA256.HashData(repeated));
             });
         }
         finally
