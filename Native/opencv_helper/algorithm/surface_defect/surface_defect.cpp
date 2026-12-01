@@ -1,6 +1,7 @@
 #include "surface_defect.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -393,13 +394,54 @@ struct ComponentGeometry
     ComponentAccumulator accumulator;
 };
 
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+template<class Visitor>
+__declspec(noinline) void visitForegroundAvx2(const int* row, int width, const Visitor& visit)
+{
+    int x = 0;
+    for (; width - x >= 8; x += 8) {
+        const __m256i labels = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(row + x));
+        const __m256i zero = _mm256_cmpeq_epi32(labels, _mm256_setzero_si256());
+        unsigned active = static_cast<unsigned>(_mm256_movemask_ps(_mm256_castsi256_ps(zero))) ^ 255U;
+        if (active == 255U) {
+            for (int lane = 0; lane < 8; ++lane) visit(x + lane, row[x + lane]);
+        }
+        else {
+            for (; active != 0; active &= active - 1) {
+                const int lane = std::countr_zero(active);
+                visit(x + lane, row[x + lane]);
+            }
+        }
+    }
+    _mm256_zeroupper();
+    for (; x < width; ++x) {
+        if (row[x] != 0) visit(x, row[x]);
+    }
+}
+#endif
+
+template<class Visitor>
+void visitForeground(const int* row, int width, [[maybe_unused]] bool vectorized, const Visitor& visit)
+{
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    if (vectorized) {
+        visitForegroundAvx2(row, width, visit);
+        return;
+    }
+#endif
+    for (int x = 0; x < width; ++x) {
+        if (row[x] != 0) visit(x, row[x]);
+    }
+}
+
 void appendSelectiveComponents(
     const cv::Mat& signedDelta,
     const cv::Mat& mask,
     const std::string& polarity,
     int scale,
     const SurfaceDefectConfig& config,
-    std::vector<SurfaceDefectItem>& defects)
+    std::vector<SurfaceDefectItem>& defects,
+    bool vectorized)
 {
     cv::Mat labels;
     const int labelCount = cv::connectedComponents(mask, labels, 8, CV_32S);
@@ -414,9 +456,9 @@ void appendSelectiveComponents(
         areas.resize(static_cast<size_t>(labelCount));
         for (int y = 0; y < labels.rows; ++y) {
             const int* row = labels.ptr<int>(y);
-            for (int x = 0; x < labels.cols; ++x) {
-                if (row[x] != 0) ++areas[static_cast<size_t>(row[x])];
-            }
+            visitForeground(row, labels.cols, vectorized, [&](int, int label) {
+                ++areas[static_cast<size_t>(label)];
+            });
         }
 
         // Reuse the area array as a lookup into the eligible components. The
@@ -443,11 +485,9 @@ void appendSelectiveComponents(
     for (int y = 0; y < labels.rows; ++y) {
         const int* labelRow = labels.ptr<int>(y);
         const float* deltaRow = signedDelta.ptr<float>(y);
-        for (int x = 0; x < labels.cols; ++x) {
-            const int label = labelRow[x];
-            if (label == 0) continue;
+        visitForeground(labelRow, labels.cols, vectorized, [&](int x, int label) {
             const int index = filterByArea ? areas[static_cast<size_t>(label)] : label - 1;
-            if (index < 0) continue;
+            if (index < 0) return;
 
             ComponentGeometry& component = components[static_cast<size_t>(index)];
             component.first.x = std::min(component.first.x, x);
@@ -462,7 +502,7 @@ void appendSelectiveComponents(
             accumulator.minDelta = std::min(accumulator.minDelta, value);
             accumulator.maxDelta = std::max(accumulator.maxDelta, value);
             ++accumulator.pixelCount;
-        }
+        });
     }
 
     for (const ComponentGeometry& component : components) {
@@ -490,8 +530,12 @@ void appendComponents(
     constexpr size_t minimumSelectivePixels = 512 * 1024;
     constexpr size_t maximumSelectivePixels = 8 * 1024 * 1024;
     const size_t pixels = mask.total();
+    bool vectorized = false;
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    vectorized = pixels >= minimumSelectivePixels && mask.cols >= 64 && cv::checkHardwareSupport(CV_CPU_AVX2);
+#endif
     if (pixels >= minimumSelectivePixels && pixels <= maximumSelectivePixels) {
-        appendSelectiveComponents(signedDelta, mask, polarity, scale, config, defects);
+        appendSelectiveComponents(signedDelta, mask, polarity, scale, config, defects, vectorized);
         return;
     }
 
@@ -534,11 +578,8 @@ void appendComponents(
         const int* labelRow = labels.ptr<int>(y);
         const float* deltaRow = signedDelta.ptr<float>(y);
 
-        for (int x = 0; x < labels.cols; ++x) {
-            const int label = labelRow[x];
-            if (label <= 0 || !eligible[static_cast<size_t>(label)]) {
-                continue;
-            }
+        visitForeground(labelRow, labels.cols, vectorized, [&](int x, int label) {
+            if (!eligible[static_cast<size_t>(label)]) return;
 
             ComponentAccumulator& accumulator = accumulators[static_cast<size_t>(label)];
             const double value = static_cast<double>(deltaRow[x]);
@@ -546,7 +587,7 @@ void appendComponents(
             accumulator.minDelta = std::min(accumulator.minDelta, value);
             accumulator.maxDelta = std::max(accumulator.maxDelta, value);
             ++accumulator.pixelCount;
-        }
+        });
     }
 
     for (int label = 1; label < labelCount; ++label) {
