@@ -60,7 +60,7 @@ public sealed class LocalFileFusionNode : LocalFlowNodeBase
     public string[] Files { get => files; set { files = value ?? Array.Empty<string>(); OnPropertyChanged(); } }
 
     [Category("景深融合")]
-    [STNodeProperty("计算模式", "自动模式对 2–4 张图片使用 CPU；强制 GPU 至少需要五张。", true)]
+    [STNodeProperty("计算模式", "自动模式对 2–4 张图片使用 CPU。启用 CUDA 后，两张起可手动选择 GPU 或 GPUAsync。", true)]
     public FileFusionMode Mode { get => mode; set { mode = value; OnPropertyChanged(); } }
 
     [Category("融合参数")]

@@ -111,12 +111,12 @@ $$
 | --- | --- |
 | Auto | 2–4 张固定选 CPU；至少五张且 `ImageCompute.UseCuda` 为真才选 GPU；否则选 CPU |
 | CPU | `OpenCVMediaHelper.M_Fusion` → `opencv_helper.dll` |
-| GPU | 至少五张且 CUDA 开关可用，调用 `OpenCVCuda.CM_Fusion` |
-| GPUAsync | 同样的门禁，调用 `OpenCVCuda.CM_Fusion_Async`；native 内部并行加载，导出仍同步返回最终图像 |
+| GPU | 两张起可手动选择，需要启用 CUDA。调用 `OpenCVCuda.CM_Fusion` |
+| GPUAsync | 两张起可手动选择，需要启用 CUDA。调用 `OpenCVCuda.CM_Fusion_Async`，在 native 内并行加载，同步返回最终图像 |
 
 Auto 只在执行前选路，不在 GPU 失败后重试 CPU。CUDA 驱动检查不证明 DLL、依赖和输入能够成功执行。结果记录保存本次实际模式，不在结束时重新读取全局开关推测模式。
 
-公共执行器保留小图组优先 CPU 的选择与强制 GPU 五张门禁，避免小任务的 GPU 初始化开销。native CUDA 自身也安全处理单图、短图组和不足拟合跨度的输入。低层入口不包含托管文件锁与像素格式预检；五张及以上也不等于融合质量已验收。
+自动模式对 2–4 张图片优先使用 CPU，避免小任务的 CUDA 初始化开销。手动 GPU 模式适用于有重复处理或大幅图像的短图组，实际耗时取决于图像、显卡和初始化状态。native CUDA 自身也安全处理单图及不足拟合跨度的输入。低层入口不包含托管文件锁与像素格式预检。
 
 两个 native DLL 保留原有导出名、调用约定和 HImage 所有权。旧 JSON 文件数组继续使用默认参数；新请求为 `{ "files": [...], "options": { "focusWindow": 5, "consistencyWindow": 3, "focusStep": 2, "alpha": 0.2, "threshold": 13 } }`，options 中未知字段和非法数值被拒绝，窗口与流程使用此格式，因此托管与 native 必须配套更新。两个 native DLL 均以返回 `0` 表示成功。公共执行器在所有返回和异常路径通过 `finally` 释放输出 `HImage`，成功时复制成冻结的托管位图。`FileFusionResult` 包含位图、输入快照、实际模式和耗时，不拥有待调用方释放的 native 缓冲，不引用窗口、工作区或 Engine DAO。
 

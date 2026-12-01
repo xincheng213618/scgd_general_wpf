@@ -73,10 +73,30 @@ public sealed class FileFusionTests
     [Theory]
     [InlineData(FileFusionMode.GPU)]
     [InlineData(FileFusionMode.GPUAsync)]
-    public void ExplicitGpuRejectsSmallStackBeforeNative(FileFusionMode mode)
+    public void ExplicitGpuUsesRequestedBackendForTwoFrames(FileFusionMode mode)
     {
         using var fixture = new FusionFixture();
-        var executor = NeverExecute();
+        string[] files = [fixture.Add("a.png"), fixture.Add("b.png")];
+        var executor = new FileFusion((string json, FileFusionMode actualMode, out HImage image) =>
+        {
+            Assert.Equal(mode, actualMode);
+            Assert.Equal(files, JsonDocument.Parse(json).RootElement.GetProperty("files").Deserialize<string[]>());
+            image = CreateOutput();
+            return 0;
+        }, () => true);
+
+        FileFusionResult result = executor.Execute(files, mode);
+        Assert.Equal(mode, result.ActualMode);
+        Assert.True(result.Image.IsFrozen);
+    }
+
+    [Theory]
+    [InlineData(FileFusionMode.GPU)]
+    [InlineData(FileFusionMode.GPUAsync)]
+    public void ExplicitGpuRejectsUnavailableCudaBeforeNative(FileFusionMode mode)
+    {
+        using var fixture = new FusionFixture();
+        var executor = NeverExecute(cudaAvailable: false);
         Assert.Throws<NotSupportedException>(() => executor.Execute([fixture.Add("a.png"), fixture.Add("b.png")], mode));
     }
 
@@ -168,12 +188,12 @@ public sealed class FileFusionTests
         using FileStream unlocked = File.Open(files[0], FileMode.Open, FileAccess.Write, FileShare.None);
     }
 
-    private static FileFusion NeverExecute() => new((string json, FileFusionMode mode, out HImage image) =>
+    private static FileFusion NeverExecute(bool cudaAvailable = true) => new((string json, FileFusionMode mode, out HImage image) =>
     {
         image = default;
         Assert.Fail("Invalid input reached native fusion.");
         return -1;
-    }, () => true);
+    }, () => cudaAvailable);
 
     private static HImage CreateOutput()
     {
