@@ -20,13 +20,20 @@ namespace ColorVision.ImageEditor.Algorithms
             bool brightForeground,
             byte[] mask,
             CancellationToken cancellationToken,
-            Action<double>? reportProgress = null)
+            Action<double>? reportProgress = null,
+            bool cropToRoi = false)
         {
             ArgumentNullException.ThrowIfNull(image);
             ArgumentNullException.ThrowIfNull(roi);
             ArgumentNullException.ThrowIfNull(mask);
-            if (mask.Length != checked(image.Width * image.Height))
-                throw new ArgumentException("The mask must contain exactly one byte per source pixel.", nameof(mask));
+            int maskLeft = cropToRoi ? roi.MinimumX : 0;
+            int maskTop = cropToRoi ? roi.MinimumY : 0;
+            int width = roi.MaximumXExclusive - roi.MinimumX;
+            int height = roi.MaximumYExclusive - roi.MinimumY;
+            int maskWidth = cropToRoi ? Math.Max(0, width) : image.Width;
+            int maskHeight = cropToRoi ? Math.Max(0, height) : image.Height;
+            if (mask.Length != checked(maskWidth * maskHeight))
+                throw new ArgumentException("The mask must contain exactly one byte per pixel in its bounds.", nameof(mask));
 
             long roiPixels = 0;
             long foregroundPixels = 0;
@@ -35,8 +42,6 @@ namespace ColorVision.ImageEditor.Algorithms
             int bytesPerChannel = image.Format.BitsPerChannel() / 8;
             int pixelBytes = channels * bytesPerChannel;
             double scale = AlgorithmIntensitySampler.NominalPeak / AlgorithmIntensitySampler.NativePeak(image.Format);
-            int width = roi.MaximumXExclusive - roi.MinimumX;
-            int height = Math.Max(1, roi.MaximumYExclusive - roi.MinimumY);
             bool rectangular = !roi.IsEmpty && roi.Geometry.Kind == AlgorithmGeometryKind.Rectangle
                 && roi.Contains(roi.MinimumX, roi.MinimumY)
                 && roi.Contains(roi.MaximumXExclusive - 1, roi.MaximumYExclusive - 1);
@@ -67,7 +72,7 @@ namespace ColorVision.ImageEditor.Algorithms
                 }
                 if (width <= 0) continue;
                 ReadOnlySpan<byte> row = image.Data.Span[(y * image.Stride)..];
-                Span<byte> destination = mask.AsSpan(y * image.Width, image.Width);
+                Span<byte> destination = mask.AsSpan((y - maskTop) * maskWidth, maskWidth);
                 if (circleRows != null)
                 {
                     var (start, end) = circleRows[y - roi.MinimumY];
@@ -88,10 +93,11 @@ namespace ColorVision.ImageEditor.Algorithms
             {
                 int count = end - start;
                 if (count <= 0) return;
+                Span<byte> target = destination.Slice(start - maskLeft, count);
                 if (inside && gray8)
                 {
                     roiPixels += count;
-                    foregroundPixels += ThresholdGray8Row(row.Slice(start, count), destination.Slice(start, count),
+                    foregroundPixels += ThresholdGray8Row(row.Slice(start, count), target,
                         gray8Threshold, brightForeground);
                     return;
                 }
@@ -99,7 +105,7 @@ namespace ColorVision.ImageEditor.Algorithms
                 {
                     roiPixels += count;
                     var samples = MemoryMarshal.Cast<byte, ushort>(row.Slice(start * sizeof(ushort), count * sizeof(ushort)));
-                    foregroundPixels += ThresholdGray16Row(samples, destination.Slice(start, count),
+                    foregroundPixels += ThresholdGray16Row(samples, target,
                         gray16Threshold, brightForeground);
                     return;
                 }
@@ -107,7 +113,7 @@ namespace ColorVision.ImageEditor.Algorithms
                 {
                     roiPixels += count;
                     foregroundPixels += ThresholdBgr48Row(row.Slice(start * pixelBytes, count * pixelBytes),
-                        destination.Slice(start, count), nominalThreshold, brightForeground, scale);
+                        target, nominalThreshold, brightForeground, scale);
                     return;
                 }
                 int offset = start * pixelBytes;
@@ -123,7 +129,7 @@ namespace ColorVision.ImageEditor.Algorithms
                     }
                     bool foreground = brightForeground ? intensity >= nominalThreshold : intensity <= nominalThreshold;
                     if (!foreground) continue;
-                    destination[x] = byte.MaxValue;
+                    target[x - start] = byte.MaxValue;
                     foregroundPixels++;
                 }
             }
