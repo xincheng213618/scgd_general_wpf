@@ -441,12 +441,57 @@ std::array<cv::Point2f, 4> RobustBoxFromContour(const std::vector<cv::Point>& co
     });
 }
 
-cv::Rect FindBinarySupport(const cv::Mat& binary, const cv::Mat& kernel)
+void ProjectThresholdMaxima(const cv::Mat& image, cv::Mat& columns, cv::Mat& rows)
 {
-    cv::Rect bounds = cv::boundingRect(binary);
-    if (bounds.empty()) {
-        return {};
+#if (defined(_M_X64) && !defined(_M_ARM64EC)) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2) || defined(__SSE2__)
+    columns = cv::Mat::zeros(1, image.cols, CV_8U);
+    rows.create(image.rows, 1, CV_8U);
+    uchar* columnValues = columns.ptr<uchar>();
+    uchar* rowValues = rows.ptr<uchar>();
+    for (int y = 0; y < image.rows; ++y) {
+        const uchar* input = image.ptr<uchar>(y);
+        __m128i maximum = _mm_setzero_si128();
+        int x = 0;
+        for (; x <= image.cols - 16; x += 16) {
+            const auto samples = _mm_loadu_si128(reinterpret_cast<const __m128i*>(input + x));
+            auto* column = reinterpret_cast<__m128i*>(columnValues + x);
+            _mm_storeu_si128(column, _mm_max_epu8(_mm_loadu_si128(column), samples));
+            maximum = _mm_max_epu8(maximum, samples);
+        }
+        maximum = _mm_max_epu8(maximum, _mm_srli_si128(maximum, 8));
+        maximum = _mm_max_epu8(maximum, _mm_srli_si128(maximum, 4));
+        maximum = _mm_max_epu8(maximum, _mm_srli_si128(maximum, 2));
+        maximum = _mm_max_epu8(maximum, _mm_srli_si128(maximum, 1));
+        uchar rowMaximum = static_cast<uchar>(_mm_cvtsi128_si32(maximum));
+        for (; x < image.cols; ++x) {
+            columnValues[x] = std::max(columnValues[x], input[x]);
+            rowMaximum = std::max(rowMaximum, input[x]);
+        }
+        rowValues[y] = rowMaximum;
     }
+#else
+    cv::reduce(image, columns, 0, cv::REDUCE_MAX);
+    cv::reduce(image, rows, 1, cv::REDUCE_MAX);
+#endif
+}
+
+cv::Rect FindThresholdSupport(const cv::Mat& columns, const cv::Mat& rows, double threshold, const cv::Mat& kernel)
+{
+    const int cutoff = cvFloor(threshold);
+    const auto extent = [&](const cv::Mat& maxima) {
+        const uchar* values = maxima.ptr<uchar>();
+        const int size = static_cast<int>(maxima.total());
+        const auto foreground = [=](uchar value) { return value > cutoff; };
+        const int first = static_cast<int>(std::find_if(values, values + size, foreground) - values);
+        if (first == size) return std::pair{size, size};
+        int last = size;
+        while (values[last - 1] <= cutoff) --last;
+        return std::pair{first, last};
+    };
+    const auto [left, right] = extent(columns);
+    if (left == right) return {};
+    const auto [top, bottom] = extent(rows);
+    cv::Rect bounds(left, top, right - left, bottom - top);
     // Opening has two passes; closing with two iterations has four.
     // Keep their entire dependency footprint, including image-edge clipping.
     const int padding = 6 * (kernel.cols / 2) + 2;
@@ -454,7 +499,7 @@ cv::Rect FindBinarySupport(const cv::Mat& binary, const cv::Mat& kernel)
     bounds.y -= padding;
     bounds.width += padding * 2;
     bounds.height += padding * 2;
-    bounds &= cv::Rect(0, 0, binary.cols, binary.rows);
+    bounds &= cv::Rect(0, 0, columns.cols, rows.rows);
     return bounds;
 }
 
@@ -612,16 +657,12 @@ std::vector<CoarseCandidate> FindCoarseCandidates(
     {
         cv::Mat blurred;
         cv::Mat kernel;
-        cv::Mat lowestMask;
-        cv::Rect support;
-        std::once_flag supportReady;
-        double lowestThreshold = 0.0;
     };
     struct Observation
     {
         int sigmaIndex;
         double threshold;
-        bool useLowestMask;
+        cv::Rect support;
     };
     static constexpr std::array<double, 3> sigmas{ 0.8, 1.6, 3.0 };
     std::array<Scale, sigmas.size()> scales;
@@ -647,9 +688,13 @@ std::vector<CoarseCandidate> FindCoarseCandidates(
             thresholds.end());
         const int radius = std::max(1, cvRound(sigma * 1.5));
         scale.kernel = cv::getStructuringElement(cv::MORPH_ELLIPSE, cv::Size(radius * 2 + 1, radius * 2 + 1));
-        scale.lowestThreshold = thresholds.front() * 255.0;
-        for (std::size_t index = 0; index < thresholds.size(); ++index) {
-            tasks.push_back({sigmaIndex, thresholds[index], index == 0});
+        // A row or column intersects a threshold mask exactly when its maximum
+        // exceeds the threshold. Compute all observation crops without full masks.
+        cv::Mat columns;
+        cv::Mat rows;
+        ProjectThresholdMaxima(scale.blurred, columns, rows);
+        for (double threshold : thresholds) {
+            tasks.push_back({sigmaIndex, threshold, FindThresholdSupport(columns, rows, threshold * 255.0, scale.kernel)});
         }
     }
 
@@ -693,28 +738,10 @@ std::vector<CoarseCandidate> FindCoarseCandidates(
         Scale& scale = scales[sigmaIndex];
         const cv::Mat& kernel = scale.kernel;
         auto& candidates = observations[taskIndex];
-        std::call_once(scale.supportReady, [&] {
-            cv::Mat lowestMask;
-            cv::threshold(scale.blurred, lowestMask, scale.lowestThreshold, 255, cv::THRESH_BINARY);
-            // Higher thresholds cannot add foreground outside the lowest mask.
-            // Its padded support also contains the tighter padded crops.
-            scale.support = FindBinarySupport(lowestMask, kernel);
-            if (!scale.support.empty()) scale.lowestMask = lowestMask(scale.support);
-        });
-        if (scale.support.empty()) return;
-
+        if (task.support.empty()) return;
         cv::Mat binary;
-        cv::Point binaryOffset = scale.support.tl();
-        if (task.useLowestMask) {
-            binary = scale.lowestMask;
-        }
-        else {
-            cv::threshold(scale.blurred(scale.support), binary, task.threshold * 255.0, 255, cv::THRESH_BINARY);
-            const cv::Rect bounds = FindBinarySupport(binary, kernel);
-            if (bounds.empty()) return;
-            binary = binary(bounds);
-            binaryOffset += bounds.tl();
-        }
+        const cv::Point binaryOffset = task.support.tl();
+        cv::threshold(scale.blurred(task.support), binary, task.threshold * 255.0, 255, cv::THRESH_BINARY);
         // Treat the cropped view as an independent image at the morphology border.
         constexpr int borderType = cv::BORDER_CONSTANT | cv::BORDER_ISOLATED;
         if (!TryMorphPackedBinary(binary, kernel)) {
