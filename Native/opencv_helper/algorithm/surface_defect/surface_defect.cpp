@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <numeric>
 
@@ -213,6 +214,140 @@ struct ComponentAccumulator
     double maxDelta = -std::numeric_limits<double>::infinity();
 };
 
+void appendComponentResult(
+    const ComponentAccumulator& accumulator,
+    int area,
+    const cv::Rect& rect,
+    const cv::Point2d& center,
+    const std::string& polarity,
+    int scale,
+    const SurfaceDefectConfig& config,
+    std::vector<SurfaceDefectItem>& defects)
+{
+    if (accumulator.pixelCount <= 0) {
+        return;
+    }
+
+    const double meanDelta = accumulator.sum / static_cast<double>(area);
+    const double minDelta = accumulator.minDelta;
+    const double maxDelta = accumulator.maxDelta;
+    const double maxDeltaAbs = std::max(std::abs(minDelta), std::abs(maxDelta));
+    const double severity = maxDeltaAbs * std::sqrt(static_cast<double>(area));
+    if (severity < config.minSeverity) {
+        return;
+    }
+
+    const double aspect = aspectRatio(rect);
+    SurfaceDefectItem item;
+    item.scale = scale;
+    item.polarity = polarity;
+    item.boundingRect = rect;
+    item.center = center;
+    item.area = area;
+    item.meanDelta = meanDelta;
+    item.minDelta = minDelta;
+    item.maxDelta = maxDelta;
+    item.maxDeltaAbs = maxDeltaAbs;
+    item.severity = severity;
+    item.aspectRatio = aspect;
+    item.fillRatio = static_cast<double>(area) / static_cast<double>(std::max(1, rect.area()));
+    item.type = classifyDefect(polarity, area, aspect, scale, config);
+    defects.push_back(std::move(item));
+}
+
+struct ComponentGeometry
+{
+    cv::Point first{std::numeric_limits<int>::max(), std::numeric_limits<int>::max()};
+    cv::Point last{-1, -1};
+    std::uint64_t sumX = 0;
+    std::uint64_t sumY = 0;
+    ComponentAccumulator accumulator;
+};
+
+void appendSelectiveComponents(
+    const cv::Mat& signedDelta,
+    const cv::Mat& mask,
+    const std::string& polarity,
+    int scale,
+    const SurfaceDefectConfig& config,
+    std::vector<SurfaceDefectItem>& defects)
+{
+    cv::Mat labels;
+    const int labelCount = cv::connectedComponents(mask, labels, 8, CV_32S);
+    if (labelCount <= 1) return;
+
+    std::vector<int> areas;
+    std::vector<ComponentGeometry> components;
+    constexpr int directGeometryLabelLimit = 4096;
+    const bool filterByArea = labelCount > directGeometryLabelLimit
+        && (config.minArea > 1 || config.maxArea > 0);
+    if (filterByArea) {
+        areas.resize(static_cast<size_t>(labelCount));
+        for (int y = 0; y < labels.rows; ++y) {
+            const int* row = labels.ptr<int>(y);
+            for (int x = 0; x < labels.cols; ++x) {
+                if (row[x] != 0) ++areas[static_cast<size_t>(row[x])];
+            }
+        }
+
+        // Reuse the area array as a lookup into the eligible components. The
+        // ascending label order matches connectedComponentsWithStats.
+        areas[0] = -1;
+        int eligibleCount = 0;
+        for (int label = 1; label < labelCount; ++label) {
+            int& entry = areas[static_cast<size_t>(label)];
+            if (entry >= config.minArea && (config.maxArea <= 0 || entry <= config.maxArea)) {
+                entry = eligibleCount++;
+            }
+            else {
+                entry = -1;
+            }
+        }
+        if (eligibleCount == 0) return;
+        components.resize(static_cast<size_t>(eligibleCount));
+    }
+    else {
+        components.resize(static_cast<size_t>(labelCount - 1));
+    }
+
+    // This scan retains the previous summation order for each eligible label.
+    for (int y = 0; y < labels.rows; ++y) {
+        const int* labelRow = labels.ptr<int>(y);
+        const float* deltaRow = signedDelta.ptr<float>(y);
+        for (int x = 0; x < labels.cols; ++x) {
+            const int label = labelRow[x];
+            if (label == 0) continue;
+            const int index = filterByArea ? areas[static_cast<size_t>(label)] : label - 1;
+            if (index < 0) continue;
+
+            ComponentGeometry& component = components[static_cast<size_t>(index)];
+            component.first.x = std::min(component.first.x, x);
+            component.first.y = std::min(component.first.y, y);
+            component.last.x = std::max(component.last.x, x);
+            component.last.y = std::max(component.last.y, y);
+            component.sumX += x;
+            component.sumY += y;
+            auto& accumulator = component.accumulator;
+            const double value = static_cast<double>(deltaRow[x]);
+            accumulator.sum += value;
+            accumulator.minDelta = std::min(accumulator.minDelta, value);
+            accumulator.maxDelta = std::max(accumulator.maxDelta, value);
+            ++accumulator.pixelCount;
+        }
+    }
+
+    for (const ComponentGeometry& component : components) {
+        const int area = component.accumulator.pixelCount;
+        if (area == 0 || area < config.minArea || (config.maxArea > 0 && area > config.maxArea)) {
+            continue;
+        }
+        const cv::Rect rect(component.first, component.last + cv::Point(1, 1));
+        const cv::Point2d center(static_cast<double>(component.sumX) / area,
+            static_cast<double>(component.sumY) / area);
+        appendComponentResult(component.accumulator, area, rect, center, polarity, scale, config, defects);
+    }
+}
+
 void appendComponents(
     const cv::Mat& signedDelta,
     const cv::Mat& mask,
@@ -222,6 +357,14 @@ void appendComponents(
     std::vector<SurfaceDefectItem>& defects)
 {
     if (!cv::hasNonZero(mask)) return;
+    // Bound the serial statistics scans to ROI-sized images.
+    constexpr size_t minimumSelectivePixels = 512 * 1024;
+    constexpr size_t maximumSelectivePixels = 8 * 1024 * 1024;
+    const size_t pixels = mask.total();
+    if (pixels >= minimumSelectivePixels && pixels <= maximumSelectivePixels) {
+        appendSelectiveComponents(signedDelta, mask, polarity, scale, config, defects);
+        return;
+    }
 
     cv::Mat labels;
     cv::Mat stats;
@@ -293,35 +436,9 @@ void appendComponents(
         }
 
         const ComponentAccumulator& accumulator = accumulators[static_cast<size_t>(label)];
-        if (accumulator.pixelCount <= 0) {
-            continue;
-        }
-
-        const double meanDelta = accumulator.sum / static_cast<double>(area);
-        const double minDelta = accumulator.minDelta;
-        const double maxDelta = accumulator.maxDelta;
-        const double maxDeltaAbs = std::max(std::abs(minDelta), std::abs(maxDelta));
-        const double severity = maxDeltaAbs * std::sqrt(static_cast<double>(area));
-        if (severity < config.minSeverity) {
-            continue;
-        }
-
-        const double aspect = aspectRatio(rect);
-        SurfaceDefectItem item;
-        item.scale = scale;
-        item.polarity = polarity;
-        item.boundingRect = rect;
-        item.center = cv::Point2d(centroids.at<double>(label, 0), centroids.at<double>(label, 1));
-        item.area = area;
-        item.meanDelta = meanDelta;
-        item.minDelta = minDelta;
-        item.maxDelta = maxDelta;
-        item.maxDeltaAbs = maxDeltaAbs;
-        item.severity = severity;
-        item.aspectRatio = aspect;
-        item.fillRatio = static_cast<double>(area) / static_cast<double>(std::max(1, rect.area()));
-        item.type = classifyDefect(polarity, area, aspect, scale, config);
-        defects.push_back(std::move(item));
+        appendComponentResult(accumulator, area, rect,
+            cv::Point2d(centroids.at<double>(label, 0), centroids.at<double>(label, 1)),
+            polarity, scale, config, defects);
     }
 }
 

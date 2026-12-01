@@ -2841,6 +2841,35 @@ bool runSurfaceDefectEquivalenceCase(const SurfaceDefectTestCase& testCase, Surf
     return true;
 }
 
+SurfaceDefectTestCase makeLargeSurfaceDefectComponentCase(bool includeIsolatedPixels)
+{
+    SurfaceDefectTestCase testCase;
+    testCase.name = includeIsolatedPixels ? "large-roi-area-filtered-labels" : "large-roi-few-labels";
+    testCase.image = cv::Mat(1050, 1060, CV_8UC1, cv::Scalar(128));
+    testCase.roi = { 5, 7, 1043, 1031 };
+    cv::Mat roi = testCase.image(cv::Rect(5, 7, 1043, 1031));
+    if (includeIsolatedPixels) {
+        for (int y = 12; y < 1000; y += 12) {
+            for (int x = 12; x < 1000; x += 12) {
+                roi.at<unsigned char>(y, x) = 224;
+            }
+        }
+    }
+
+    // Keep irregular components at both ROI edges and an oversized component.
+    cv::rectangle(roi, cv::Rect(0, 23, 6, 7), cv::Scalar(224), cv::FILLED);
+    cv::rectangle(roi, cv::Rect(4, 27, 5, 3), cv::Scalar(206), cv::FILLED);
+    cv::rectangle(roi, cv::Rect(roi.cols - 6, roi.rows - 11, 6, 7), cv::Scalar(212), cv::FILLED);
+    cv::rectangle(roi, cv::Rect(1008, 1005, 13, 11), cv::Scalar(224), cv::FILLED);
+    testCase.config.scales = { 31 };
+    testCase.config.enableDark = false;
+    testCase.config.brightThreshold = 0.2;
+    testCase.config.closeKernel = 1;
+    testCase.config.minArea = 4;
+    testCase.config.maxArea = 80;
+    return testCase;
+}
+
 std::vector<SurfaceDefectTestCase> buildSurfaceDefectEquivalenceCases()
 {
     std::vector<SurfaceDefectTestCase> cases;
@@ -2856,6 +2885,8 @@ std::vector<SurfaceDefectTestCase> buildSurfaceDefectEquivalenceCases()
     // Large enough for the fused residual, with a partial vector at the end.
     largeRoi.roi = { 7, 5, 651, 515 };
     cases.push_back(std::move(largeRoi));
+    cases.push_back(makeLargeSurfaceDefectComponentCase(false));
+    cases.push_back(makeLargeSurfaceDefectComponentCase(true));
     return cases;
 }
 
