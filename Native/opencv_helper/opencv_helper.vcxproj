@@ -238,6 +238,8 @@
     </ClCompile>
     <ClCompile Include="algorithm\calibration\calibration_geometric.cpp">
       <FloatingPointModel>Precise</FloatingPointModel>
+      <!-- The geometric kernels also exceed the legacy IDE browse record limit. -->
+      <BrowseInformation>false</BrowseInformation>
     </ClCompile>
     <ClCompile Include="algorithm\poi\poi_batch.cpp">
       <FloatingPointModel>Precise</FloatingPointModel>
