@@ -4,10 +4,15 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <numeric>
 #include <tuple>
 #include <utility>
+
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+#include <xmmintrin.h>
+#endif
 
 namespace cvcore {
 namespace binocular {
@@ -95,7 +100,38 @@ bool prepareRoi(const cv::Size& imageSize, const cv::Rect& requested, cv::Rect& 
     return effective.width > 0 && effective.height > 0;
 }
 
-bool toGray8(const cv::Mat& image, cv::Mat& gray8)
+constexpr int GrayRowAlignment = 64;
+
+cv::Range grayRowsForRoi(const cv::Mat& image, const cv::Rect& roi, int blurKernel)
+{
+    const cv::Range full(0, image.rows);
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    constexpr unsigned controlMask = 0xffc0U, defaultControls = 0x1f80U;
+    // Keep the original OpenCV conversion under directed rounding.
+    if ((_mm_getcsr() & controlMask) != defaultControls) return full;
+#else
+    return full;
+#endif
+    if (image.depth() != CV_16U || (image.channels() != 3 && image.channels() != 4)
+        || roi.empty() || image.total() < 2 * 1024 * 1024
+        || image.total() > (std::numeric_limits<int>::max)()) {
+        return full;
+    }
+
+    const int radius = blurKernel / 2;
+    const int roiBottom = roi.y + roi.height;
+    const int haloTop = roi.y - std::min(radius, roi.y);
+    const int haloBottom = roiBottom + std::min(radius, image.rows - roiBottom);
+    // The blur needs a parent view. Align its stored rows so the continuous
+    // Float32-to-Gray8 conversion keeps the original SIMD body and tail.
+    const int start = haloTop - haloTop % GrayRowAlignment;
+    const int end = haloBottom + std::min((GrayRowAlignment - haloBottom % GrayRowAlignment) % GrayRowAlignment,
+        image.rows - haloBottom);
+    return (end - start) * std::int64_t{4} <= image.rows * std::int64_t{3}
+        ? cv::Range(start, end) : full;
+}
+
+bool toGray8(const cv::Mat& image, cv::Range retainedRows, cv::Mat& gray8)
 {
     if (image.empty() || (image.channels() != 1 && image.channels() != 3 && image.channels() != 4)) {
         return false;
@@ -123,15 +159,36 @@ bool toGray8(const cv::Mat& image, cv::Mat& gray8)
         // intermediate color conversion stays within a single row band.
         const int conversion = image.channels() == 3 ? cv::COLOR_BGR2GRAY : cv::COLOR_BGRA2GRAY;
         const int bandRows = std::max(1, static_cast<int>(bandPixelBudget / image.cols));
-        gray32.create(image.size(), CV_32F);
+        gray32.create(retainedRows.size(), image.cols, CV_32F);
         cv::Mat floatBand;
+        cv::Mat temporaryGray;
         minValue = std::numeric_limits<double>::max();
         maxValue = std::numeric_limits<double>::lowest();
         for (int top = 0; top < image.rows;) {
             const int bottom = top + std::min(bandRows, image.rows - top);
             image.rowRange(top, bottom).convertTo(floatBand, CV_32F);
-            cv::Mat grayBand = gray32.rowRange(top, bottom);
+            const int keepTop = std::max(top, retainedRows.start);
+            const int keepBottom = std::min(bottom, retainedRows.end);
+            const bool keepBand = keepTop == top && keepBottom == bottom && bottom - top < gray32.rows;
+            cv::Mat grayBand;
+            if (keepBand) {
+                grayBand = gray32.rowRange(top - retainedRows.start, bottom - retainedRows.start);
+            }
+            else {
+                if (temporaryGray.empty()) {
+                    temporaryGray.create(1, (bandRows + 1) * image.cols + GrayRowAlignment - 1, CV_32F);
+                }
+                // Match the full-width band's address alignment with bounded padding.
+                const auto offset = (std::int64_t{top} * image.cols) % GrayRowAlignment;
+                // The guard row keeps the destination a real submatrix.
+                const cv::Mat bandStorage(bottom - top + 1, image.cols, CV_32F, temporaryGray.ptr<float>() + offset);
+                grayBand = bandStorage.rowRange(0, bottom - top);
+            }
             cv::cvtColor(floatBand, grayBand, conversion);
+            if (!keepBand && keepTop < keepBottom) {
+                grayBand.rowRange(keepTop - top, keepBottom - top).copyTo(
+                    gray32.rowRange(keepTop - retainedRows.start, keepBottom - retainedRows.start));
+            }
             // Unsigned integer conversion produces finite grayscale values.
             double bandMin = 0.0, bandMax = 0.0;
             cv::minMaxLoc(grayBand, &bandMin, &bandMax);
@@ -729,15 +786,19 @@ BinocularFusionResult calculateBinocularFusion(
         return result;
     }
 
+    bool roiClipped = false;
+    cv::Rect searchRoi;
+    const bool validRoi = prepareRoi(image.size(), roi, searchRoi, roiClipped);
+    const auto retainedRows = grayRowsForRoi(image, searchRoi, config.blurKernel);
     cv::Mat gray8;
-    if (!toGray8(image, gray8)) {
+    if (!toGray8(image, retainedRows, gray8)) {
         result.statusCode = "invalid_image";
         result.message = "Image is empty, contains non-finite data, or has an unsupported channel count.";
         return result;
     }
 
-    bool roiClipped = false;
-    if (!prepareRoi(gray8.size(), roi, result.searchRoi, roiClipped)) {
+    result.searchRoi = searchRoi;
+    if (!validRoi) {
         result.statusCode = "invalid_roi";
         result.message = "ROI must have a positive intersection with the image.";
         return result;
@@ -768,8 +829,9 @@ BinocularFusionResult calculateBinocularFusion(
     result.imageDistance = calculateImageDistance(config);
 
     try {
+        const auto retainedSearch = result.searchRoi - cv::Point(0, retainedRows.start);
         const CandidateDetection detection = detectCandidates(
-            gray8(result.searchRoi), result.searchRoi.tl(), config);
+            gray8(retainedSearch), result.searchRoi.tl(), config);
         result.candidates = detection.candidates;
         if (detection.truncated) {
             result.warnings.push_back("Candidate count exceeded maxCandidates; only the strongest shape/area candidates were retained.");

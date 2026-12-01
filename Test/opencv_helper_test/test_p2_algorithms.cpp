@@ -1362,6 +1362,46 @@ cv::Point ProjectStereoPoint(
         cvRound(camera(1, 1) * cameraPoint[1] / cameraPoint[2] + camera(1, 2)));
 }
 
+bool TestBinocularColorRoiNormalization()
+{
+    const RoiRect roi{397, 640, 755, 405};
+    cv::Mat gray(1557, 1591, CV_8UC1, cv::Scalar(25));
+    // Both extrema lie outside the retained rows. The top cross reaches into the blur halo.
+    gray.at<uchar>(0, 0) = 0;
+    gray.at<uchar>(gray.rows - 1, gray.cols - 1) = 255;
+    const cv::Point center(759, 832);
+    const std::array positions{center, cv::Point(766, 657), cv::Point(754, 977), cv::Point(599, 829), cv::Point(926, 835)};
+    for (const auto& point : positions) {
+        cv::line(gray, point - cv::Point(16, 0), point + cv::Point(16, 0), cv::Scalar(206), 7, cv::LINE_8);
+        cv::line(gray, point - cv::Point(0, 16), point + cv::Point(0, 16), cv::Scalar(206), 7, cv::LINE_8);
+    }
+
+    cv::Mat mono16;
+    cv::Mat bgr16;
+    gray.convertTo(mono16, CV_16U, 257.0);
+    cv::cvtColor(mono16, bgr16, cv::COLOR_GRAY2BGR);
+    const json config = {
+        { "threshold", 128.0 }, { "blurKernel", 11 }, { "morphKernel", 1 },
+        { "minArea", 60 }, { "maxArea", 2000 }, { "maxCandidates", 16 },
+        { "opticalCenter", { { "x", center.x }, { "y", center.y } } }
+    };
+    const std::string text = config.dump();
+    const auto run = [&](cv::Mat& image, json& output) {
+        return InvokeJsonExport("M_CalBinocularFusion color ROI normalization", [&](char** result) {
+            return M_CalBinocularFusion(MakeImageView(image), roi, text.c_str(), result);
+        }, output);
+    };
+
+    json reference;
+    json actual;
+    if (!run(gray, reference) || !run(bgr16, actual)) return false;
+
+    bool success = true;
+    Expect(reference.value("success", false) && reference.at("candidates").size() == 5 && actual == reference,
+        "Retained grayscale rows must keep complete-image extrema and the surrounding Gaussian samples.", success);
+    return success;
+}
+
 bool TestStereoBinocularFusionExport()
 {
     const cv::Matx33d camera(
@@ -1529,6 +1569,7 @@ bool RunP2AlgorithmTests()
     success = RunCase("LargeTemplateRoiNormalization", TestLargeTemplateRoiNormalization) && success;
     success = RunCase("TemplateRefinementMatchesOpenCv", TestTemplateRefinementMatchesOpenCv) && success;
     success = RunCase("BinocularFusion", TestBinocularFusionExport) && success;
+    success = RunCase("BinocularColorRoiNormalization", TestBinocularColorRoiNormalization) && success;
     success = RunCase("StereoBinocularFusion", TestStereoBinocularFusionExport) && success;
     success = RunCase("FailureResultClearing", TestFailureResultClearing) && success;
     return success;
