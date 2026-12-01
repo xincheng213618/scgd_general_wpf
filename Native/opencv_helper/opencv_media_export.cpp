@@ -767,7 +767,7 @@ cv::Mat ClipToRoi(const cv::Mat& mat, const RoiRect& roi)
 	return mat;
 }
 
-int LoadImagesParallel(const std::vector<std::string>& files, std::vector<cv::Mat>& images)
+int LoadImagesParallel(const std::vector<std::string>& files, std::vector<cv::Mat>& images, bool inputFilesReadLocked)
 {
 	if (files.empty()) {
 		return ExportInvalidArgument;
@@ -782,8 +782,8 @@ int LoadImagesParallel(const std::vector<std::string>& files, std::vector<cv::Ma
 	std::vector<std::future<cv::Mat>> futures;
 	futures.reserve(files.size());
 	for (const auto& file : files) {
-		futures.emplace_back(std::async(std::launch::async, [file]() {
-			return ReadFusionImage(file);
+		futures.emplace_back(std::async(std::launch::async, [file, inputFilesReadLocked]() {
+			return ReadFusionImage(file, inputFilesReadLocked);
 			}));
 	}
 
@@ -2395,12 +2395,13 @@ COLORVISIONCORE_API int M_Fusion(const char* fusionjson, HImage* outImage)
 
 		std::vector<std::string> files;
 		FusionOptions options;
-		if (!ParseFusionRequest(fusionjson, files, options)) {
+		bool inputFilesReadLocked = false;
+		if (!ParseFusionRequest(fusionjson, files, options, inputFilesReadLocked)) {
 			return ExportInvalidArgument;
 		}
 
 		std::vector<cv::Mat> imgs;
-		const int loadCode = LoadImagesParallel(files, imgs);
+		const int loadCode = LoadImagesParallel(files, imgs, inputFilesReadLocked);
 		if (loadCode != 0) {
 			return loadCode;
 		}

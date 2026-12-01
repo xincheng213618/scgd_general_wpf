@@ -141,6 +141,7 @@
 <p>文件夹入口统一使用 <code>FileFusion.GetFolderFiles</code>，过滤 <code>.bmp/.jpeg/.jpg/.png/.tif/.tiff</code>。显式文件列表保留顺序；窗口添加文件保留对话框顺序，拖入文件仍按字符串排序，可在执行前手动调整。每次执行捕获独立路径快照，不随运行期间参数编辑改变。</p>
 <p>公共执行器要求至少两张不同路径的图片，拒绝重复完整路径、缺失文件、不可识别文件、尺寸或通道不一致。预检使用 WPF 解码器，仅接受 <code>Gray8</code>、<code>Bgr24</code>、<code>Rgb24</code>，对应 8-bit 单通道或三通道图像；Indexed、Alpha、高位深和浮点布局明确拒绝，不隐式降位深。文件后缀不能替代像素布局校验，也不包含 <code>.cvraw</code>、<code>.cvcie</code>。</p>
 <p>预检后的只读文件句柄保持到 native 调用结束，禁止这段时间覆盖或替换源文件。native 通过 Unicode 文件路径读取字节，再以 <code>IMREAD_UNCHANGED</code> 解码，支持中文目录；不自动对齐、缩放、校色或跳过坏图。预检通过不代表 native 必定解码成功。</p>
+<p>公共执行器锁定全部输入后在请求中标记 <code>inputFilesReadLocked: true</code>。Windows 本地固定卷上的大文件可直接从只读映射解码，映射不可用时使用缓冲读取。旧文件数组和缺省该标记的对象继续使用缓冲读取。</p>
 <h2 id="模式、返回值与资源所有权" tabindex="-1">模式、返回值与资源所有权 <a class="header-anchor" href="#模式、返回值与资源所有权" aria-label="Permalink to &quot;模式、返回值与资源所有权&quot;">&ZeroWidthSpace;</a></h2>
 <div class="table-scroll"><table tabindex="0">
 <thead>

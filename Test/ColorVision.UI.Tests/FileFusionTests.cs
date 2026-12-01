@@ -10,14 +10,22 @@ namespace ColorVision.UI.Tests;
 public sealed class FileFusionTests
 {
     [Theory]
-    [InlineData(2, 4, 4)]
-    [InlineData(4, 1025, 512)]
-    public void CpuNativeIntegrationReturnsOwnedManagedImageForShallowStacks(int count, int width, int height)
+    [InlineData(2, 4, 4, false)]
+    [InlineData(4, 1025, 512, true)]
+    public void CpuNativeIntegrationReturnsOwnedManagedImageForShallowStacks(int count, int width, int height, bool largeEncodedFiles)
     {
         using var fixture = new FusionFixture();
         const int firstValue = 120;
         string[] files = Enumerable.Range(0, count)
             .Select(index => fixture.Add($"图像{index}.png", width: width, height: height, value: (byte)(firstValue + 2 * index))).ToArray();
+        if (largeEncodedFiles)
+        {
+            foreach (string path in files)
+            {
+                using var stream = File.OpenWrite(path);
+                stream.SetLength(8L * 1024 * 1024);
+            }
+        }
         FileFusionResult result = FileFusion.Default.Execute(files, FileFusionMode.CPU);
         Assert.Equal(FileFusionMode.CPU, result.ActualMode);
         Assert.Equal(width, result.Image.PixelWidth);
@@ -53,10 +61,12 @@ public sealed class FileFusionTests
         string[] files = Enumerable.Range(0, count).Select(i => fixture.Add($"plane{i}.png")).Reverse().ToArray();
         var executor = new FileFusion((string json, FileFusionMode mode, out HImage image) =>
         {
-            Assert.Equal(files, JsonDocument.Parse(json).RootElement.GetProperty("files").Deserialize<string[]>());
+            using var request = JsonDocument.Parse(json);
+            Assert.Equal(files, request.RootElement.GetProperty("files").Deserialize<string[]>());
+            Assert.True(request.RootElement.GetProperty("inputFilesReadLocked").GetBoolean());
             Assert.Equal(count < 5 ? FileFusionMode.CPU : FileFusionMode.GPU, mode);
-            // The validated file must not be replaceable before native decoding finishes.
-            Assert.Throws<IOException>(() => File.Open(files[0], FileMode.Open, FileAccess.Write, FileShare.ReadWrite));
+            foreach (string path in files)
+                Assert.Throws<IOException>(() => File.Open(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite));
             image = CreateOutput();
             return 0;
         }, () => true);

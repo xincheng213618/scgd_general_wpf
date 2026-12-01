@@ -117,7 +117,7 @@ namespace ColorVision.Core
                 long validationMs = stage.ElapsedMilliseconds;
                 cancellationToken.ThrowIfCancellationRequested();
                 stage.Restart();
-                string request = JsonSerializer.Serialize(new { files = snapshot, options = settings }, RequestJsonOptions);
+                string request = JsonSerializer.Serialize(new { files = snapshot, options = settings, inputFilesReadLocked = true }, RequestJsonOptions);
                 int code = executeNative(request, actualMode, out output);
                 long nativeMs = stage.ElapsedMilliseconds;
                 cancellationToken.ThrowIfCancellationRequested();

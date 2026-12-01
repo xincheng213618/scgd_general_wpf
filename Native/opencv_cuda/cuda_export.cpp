@@ -101,6 +101,7 @@ private:
     ThreadSafeQueue<ImageLoadResult> result_queue_;
     std::atomic<size_t> pending_count_{0};
     bool running_ = false;
+    const bool inputFilesReadLocked_;
 
     void worker_thread() {
         std::pair<int, std::string> task;
@@ -109,7 +110,7 @@ private:
             result.index = task.first;
             auto start = std::chrono::steady_clock::now();
             try {
-                result.image = ReadFusionImage(task.second);
+                result.image = ReadFusionImage(task.second, inputFilesReadLocked_);
                 result.success = !result.image.empty();
             }
             catch (...) { result.success = false; }
@@ -120,6 +121,8 @@ private:
     }
 
 public:
+    explicit AsyncImageLoader(bool inputFilesReadLocked) : inputFilesReadLocked_(inputFilesReadLocked) {}
+
     ~AsyncImageLoader() { stop(); }
 
     void start(int num_threads = 4) {
@@ -150,13 +153,13 @@ public:
 };
 
 // Parallel decoding completes before GPU fusion; this export returns synchronously.
-cv::Mat FusionAsyncPipeline(const std::vector<std::string>& files, const FusionOptions& options, int num_loader_threads = 4) {
+cv::Mat FusionAsyncPipeline(const std::vector<std::string>& files, const FusionOptions& options, bool inputFilesReadLocked, int num_loader_threads = 4) {
     if (files.empty()) return cv::Mat();
 
     auto total_start = std::chrono::steady_clock::now();
 
     // Phase 1: Async load all images
-    AsyncImageLoader loader;
+    AsyncImageLoader loader(inputFilesReadLocked);
     loader.start(num_loader_threads);
 
     for (size_t i = 0; i < files.size(); ++i) {
@@ -195,7 +198,7 @@ cv::Mat FusionAsyncPipeline(const std::vector<std::string>& files, const FusionO
 
 namespace {
 
-int LoadImagesParallel(const std::vector<std::string>& files, std::vector<cv::Mat>& imgs)
+int LoadImagesParallel(const std::vector<std::string>& files, std::vector<cv::Mat>& imgs, bool inputFilesReadLocked)
 {
     imgs.assign(files.size(), cv::Mat());
     std::vector<std::thread> threads;
@@ -205,9 +208,9 @@ int LoadImagesParallel(const std::vector<std::string>& files, std::vector<cv::Ma
     threads.reserve(files.size());
     try {
         for (size_t i = 0; i < files.size(); ++i) {
-            threads.emplace_back([i, &files, &imgs, &read_success, &imgs_mutex]() {
+            threads.emplace_back([i, &files, &imgs, &read_success, &imgs_mutex, inputFilesReadLocked]() {
                 cv::Mat img;
-                try { img = ReadFusionImage(files[i]); }
+                try { img = ReadFusionImage(files[i], inputFilesReadLocked); }
                 catch (...) { return; }
                 if (!img.empty()) {
                     std::lock_guard<std::mutex> lock(imgs_mutex);
@@ -295,12 +298,13 @@ extern "C" COLORVISIONCORE_API int CM_Fusion(const char* fusionjson, HImage* out
 
     std::vector<std::string> files;
     FusionOptions options;
-    if (!ParseFusionRequest(fusionjson, files, options)) return -2;
+    bool inputFilesReadLocked = false;
+    if (!ParseFusionRequest(fusionjson, files, options, inputFilesReadLocked)) return -2;
 
     // Use async pipeline for loading
     auto load_start = std::chrono::steady_clock::now();
     std::vector<cv::Mat> imgs;
-    int loadResult = LoadImagesParallel(files, imgs);
+    int loadResult = LoadImagesParallel(files, imgs, inputFilesReadLocked);
     auto load_end = std::chrono::steady_clock::now();
     std::cout << "Image loading time: "
               << std::chrono::duration_cast<std::chrono::milliseconds>(load_end - load_start).count()
@@ -362,10 +366,11 @@ extern "C" COLORVISIONCORE_API int CM_Fusion_Async(const char* fusionjson, HImag
 
     std::vector<std::string> files;
     FusionOptions options;
-    if (!ParseFusionRequest(fusionjson, files, options)) return -2;
+    bool inputFilesReadLocked = false;
+    if (!ParseFusionRequest(fusionjson, files, options, inputFilesReadLocked)) return -2;
 
     // Use optimized async pipeline
-    cv::Mat out = FusionAsyncPipeline(files, options);
+    cv::Mat out = FusionAsyncPipeline(files, options, inputFilesReadLocked);
 
     if (out.empty()) {
         std::cerr << "Error: Fusion failed" << std::endl;
