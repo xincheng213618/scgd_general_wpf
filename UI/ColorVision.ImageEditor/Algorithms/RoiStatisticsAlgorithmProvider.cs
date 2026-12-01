@@ -343,8 +343,11 @@ namespace ColorVision.ImageEditor.Algorithms
                     included += end - start;
                     int offset = rowOffset + (start - originX) * pixelBytes;
                     ReadOnlySpan<T> samples = MemoryMarshal.Cast<byte, T>(data.Slice(offset, rowBytes));
-                    foreach (ChannelAccumulator channel in channels)
-                        channel.AddIntegerRow(samples, channels.Length);
+                    if (typeof(T) == typeof(ushort) && channels.Length == 3)
+                        ChannelAccumulator.AddBgr48Row(MemoryMarshal.Cast<T, ushort>(samples), channels);
+                    else
+                        foreach (ChannelAccumulator channel in channels)
+                            channel.AddIntegerRow(samples, channels.Length);
                 }
             }
             return included;
@@ -1070,6 +1073,19 @@ namespace ColorVision.ImageEditor.Algorithms
                 FrequencyTable counts = _integerCounts!;
                 for (int index = Index; index < samples.Length; index += channelCount)
                     counts[int.CreateTruncating(samples[index])]++;
+            }
+
+            public static void AddBgr48Row(ReadOnlySpan<ushort> samples, ChannelAccumulator[] channels)
+            {
+                FrequencyTable blue = channels[0]._integerCounts!;
+                FrequencyTable green = channels[1]._integerCounts!;
+                FrequencyTable red = channels[2]._integerCounts!;
+                for (int offset = 0; offset < samples.Length; offset += 3)
+                {
+                    blue[samples[offset]]++;
+                    green[samples[offset + 1]]++;
+                    red[samples[offset + 2]]++;
+                }
             }
 
             public void MergeIntegerCounts(ChannelAccumulator other) => _integerCounts!.Add(other._integerCounts!);

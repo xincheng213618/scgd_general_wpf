@@ -324,8 +324,10 @@ public sealed class RoiStatisticsBadPixelTests
         Assert.All(histogram.Take(histogram.Count - 1), row => Assert.Equal(0, row["Count"].GetInt64()));
     }
 
-    [Fact]
-    public async Task LargePaddedBgr48PolygonMergesExactChannelStatistics()
+    [Theory]
+    [InlineData(32768)]
+    [InlineData(49152)]
+    public async Task LargePaddedBgr48PolygonMergesExactChannelStatistics(int redBoundary)
     {
         const int width = 2305, height = 1551, stride = width * 6 + 3;
         const int notchX = 2048, notchTop = 512, notchBottom = 1024;
@@ -334,7 +336,7 @@ public sealed class RoiStatisticsBadPixelTests
         for (int y = 0; y < height; y++)
         {
             ushort blue = y < height / 2 ? (ushort)0 : ushort.MaxValue;
-            ushort red = (y & 1) == 0 ? (ushort)32767 : (ushort)32768;
+            ushort red = (ushort)((y & 1) == 0 ? redBoundary - 1 : redBoundary);
             for (int x = 0; x < width; x++)
             {
                 Span<byte> pixel = pixels.AsSpan(y * stride + x * 6, 6);
@@ -366,7 +368,7 @@ public sealed class RoiStatisticsBadPixelTests
         long greenLow = (width / 2) * height;
         long redLow = (height / 2 + 1) * width - (notchHeight / 2) * notchWidth;
         var summary = result.GetArtifact<AlgorithmTableArtifact>("roi-statistics-summary")!.Rows;
-        int[] lowerCodes = [0, 16383, 32767], upperCodes = [65535, 16384, 32768];
+        int[] lowerCodes = [0, 16383, redBoundary - 1], upperCodes = [65535, 16384, redBoundary];
         long[] lowerCounts = [blueLow, greenLow, redLow];
         Assert.Equal(3, summary.Count);
         for (int channel = 0; channel < summary.Count; channel++)
@@ -385,7 +387,10 @@ public sealed class RoiStatisticsBadPixelTests
         }
         Assert.Equal(blueLow, summary[0]["LowSaturatedCount"].GetInt64());
         Assert.Equal(count - blueLow, summary[0]["HighSaturatedCount"].GetInt64());
-        long[] expectedHistogram = [blueLow, 0, 0, count - blueLow, greenLow, count - greenLow, 0, 0, 0, redLow, count - redLow, 0];
+        long[] expectedHistogram = [blueLow, 0, 0, count - blueLow, greenLow, count - greenLow, 0, 0, 0, 0, 0, 0];
+        int redUpperBin = 8 + redBoundary / 16384;
+        expectedHistogram[redUpperBin - 1] = redLow;
+        expectedHistogram[redUpperBin] = count - redLow;
         Assert.Equal(expectedHistogram, result.GetArtifact<AlgorithmTableArtifact>("roi-histogram")!.Rows
             .Select(row => row["Count"].GetInt64()));
     }
