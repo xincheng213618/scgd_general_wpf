@@ -85,6 +85,42 @@ void verifyIntegerTransferCurves(const cv::Mat& linear)
     }
 }
 
+void verifyLargeBorrowedColorRange()
+{
+    constexpr int width = 2081, height = 2053;
+    const RoiRect roi{7, 5, width, height};
+    cv::Mat aligned(height + 13, width + 19, CV_16UC3, cv::Scalar::all(0));
+    auto chart = aligned(cv::Rect(roi.x, roi.y, roi.width, roi.height));
+    for (int y = 0; y < height; ++y) {
+        auto* row = chart.ptr<cv::Vec<unsigned short, 3>>(y);
+        for (int x = 0; x < width; ++x) {
+            const double distance = y - height * 0.5 - 0.09 * (x - width * 0.5);
+            const double value = distance < -12.0 ? 0.10 : distance > 12.0 ? 0.92
+                : 0.51 + 0.41 * std::tanh(distance / 1.4);
+            row[x] = {
+                cv::saturate_cast<unsigned short>(value * 55001),
+                cv::saturate_cast<unsigned short>(value * 61003),
+                cv::saturate_cast<unsigned short>(value * 65535)
+            };
+        }
+    }
+
+    cv::Mat1b storage(1, static_cast<int>(aligned.total() * aligned.elemSize()) + 1);
+    cv::Mat borrowed(aligned.size(), aligned.type(), storage.data + 1, aligned.step[0]);
+    aligned.copyTo(borrowed);
+    const json actual = analyze(borrowed, {{"encoding", "linear"}}, roi);
+    require(actual == analyze(aligned, {{"encoding", "linear"}}, roi),
+        "large padded odd-address BGR48 preserves exact aligned streaming output");
+
+    cv::Mat reference;
+    aligned.convertTo(reference, CV_64F);
+    const auto expected = analyze(reference, {{"encoding", "linear"}, {"whiteLevel", 65535.0}}, roi);
+    const auto& channels = actual.at("channels");
+    require(channels == expected.at("channels") && channels.size() == 4
+        && channels[0].value("valid", false) && channels[0].value("rotated", false),
+        "large full-range streaming matches valid rotated double-reference measurements");
+}
+
 void verifyRobustLocalization()
 {
     // Analytic Gaussian edge plus a pixel-scale bright-platform raster. The
@@ -155,6 +191,7 @@ bool RunSfrAnalysisTests()
         for (auto& v : encoded) v = v <= .0031308 ? 12.92 * v : 1.055 * std::pow(v, 1.0 / 2.4) - .055;
         require(std::abs(analyze(encoded, {{"encoding", "srgb"}})["channels"][0]["mtf50"].get<double>() - c["mtf50"].get<double>()) < 1e-8, "sRGB decoding restores linear response");
         verifyIntegerTransferCurves(linear);
+        verifyLargeBorrowedColorRange();
         cv::Mat color; cv::merge(std::vector<cv::Mat>{linear, linear, linear}, color);
         auto rgb = analyze(color, {{"encoding", "linear"}, {"displayTarget", true}});
         require(rgb["channels"].size() == 4 && rgb["channels"][0]["valid"] && rgb["channels"][3]["valid"], "smooth RGB display edge remains measurable with a display-chain warning");

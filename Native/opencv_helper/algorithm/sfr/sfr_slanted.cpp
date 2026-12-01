@@ -1,6 +1,8 @@
 #include "sfr_slanted.h"
 #include <Eigen/Dense>
 #include <algorithm>
+#include <array>
+#include <cstring>
 #include <cmath>
 #include <cstdint>
 #include <stdexcept>
@@ -978,6 +980,87 @@ double decodeFullRangeIntegerChannel(const cv::Mat& source, int channel, double 
     return clipped / static_cast<double>(signal.total());
 }
 
+template <typename Sample>
+Sample readUnsignedSample(const unsigned char* input)
+{
+    // A borrowed CVRAW payload can begin at an odd byte address.
+    Sample value;
+    std::memcpy(&value, input, sizeof(value));
+    return value;
+}
+
+template <typename Sample, int Channels>
+void decodeFullRangeColorRows(const cv::Mat& image, std::array<cv::Mat1d, 3>& output,
+    std::array<std::size_t, 3>& clipped)
+{
+    constexpr auto maxCode = std::numeric_limits<Sample>::max();
+    constexpr double whiteLevel = maxCode;
+    for (int y = 0; y < image.rows; ++y) {
+        const auto* input = image.ptr<unsigned char>(y);
+        double* blue = output[0].ptr<double>(y);
+        double* green = output[1].ptr<double>(y);
+        double* red = output[2].ptr<double>(y);
+        for (int x = 0; x < image.cols; ++x, input += Channels * sizeof(Sample)) {
+            const Sample b = readUnsignedSample<Sample>(input);
+            const Sample g = readUnsignedSample<Sample>(input + sizeof(Sample));
+            const Sample r = readUnsignedSample<Sample>(input + 2 * sizeof(Sample));
+            blue[x] = static_cast<double>(b) / whiteLevel;
+            green[x] = static_cast<double>(g) / whiteLevel;
+            red[x] = static_cast<double>(r) / whiteLevel;
+            clipped[0] += b == 0 || b == maxCode;
+            clipped[1] += g == 0 || g == maxCode;
+            clipped[2] += r == 0 || r == maxCode;
+        }
+    }
+}
+
+void decodeFullRangeColorRows(const cv::Mat& image, std::array<cv::Mat1d, 3>& output,
+    std::array<std::size_t, 3>& clipped)
+{
+    for (auto& plane : output) plane.create(image.size());
+    if (image.depth() == CV_8U) {
+        if (image.channels() == 3) decodeFullRangeColorRows<unsigned char, 3>(image, output, clipped);
+        else decodeFullRangeColorRows<unsigned char, 4>(image, output, clipped);
+    }
+    else {
+        if (image.channels() == 3) decodeFullRangeColorRows<unsigned short, 3>(image, output, clipped);
+        else decodeFullRangeColorRows<unsigned short, 4>(image, output, clipped);
+    }
+}
+
+template <typename Sample>
+void decodeFullRangeColorPlane(const cv::Mat& image, int channel, cv::Mat1d& output)
+{
+    const size_t step = image.channels() * sizeof(Sample);
+    constexpr double whiteLevel = std::numeric_limits<Sample>::max();
+    for (int y = 0; y < image.rows; ++y) {
+        const auto* input = image.ptr<unsigned char>(y) + channel * sizeof(Sample);
+        auto* row = output.ptr<double>(y);
+        for (int x = 0; x < image.cols; ++x, input += step) {
+            row[x] = static_cast<double>(readUnsignedSample<Sample>(input)) / whiteLevel;
+        }
+    }
+}
+
+cv::Mat1d decodeFullRangeLuminance(const cv::Mat& image, std::vector<double>& clipping)
+{
+    cv::Mat1d luminance(image.size());
+    std::array<cv::Mat1d, 3> decoded;
+    std::array<std::size_t, 3> clipped{};
+    constexpr int bandRows = 128;
+    for (int top = 0; top < image.rows;) {
+        const int end = top + std::min(bandRows, image.rows - top);
+        const auto rows = image.rowRange(top, end);
+        decodeFullRangeColorRows(rows, decoded, clipped);
+        cv::Mat band = luminance.rowRange(top, end);
+        band = 0.072 * decoded[0] + 0.715 * decoded[1] + 0.213 * decoded[2];
+        top = end;
+    }
+    const double total = static_cast<double>(image.total());
+    for (const auto count : clipped) clipping.push_back(count / total);
+    return luminance;
+}
+
 } // namespace
 
 std::vector<SfrChannelAnalysis> analyzeSlantedEdge(const cv::Mat& image, const SfrAnalysisOptions& options)
@@ -1001,13 +1084,31 @@ std::vector<SfrChannelAnalysis> analyzeSlantedEdge(const cv::Mat& image, const S
     std::vector<cv::Mat> decoded;
     std::vector<double> clipping;
     const int channelCount = image.channels() == 1 ? 1 : 3;
-    const bool fullRangeWord = image.depth() == CV_16U && white == 65535.0
-        && reinterpret_cast<std::uintptr_t>(image.data) % alignof(unsigned short) == 0
-        && image.step[0] % alignof(unsigned short) == 0;
-    const bool fullRangeInteger = options.blackLevel == 0.0
-        && ((image.depth() == CV_8U && white == 255.0) || fullRangeWord)
+    const bool fullRangeByte = image.depth() == CV_8U && white == 255.0;
+    const bool fullRangeWord = image.depth() == CV_16U && white == 65535.0;
+    const bool fullRangeEncoding = options.blackLevel == 0.0
         && (options.encoding == "unknown" || options.encoding == "linear");
-    if (fullRangeInteger) {
+    const bool fullRangeInteger = fullRangeEncoding && (fullRangeByte || (fullRangeWord
+        && reinterpret_cast<std::uintptr_t>(image.data) % alignof(unsigned short) == 0
+        && image.step[0] % alignof(unsigned short) == 0));
+    const bool fullRangeColor = channelCount == 3 && fullRangeEncoding && (fullRangeByte || fullRangeWord);
+    const bool streamColor = fullRangeColor && image.total() >= 4 * 1024 * 1024;
+    cv::Mat1d luminance;
+    if (streamColor) {
+        // Keep only luminance and a bounded color band during the first pass.
+        luminance = decodeFullRangeLuminance(image, clipping);
+    }
+    else if (fullRangeColor) {
+        std::array<cv::Mat1d, 3> color;
+        std::array<std::size_t, 3> clipped{};
+        decodeFullRangeColorRows(image, color, clipped);
+        const double total = static_cast<double>(image.total());
+        for (int c = 0; c < channelCount; ++c) {
+            decoded.push_back(std::move(color[c]));
+            clipping.push_back(clipped[c] / total);
+        }
+    }
+    else if (fullRangeInteger) {
         for (int c = 0; c < channelCount; ++c) {
             cv::Mat1d signal(image.size());
             const double fraction = image.depth() == CV_8U
@@ -1081,7 +1182,7 @@ std::vector<SfrChannelAnalysis> analyzeSlantedEdge(const cv::Mat& image, const S
         }
     }
 
-    cv::Mat1d luminance = channelCount == 1 ? decoded[0] : 0.072 * decoded[0] + 0.715 * decoded[1] + 0.213 * decoded[2];
+    if (!streamColor) luminance = channelCount == 1 ? decoded[0] : 0.072 * decoded[0] + 0.715 * decoded[1] + 0.213 * decoded[2];
     OrientedImage orientedLuminance = orientEdgeVertical(luminance);
     luminance.release();
     if (channelCount == 1) decoded[0].release();
@@ -1092,8 +1193,21 @@ std::vector<SfrChannelAnalysis> analyzeSlantedEdge(const cv::Mat& image, const S
         result.channel = name;
         result.rotated = orientedLuminance.rotated;
         const int index = name == "R" ? 2 : name == "G" ? 1 : 0;
-        cv::Mat1d signal = name == "L" ? std::move(orientedLuminance.image) : applyOrientation(decoded[index], result.rotated);
-        if (name != "L") decoded[index].release();
+        cv::Mat1d signal;
+        if (name == "L") {
+            signal = std::move(orientedLuminance.image);
+        }
+        else if (streamColor) {
+            // Each measurement needs one original color plane.
+            cv::Mat1d channel(image.size());
+            if (image.depth() == CV_8U) decodeFullRangeColorPlane<unsigned char>(image, index, channel);
+            else decodeFullRangeColorPlane<unsigned short>(image, index, channel);
+            signal = applyOrientation(channel, result.rotated);
+        }
+        else {
+            signal = applyOrientation(decoded[index], result.rotated);
+            decoded[index].release();
+        }
         result.clippedFraction = name == "L" ? *std::max_element(clipping.begin(), clipping.end()) : clipping[index];
         auto reject = [&](const char* reason) { result.reason = reason; output.push_back(std::move(result)); };
         if (signal.cols < 40 || signal.rows < 32) { reject("roi_too_small"); continue; }
