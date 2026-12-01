@@ -1051,6 +1051,88 @@ bool TryLaplacian16Variance(const cv::Mat& input, double& score)
     return true;
 }
 
+#if CV_VERSION_MAJOR == 5 && CV_VERSION_MINOR == 0
+struct FocusGradientSums
+{
+    double horizontal = 0;
+    double vertical = 0;
+};
+
+#pragma float_control(precise, on, push)
+template<typename Sample>
+__declspec(noinline) FocusGradientSums SumSquaredFocusGradients(const cv::Mat& gray, const cv::Range& rows)
+{
+    auto horizontalLow = _mm256_setzero_pd();
+    auto horizontalHigh = _mm256_setzero_pd();
+    auto verticalLow = _mm256_setzero_pd();
+    auto verticalHigh = _mm256_setzero_pd();
+    FocusGradientSums tail;
+    const auto accumulate = [](__m256i center, __m256i neighbor, __m256d& low, __m256d& high) {
+        const auto difference = _mm256_cvtepi32_ps(_mm256_sub_epi32(center, neighbor));
+        const auto squared = _mm256_mul_ps(difference, difference);
+        low = _mm256_add_pd(low, _mm256_cvtps_pd(_mm256_castps256_ps128(squared)));
+        high = _mm256_add_pd(high, _mm256_cvtps_pd(_mm256_extractf128_ps(squared, 1)));
+    };
+    const auto squareDifference = [](Sample first, Sample second) {
+        const float difference = static_cast<float>(first - second);
+        return difference * difference;
+    };
+    const int columns = gray.cols;
+    for (int y = rows.start; y < rows.end; ++y) {
+        const Sample* row = gray.ptr<Sample>(y);
+        // A self-difference in the last row contributes zero to the vertical sum.
+        const Sample* next = gray.ptr<Sample>(y + (y + 1 < gray.rows));
+        int x = 0;
+        for (; x <= columns - 9; x += 8) {
+            const auto center = LoadFocusSamples(row + x);
+            accumulate(center, LoadFocusSamples(row + x + 1), horizontalLow, horizontalHigh);
+            accumulate(center, LoadFocusSamples(next + x), verticalLow, verticalHigh);
+        }
+        for (; x < columns - 1; ++x) {
+            tail.horizontal += squareDifference(row[x], row[x + 1]);
+            tail.vertical += squareDifference(row[x], next[x]);
+        }
+        tail.vertical += squareDifference(row[x], next[x]);
+    }
+    alignas(32) double lanes[4];
+    const auto finish = [&](double& sum, __m256d low, __m256d high) {
+        _mm256_store_pd(lanes, _mm256_add_pd(low, high));
+        for (double lane : lanes) sum += lane;
+    };
+    finish(tail.horizontal, horizontalLow, horizontalHigh);
+    finish(tail.vertical, verticalLow, verticalHigh);
+    return tail;
+}
+
+double FocusGradientTailCorrection(const cv::Mat& gray, int count, bool horizontal)
+{
+    // OpenCV 5.0's x64 CV_32F sum processes groups of six double SIMD vectors.
+    // 48 is a multiple of that group for SSE2, AVX2 and AVX-512. Its scalar
+    // tail can round groups of four float squares before widening them.
+    constexpr int sumBlock = 48;
+    const int tail = count % sumBlock;
+    if (tail < 4) return 0.0;
+
+    const int columns = gray.cols - horizontal;
+    alignas(32) float squares[sumBlock];
+    double exactSum = 0.0;
+    for (int k = 0; k < tail; ++k) {
+        const int index = count - tail + k;
+        const int y = index / columns;
+        const int x = index % columns;
+        const float difference = static_cast<float>(gray.ptr<std::uint16_t>(y)[x]
+            - gray.ptr<std::uint16_t>(y + !horizontal)[x + horizontal]);
+        squares[k] = difference * difference;
+        exactSum += squares[k];
+    }
+    // Recover this small integer sum from the original mean kernel. The
+    // reciprocal's error is less than half an integer at this size.
+    const double roundedSum = std::round(cv::mean(cv::Mat(1, tail, CV_32F, squares))[0] * tail);
+    return roundedSum - exactSum;
+}
+#pragma float_control(pop)
+#endif
+
 template<typename Sample>
 __declspec(noinline) void FillSquaredFocusGradient(
 	const cv::Mat& gray, cv::Mat& gradient, bool horizontal, const cv::Range& rows)
@@ -1110,6 +1192,49 @@ bool TryReduceFocusGradient(const cv::Mat& gray, double& horizontalMean, double&
 		|| (_mm_getcsr() & FocusMxcsrControls) != DefaultFocusMxcsrControls) {
 		return false;
 	}
+
+#if CV_VERSION_MAJOR == 5 && CV_VERSION_MINOR == 0
+	constexpr int maxWorkers = 8;
+	const int workers = (std::max)(1, (std::min)({maxWorkers, gray.rows, cv::getNumThreads()}));
+	std::array<FocusGradientSums, maxWorkers> sums{};
+	std::atomic<bool> defaultControls = true;
+	cv::parallel_for_(cv::Range(0, workers), [&](const cv::Range& range) {
+		if ((_mm_getcsr() & FocusMxcsrControls) != DefaultFocusMxcsrControls) {
+			defaultControls.store(false, std::memory_order_relaxed);
+			return;
+		}
+		for (int worker = range.start; worker < range.end; ++worker) {
+			const int first = static_cast<int>(static_cast<std::int64_t>(gray.rows) * worker / workers);
+			const int end = static_cast<int>(static_cast<std::int64_t>(gray.rows) * (worker + 1) / workers);
+			sums[worker] = gray.depth() == CV_8U
+				? SumSquaredFocusGradients<unsigned char>(gray, cv::Range(first, end))
+				: SumSquaredFocusGradients<std::uint16_t>(gray, cv::Range(first, end));
+		}
+	}, workers);
+	if (!defaultControls.load(std::memory_order_relaxed)) return false;
+
+	FocusGradientSums total;
+	for (int worker = 0; worker < workers; ++worker) {
+		total.horizontal += sums[worker].horizontal;
+		total.vertical += sums[worker].vertical;
+	}
+	// Every float square is an integer. Below 2^53, the double additions are exact
+	// regardless of grouping. Restore OpenCV's separate float tail rounding for 16U.
+	constexpr double exactSumLimit = static_cast<double>(std::uint64_t{1} << 53);
+	if (total.horizontal < exactSumLimit && total.vertical < exactSumLimit) {
+		const int horizontalCount = static_cast<int>(gray.total()) - gray.rows;
+		const int verticalCount = static_cast<int>(gray.total()) - gray.cols;
+		if (gray.depth() == CV_16U) {
+			total.horizontal += FocusGradientTailCorrection(gray, horizontalCount, true);
+			total.vertical += FocusGradientTailCorrection(gray, verticalCount, false);
+		}
+		if (total.horizontal < exactSumLimit && total.vertical < exactSumLimit) {
+			horizontalMean = total.horizontal * (1.0 / horizontalCount);
+			verticalMean = total.vertical * (1.0 / verticalCount);
+			return true;
+		}
+	}
+#endif
 
 	// Keep the original dimensions, strides and cv::mean reduction for both
 	// axes while storing the squared differences in the same buffer.

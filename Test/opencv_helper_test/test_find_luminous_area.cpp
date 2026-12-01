@@ -1387,6 +1387,20 @@ bool smokeCalArtculationTenengradMatchesFullFrameReduction()
 
 bool smokeCalArtculationSquaredGradientMatchesOpenCv()
 {
+    const auto matches = [](const cv::Mat& gray, HImage input, RoiRect roi) {
+        cv::Mat horizontal;
+        cv::Mat vertical;
+        cv::subtract(gray.colRange(1, gray.cols), gray.colRange(0, gray.cols - 1), horizontal, cv::noArray(), CV_32F);
+        cv::subtract(gray.rowRange(1, gray.rows), gray.rowRange(0, gray.rows - 1), vertical, cv::noArray(), CV_32F);
+        cv::multiply(horizontal, horizontal, horizontal);
+        cv::multiply(vertical, vertical, vertical);
+        const double energy = cv::mean(horizontal)[0] + cv::mean(vertical)[0];
+        const double frequency = std::sqrt(energy);
+        const double rounding = 2.0 * std::numeric_limits<double>::epsilon() * frequency;
+        return M_CalArtculation(input, EnergyOfGradient, roi) == energy
+            && nearlyEqual(M_CalArtculation(input, SpatialFrequency, roi), frequency, rounding);
+    };
+
     cv::RNG random(794823);
     for (int type : {CV_8UC1, CV_8UC3, CV_16UC1, CV_16UC3}) {
         const double upper = CV_MAT_DEPTH(type) == CV_8U ? 256.0 : 65536.0;
@@ -1403,22 +1417,21 @@ bool smokeCalArtculationSquaredGradientMatchesOpenCv()
             gray = std::move(converted);
         }
 
-        cv::Mat horizontal;
-        cv::Mat vertical;
-        cv::subtract(gray.colRange(1, gray.cols), gray.colRange(0, gray.cols - 1), horizontal, cv::noArray(), CV_32F);
-        cv::subtract(gray.rowRange(1, gray.rows), gray.rowRange(0, gray.rows - 1), vertical, cv::noArray(), CV_32F);
-        cv::multiply(horizontal, horizontal, horizontal);
-        cv::multiply(vertical, vertical, vertical);
-        const double energy = cv::mean(horizontal)[0] + cv::mean(vertical)[0];
-        const double frequency = std::sqrt(energy);
-        const double rounding = 2.0 * std::numeric_limits<double>::epsilon() * frequency;
-        if (M_CalArtculation(input, EnergyOfGradient, roi) != energy
-            || !nearlyEqual(M_CalArtculation(input, SpatialFrequency, roi), frequency, rounding)
-            || cv::norm(image, original, cv::NORM_INF) != 0.0) {
+        if (!matches(gray, input, roi) || cv::norm(image, original, cv::NORM_INF) != 0.0) {
             return false;
         }
     }
-    return true;
+
+    const RoiRect full{0, 0, 0, 0};
+    // Full-range 16-bit squares expose the rounded scalar tail of cv::mean.
+    cv::Mat fullRange(703, 1129, CV_16UC1);
+    cv::RNG(721).fill(fullRange, cv::RNG::UNIFORM, 0, 65536);
+    if (!matches(fullRange, createHImageFromMat(fullRange), full)) return false;
+
+    // This sum exceeds the exact double-integer range and keeps the original reduction.
+    cv::Mat extreme(1441, 2049, CV_16UC1);
+    for (int x = 0; x < extreme.cols; ++x) extreme.col(x).setTo((x & 1) ? 65535 : 0);
+    return matches(extreme, createHImageFromMat(extreme), full);
 }
 
 bool smokeCalArtculationGray32FloatDoesNotMutateSource()
