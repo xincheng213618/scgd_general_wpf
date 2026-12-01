@@ -224,7 +224,7 @@ namespace ColorVision.ImageEditor.Algorithms
                 double threshold = ResolveNominal8BitValue(value.Threshold, value.UseNominalRange, maximum);
                 Cv2.Threshold(source, destination, threshold, maximum, ThresholdTypes.Binary);
             }
-            else if (id == StandardAlgorithmIds.Sharpen) OpenCvImageAlgorithms.Sharpen(source, destination);
+            else if (id == StandardAlgorithmIds.Sharpen) OpenCvImageAlgorithms.Sharpen(source, destination, cancellationToken);
             else if (id == StandardAlgorithmIds.GaussianBlur)
             {
                 GaussianBlurParameters value = (GaussianBlurParameters)parameters;

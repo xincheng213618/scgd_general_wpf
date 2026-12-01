@@ -1,5 +1,7 @@
 using OpenCvSharp;
 using System;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -174,8 +176,38 @@ namespace ColorVision.ImageEditor.Algorithms
             return true;
         }
 
-        public static void Sharpen(Mat source, Mat destination)
+        private static readonly SemaphoreSlim SharpenWorker = new(1, 1);
+
+        public static void Sharpen(Mat source, Mat destination, CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (Avx2.IsSupported && Sse41.IsSupported && source.Type() == MatType.CV_16UC3
+                && source.Total() >= 24 * 1024 * 1024 && source.Rows >= 64 && source.Cols >= 64
+                && source.Cols <= int.MaxValue / 3 && !source.IsSubmatrix()
+                && source.Data != destination.Data && !OverlapsAtDifferentOffsets(source, destination))
+            {
+                int workers = Math.Min(4, Math.Min(Environment.ProcessorCount, Cv2.GetNumThreads()));
+                if (workers > 1 && SharpenWorker.Wait(0, cancellationToken))
+                {
+                    try
+                    {
+                        int height = source.Rows;
+                        destination.Create(height, source.Cols, source.Type());
+                        Parallel.For(0, workers, new ParallelOptions
+                        {
+                            CancellationToken = cancellationToken, MaxDegreeOfParallelism = workers, TaskScheduler = TaskScheduler.Default,
+                        }, worker => SharpenUInt16Rows(source, destination, (int)((long)height * worker / workers),
+                            (int)((long)height * (worker + 1) / workers), cancellationToken));
+                        cancellationToken.ThrowIfCancellationRequested();
+                        return;
+                    }
+                    finally
+                    {
+                        SharpenWorker.Release();
+                    }
+                }
+            }
+
             using Mat kernel = Mat.FromArray(new float[,]
             {
                 { 0, -1, 0 },
@@ -183,6 +215,47 @@ namespace ColorVision.ImageEditor.Algorithms
                 { 0, -1, 0 },
             });
             Cv2.Filter2D(source, destination, source.Depth(), kernel);
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+
+        private static unsafe void SharpenUInt16Rows(Mat source, Mat destination, int top, int end, CancellationToken cancellationToken)
+        {
+            const int channels = 3;
+            int samples = source.Cols * channels;
+            int lastRow = source.Rows - 1, lastInteriorSample = samples - channels;
+            long sourceStride = source.Step(), outputStride = destination.Step();
+            byte* input = (byte*)source.Data;
+            byte* output = (byte*)destination.Data;
+            for (int y = top; y < end; y++)
+            {
+                if ((y & 31) == 0) cancellationToken.ThrowIfCancellationRequested();
+                ushort* center = (ushort*)(input + y * sourceStride);
+                // Filter2D uses REFLECT_101 on the outside of the independent source image.
+                ushort* upper = (ushort*)(input + (y == 0 ? 1 : y - 1) * sourceStride);
+                ushort* lower = (ushort*)(input + (y == lastRow ? lastRow - 1 : y + 1) * sourceStride);
+                ushort* result = (ushort*)(output + y * outputStride);
+                int x = 0;
+                for (; x < channels; x++)
+                    result[x] = (ushort)Math.Clamp(5 * center[x] - upper[x] - lower[x] - 2 * center[x + channels], 0, ushort.MaxValue);
+
+                int vectorEnd = lastInteriorSample - Vector256<int>.Count;
+                for (; x <= vectorEnd; x += Vector256<int>.Count)
+                {
+                    Vector256<int> value = Avx2.ConvertToVector256Int32(center + x);
+                    value = (value << 2) + value
+                        - Avx2.ConvertToVector256Int32(upper + x)
+                        - Avx2.ConvertToVector256Int32(lower + x)
+                        - Avx2.ConvertToVector256Int32(center + x - channels)
+                        - Avx2.ConvertToVector256Int32(center + x + channels);
+                    Sse41.PackUnsignedSaturate(value.GetLower(), value.GetUpper()).Store(result + x);
+                }
+                for (; x < lastInteriorSample; x++)
+                    result[x] = (ushort)Math.Clamp(5 * center[x] - upper[x] - lower[x] - center[x - channels] - center[x + channels], 0, ushort.MaxValue);
+                for (; x < samples; x++)
+                    result[x] = (ushort)Math.Clamp(5 * center[x] - upper[x] - lower[x] - 2 * center[x - channels], 0, ushort.MaxValue);
+            }
+            GC.KeepAlive(source);
+            GC.KeepAlive(destination);
         }
 
         public static void Morphology(Mat source, Mat destination, MorphologyOperation operation, int kernelSize, int iterations)

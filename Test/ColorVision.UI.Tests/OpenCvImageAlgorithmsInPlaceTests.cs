@@ -119,6 +119,29 @@ public class OpenCvImageAlgorithmsInPlaceTests
             (source, destination) => Cv2.Filter2D(source, destination, source.Depth(), kernel));
     }
 
+    [Fact]
+    public void LargePackedBgr48SharpenMatchesOpenCvAcrossEdgesAndWorkerRows()
+    {
+        const int width = 5003, height = 5031;
+        using Mat source = new(height, width, MatType.CV_16UC3);
+        Cv2.Randu(source, Scalar.All(0), Scalar.All(65536));
+        using Mat expected = new();
+        using Mat output = new(height, width, source.Type());
+        IntPtr address = output.Data;
+        using Mat kernel = Mat.FromArray(new float[,]
+        {
+            { 0, -1, 0 },
+            { -1, 5, -1 },
+            { 0, -1, 0 },
+        });
+
+        Cv2.Filter2D(source, expected, source.Depth(), kernel);
+        OpenCvImageAlgorithms.Sharpen(source, output);
+
+        Assert.Equal(address, output.Data);
+        Assert.Equal(0d, Cv2.Norm(expected, output, NormTypes.INF));
+    }
+
     [Theory]
     [InlineData("Gray8")]
     [InlineData("Gray16")]
