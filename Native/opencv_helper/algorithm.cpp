@@ -11,6 +11,7 @@
 #include <cfenv>
 #include <cmath>
 #include <ctime>
+#include <cstdint>
 #include <numeric>
 #if defined(_M_X64)
 #include <xmmintrin.h>
@@ -38,6 +39,37 @@ cv::Mat removeMoire(const cv::Mat& image) {
     return sharpened;
 }
 
+
+void removeMoireInRowBands(const cv::Mat& image, cv::Mat& output)
+{
+    constexpr int bandRows = 128;
+    // An even halo covers both Gaussian stages and preserves the pyramid's row phase.
+    constexpr int haloRows = 16;
+    const int bands = 1 + (image.rows - 1) / bandRows;
+    const int workers = std::max(1, std::min({bands, 8, cv::getNumThreads()}));
+    cv::parallel_for_(cv::Range(0, workers), [&](const cv::Range& range) {
+        cv::Mat filtered, downsampled, smoothed;
+        for (int worker = range.start; worker < range.end; ++worker) {
+            const int firstBand = static_cast<int>(static_cast<std::int64_t>(bands) * worker / workers);
+            const int lastBand = static_cast<int>(static_cast<std::int64_t>(bands) * (worker + 1) / workers);
+            for (int band = firstBand; band < lastBand; ++band) {
+                const int start = band * bandRows;
+                const int end = start + std::min(bandRows, image.rows - start);
+                const int top = std::max(0, start - haloRows);
+                const int bottom = end + std::min(haloRows, image.rows - end);
+                const cv::Mat input(bottom - top, image.cols, image.type(),
+                    const_cast<unsigned char*>(image.ptr(top)), image.step);
+                cv::GaussianBlur(input, filtered, cv::Size(5, 5), 0);
+                cv::pyrDown(filtered, downsampled);
+                cv::GaussianBlur(downsampled, smoothed, cv::Size(5, 5), 0);
+                cv::pyrUp(smoothed, filtered, input.size());
+                cv::Mat destination = output.rowRange(start, end);
+                cv::addWeighted(image.rowRange(start, end), 1.5,
+                    filtered.rowRange(start - top, end - top), -0.5, 0, destination);
+            }
+        }
+    }, workers);
+}
 
 void LampBeadDetection(cv::Mat image, int rows, int cols)
 {

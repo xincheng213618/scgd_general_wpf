@@ -2321,6 +2321,19 @@ COLORVISIONCORE_API int M_RemoveMoire(HImage img, HImage* outImage)
 		cv::Mat mat = CreateMatView(img);
 		if (mat.empty())
 			return -1;
+		if ((mat.depth() == CV_8U || mat.depth() == CV_16U) && mat.total() >= 8 * 1024 * 1024
+			&& mat.rows >= 512 && mat.cols >= 32) {
+			const size_t stride = static_cast<size_t>(mat.cols) * mat.elemSize();
+			if (stride > static_cast<size_t>((std::numeric_limits<int>::max)())) return -6;
+			size_t bytes;
+			if (!HImageTryMultiplySize(mat.rows, stride, &bytes)) return -7;
+			CoTaskMemBuffer buffer(static_cast<unsigned char*>(CoTaskMemAlloc(bytes)));
+			if (!buffer) return ExportAllocationFailed;
+			cv::Mat output(mat.rows, mat.cols, mat.type(), buffer.get(), stride);
+			removeMoireInRowBands(mat, output);
+			*outImage = HImage{ mat.rows, mat.cols, mat.channels(), img.depth, static_cast<int>(stride), false, buffer.release() };
+			return 0;
+		}
 		cv::Mat dst = removeMoire(mat);
 		return MatToHImage(dst, outImage);
 		});

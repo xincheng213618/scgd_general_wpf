@@ -3291,13 +3291,15 @@ bool smokeConvertImageHandlesStrideAndOwnedBuffer()
 
 bool smokeRemoveMoireMatchesSeparateWorkBuffers()
 {
+    struct Case { int width; int height; int type; };
+    const Case cases[] = {{47, 35, CV_16UC3}, {47, 35, CV_32FC1}, {4099, 2049, CV_16UC3}};
     cv::RNG random(5138);
-    for (int type : { CV_16UC3, CV_32FC1 }) {
-        cv::Mat backing(37, 51, type);
+    for (const auto& [width, height, type] : cases) {
+        cv::Mat backing(height + 2, width + 4, type);
         if (type == CV_16UC3) random.fill(backing, cv::RNG::UNIFORM, 0, 65536);
         else random.fill(backing, cv::RNG::UNIFORM, -1000, 1000);
         const cv::Mat saved = backing.clone();
-        const cv::Mat region = backing(cv::Rect(2, 1, 47, 35));
+        const cv::Mat region = backing(cv::Rect(2, 1, width, height));
         const HImage image = createHImageFromMat(region);
         const cv::Mat source = HImageToMatView(image);
 
