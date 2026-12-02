@@ -63,12 +63,7 @@ public static class SearchQuery
         int score = 0;
         foreach (string term in terms)
         {
-            int termScore = Match(item.Title, term, 1000, 800, 600);
-            foreach (string alias in item.Aliases) termScore = Math.Max(termScore, Match(alias, term, 500, 450, 400));
-            termScore = Math.Max(termScore, Match(item.Description, term, 250, 225, 200));
-            termScore = Math.Max(termScore, Match(item.Category, term, 150, 140, 130));
-            termScore = Math.Max(termScore, Match(item.ShortcutText, term, 150, 140, 130));
-            termScore = Math.Max(termScore, Match(item.Source.GuidId ?? string.Empty, term, 100, 90, 80));
+            int termScore = ScoreTerm(item, term);
             if (termScore == 0 && !providerMatched) return -1;
             score += termScore;
         }
@@ -84,6 +79,23 @@ public static class SearchQuery
         }
         if (terms.Length == 0 && !string.IsNullOrEmpty(item.ShortcutText)) score += 10;
         return score;
+    }
+
+    private static int ScoreTerm(SearchResultItem item, string term)
+    {
+        // Any hit in a higher-weight field beats every hit in the lower-weight fields.
+        int score = Match(item.Title, term, 1000, 800, 600);
+        if (score > 0) return score;
+
+        foreach (string alias in item.Aliases)
+            score = Math.Max(score, Match(alias, term, 500, 450, 400));
+        if (score > 0) return score;
+
+        score = Match(item.Description, term, 250, 225, 200);
+        if (score > 0) return score;
+
+        score = Math.Max(Match(item.Category, term, 150, 140, 130), Match(item.ShortcutText, term, 150, 140, 130));
+        return score > 0 ? score : Match(item.Source.GuidId ?? string.Empty, term, 100, 90, 80);
     }
 
     private static int Match(string value, string term, int exact, int prefix, int contains)
