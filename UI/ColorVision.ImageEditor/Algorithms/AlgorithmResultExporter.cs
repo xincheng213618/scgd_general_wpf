@@ -347,16 +347,15 @@ namespace ColorVision.ImageEditor.Algorithms
                 foreach (AlgorithmMeasurement measurement in artifact.Measurements)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    await WriteRowAsync(writer,
-                    [
-                        artifact.Name,
-                        measurement.Name,
-                        measurement.Value.ToString("R", CultureInfo.InvariantCulture),
-                        measurement.Unit,
-                        measurement.Channel?.ToString(CultureInfo.InvariantCulture),
-                        measurement.Confidence?.ToString("R", CultureInfo.InvariantCulture),
-                        measurement.Qualifiers == null ? null : JsonSerializer.Serialize(measurement.Qualifiers, AlgorithmJson.Options),
-                    ], cancellationToken).ConfigureAwait(false);
+                    await writer.WriteFieldAsync(artifact.Name, first: true, cancellationToken).ConfigureAwait(false);
+                    await writer.WriteFieldAsync(measurement.Name, first: false, cancellationToken).ConfigureAwait(false);
+                    await writer.WriteNumberFieldAsync<double>(measurement.Value, "R", cancellationToken).ConfigureAwait(false);
+                    await writer.WriteFieldAsync(measurement.Unit, first: false, cancellationToken).ConfigureAwait(false);
+                    await writer.WriteNumberFieldAsync(measurement.Channel, null, cancellationToken).ConfigureAwait(false);
+                    await writer.WriteNumberFieldAsync(measurement.Confidence, "R", cancellationToken).ConfigureAwait(false);
+                    string? qualifiers = measurement.Qualifiers == null ? null : JsonSerializer.Serialize(measurement.Qualifiers, AlgorithmJson.Options);
+                    await writer.WriteFieldAsync(qualifiers, first: false, cancellationToken).ConfigureAwait(false);
+                    await writer.AppendAsync(Environment.NewLine.AsMemory(), cancellationToken).ConfigureAwait(false);
                     reportRows(1);
                 }
             }
@@ -503,6 +502,23 @@ namespace ColorVision.ImageEditor.Algorithms
             private readonly char[] _buffer = new char[CsvCharacterBufferSize];
             private int _count;
             private int _directStringMisses;
+
+            public ValueTask WriteNumberFieldAsync<T>(T? value, string? format, CancellationToken cancellationToken)
+                where T : struct, ISpanFormattable
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                int written = 0;
+                // The invariant integer and round-trip double formats never need CSV quotes.
+                if (_count < _buffer.Length && (!value.HasValue || value.Value.TryFormat(_buffer.AsSpan(_count + 1),
+                    out written, format, CultureInfo.InvariantCulture)))
+                {
+                    _buffer[_count] = ',';
+                    _count += written + 1;
+                    return ValueTask.CompletedTask;
+                }
+
+                return WriteFieldAsync(value?.ToString(format, CultureInfo.InvariantCulture), first: false, cancellationToken);
+            }
 
             public ValueTask WriteTableFieldAsync(JsonElement value, bool first, CancellationToken cancellationToken)
             {

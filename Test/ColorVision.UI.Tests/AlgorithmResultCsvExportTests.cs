@@ -86,6 +86,25 @@ public sealed class AlgorithmResultCsvExportTests : IDisposable
     }
 
     [Fact]
+    public async Task MeasurementNumbersKeepInvariantTextAndEmptyFieldsAcrossBufferFlushes()
+    {
+        const string header = "Artifact,Name,Value,Unit,Channel,Confidence,QualifiersJson";
+        const string artifactName = "metrics";
+        // Fill the first writer buffer through the measurement name; its numeric field starts after a flush.
+        string longName = new('x', 16 * 1024 - header.Length - Environment.NewLine.Length - artifactName.Length - 1);
+        using AlgorithmResult result = Result(new AlgorithmMeasurementArtifact(artifactName,
+        [
+            new(longName, -0.0, "V"),
+            new("nan", double.NaN, "", int.MinValue, double.PositiveInfinity),
+            new("small", double.Epsilon, "A", 2, double.NegativeInfinity),
+        ]));
+
+        string path = Assert.Single(await AlgorithmResultExporter.ExportCsvBundleAsync(result, Path.Combine(_directory, "numbers.csv")));
+        string[] expected = [header, $"metrics,{longName},-0,V,,,", "metrics,nan,NaN,,-2147483648,Infinity,", "metrics,small,5E-324,A,2,-Infinity,"];
+        Assert.Equal(expected, await File.ReadAllLinesAsync(path));
+    }
+
+    [Fact]
     public async Task TableWritesLiteralAsciiAndKeepsEscapingAcrossTheBufferBoundary()
     {
         using JsonDocument text = JsonDocument.Parse("""
