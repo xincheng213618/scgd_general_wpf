@@ -20,6 +20,7 @@ namespace ColorVision.ImageEditor.Tif
     public record class Opentif(EditorContext EditorContext) : IPreparedImageOpen, IImageOpenContentLifetime
     {
         private const int ConversionBufferPixelCount = 256 * 1024;
+        private const int ParallelNormalizationPixels = 4 * 1024 * 1024;
         private readonly BitmapOpenRequests _requests = new();
 
         public static int GetChannelCount(BitmapSource source)
@@ -204,37 +205,81 @@ namespace ColorVision.ImageEditor.Tif
             int rowsPerChunk = Math.Max(1, Math.Min(height, ConversionBufferPixelCount / Math.Max(1, width)));
             int bufferLength = checked(width * rowsPerChunk);
             int sourceStride = checked(width * sizeof(float));
-            float[] floatPixels = ArrayPool<float>.Shared.Rent(bufferLength);
+            int workers = source.IsFrozen && bufferLength <= ConversionBufferPixelCount && (long)width * height >= ParallelNormalizationPixels
+                ? Math.Min(Math.Min(Environment.ProcessorCount, 4), Math.Max(1, height / rowsPerChunk))
+                : 1;
+            if (workers == 1)
+            {
+                float[] buffer = ArrayPool<float>.Shared.Rent(bufferLength);
+                try
+                {
+                    var (minimum, maximum) = ScanRows(0, height, buffer);
+                    WriteRows(0, height, buffer, minimum, (double)maximum - minimum);
+                }
+                finally { ArrayPool<float>.Shared.Return(buffer); }
+                return;
+            }
 
+            // Frozen sources can be read by all workers. A single global range keeps the display uniform.
+            var ranges = new (float Minimum, float Maximum)[workers];
+            float[][] buffers = new float[workers][];
+            var options = new ParallelOptions { MaxDegreeOfParallelism = workers, CancellationToken = cancellationToken, TaskScheduler = TaskScheduler.Default };
             try
             {
-                float min = float.PositiveInfinity;
-                float max = float.NegativeInfinity;
-
-                for (int top = 0; top < height; top += rowsPerChunk)
+                Parallel.For(0, workers, options, worker =>
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    int rowCount = Math.Min(rowsPerChunk, height - top);
-                    int pixelCount = checked(width * rowCount);
-                    source.CopyPixels(new Int32Rect(0, top, width, rowCount), floatPixels, sourceStride, 0);
-                    AccumulateFiniteRange(floatPixels.AsSpan(0, pixelCount), ref min, ref max);
+                    float[] buffer = buffers[worker] = ArrayPool<float>.Shared.Rent(bufferLength);
+                    ranges[worker] = ScanRows(BandStart(worker), BandStart(worker + 1), buffer);
+                });
+                float minimum = float.PositiveInfinity;
+                float maximum = float.NegativeInfinity;
+                foreach (var (bandMinimum, bandMaximum) in ranges)
+                {
+                    minimum = MathF.Min(minimum, bandMinimum);
+                    maximum = MathF.Max(maximum, bandMaximum);
                 }
 
-                double range = (double)max - min;
-                bool hasRange = range > 0 && double.IsFinite(range);
+                double range = (double)maximum - minimum;
+                Parallel.For(0, workers, options, worker =>
+                    WriteRows(BandStart(worker), BandStart(worker + 1), buffers[worker], minimum, range));
+            }
+            finally
+            {
+                foreach (float[]? buffer in buffers)
+                    if (buffer != null) ArrayPool<float>.Shared.Return(buffer);
+            }
 
-                for (int top = 0; top < height; top += rowsPerChunk)
+            int BandStart(int worker) => (int)((long)height * worker / workers);
+
+            (float Minimum, float Maximum) ScanRows(int first, int end, float[] buffer)
+            {
+                float minimum = float.PositiveInfinity;
+                float maximum = float.NegativeInfinity;
+                for (int top = first; top < end; top += rowsPerChunk)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    int rowCount = Math.Min(rowsPerChunk, height - top);
-                    // A single strip is still in the buffer from the range pass.
-                    if (hasRange && rowsPerChunk < height)
-                        source.CopyPixels(new Int32Rect(0, top, width, rowCount), floatPixels, sourceStride, 0);
+                    int rowCount = Math.Min(rowsPerChunk, end - top);
+                    source.CopyPixels(new Int32Rect(0, top, width, rowCount), buffer, sourceStride, 0);
+                    AccumulateFiniteRange(buffer.AsSpan(0, width * rowCount), ref minimum, ref maximum);
+                }
+                return (minimum, maximum);
+            }
+
+            void WriteRows(int first, int end, float[] buffer, float min, double range)
+            {
+                bool hasRange = range > 0 && double.IsFinite(range);
+                for (int top = first; top < end; top += rowsPerChunk)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    int rowCount = Math.Min(rowsPerChunk, end - top);
+                    // A one-strip band is still in this buffer from the range pass.
+                    if (hasRange && rowsPerChunk < end - first)
+                        source.CopyPixels(new Int32Rect(0, top, width, rowCount), buffer, sourceStride, 0);
 
                     if (targetStride == width * sizeof(ushort))
                     {
                         Span<ushort> output = new((byte*)target + (long)top * targetStride, width * rowCount);
-                        if (hasRange) NormalizeSamples(floatPixels.AsSpan(0, output.Length), output, min, range);
+                        if (hasRange) NormalizeSamples(buffer.AsSpan(0, output.Length), output, min, range);
                         else output.Clear();
                         continue;
                     }
@@ -242,14 +287,10 @@ namespace ColorVision.ImageEditor.Tif
                     for (int row = 0; row < rowCount; row++)
                     {
                         Span<ushort> output = new((byte*)target + (long)(top + row) * targetStride, width);
-                        if (hasRange) NormalizeSamples(floatPixels.AsSpan(row * width, width), output, min, range);
+                        if (hasRange) NormalizeSamples(buffer.AsSpan(row * width, width), output, min, range);
                         else output.Clear();
                     }
                 }
-            }
-            finally
-            {
-                ArrayPool<float>.Shared.Return(floatPixels);
             }
         }
 
