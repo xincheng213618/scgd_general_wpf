@@ -1,3 +1,4 @@
+using ColorVision.ImageEditor.Output;
 using HelixToolkit.Maths;
 using HelixToolkit.SharpDX;
 using HelixToolkit.SharpDX.Assimp;
@@ -523,12 +524,50 @@ namespace ColorVision.ImageEditor.EditorTools.ThreeD
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                using Exporter exporter = new();
-                return exporter.ExportToFile(destinationFilePath, scene, formatId);
+                return ExportStaged(destinationFilePath, scene, formatId, cancellationToken);
             }
             finally
             {
                 scene.Root.Dispose();
+            }
+        }
+
+        private static ErrorCode ExportStaged(string destinationFilePath, HelixToolkitScene scene, string formatId,
+            CancellationToken cancellationToken)
+        {
+            string destinationDirectory = Path.GetDirectoryName(destinationFilePath)!;
+            if (!Directory.Exists(destinationDirectory))
+                return ErrorCode.Failed;
+
+            DirectoryInfo staging = Directory.CreateDirectory(Path.Combine(destinationDirectory, $".__colorvision_{Guid.NewGuid():N}"));
+            string stagedModel = Path.Combine(staging.FullName, Path.GetFileName(destinationFilePath));
+            try
+            {
+                // Export with the final name so the OBJ keeps the correct relative material reference.
+                using Exporter exporter = new();
+                ErrorCode result = exporter.ExportToFile(stagedModel, scene, formatId);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!result.HasFlag(ErrorCode.Succeed)) return result;
+                if (!File.Exists(stagedModel)) return ErrorCode.Failed;
+
+                var files = new List<StagedFilePublication.Entry>();
+                foreach (FileInfo file in staging.EnumerateFiles())
+                {
+                    if (!file.FullName.Equals(stagedModel, StringComparison.OrdinalIgnoreCase))
+                        files.Add(new(file.FullName, Path.Combine(destinationDirectory, file.Name)));
+                }
+                files.Add(new(stagedModel, destinationFilePath));
+                StagedFilePublication.Commit(files, overwrite: true, cancellationToken);
+                return result;
+            }
+            finally
+            {
+                try
+                {
+                    foreach (FileInfo file in staging.EnumerateFiles()) file.Delete();
+                    staging.Delete();
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
             }
         }
     }
