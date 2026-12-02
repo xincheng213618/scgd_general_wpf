@@ -881,17 +881,13 @@ namespace ColorVision.FileIO
 
             try
             {
-                byte[] srcFileNameBytes = Encoding1.GetBytes(fileInfo.SrcFileName ?? string.Empty);
                 byte[] data = fileInfo.Data;
-                using (MemoryStream ms = new MemoryStream())
-                using (BinaryWriter bw = new BinaryWriter(ms))
-                {
-                    WriteImageHeader(bw, fileInfo, version, srcFileNameBytes, data?.LongLength ?? 0);
-                    if (data != null) bw.Write(data);
-                    bw.Flush();
-                    fileData = ms.ToArray();
-                    return true;
-                }
+                ArraySegment<byte> header = CreateImageHeader(fileInfo, version, data?.LongLength ?? 0);
+                byte[] encoded = GC.AllocateUninitializedArray<byte>(checked(header.Count + (data?.Length ?? 0)));
+                header.AsSpan().CopyTo(encoded);
+                data.AsSpan().CopyTo(encoded.AsSpan(header.Count));
+                fileData = encoded;
+                return true;
             }
             catch (Exception ex)
             {
@@ -899,6 +895,15 @@ namespace ColorVision.FileIO
                 Debug.WriteLine($"[WriteCIEFile(byte[])] StackTrace: {ex.StackTrace}");
                 return false;
             }
+        }
+
+        private static ArraySegment<byte> CreateImageHeader(CVCIEFile fileInfo, uint version, long payloadLength)
+        {
+            byte[] sourceName = Encoding1.GetBytes(fileInfo.SrcFileName ?? string.Empty);
+            using MemoryStream headerStream = new();
+            using (BinaryWriter writer = new(headerStream, Encoding.UTF8, leaveOpen: true))
+                WriteImageHeader(writer, fileInfo, version, sourceName, payloadLength);
+            return new ArraySegment<byte>(headerStream.GetBuffer(), 0, (int)headerStream.Length);
         }
 
         private static void WriteImageHeader(BinaryWriter writer, CVCIEFile fileInfo, uint version, byte[] sourceName, long payloadLength)
@@ -985,11 +990,7 @@ namespace ColorVision.FileIO
 
             try
             {
-                byte[] sourceName = Encoding1.GetBytes(fileInfo.SrcFileName ?? string.Empty);
-                using MemoryStream headerStream = new();
-                using (BinaryWriter writer = new(headerStream, Encoding.UTF8, leaveOpen: true))
-                    WriteImageHeader(writer, fileInfo, version, sourceName, dataLength);
-                ArraySegment<byte> header = new(headerStream.GetBuffer(), 0, (int)headerStream.Length);
+                ArraySegment<byte> header = CreateImageHeader(fileInfo, version, dataLength);
                 long pixelEnd = (long)header.Count + dataLength;
                 byte[] tail = CVFileMetadata.CreateInitialTail(properties, fileInfo, dataLength, pixelEnd);
 

@@ -373,6 +373,12 @@ public sealed class CvFilePixelSafetyTests
             AssertImage(fromDisk);
             Assert.True(CVFileUtil.Read(cachePath, out CVCIEFile fromCache));
             AssertImage(fromCache);
+
+            fixture.Data = null;
+            Assert.True(CVFileUtil.WriteCIEFile(fixture, out byte[] headerOnly));
+            int lengthPrefix = CVFileUtil.ReadCIEFileHeader(headerOnly, out CVCIEFile header);
+            using (header) Assert.True(lengthPrefix > 0);
+            Assert.Equal(new byte[version == 2 ? sizeof(long) : sizeof(int)], headerOnly[lengthPrefix..]);
         }
         finally
         {
