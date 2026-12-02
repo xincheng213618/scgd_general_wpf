@@ -44,6 +44,7 @@ namespace Conoscope.Core
                     ModelName = model, Center = center, MaxAngle = maxAngle, PixelsPerDegree = pixelsPerDegree,
                     ImageWidth = width, ImageHeight = height,
                     ReadXyz = ReadXyz,
+                    ReadX = readX, ReadY = readY, ReadZ = readZ,
                     ReadColorDifference = (ix, iy) =>
                     {
                         ConoscopeXyzValue xyz = ReadXyz(ix, iy);
@@ -70,7 +71,7 @@ namespace Conoscope.Core
             }
         }
 
-        private static Func<int, int, float> CreatePlaneReader(Mat? mat)
+        private static Func<int, int, double> CreatePlaneReader(Mat? mat)
         {
             if (mat == null) return static (_, _) => 0f;
             if (mat.Empty() || mat.Dims != 2 || mat.Type() != MatType.CV_32FC1)

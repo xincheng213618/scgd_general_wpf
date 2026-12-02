@@ -59,6 +59,47 @@ public sealed class ConoscopeStreamingExportTests
         finally { File.Delete(file); }
     }
 
+    [Theory]
+    [InlineData(ExportChannel.X, 1)]
+    [InlineData(ExportChannel.Y, 2)]
+    [InlineData(ExportChannel.Z, 3)]
+    [InlineData(ExportChannel.ColorDifference, 4)]
+    [InlineData(ExportChannel.Contrast, 5)]
+    public void MatrixAndCrossSectionReadOnlyTheSelectedScalar(ExportChannel channel, int channelValue)
+    {
+        string file = Path.GetTempFileName();
+        try
+        {
+            var context = new ConoscopeExportContext
+            {
+                ModelName = "Scalar channels", ImageWidth = 3, ImageHeight = 3, Center = new(1, 1), MaxAngle = 1, PixelsPerDegree = 1,
+                ReadXyz = (_, _) => throw new InvalidOperationException("The scalar export requested an XYZ sample."),
+                ReadX = (x, y) => ReadScalar(ExportChannel.X, x, y),
+                ReadY = (x, y) => ReadScalar(ExportChannel.Y, x, y),
+                ReadZ = (x, y) => ReadScalar(ExportChannel.Z, x, y),
+                ReadColorDifference = (x, y) => ReadScalar(ExportChannel.ColorDifference, x, y),
+                ReadContrast = (x, y) => ReadScalar(ExportChannel.Contrast, x, y)
+            }.ForExecution(CancellationToken.None, new ImmediateProgress(_ => { }));
+
+            ConoscopeExportService.ExportPolarWithStep(file, channel, context, 1, 360, 0);
+            string[] rows = ReadRows(file);
+            Assert.Equal(["Phi \\ Theta,0.00,1.00", $"0.00,{110 + channelValue},{120 + channelValue}", $"360.00,{110 + channelValue},{120 + channelValue}"], rows);
+
+            ConoscopeExportService.ExportAzimuthCrossSection(file, channel, context, 0,
+                new ConoscopeCrossSectionExportOptions { StepDegrees = 1, DecimalPlaces = 0 });
+            Assert.Equal([$"-1.00,{100 + channelValue}", $"0.00,{110 + channelValue}", $"1.00,{120 + channelValue}"], ReadRows(file).Skip(1));
+        }
+        finally { File.Delete(file); }
+
+        double ReadScalar(ExportChannel selected, int x, int y)
+        {
+            Assert.Equal(channel, selected);
+            return 100 * y + 10 * x + channelValue;
+        }
+
+        static string[] ReadRows(string path) => File.ReadAllLines(path).Where(line => line.Length > 0 && !line.StartsWith('#')).ToArray();
+    }
+
     [Fact]
     public void CancelMidMatrixRetainsDestinationAndRemovesOnlyOwnedTemporaryFile()
     {
@@ -90,6 +131,7 @@ public sealed class ConoscopeStreamingExportTests
             File.WriteAllText(file, "previous result");
             var failure = Context(read: (_, _) => throw new IOException("reader failure"));
             Assert.Throws<IOException>(() => ConoscopeExportService.ExportCircleModeToCsv(file, ExportChannel.Y, failure));
+            Assert.Throws<InvalidOperationException>(() => ConoscopeExportService.ExportCircleModeToCsv(file, ExportChannel.ColorDifference, Context()));
             var cancelled = Context(new CancellationToken(true));
             Assert.Throws<OperationCanceledException>(() => ConoscopeExportService.ExportAngleModeToCsv(file, ExportChannel.Y, cancelled));
             Assert.Equal("previous result", File.ReadAllText(file));

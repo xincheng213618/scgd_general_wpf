@@ -29,6 +29,7 @@ namespace Conoscope.Core
         {
             ModelName = ModelName, ImageWidth = ImageWidth, ImageHeight = ImageHeight, Center = Center,
             MaxAngle = MaxAngle, PixelsPerDegree = PixelsPerDegree, ReadXyz = ReadXyz,
+            ReadX = ReadX, ReadY = ReadY, ReadZ = ReadZ,
             ReadColorDifference = ReadColorDifference, ReadContrast = ReadContrast, CancellationToken = token, Progress = progress
         };
 
@@ -39,6 +40,9 @@ namespace Conoscope.Core
         public required double MaxAngle { get; init; }
         public required double PixelsPerDegree { get; init; }
         public required Func<int, int, ConoscopeXyzValue> ReadXyz { get; init; }
+        internal Func<int, int, double>? ReadX { get; init; }
+        internal Func<int, int, double>? ReadY { get; init; }
+        internal Func<int, int, double>? ReadZ { get; init; }
         public Func<int, int, double>? ReadColorDifference { get; init; }
         public Func<int, int, double>? ReadContrast { get; init; }
     }
@@ -99,24 +103,26 @@ namespace Conoscope.Core
         {
             options ??= new ConoscopeCrossSectionExportOptions();
             var direction = CalculateDirection(azimuthAngle, polar: false);
+            var readScalar = GetScalarReader(channel, context);
             WriteCrossSection(filePath, channel, context, options,
                 FormattableString.Invariant($"Azimuth Cross-Section Export (Angle = {azimuthAngle}°)"),
                 "Azimuth Position (degrees)", EnumerateRange(-context.MaxAngle, context.MaxAngle, options.StepDegrees),
-                position => CreateSample(context, position, position * context.PixelsPerDegree, direction));
+                position => ReadSample(channel, context, readScalar, position * context.PixelsPerDegree, direction));
         }
 
         public static void ExportPolarCrossSection(string filePath, ExportChannel channel, ConoscopeExportContext context, double polarAngle, ConoscopeCrossSectionExportOptions options)
         {
             options ??= new ConoscopeCrossSectionExportOptions();
             double radius = polarAngle * context.PixelsPerDegree;
+            var readScalar = GetScalarReader(channel, context);
             WriteCrossSection(filePath, channel, context, options,
                 FormattableString.Invariant($"Polar Cross-Section Export (Radius Angle = {polarAngle}°)"),
                 "Circumferential Angle (degrees)", EnumerateRange(0, 360, options.StepDegrees),
-                position => CreateSample(context, position, radius, CalculateDirection(position, polar: true)));
+                position => ReadSample(channel, context, readScalar, radius, CalculateDirection(position, polar: true)));
         }
 
         private static void WriteCrossSection(string path, ExportChannel channel, ConoscopeExportContext context,
-            ConoscopeCrossSectionExportOptions options, string title, string axis, IEnumerable<double> range, Func<double, ExportSample> sampleAt)
+            ConoscopeCrossSectionExportOptions options, string title, string axis, IEnumerable<double> range, Func<double, double> sampleAt)
         {
             double[] positions = range.ToArray();
             int digits = Math.Clamp(options.DecimalPlaces, 0, 8);
@@ -128,9 +134,9 @@ namespace Conoscope.Core
                 for (int index = 0; index < positions.Length; index++)
                 {
                     context.CancellationToken.ThrowIfCancellationRequested();
-                    ExportSample sample = sampleAt(positions[index]);
-                    double value = ReadExportValue(channel, context, sample.ImageX, sample.ImageY, sample.Xyz);
-                    writer.WriteLine($"{sample.Position.ToString("F2", CultureInfo.InvariantCulture)},{ConoscopeColorimetry.FormatChannelValue(value, channel, digits)}");
+                    double position = positions[index];
+                    double value = sampleAt(position);
+                    writer.WriteLine($"{position.ToString("F2", CultureInfo.InvariantCulture)},{ConoscopeColorimetry.FormatChannelValue(value, channel, digits)}");
                     if (timer.ElapsedMilliseconds >= 100 || index == positions.Length - 1)
                     {
                         context.Progress?.Report(new(index + 1, positions.Length));
@@ -171,11 +177,16 @@ namespace Conoscope.Core
             return (Math.Cos(radians), Math.Sin(radians));
         }
 
-        private static ExportSample CreateSample(ConoscopeExportContext context, double position, double radiusPixels, (double Cos, double Sin) direction)
+        private static double ReadSample(ExportChannel channel, ConoscopeExportContext context, Func<int, int, double>? readScalar,
+            double radiusPixels, (double Cos, double Sin) direction)
         {
             int imageX = Math.Clamp((int)Math.Round(context.Center.X + radiusPixels * direction.Cos), 0, context.ImageWidth - 1);
             int imageY = Math.Clamp((int)Math.Round(context.Center.Y - radiusPixels * direction.Sin), 0, context.ImageHeight - 1);
-            return new ExportSample(position, imageX, imageY, context.ReadXyz(imageX, imageY));
+            if (readScalar != null)
+                return readScalar(imageX, imageY);
+
+            ConoscopeXyzValue xyz = context.ReadXyz(imageX, imageY);
+            return ConoscopeColorimetry.GetChannelValue(xyz.X, xyz.Y, xyz.Z, channel);
         }
 
         private static void WriteMatrix(string path, string title, ExportChannel channel, ConoscopeExportContext context,
@@ -184,6 +195,7 @@ namespace Conoscope.Core
         {
             string valueFormat = $"F{Math.Clamp(decimalPlaces, 0, 8)}";
             long total = (long)columns.Length * positions.Length;
+            var readScalar = GetScalarReader(channel, context);
             ConoscopeAtomicFile.Write(path, writer =>
             {
                 WriteHeader(writer, title, channel, context);
@@ -208,8 +220,7 @@ namespace Conoscope.Core
                     for (int column = 0; column < columns.Length; column++)
                     {
                         if ((completed & 255) == 0) context.CancellationToken.ThrowIfCancellationRequested();
-                        ExportSample sample = CreateSample(context, position, radii[polar ? column : row], directions[polar ? row : column]);
-                        double value = ReadExportValue(channel, context, sample.ImageX, sample.ImageY, sample.Xyz);
+                        double value = ReadSample(channel, context, readScalar, radii[polar ? column : row], directions[polar ? row : column]);
                         writer.Write(',');
                         if (!double.IsFinite(value))
                             writer.Write("--");
@@ -246,30 +257,17 @@ namespace Conoscope.Core
                 : label;
         }
 
-        private static double ReadExportValue(ExportChannel channel, ConoscopeExportContext context, int imageX, int imageY, ConoscopeXyzValue xyz)
+        private static Func<int, int, double>? GetScalarReader(ExportChannel channel, ConoscopeExportContext context) => channel switch
         {
-            if (channel == ExportChannel.ColorDifference)
-            {
-                if (context.ReadColorDifference == null)
-                {
-                    throw new InvalidOperationException(Conoscope.Properties.Resources.MsgColorDifferenceReferenceRequired);
-                }
-
-                return context.ReadColorDifference(imageX, imageY);
-            }
-
-            if (channel == ExportChannel.Contrast)
-            {
-                if (context.ReadContrast == null)
-                {
-                    throw new InvalidOperationException(Conoscope.Properties.Resources.MsgContrastReferenceRequired);
-                }
-
-                return context.ReadContrast(imageX, imageY);
-            }
-
-            return ConoscopeColorimetry.GetChannelValue(xyz.X, xyz.Y, xyz.Z, channel);
-        }
+            ExportChannel.X => context.ReadX,
+            ExportChannel.Y => context.ReadY,
+            ExportChannel.Z => context.ReadZ,
+            ExportChannel.ColorDifference => context.ReadColorDifference ?? (static (_, _) =>
+                throw new InvalidOperationException(Properties.Resources.MsgColorDifferenceReferenceRequired)),
+            ExportChannel.Contrast => context.ReadContrast ?? (static (_, _) =>
+                throw new InvalidOperationException(Properties.Resources.MsgContrastReferenceRequired)),
+            _ => null
+        };
 
         private static IEnumerable<double> EnumerateRange(double start, double end, double step)
         {
@@ -288,7 +286,5 @@ namespace Conoscope.Core
 
             yield return end;
         }
-
-        private readonly record struct ExportSample(double Position, int ImageX, int ImageY, ConoscopeXyzValue Xyz);
     }
 }
