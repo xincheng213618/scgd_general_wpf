@@ -167,185 +167,120 @@ namespace Pattern.CrossGrid
                 fovHeight = (int)(height * fovy);
             }
 
-            Scalar bg = Config.BackgroundBrush.ToScalar();
-            Scalar line = Config.LineBrush.ToScalar();
+            Color background = Config.BackgroundBrush.Color;
+            Color line = Config.LineBrush.Color;
+            bool fullField = fovWidth == width && fovHeight == height;
+            bool emptyField = fovWidth <= 0 || fovHeight <= 0;
+            var area = new Rect((width - fovWidth) / 2, (height - fovHeight) / 2, fovWidth, fovHeight);
 
-            Mat grid = new Mat(fovHeight, fovWidth, MatType.CV_8UC3, bg);
+            // Keep the original Mat/ROI validation for empty or invalid fields.
+            using Mat? empty = !fullField && emptyField
+                ? new Mat(fovHeight, fovWidth, MatType.CV_8UC3, background.ToScalar())
+                : null;
+            var image = fullField && !emptyField
+                ? new Mat(height, width, MatType.CV_8UC3)
+                : new Mat(height, width, MatType.CV_8UC3, background.ToScalar());
+            try
+            {
+                using Mat? field = fullField ? null : image[area];
+                if (empty != null)
+                    empty.CopyTo(field!);
+                else if (!emptyField)
+                    FillGrid(field ?? image, fovWidth, fovHeight, background, line);
+                return image;
+            }
+            catch
+            {
+                image.Dispose();
+                throw;
+            }
+        }
 
-            // 根据绘制模式计算线条位置
+        private void FillGrid(Mat field, int width, int height, Color background, Color line)
+        {
+            bool[] horizontalRows = new bool[height], verticalColumns = new bool[width];
             if (Config.DrawMode == CrossGridDrawMode.ByCount)
             {
-                // 按数量模式：指定线条数量，均匀分布
-                DrawLinesByCount(grid, Config.NumLinesHorizontal, Config.NumLinesVertical, 
-                    Config.HorizontalLineWidth, Config.VerticalLineWidth, line);
-            }
-            else // BySpacing
-            {
-                // 按间隔模式：指定间隔，自动计算线条数量
-                DrawLinesBySpacing(grid, Config.SpacingHorizontal, Config.SpacingVertical,
-                    Config.HorizontalLineWidth, Config.VerticalLineWidth, line);
-            }
-
-            // 边缘/内边距加粗线，默认在距离边界 EdgeOffsetPx 处加粗（水平+竖直）
-            if (Config.AddEdgeLines && Config.EdgeOffsetPx > 0 && Config.EdgeThickness > 0)
-            {
-                int off = Config.EdgeOffsetPx;
-                int t = Config.EdgeThickness;
-
-                // 水平两条
-                if (off >= 0 && off < fovHeight)
-                    DrawHorizontalLine(grid, off, t, line);
-                if (fovHeight - off >= 0 && fovHeight - off < fovHeight)
-                    DrawHorizontalLine(grid, fovHeight - off, t, line);
-
-                // 竖直两条
-                if (off >= 0 && off < fovWidth)
-                    DrawVerticalLine(grid, off, t, line);
-                if (fovWidth - off >= 0 && fovWidth - off < fovWidth)
-                    DrawVerticalLine(grid, fovWidth - off, t, line);
-            }
-
-            // If dimensions match the entire image, return directly
-            if (fovWidth == width && fovHeight == height)
-            {
-                return grid;
+                MarkLinesByCount(horizontalRows, Config.NumLinesHorizontal, Config.HorizontalLineWidth);
+                MarkLinesByCount(verticalColumns, Config.NumLinesVertical, Config.VerticalLineWidth);
             }
             else
             {
-                // Create background mat and paste grid in center
-                var mat = new Mat(height, width, MatType.CV_8UC3, bg);
-                int startX = (width - fovWidth) / 2;
-                int startY = (height - fovHeight) / 2;
+                MarkLinesBySpacing(horizontalRows, Config.SpacingHorizontal, Config.HorizontalLineWidth);
+                MarkLinesBySpacing(verticalColumns, Config.SpacingVertical, Config.VerticalLineWidth);
+            }
 
-                grid.CopyTo(mat[new Rect(startX, startY, fovWidth, fovHeight)]);
-                grid.Dispose();
+            if (Config.AddEdgeLines)
+            {
+                MarkEdgeLines(horizontalRows, Config.EdgeOffsetPx, Config.EdgeThickness);
+                MarkEdgeLines(verticalColumns, Config.EdgeOffsetPx, Config.EdgeThickness);
+            }
 
-                return mat;
+            var backgroundPixel = new Vec3b(background.B, background.G, background.R);
+            var linePixel = new Vec3b(line.B, line.G, line.R);
+            Span<Vec3b> verticalRow = new Vec3b[width];
+            for (int x = 0; x < width; x++)
+                verticalRow[x] = verticalColumns[x] ? linePixel : backgroundPixel;
+
+            var destination = field.AsRows<Vec3b>();
+            for (int y = 0; y < height; y++)
+            {
+                Span<Vec3b> row = destination[y];
+                if (horizontalRows[y])
+                    row.Fill(linePixel);
+                else
+                    verticalRow.CopyTo(row);
+            }
+            GC.KeepAlive(field);
+        }
+
+        private static void MarkLinesByCount(Span<bool> coverage, int count, int thickness)
+        {
+            if (count <= 0 || thickness <= 0 || thickness / 2 >= coverage.Length)
+                return;
+
+            // Dense grids visit every integer center. Mark their union without iterating duplicate centers.
+            if (count >= coverage.Length)
+            {
+                coverage.Fill(true);
+                return;
+            }
+            for (int index = 0; index < count; index++)
+            {
+                int center = (int)(((index + 1L) * coverage.Length) / (count + 1L));
+                MarkLine(coverage, center, thickness);
             }
         }
 
-        /// <summary>
-        /// 按数量模式绘制：指定线条数量，均匀分布
-        /// </summary>
-        private static void DrawLinesByCount(Mat img, int numHorizontal, int numVertical, 
-            int hThickness, int vThickness, Scalar color)
+        private static void MarkLinesBySpacing(Span<bool> coverage, int spacing, int thickness)
         {
-            int h = img.Rows;
-            int w = img.Cols;
+            if (spacing <= 0 || thickness <= 0)
+                return;
 
-            // 绘制水平线：在高度方向均匀分布
-            if (numHorizontal > 0)
+            int center = coverage.Length / 2;
+            MarkLine(coverage, center, thickness);
+            for (int offset = spacing; offset < center; offset += spacing)
             {
-                for (int i = 0; i < numHorizontal; i++)
-                {
-                    // 均匀分布：将高度分成 (numHorizontal + 1) 段，线条在每段之间
-                    int y = (int)((i + 1) * h / (double)(numHorizontal + 1));
-                    DrawHorizontalLine(img, y, hThickness, color);
-                }
-            }
-
-            // 绘制垂直线：在宽度方向均匀分布
-            if (numVertical > 0)
-            {
-                for (int i = 0; i < numVertical; i++)
-                {
-                    // 均匀分布：将宽度分成 (numVertical + 1) 段，线条在每段之间
-                    int x = (int)((i + 1) * w / (double)(numVertical + 1));
-                    DrawVerticalLine(img, x, vThickness, color);
-                }
+                MarkLine(coverage, center - offset, thickness);
+                MarkLine(coverage, center + offset, thickness);
             }
         }
 
-        /// <summary>
-        /// 按间隔模式绘制：指定间隔，自动计算线条数量并居中
-        /// </summary>
-        private static void DrawLinesBySpacing(Mat img, int hSpacing, int vSpacing,
-            int hThickness, int vThickness, Scalar color)
+        private static void MarkEdgeLines(Span<bool> coverage, int offset, int thickness)
         {
-            int h = img.Rows;
-            int w = img.Cols;
+            if (offset <= 0 || offset >= coverage.Length || thickness <= 0)
+                return;
 
-            // 绘制水平线：按指定间隔，从中心向两边分布
-            if (hSpacing > 0)
-            {
-                int centerY = h / 2;
-                int numLines = (h / hSpacing) + 1;  // 计算能容纳的线条数
-                
-                // 从中心线开始
-                DrawHorizontalLine(img, centerY, hThickness, color);
-                
-                // 向上和向下绘制
-                for (int i = 1; i * hSpacing < h / 2; i++)
-                {
-                    int yUp = centerY - i * hSpacing;
-                    int yDown = centerY + i * hSpacing;
-                    
-                    if (yUp >= 0 && yUp < h)
-                        DrawHorizontalLine(img, yUp, hThickness, color);
-                    if (yDown >= 0 && yDown < h)
-                        DrawHorizontalLine(img, yDown, hThickness, color);
-                }
-            }
-
-            // 绘制垂直线：按指定间隔，从中心向两边分布
-            if (vSpacing > 0)
-            {
-                int centerX = w / 2;
-                int numLines = (w / vSpacing) + 1;  // 计算能容纳的线条数
-                
-                // 从中心线开始
-                DrawVerticalLine(img, centerX, vThickness, color);
-                
-                // 向左和向右绘制
-                for (int i = 1; i * vSpacing < w / 2; i++)
-                {
-                    int xLeft = centerX - i * vSpacing;
-                    int xRight = centerX + i * vSpacing;
-                    
-                    if (xLeft >= 0 && xLeft < w)
-                        DrawVerticalLine(img, xLeft, vThickness, color);
-                    if (xRight >= 0 && xRight < w)
-                        DrawVerticalLine(img, xRight, vThickness, color);
-                }
-            }
+            MarkLine(coverage, offset, thickness);
+            MarkLine(coverage, coverage.Length - offset, thickness);
         }
 
-        private static void DrawHorizontalLine(Mat img, int centerY, int thickness, Scalar color)
+        private static void MarkLine(Span<bool> coverage, int center, int thickness)
         {
-            if (thickness <= 0) return;
-            int h = img.Rows;
-            int w = img.Cols;
-            if (h <= 0 || w <= 0) return;
-
-            // 以 centerY 为中心画 thickness 像素高的矩形
-            int half = thickness / 2;
-            int y0 = centerY - half;
-            if (y0 < 0 || y0 >= h) return;
-
-            // 裁剪高度，避免越界
-            int y = Math.Max(0, y0);
-            int rectH = Math.Min(thickness, h - y);
-            if (rectH <= 0) return;
-
-            Cv2.Rectangle(img, new Rect(0, y, w, rectH), color, -1);
-        }
-
-        private static void DrawVerticalLine(Mat img, int centerX, int thickness, Scalar color)
-        {
-            if (thickness <= 0) return;
-            int h = img.Rows;
-            int w = img.Cols;
-            if (h <= 0 || w <= 0) return;
-
-            int half = thickness / 2;
-            int x0 = centerX - half;
-            if (x0 < 0 || x0 >= w) return;
-
-            int x = Math.Max(0, x0);
-            int rectW = Math.Min(thickness, w - x);
-            if (rectW <= 0) return;
-
-            Cv2.Rectangle(img, new Rect(x, 0, rectW, h), color, -1);
+            int start = center - thickness / 2;
+            // A line starting beyond the near edge is skipped. Only its far edge is clipped.
+            if ((uint)start < (uint)coverage.Length)
+                coverage.Slice(start, Math.Min(thickness, coverage.Length - start)).Fill(true);
         }
     }
 }
