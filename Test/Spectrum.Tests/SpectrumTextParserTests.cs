@@ -11,6 +11,7 @@ public class SpectrumTextParserTests
     [InlineData("380,1\n381,2")]
     [InlineData("380;1\n381;2")]
     [InlineData("380 1\n381 2")]
+    [InlineData("\uFEFF  380 1\r\n381 2")]
     public void Parse_AcceptsSupportedTwoColumnSeparators(string text)
     {
         SpectrumSeries series = SpectrumTextParser.Parse(text);
@@ -21,6 +22,10 @@ public class SpectrumTextParserTests
 
     [Theory]
     [InlineData("380,1,2\n381,2,3")]
+    [InlineData("380,,1\n381,,2")]
+    [InlineData("380; ;1\n381; ;2")]
+    [InlineData("380\t\t1\n381\t\t2")]
+    [InlineData("380,1,\n381,2,")]
     [InlineData("380,1\n380,2")]
     [InlineData("381,1\n380,2")]
     [InlineData("380,NaN\n381,2")]

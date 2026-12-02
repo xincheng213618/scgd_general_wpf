@@ -20,7 +20,7 @@ public static partial class SpectrumTextParser
         string[] lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n');
         for (int lineIndex = 0; lineIndex < lines.Length; lineIndex++)
         {
-            string line = lines[lineIndex].Trim().TrimStart('\uFEFF');
+            string line = lines[lineIndex].Trim().TrimStart('\uFEFF').TrimStart();
             if (line.Length == 0)
                 continue;
 
@@ -79,7 +79,7 @@ public static partial class SpectrumTextParser
     }
 
     private static string[] SplitDelimited(string line, char delimiter) =>
-        line.Split(delimiter, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        line.Split(delimiter, StringSplitOptions.TrimEntries);
 
     [GeneratedRegex(@"^(\S+)\s+(\S+)$", RegexOptions.CultureInvariant)]
     private static partial Regex TwoWhitespaceSeparatedColumnsRegex();
