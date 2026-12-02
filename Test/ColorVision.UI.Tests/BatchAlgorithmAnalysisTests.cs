@@ -62,6 +62,44 @@ public sealed class BatchAlgorithmAnalysisTests
     }
 
     [Theory]
+    [InlineData(BatchAnalysisExportFormat.Json, "sample_analysis.json", "sample_analysis_2.json", "sample_analysis_3.json")]
+    [InlineData(BatchAnalysisExportFormat.CsvBundle, "sample_analysis_samples.csv", "sample_analysis_2.csv", "sample_analysis_3.csv")]
+    public async Task AvoidOverwriteNumbersReportsAroundExistingFilesAndDirectories(BatchAnalysisExportFormat format,
+        string existingFileName, string existingDirectoryName, string expectedReportName)
+    {
+        using var scheduler = new AlgorithmExecutionScheduler(cpuConcurrency: 1);
+        var processor = CreateProcessor(scheduler, static () => { });
+        DirectoryInfo folder = Directory.CreateTempSubdirectory("ColorVision-BatchAnalysisExisting-");
+        string existingFile = Path.Combine(folder.FullName, existingFileName);
+        DirectoryInfo existingDirectory = folder.CreateSubdirectory(existingDirectoryName);
+        try
+        {
+            File.WriteAllText(existingFile, "previous report");
+            BatchAlgorithmAnalysisResult result = await processor.ProcessAsync(new BatchAlgorithmAnalysisRequest
+            {
+                Items = [new BatchImageItem(Path.Combine(folder.FullName, "sample.fixture"))],
+                Invocation = AlgorithmInvocation.Create(AnalysisId, new NoAlgorithmParameters()),
+                ExportFormat = format,
+            });
+
+            BatchAlgorithmAnalysisFileResult report = Assert.Single(result.Files);
+            Assert.Equal(AlgorithmResultStatus.Succeeded, report.Status);
+            string[] expected = format == BatchAnalysisExportFormat.Json
+                ? [expectedReportName] : [expectedReportName, "sample_analysis_3_samples.csv"];
+            Assert.Equal(expected, report.OutputPaths.Select(path => Path.GetFileName(path)));
+            Assert.Equal(expected.Append(existingFileName).Order(), folder.EnumerateFiles().Select(file => file.Name).Order());
+            Assert.Equal("previous report", File.ReadAllText(existingFile));
+            Assert.True(Directory.Exists(existingDirectory.FullName));
+        }
+        finally
+        {
+            foreach (FileInfo file in folder.EnumerateFiles()) file.Delete();
+            existingDirectory.Delete();
+            folder.Delete();
+        }
+    }
+
+    [Theory]
     [InlineData(BatchAnalysisExportFormat.Json, "other/sample.fixture", "sample.json", "sample_2.json", false)]
     [InlineData(BatchAnalysisExportFormat.CsvBundle, "sample_samples.fixture", "sample.csv", "sample_samples_2.csv", false)]
     [InlineData(BatchAnalysisExportFormat.CsvBundle, "sample_samples.csv", "sample_2.csv", "sample_samples_2.csv", false)]

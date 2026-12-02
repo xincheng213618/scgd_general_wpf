@@ -180,7 +180,7 @@ namespace ColorVision.ImageEditor.BatchProcessing
             string extension = exportJson ? ".json" : ".csv";
             string path = Path.Combine(directory, stem + extension);
             cancellationToken.ThrowIfCancellationRequested();
-            if (!reservations.Contains(path) && !HasCompanionCollision(path))
+            if (!IsOccupied(path) && !HasCompanionCollision(path))
                 return path;
 
             string key = reservations.Resolve(path);
@@ -194,14 +194,16 @@ namespace ColorVision.ImageEditor.BatchProcessing
                     if (number == firstUnreserved) firstUnreserved++;
                     continue;
                 }
-                // A collision with a companion report may leave this number available to a different result.
-                if (HasCompanionCollision(path)) continue;
+                // Disk entries can disappear, and another result may have different companions.
+                if (ExistsOnDisk(path) || HasCompanionCollision(path)) continue;
                 nextUnreservedNumbers[key] = firstUnreserved;
                 return path;
             }
 
+            bool ExistsOnDisk(string target) => request.AvoidOverwrite && Path.Exists(target);
+            bool IsOccupied(string target) => reservations.Contains(target) || ExistsOnDisk(target);
             bool HasCompanionCollision(string candidate) => !exportJson
-                && AlgorithmResultExporter.GetCsvBundlePaths(result, candidate).Any(target => reservations.Contains(target));
+                && AlgorithmResultExporter.GetCsvBundlePaths(result, candidate).Skip(1).Any(IsOccupied);
         }
     }
 }
