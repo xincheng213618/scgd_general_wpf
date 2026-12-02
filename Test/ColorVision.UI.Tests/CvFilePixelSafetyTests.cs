@@ -625,9 +625,11 @@ public sealed class CvFilePixelSafetyTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task CvcieThumbnailUsesEmbeddedXOnlyAfterValidatingTheCompletePayload(bool missingPlanes)
+    [InlineData(32, false)]
+    [InlineData(32, true)]
+    [InlineData(64, false)]
+    [InlineData(64, true)]
+    public async Task CvcieThumbnailUsesEmbeddedXOnlyAfterValidatingTheCompletePayload(int bits, bool missingPlanes)
     {
         string basePath = Path.Combine(Path.GetTempPath(), $"CieThumbnail_{Guid.NewGuid():N}");
         string ciePath = basePath + ".cvcie";
@@ -640,11 +642,13 @@ public sealed class CvFilePixelSafetyTests
                 Exp = [1], Data = [0, 255],
             };
             Assert.True(CVFileUtil.WriteCIEFile(rawPath, raw));
-            float[] samples = missingPlanes ? [2, 1] : [2, 1, 1, 2, 1, 2];
+            double[] samples = missingPlanes ? [2, 1] : [2, 1, 1, 2, 1, 2];
             using CVCIEFile cie = new()
             {
-                Version = 2, Cols = 2, Rows = 1, Bpp = 32, Channels = 3, FileExtType = CVType.CIE,
-                SrcFileName = Path.GetFileName(rawPath), Exp = [1, 1, 1], Data = samples.SelectMany(BitConverter.GetBytes).ToArray(),
+                Version = 2, Cols = 2, Rows = 1, Bpp = bits, Channels = 3, FileExtType = CVType.CIE,
+                SrcFileName = Path.GetFileName(rawPath), Exp = [1, 1, 1],
+                Data = bits == 64 ? samples.SelectMany(BitConverter.GetBytes).ToArray()
+                    : samples.SelectMany(value => BitConverter.GetBytes((float)value)).ToArray(),
             };
             Assert.True(CVFileUtil.WriteCIEFile(ciePath, cie));
 

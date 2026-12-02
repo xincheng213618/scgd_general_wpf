@@ -187,7 +187,9 @@ namespace ColorVision.Engine.Media
             using Mat thumbnail = new();
             if (!TryResizeFloatArea(source, thumbnail, size, cancellationToken))
             {
-                using Mat? bytes = source.Depth() == MatType.CV_32F ? MediaHelper.ConvertFloatToDisplayBytes(source, cancellationToken) : null;
+                MatType depth = source.Depth();
+                using Mat? bytes = depth == MatType.CV_32F || depth == MatType.CV_64F
+                    ? MediaHelper.ConvertFloatToDisplayBytes(source, cancellationToken) : null;
                 cancellationToken.ThrowIfCancellationRequested();
                 ResizeArea(bytes ?? source, thumbnail, size, cancellationToken);
             }
