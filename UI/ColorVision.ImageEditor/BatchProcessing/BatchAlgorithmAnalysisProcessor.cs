@@ -174,15 +174,7 @@ namespace ColorVision.ImageEditor.BatchProcessing
             AlgorithmResult result, BatchOutputReservations reservations, Dictionary<string, int> nextUnreservedNumbers,
             CancellationToken cancellationToken)
         {
-            string directory = request.OutputDirectory ?? Path.GetDirectoryName(item.FilePath)!;
-            if (request.PreserveFolderStructure
-                && !string.IsNullOrWhiteSpace(request.OutputDirectory)
-                && !string.IsNullOrWhiteSpace(item.SourceRoot))
-            {
-                string relative = Path.GetRelativePath(Path.GetFullPath(item.SourceRoot), Path.GetDirectoryName(Path.GetFullPath(item.FilePath))!);
-                if (relative != "." && !relative.StartsWith("..", StringComparison.Ordinal)) directory = Path.Combine(directory, relative);
-            }
-            directory = Path.GetFullPath(directory);
+            string directory = Path.GetFullPath(BatchImageOutput.ResolveOutputDirectory(item, request.OutputDirectory, request.PreserveFolderStructure));
             string stem = Path.GetFileNameWithoutExtension(item.FilePath) + request.Suffix;
             bool exportJson = request.ExportFormat == BatchAnalysisExportFormat.Json;
             string extension = exportJson ? ".json" : ".csv";

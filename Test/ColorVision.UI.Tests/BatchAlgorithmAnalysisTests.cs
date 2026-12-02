@@ -114,6 +114,49 @@ public sealed class BatchAlgorithmAnalysisTests
     }
 
     [Fact]
+    public async Task AnalysisReportsPreserveDotPrefixedChildDirectoryLikeImageOutput()
+    {
+        using var scheduler = new AlgorithmExecutionScheduler(cpuConcurrency: 1);
+        var processor = CreateProcessor(scheduler, static () => { });
+        DirectoryInfo root = Directory.CreateTempSubdirectory("ColorVision-BatchAnalysisLayout-");
+        DirectoryInfo input = root.CreateSubdirectory("input");
+        DirectoryInfo child = input.CreateSubdirectory("..inspection");
+        DirectoryInfo output = root.CreateSubdirectory("output");
+        string reportDirectory = Path.Combine(output.FullName, child.Name);
+        try
+        {
+            var item = new BatchImageItem(Path.Combine(child.FullName, "sample.fixture"), input.FullName);
+            Assert.Equal(reportDirectory, BatchImageOutput.ResolveOutputDirectory(item, output.FullName, preserveFolderStructure: true));
+
+            var result = await processor.ProcessAsync(new BatchAlgorithmAnalysisRequest
+            {
+                Items = [item],
+                Invocation = AlgorithmInvocation.Create(AnalysisId, new NoAlgorithmParameters()),
+                OutputDirectory = output.FullName,
+                ExportFormat = BatchAnalysisExportFormat.CsvBundle,
+            });
+
+            Assert.Equal(1, result.Succeeded);
+            Assert.Equal(new[] { Path.Combine(reportDirectory, "sample_analysis.csv"), Path.Combine(reportDirectory, "sample_analysis_samples.csv") },
+                Assert.Single(result.Files).OutputPaths);
+        }
+        finally
+        {
+            if (Directory.Exists(reportDirectory)) RemoveReports(reportDirectory);
+            RemoveReports(output.FullName);
+            child.Delete();
+            input.Delete();
+            root.Delete();
+        }
+
+        static void RemoveReports(string directory)
+        {
+            foreach (string path in Directory.EnumerateFiles(directory)) File.Delete(path);
+            Directory.Delete(directory);
+        }
+    }
+
+    [Fact]
     public async Task CsvBatchReusesAnEarlierNumberWhenItsCompanionNameChanges()
     {
         using var scheduler = new AlgorithmExecutionScheduler(cpuConcurrency: 1);

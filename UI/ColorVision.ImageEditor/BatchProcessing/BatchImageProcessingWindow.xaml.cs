@@ -96,9 +96,7 @@ namespace ColorVision.ImageEditor.BatchProcessing
                     ArgumentException.ThrowIfNullOrWhiteSpace(item.SourceRoot);
                     sourceRoot = Path.GetFullPath(item.SourceRoot);
                     string relativePath = Path.GetRelativePath(sourceRoot, fullPath);
-                    if (relativePath == "." || relativePath == ".." || Path.IsPathRooted(relativePath)
-                        || relativePath.StartsWith($"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
-                        || relativePath.StartsWith($"..{Path.AltDirectorySeparatorChar}", StringComparison.Ordinal))
+                    if (relativePath == "." || !BatchImageOutput.IsRelativePathWithinRoot(relativePath))
                     {
                         throw new ArgumentException("Each prepared input must be inside its source root.", nameof(items));
                     }
