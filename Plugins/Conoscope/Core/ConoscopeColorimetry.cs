@@ -176,14 +176,14 @@ namespace Conoscope.Core
             Mat result = new(rows, cols, MatType.CV_32FC1);
             try
             {
-                using Mat deltaU = new(), deltaV = new();
+                using Mat deltaU = new(), deltaV = new(), denominator = new(), nonPositiveMask = new();
                 for (int first = 0; first < rows;)
                 {
                     // Complete bands keep packed arithmetic tails on the same pixels as the full image.
                     int end = first + Math.Min(PlaneBandRows, rows - first);
                     using Mat xBand = x.RowRange(first, end), yBand = y.RowRange(first, end), zBand = z.RowRange(first, end);
                     using Mat output = result.RowRange(first, end);
-                    CreateUvChannelMats(xBand, yBand, zBand, deltaU, deltaV);
+                    PopulateUvChannelMats(xBand, yBand, zBand, deltaU, deltaV, denominator, nonPositiveMask);
                     subtractReference(deltaU, deltaV, first, end);
                     nint buffer = output.Data;
                     Cv2.Magnitude(deltaU, deltaV, output);
@@ -326,15 +326,18 @@ namespace Conoscope.Core
             OpenCvSharp.Mat uMat,
             OpenCvSharp.Mat vMat)
         {
-            using Mat denominator = new();
-            ComputeChromaticityDenominator(XMat, YMat, ZMat, useUvDenominator: true, denominator);
-            using OpenCvSharp.Mat nonPositiveMask = new OpenCvSharp.Mat();
-            OpenCvSharp.Cv2.Compare(denominator, OpenCvSharp.Scalar.All(0), nonPositiveMask, OpenCvSharp.CmpTypes.LE);
+            using Mat denominator = new(), nonPositiveMask = new();
+            PopulateUvChannelMats(XMat, YMat, ZMat, uMat, vMat, denominator, nonPositiveMask);
+        }
 
-            OpenCvSharp.Cv2.Divide(XMat, denominator, uMat, 4.0);
-            OpenCvSharp.Cv2.Divide(YMat, denominator, vMat, 9.0);
-            uMat.SetTo(OpenCvSharp.Scalar.All(0), nonPositiveMask);
-            vMat.SetTo(OpenCvSharp.Scalar.All(0), nonPositiveMask);
+        private static void PopulateUvChannelMats(Mat x, Mat y, Mat z, Mat u, Mat v, Mat denominator, Mat nonPositiveMask)
+        {
+            ComputeChromaticityDenominator(x, y, z, useUvDenominator: true, denominator);
+            Cv2.Compare(denominator, Scalar.All(0), nonPositiveMask, CmpTypes.LE);
+            Cv2.Divide(x, denominator, u, 4.0);
+            Cv2.Divide(y, denominator, v, 9.0);
+            u.SetTo(Scalar.All(0), nonPositiveMask);
+            v.SetTo(Scalar.All(0), nonPositiveMask);
         }
 
         private static void ComputeChromaticityDenominator(Mat x, Mat y, Mat z, bool useUvDenominator, Mat denominator)
