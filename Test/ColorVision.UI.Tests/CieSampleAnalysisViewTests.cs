@@ -2,11 +2,38 @@ using ColorVision.ImageEditor.Cie;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace ColorVision.UI.Tests;
 
 public sealed class CieSampleAnalysisViewTests
 {
+    [Theory]
+    [InlineData(false, 0xFFFFFFFFu, 0xFFF8F8F8u)]
+    [InlineData(true, 0xFF000000u, 0xFF000000u)]
+    public void BackgroundKeepsSpectrumAndMarginsWhenThePlotIsClipped(bool dark, uint margin, uint outsideSpectrum)
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            var profile = new CieDiagramProfile(CieDiagramKind.Cie1931xy, "clipped xy", string.Empty,
+                new Rect(0.1, 0.1, 0.53, 0.73), new Rect(-15.9, 10.5, 600.9, 570.75), new Size(510, 480));
+
+            BitmapSource bitmap = CieBackgroundRenderer.Render(profile, dark);
+
+            Assert.Equal(margin, ReadPixel(480, 3));
+            Assert.Equal(0xFF00FF84u, ReadPixel(25, 221));
+            Assert.Equal(0xFFA4FF00u, ReadPixel(278, 221));
+            Assert.Equal(outsideSpectrum, ReadPixel(389, 221));
+
+            uint ReadPixel(int x, int y)
+            {
+                var pixel = new byte[4];
+                bitmap.CopyPixels(new Int32Rect(x, y, 1, 1), pixel, 4, 0);
+                return BitConverter.ToUInt32(pixel);
+            }
+        });
+    }
+
     [Fact]
     public void DenseOverlayKeepsMarkerOrderAndEmphasizesTheSelectedMatchOnce()
     {
