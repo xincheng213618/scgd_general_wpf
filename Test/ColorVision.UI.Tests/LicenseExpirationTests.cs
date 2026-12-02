@@ -29,6 +29,21 @@ public sealed class LicenseExpirationTests
         Assert.Equal(expected, LicenseViewModel.GetStatus(expiry, Cutoff));
     }
 
+    [Theory]
+    [InlineData(0L)]
+    [InlineData(1782864000L)]
+    [InlineData(2147483648L)]
+    public void CameraLicenseExpiryConvertsTheFullUnixInstantToLocalTime(long seconds)
+    {
+        DateTimeOffset instant = DateTimeOffset.FromUnixTimeSeconds(seconds);
+        var license = new LicenseModel { LicenseValue = LicensePayload(instant) };
+
+        DateTime expiry = license.ColorVisionLicense.ExpiryDateTime;
+
+        Assert.Equal(DateTimeKind.Local, expiry.Kind);
+        Assert.Equal(instant.LocalDateTime, expiry);
+    }
+
     [Fact]
     public void ServiceDeviceExpiryUsesOnlyMatchingLicensePayloads()
     {

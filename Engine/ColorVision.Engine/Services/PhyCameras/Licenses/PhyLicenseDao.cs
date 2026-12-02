@@ -21,7 +21,9 @@ namespace ColorVision.Engine.Services.PhyCameras.Licenses
         [JsonProperty("expiry_date")]
         public string ExpiryDate { get; set; }
 
-        public DateTime ExpiryDateTime { get => ExpiryDate==null? DateTime.Now: TimeZone.CurrentTimeZone.ToLocalTime(new System.DateTime(1970, 1, 1)).AddSeconds(int.Parse(ExpiryDate)); }
+        public DateTime ExpiryDateTime => ExpiryDate is string expiry
+            ? DateTimeOffset.FromUnixTimeSeconds(long.Parse(expiry, NumberStyles.Integer, CultureInfo.InvariantCulture)).LocalDateTime
+            : DateTime.Now;
 
         [JsonProperty("issue_date")]
         public string IssueDate { get; set; }
