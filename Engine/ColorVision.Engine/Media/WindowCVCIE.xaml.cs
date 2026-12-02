@@ -8,10 +8,12 @@ using ColorVision.Themes;
 using ColorVision.UI;
 using ColorVision.UI.Sorts;
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Linq;
+using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
@@ -169,19 +171,39 @@ namespace ColorVision.Engine.Media
         }
 
         private readonly Dictionary<GridViewColumn, Func<object, string>> clipboardColumns = new();
+        private static readonly SearchValues<char> ClipboardQuotedCharacters = SearchValues.Create("\t\r\n\"");
 
         internal string CreateClipboardText()
         {
             if (listViewSide.View is not GridView grid) return "";
             var columns = grid.Columns.Where(c => c.Width != 0).ToArray();
             var selected = listViewSide.SelectedItems.Cast<object>().ToHashSet();
-            var lines = new List<string> { string.Join("\t", columns.Select(c => ClipboardCell(c.Header.ToString() ?? ""))) };
+            var text = new StringBuilder();
+            for (int index = 0; index < columns.Length; index++)
+            {
+                if (index > 0) text.Append('\t');
+                AppendClipboardCell(text, columns[index].Header.ToString() ?? "");
+            }
             foreach (object row in listViewSide.Items)
-                if (selected.Contains(row)) lines.Add(string.Join("\t", columns.Select(c => ClipboardCell(clipboardColumns[c](row)))));
-            return string.Join(Environment.NewLine, lines);
+            {
+                if (!selected.Contains(row)) continue;
+                text.AppendLine();
+                for (int index = 0; index < columns.Length; index++)
+                {
+                    if (index > 0) text.Append('\t');
+                    AppendClipboardCell(text, clipboardColumns[columns[index]](row));
+                }
+            }
+            return text.ToString();
         }
 
-        private static string ClipboardCell(string value) => value.IndexOfAny(['\t', '\r', '\n', '"']) >= 0 ? "\"" + value.Replace("\"", "\"\"") + "\"" : value;
+        private static void AppendClipboardCell(StringBuilder text, string value)
+        {
+            if (value.AsSpan().ContainsAny(ClipboardQuotedCharacters))
+                text.Append('"').Append(value.Replace("\"", "\"\"")).Append('"');
+            else
+                text.Append(value);
+        }
 
         private void RebuildColumns()
         {

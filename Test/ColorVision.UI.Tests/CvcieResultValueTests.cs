@@ -1,6 +1,10 @@
 using ColorVision.Engine.Media;
 using ColorVision.Engine.Templates.POI.AlgorithmImp;
 using Newtonsoft.Json;
+using System.Collections.ObjectModel;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
 
 namespace ColorVision.UI.Tests;
 
@@ -120,6 +124,41 @@ public sealed class CvcieResultValueTests
         Assert.True(double.IsNaN(result.x));
         Assert.True(double.IsNaN(result.CCT));
         Assert.True(double.IsNaN(result.Wave));
+    }
+
+    [Fact]
+    public void ClipboardCopyKeepsVisibleColumnsAndDisplayOrderWithQuotedCells()
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            var themes = Application.Current.Resources.MergedDictionaries;
+            var theme = new ResourceDictionary { Source = new Uri("/ColorVision.Themes;component/Themes/Theme.xaml", UriKind.Relative) };
+            themes.Add(theme);
+            WindowCVCIE? window = null;
+            try
+            {
+                var first = new PoiResultCIEYData { Name = "区域\t\"A\"\n复测", Y = 1.25 };
+                var second = new PoiResultCIEYData { Name = "区域 B", Y = 2.5 };
+                window = new WindowCVCIE(new ObservableCollection<PoiResultCIEYData> { first, new(), second });
+                var list = Assert.IsType<ListView>(window.FindName("listViewSide"));
+                var columns = Assert.IsType<GridView>(list.View).Columns;
+                foreach (GridViewColumn column in columns)
+                    if (column.Header is not ("名称" or "CIE Y")) column.Width = 0;
+                list.SelectedItems.Add(second);
+                list.SelectedItems.Add(first);
+
+                string format = $"F{CVCIEShowConfig.Instance.DecimalPlaces}";
+                string expected = string.Join(Environment.NewLine, "名称\tCIE Y",
+                    $"\"区域\t\"\"A\"\"\n复测\"\t{first.Y.ToString(format, CultureInfo.CurrentCulture)}",
+                    $"区域 B\t{second.Y.ToString(format, CultureInfo.CurrentCulture)}");
+                Assert.Equal(expected, window.CreateClipboardText());
+            }
+            finally
+            {
+                window?.Close();
+                themes.Remove(theme);
+            }
+        });
     }
 
     private static double[] Values(PoiResultCIExyuvData result)
