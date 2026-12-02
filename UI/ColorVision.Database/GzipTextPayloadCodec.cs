@@ -100,10 +100,10 @@ namespace ColorVision.Database
             {
                 using var input = new MemoryStream(compressedBytes, writable: false);
                 using var gzip = new GZipStream(input, CompressionMode.Decompress);
-                if (expectedUtf8Length is int expected && expected <= MaximumPooledDecodeBytes)
+                if (expectedUtf8Length is int expected)
                     return DecodeKnownLength(gzip, expected, maximumUtf8Bytes);
 
-                using var output = new MemoryStream(expectedUtf8Length.GetValueOrDefault());
+                using var output = new MemoryStream();
                 byte[] buffer = ArrayPool<byte>.Shared.Rent(Utf8BufferSize);
                 try
                 {
@@ -121,9 +121,6 @@ namespace ColorVision.Database
                 }
 
                 int utf8Length = checked((int)output.Length);
-                if (expectedUtf8Length != null && utf8Length != expectedUtf8Length.Value)
-                    throw new InvalidDataException(
-                        $"解压后的 UTF-8 长度不一致，期望 {expectedUtf8Length.Value:N0}，实际 {utf8Length:N0} 字节。");
                 return StrictUtf8.GetString(output.GetBuffer(), 0, utf8Length);
             }
             catch (InvalidDataException)
@@ -138,42 +135,63 @@ namespace ColorVision.Database
 
         private static string DecodeKnownLength(GZipStream gzip, int expected, int maximumUtf8Bytes)
         {
-            byte[] buffer = ArrayPool<byte>.Shared.Rent(Utf8BufferSize);
-            byte[]? rented = null;
+            if (expected <= StackUtf8BufferSize)
+                return DecodeIntoBuffer(gzip, stackalloc byte[expected], maximumUtf8Bytes);
+            if (expected > MaximumPooledDecodeBytes)
+                return DecodeIntoBuffer(gzip, GC.AllocateUninitializedArray<byte>(expected), maximumUtf8Bytes);
+
+            byte[] rented = ArrayPool<byte>.Shared.Rent(expected);
             try
             {
-                Span<byte> output = expected <= StackUtf8BufferSize
-                    ? stackalloc byte[expected]
-                    : (rented = ArrayPool<byte>.Shared.Rent(expected)).AsSpan(0, expected);
-                int length = 0;
-                // Full blocks can be read directly into the output. Keep reading into scratch
-                // after the declared length to detect oversized streams before reporting a mismatch.
-                while (true)
+                return DecodeIntoBuffer(gzip, rented.AsSpan(0, expected), maximumUtf8Bytes);
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+            }
+        }
+
+        private static string DecodeIntoBuffer(GZipStream gzip, Span<byte> output, int maximumUtf8Bytes)
+        {
+            int length = 0;
+            while (length < output.Length)
+            {
+                int read = gzip.Read(output[length..]);
+                if (read == 0) break;
+                length += read;
+            }
+
+            // Read through the GZip trailer. Count any undeclared bytes before reporting a length mismatch.
+            if (length == output.Length && gzip.Read(stackalloc byte[1]) != 0)
+                length = ReadExcessLength(gzip, length, maximumUtf8Bytes);
+
+            if (length != output.Length)
+                throw new InvalidDataException(
+                    $"解压后的 UTF-8 长度不一致，期望 {output.Length:N0}，实际 {length:N0} 字节。");
+            return StrictUtf8.GetString(output);
+        }
+
+        private static int ReadExcessLength(GZipStream gzip, int length, int maximumUtf8Bytes)
+        {
+            if (length == maximumUtf8Bytes)
+                throw new InvalidDataException($"解压后的载荷超过允许上限 {maximumUtf8Bytes:N0} 字节。");
+
+            length++;
+            byte[] buffer = ArrayPool<byte>.Shared.Rent(Utf8BufferSize);
+            try
+            {
+                int read;
+                while ((read = gzip.Read(buffer, 0, Utf8BufferSize)) != 0)
                 {
-                    bool readIntoOutput = expected - length >= Utf8BufferSize;
-                    Span<byte> destination = readIntoOutput
-                        ? output.Slice(length, Utf8BufferSize)
-                        : buffer.AsSpan(0, Utf8BufferSize);
-                    int read = gzip.Read(destination);
-                    if (read == 0)
-                        break;
                     if (read > maximumUtf8Bytes - length)
                         throw new InvalidDataException($"解压后的载荷超过允许上限 {maximumUtf8Bytes:N0} 字节。");
-                    if (!readIntoOutput && read <= expected - length)
-                        destination[..read].CopyTo(output[length..]);
                     length += read;
                 }
-
-                if (length != expected)
-                    throw new InvalidDataException(
-                        $"解压后的 UTF-8 长度不一致，期望 {expected:N0}，实际 {length:N0} 字节。");
-                return StrictUtf8.GetString(output);
+                return length;
             }
             finally
             {
                 ArrayPool<byte>.Shared.Return(buffer);
-                if (rented != null)
-                    ArrayPool<byte>.Shared.Return(rented, clearArray: true);
             }
         }
 
