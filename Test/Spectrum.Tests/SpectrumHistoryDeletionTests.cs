@@ -61,6 +61,47 @@ public sealed class SpectrumHistoryDeletionTests
         Assert.Equal(ids[0], Assert.Single(fixture.Manager.ViewResluts).Id);
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DeletingAcrossBatchesKeepsHiddenRecordsAndRollsBackEarlierBatchesOnFailure(bool rejectLastBatch) => WpfTestHost.Invoke(() =>
+    {
+        using var fixture = new HistoryFixture();
+        using SqlSugarClient db = fixture.OpenDatabase();
+        db.Insertable(Enumerable.Range(0, 504).Select(_ => NewMeasurement()).ToArray()).ExecuteCommand();
+        int[] ids = db.Queryable<SprectrumModel>().OrderBy(item => item.Id).Select(item => item.Id).ToArray();
+        db.Insertable(ids.Select(id => new SpectrumMeasurementProfile { SpectrumId = id, IsSuccess = true }).ToArray()).ExecuteCommand();
+        db.Insertable(new SpectrumMeasurementProfile { IsSuccess = false }).ExecuteCommand();
+
+        fixture.Manager.LoadAll(-1);
+        var list = new ListView { ItemsSource = fixture.Manager.ViewResluts, SelectionMode = SelectionMode.Extended };
+        list.Items.Filter = item => ((ViewResultSpectrum)item).Id != ids[0];
+        list.SelectAll();
+        Assert.Equal(ids.Length - 1, list.SelectedItems.Count);
+
+        if (rejectLastBatch)
+        {
+            int rejectedId = ((ViewResultSpectrum)list.SelectedItems[^1]!).Id;
+            db.Ado.ExecuteCommand($"""
+                CREATE TRIGGER reject_last_selected_delete BEFORE DELETE ON Sprectrum
+                WHEN OLD.id = {rejectedId}
+                BEGIN SELECT RAISE(ABORT, 'fixture rejected the last delete group'); END;
+                """);
+            Exception failure = Assert.ThrowsAny<Exception>(() => MainWindow.DeleteSelectedHistory(list, fixture.Manager));
+            Assert.Contains("fixture rejected the last delete group", failure.ToString(), StringComparison.Ordinal);
+            Assert.Equal(ids.Length - 1, list.SelectedItems.Count);
+            Assert.Equal(ids, db.Queryable<SprectrumModel>().OrderBy(item => item.Id).Select(item => item.Id).ToArray());
+            Assert.Equal(ids.Select(id => (int?)id).Append(null), ReadProfileIds(db));
+            return;
+        }
+
+        MainWindow.DeleteSelectedHistory(list, fixture.Manager);
+
+        Assert.Empty(list.Items);
+        Assert.Equal(ids[0], db.Queryable<SprectrumModel>().Single().Id);
+        Assert.Equal(new int?[] { ids[0], null }, ReadProfileIds(db));
+    });
+
     [Fact]
     public void SelectedDeletionSuppressesOnlyItsOwnPendingResultPublication() => WpfTestHost.Invoke(() =>
     {

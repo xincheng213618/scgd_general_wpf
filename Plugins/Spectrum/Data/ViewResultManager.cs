@@ -313,10 +313,13 @@ namespace Spectrum.Data
                 using var db = CreateDb();
                 ExecuteTransaction(db, () =>
                 {
-                    foreach (int id in ids)
+                    // Keep large history selections within bounded SQL statements and one transaction.
+                    const int idsPerBatch = 500;
+                    foreach (int[] batch in ids.Chunk(idsPerBatch))
                     {
-                        db.Deleteable<SpectrumMeasurementProfile>().Where(x => x.SpectrumId == id).ExecuteCommand();
-                        db.Deleteable<SprectrumModel>().Where(x => x.Id == id).ExecuteCommand();
+                        db.Deleteable<SpectrumMeasurementProfile>()
+                            .Where(x => x.SpectrumId.HasValue && batch.Contains(x.SpectrumId.Value)).ExecuteCommand();
+                        db.Deleteable<SprectrumModel>().Where(x => batch.Contains(x.Id)).ExecuteCommand();
                     }
                 });
                 foreach (int id in ids)
