@@ -172,6 +172,59 @@ public sealed class KBResultImageDimensionsTests
     }
 
     [Theory]
+    [InlineData("{\"width\":0,\"height\":11}", 71, 43)]
+    [InlineData("{\"width\":13,\"height\":11}", 0, 0)]
+    [InlineData("{\"width\":71,\"height\":43}", 71, 43)]
+    public void HistoricalPreviewAndSaveRequireOneValidSizeForTheExactFile(string firstMetadata, int expectedWidth, int expectedHeight)
+    {
+        DirectoryInfo files = Directory.CreateTempSubdirectory("ProjectKB-DuplicateImageDimensions-");
+        string exactPath = Path.Combine(files.FullName, "annotation.png");
+        const string batchCode = "same-batch";
+        try
+        {
+            int batchId;
+            using (SqlSugarClient db = Open("images"))
+            {
+                db.CodeFirst.InitTables<MeasureBatchModel, MeasureResultImgModel>();
+                batchId = db.Insertable(new MeasureBatchModel { Code = batchCode, Name = batchCode }).ExecuteReturnIdentity();
+                db.Insertable(new[]
+                {
+                    new MeasureResultImgModel { BatchId = batchId, FileUrl = exactPath, ImgFrameInfo = firstMetadata },
+                    new MeasureResultImgModel { BatchId = batchId, FileUrl = Path.Combine(files.FullName, ".", "annotation.png"), ImgFrameInfo = """{"width":71,"height":43}""" },
+                    new MeasureResultImgModel { BatchId = batchId, FileUrl = Path.Combine(files.FullName, "other.png"), ImgFrameInfo = """{"width":23,"height":29}""" }
+                }).ExecuteCommand();
+            }
+
+            var stored = new KBItemMaster { BatchId = batchId, Code = batchCode, ResultImagFile = exactPath };
+            var presentation = ProjectKBWindow.LoadResultImagePresentation(stored, readMeasureResults: null, openHistoricalDatabase: () => Open("images"));
+            Assert.Null(presentation.Bitmap);
+            Assert.Equal((expectedWidth, expectedHeight), (presentation.Width, presentation.Height));
+
+            var source = new KBFlowResultSource(() => Open("images"), batchId, batchCode);
+            using var manager = new ViewResultManager(new ViewResultManagerConfig { AutoRefresh = false }, Open("results"));
+            manager.Save(stored, source.GetImages);
+            manager.LoadAll();
+            KBItemMaster actual = Assert.Single(manager.ViewResluts);
+            Assert.Equal(expectedWidth == 0 ? null : expectedWidth, actual.ImageWidth);
+            Assert.Equal(expectedHeight == 0 ? null : expectedHeight, actual.ImageHeight);
+        }
+        finally
+        {
+            foreach (FileInfo file in files.EnumerateFiles())
+                file.Delete();
+            files.Delete();
+        }
+
+        SqlSugarClient Open(string name) => new(new ConnectionConfig
+        {
+            ConnectionString = $"Data Source={Path.Combine(files.FullName, name + ".db")};Pooling=False;Default Timeout=5",
+            DbType = SqlSugar.DbType.Sqlite,
+            IsAutoCloseConnection = true,
+            InitKeyType = InitKeyType.Attribute,
+        });
+    }
+
+    [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]

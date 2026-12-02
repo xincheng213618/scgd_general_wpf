@@ -69,24 +69,12 @@ internal static class KBResultImageDimensions
             IReadOnlyList<MeasureResultImgModel> images = readMeasureResults == null
                 ? ReadHistoricalImages(result, openHistoricalDatabase)
                 : readMeasureResults(result.BatchId);
-            MeasureResultImgModel? exact = images.FirstOrDefault(item => PathsEqual(item.FileUrl, result.ResultImagFile));
-            if (exact != null && ResultImageDimensions.TryReadFrameInfo(exact.ImgFrameInfo, out width, out height))
+            // A path may have been recorded more than once. Recover its size only when valid rows agree.
+            var exactMatches = images.Where(item => PathsEqual(item.FileUrl, result.ResultImagFile));
+            if (TrySelectUniqueSize(exactMatches, out width, out height))
                 return true;
 
-            (int Width, int Height)[] sizes = images
-                .Select(item => ResultImageDimensions.TryReadFrameInfo(item.ImgFrameInfo, out int itemWidth, out int itemHeight)
-                    ? (Width: itemWidth, Height: itemHeight)
-                    : (Width: 0, Height: 0))
-                .Where(size => size.Width > 0 && size.Height > 0)
-                .Distinct()
-                .ToArray();
-
-            if (sizes.Length != 1)
-                return false;
-
-            width = sizes[0].Width;
-            height = sizes[0].Height;
-            return true;
+            return TrySelectUniqueSize(images, out width, out height);
         }
         catch
         {
@@ -94,6 +82,32 @@ internal static class KBResultImageDimensions
             height = 0;
             return false;
         }
+    }
+
+    private static bool TrySelectUniqueSize(IEnumerable<MeasureResultImgModel> images, out int width, out int height)
+    {
+        width = 0;
+        height = 0;
+        string? previousFrameInfo = null;
+        foreach (MeasureResultImgModel item in images)
+        {
+            string? frameInfo = item.ImgFrameInfo;
+            if (string.Equals(frameInfo, previousFrameInfo, StringComparison.Ordinal))
+                continue;
+            previousFrameInfo = frameInfo;
+            if (!ResultImageDimensions.TryReadFrameInfo(frameInfo, out int itemWidth, out int itemHeight))
+                continue;
+
+            if (width != 0 && (width != itemWidth || height != itemHeight))
+            {
+                width = 0;
+                height = 0;
+                return false;
+            }
+            width = itemWidth;
+            height = itemHeight;
+        }
+        return width != 0;
     }
 
     private static IReadOnlyList<MeasureResultImgModel> ReadHistoricalImages(KBItemMaster result, Func<SqlSugarClient>? openDatabase)
