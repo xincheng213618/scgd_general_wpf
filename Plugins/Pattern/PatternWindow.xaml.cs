@@ -367,7 +367,8 @@ namespace Pattern
 
         private static BitmapSource CreateBmpBitmapSource(CvMat source, PatternFormat format)
         {
-            using var normalized = EnsureGray8(source);
+            using var converted = source.Type() == MatType.CV_8UC1 ? null : ConvertBmpSourceToGray(source);
+            CvMat gray = converted ?? source;
             PixelFormat pixelFormat;
             BitmapPalette? palette;
 
@@ -389,56 +390,79 @@ namespace Pattern
                     throw new NotSupportedException($"Unsupported indexed bitmap format: {format}");
             }
 
-            int width = normalized.Width;
-            int height = normalized.Height;
+            int width = gray.Width;
+            int height = gray.Height;
             int stride = (width * pixelFormat.BitsPerPixel + 7) / 8;
             byte[] pixels = new byte[stride * height];
-            var indexer = normalized.GetGenericIndexer<byte>();
 
-            for (int y = 0; y < height; y++)
+            if (gray.Type() == MatType.CV_8UC1)
             {
-                for (int x = 0; x < width; x++)
+                var rows = gray.AsRows<byte>();
+                for (int y = 0; y < height; y++)
+                    PackIndexedBmpRow(rows[y], pixels.AsSpan(y * stride, stride), format);
+                GC.KeepAlive(gray);
+            }
+            else
+            {
+                // Keep the element-wise byte reads for custom color patterns of other depths.
+                var indexer = gray.GetGenericIndexer<byte>();
+                byte[] row = new byte[width];
+                for (int y = 0; y < height; y++)
                 {
-                    byte value = indexer[y, x];
-                    int rowOffset = y * stride;
-                    switch (format)
-                    {
-                        case PatternFormat.bmp1:
-                            if (value >= 128)
-                                pixels[rowOffset + x / 8] |= (byte)(0x80 >> (x % 8));
-                            break;
-                        case PatternFormat.bmp4:
-                            byte nibble = (byte)(value >> 4);
-                            int byteIndex = rowOffset + x / 2;
-                            if ((x & 1) == 0)
-                                pixels[byteIndex] |= (byte)(nibble << 4);
-                            else
-                                pixels[byteIndex] |= nibble;
-                            break;
-                        case PatternFormat.bmp8:
-                            pixels[rowOffset + x] = value;
-                            break;
-                    }
+                    for (int x = 0; x < width; x++)
+                        row[x] = indexer[y, x];
+                    PackIndexedBmpRow(row, pixels.AsSpan(y * stride, stride), format);
                 }
             }
 
             return BitmapSource.Create(width, height, 96, 96, pixelFormat, palette, pixels, stride);
         }
 
-        private static CvMat EnsureGray8(CvMat source)
+        private static void PackIndexedBmpRow(ReadOnlySpan<byte> source, Span<byte> destination, PatternFormat format)
         {
-            if (source.Type().Channels == 1 && source.Depth() == 0)
-                return source.Clone();
-
-            var gray = new CvMat();
-            if (source.Type().Channels == 1)
+            if (format == PatternFormat.bmp8)
             {
-                source.ConvertTo(gray, MatType.CV_8UC1);
-                return gray;
+                source.CopyTo(destination);
+                return;
             }
 
-            Cv2.CvtColor(source, gray, ColorConversionCodes.BGR2GRAY);
-            return gray;
+            if (format == PatternFormat.bmp4)
+            {
+                int pairs = source.Length / 2;
+                for (int index = 0; index < pairs; index++)
+                    destination[index] = (byte)((source[2 * index] & 0xF0) | (source[2 * index + 1] >> 4));
+                if ((source.Length & 1) != 0)
+                    destination[pairs] = (byte)(source[^1] & 0xF0);
+                return;
+            }
+
+            int pixel = 0;
+            for (int index = 0; index < destination.Length; index++)
+            {
+                int count = Math.Min(8, source.Length - pixel);
+                int packed = 0;
+                for (int bit = 0; bit < count; bit++)
+                    packed |= (source[pixel++] >> 7) << (7 - bit);
+                destination[index] = (byte)packed;
+            }
+        }
+
+        private static CvMat ConvertBmpSourceToGray(CvMat source)
+        {
+            var gray = new CvMat();
+            try
+            {
+                if (source.Type().Channels == 1)
+                    source.ConvertTo(gray, MatType.CV_8UC1);
+                else
+                    Cv2.CvtColor(source, gray, ColorConversionCodes.BGR2GRAY);
+                return gray;
+            }
+            catch
+            {
+                gray.Dispose();
+                throw;
+            }
         }
 
         private static void SaveBitmapUsingEncoder(BitmapSource bitmapSource, string fileName, BitmapEncoder encoder)
