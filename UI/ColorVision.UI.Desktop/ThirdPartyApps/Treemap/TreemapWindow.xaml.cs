@@ -78,6 +78,11 @@ namespace ColorVision.UI.Desktop.ThirdPartyApps.Treemap
         // ─── Real file-system scan ────────────────────────────────────────────
 
         private const int ProgressReportInterval = 200;
+        private static readonly EnumerationOptions ScanOptions = new()
+        {
+            AttributesToSkip = FileAttributes.ReparsePoint,
+            IgnoreInaccessible = true,
+        };
 
         private async void BtnScan_Click(object sender, RoutedEventArgs e)
         {
@@ -142,7 +147,7 @@ namespace ColorVision.UI.Desktop.ThirdPartyApps.Treemap
         }
 
         /// <summary>Recursively scans a directory on a background thread.</summary>
-        private static (TreemapNode? Node, int FileCount) ScanDirectory(
+        internal static (TreemapNode? Node, int FileCount) ScanDirectory(
             string path, IProgress<int> progress, CancellationToken ct)
         {
             if (ct.IsCancellationRequested) return (null, 0);
@@ -171,17 +176,24 @@ namespace ColorVision.UI.Desktop.ThirdPartyApps.Treemap
 
             try
             {
-                foreach (string file in Directory.EnumerateFiles(dirPath))
+                var directories = new List<DirectoryInfo>();
+                foreach (FileSystemInfo entry in new DirectoryInfo(dirPath).EnumerateFileSystemInfos("*", ScanOptions))
                 {
                     ct.ThrowIfCancellationRequested();
+                    if (entry is DirectoryInfo directory)
+                    {
+                        directories.Add(directory);
+                        continue;
+                    }
+
                     try
                     {
-                        var fi = new FileInfo(file);
+                        var file = (FileInfo)entry;
                         parent.AddChild(new TreemapNode
                         {
-                            Name = fi.Name,
-                            Size = fi.Length,
-                            FullPath = file
+                            Name = file.Name,
+                            Size = file.Length,
+                            FullPath = file.FullName
                         });
                         counter.Value++;
                         if (counter.Value % ProgressReportInterval == 0)
@@ -190,18 +202,19 @@ namespace ColorVision.UI.Desktop.ThirdPartyApps.Treemap
                     catch { /* skip locked/inaccessible files */ }
                 }
 
-                foreach (string dir in Directory.EnumerateDirectories(dirPath))
+                // Keep file nodes before folders, as the layout uses insertion order for ties.
+                foreach (DirectoryInfo directory in directories)
                 {
                     ct.ThrowIfCancellationRequested();
                     try
                     {
                         var child = new TreemapNode
                         {
-                            Name = Path.GetFileName(dir),
-                            FullPath = dir
+                            Name = directory.Name,
+                            FullPath = directory.FullName
                         };
                         parent.AddChild(child);
-                        ScanRecursive(child, dir, progress, ct, counter);
+                        ScanRecursive(child, directory.FullName, progress, ct, counter);
                     }
                     catch (UnauthorizedAccessException) { /* skip protected dirs */ }
                     catch (OperationCanceledException) { throw; }
