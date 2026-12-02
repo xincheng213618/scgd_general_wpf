@@ -255,12 +255,15 @@ internal sealed class CvcieFileMeasurements(string path, CvcieFileRevision revis
         CancellationToken token)
     {
         int rowBytes = crop.Width * sizeof(float);
+        // A full-width crop already has the packed layout within each file plane.
+        int rowsPerRead = crop.Width == width ? crop.Height : 1;
+        int readBytes = rowsPerRead * rowBytes;
         for (int channel = 0; channel < channels; channel++)
         {
-            for (int row = 0; row < crop.Height; row++)
+            for (int row = 0; row < crop.Height; row += rowsPerRead)
             {
                 long offset = channel * planeBytes + ((long)(crop.Y + row) * width + crop.X) * sizeof(float);
-                Span<byte> target = packed.Slice((channel * crop.Height + row) * rowBytes, rowBytes);
+                Span<byte> target = packed.Slice((channel * crop.Height + row) * rowBytes, readBytes);
                 pixels.ReadExactly(target, offset, token);
             }
         }

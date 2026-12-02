@@ -112,6 +112,29 @@ public sealed class CvcieSparsePoiTests
         Assert.Contains("narrow region", error.Message);
     }
 
+    [Fact]
+    public void FullWidthSparseCropsMatchFullSnapshotAtDifferentRowOffsets()
+    {
+        const int width = 1025, height = 900;
+        using var fixture = new Fixture(width, height, 3, 2);
+        CvcieFilePoiRequest[] requests =
+        [
+            new(new(width / 2, height - 1, width, 100, PoiMeasurementShape.Rect), null, "clipped rectangle"),
+            new(default, ClosedPixelRegion.Polygon([new(-2, 90), new(width + 2, 90), new(width + 2, 120), new(-2, 120)]), "interior band"),
+            new(new(17, 10, 1, 1, PoiMeasurementShape.Point), null, "point"),
+        ];
+        using PoiMeasurementBuffer full = fixture.Source.Load(CancellationToken.None);
+        PoiMeasurementResult[] expected = requests.Select(request => request.Region is { } region
+            ? PoiMeasurementService.CalculateRegion(full, region, preserveNonPositiveValues: true)
+            : PoiMeasurementService.CalculateRaw(full, [request.Point])[0]).ToArray();
+
+        var sparse = fixture.Source.TryCalculateSparse(requests, CancellationToken.None);
+        Assert.True(sparse.HasValue);
+        Assert.Equal(3, sparse.Value.Channels);
+        Assert.True(MemoryMarshal.AsBytes(expected.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(sparse.Value.Results.AsSpan())));
+        using (File.Open(fixture.Path, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
+    }
+
     private sealed class Fixture : IDisposable
     {
         public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"cv-sparse-poi-{Guid.NewGuid():N}.cvcie");
