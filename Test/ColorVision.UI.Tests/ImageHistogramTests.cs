@@ -198,21 +198,26 @@ public sealed class ImageHistogramTests
     }
 
     [Theory]
-    [InlineData("Gray8")]
-    [InlineData("Gray16")]
-    [InlineData("Bgr24")]
-    [InlineData("Rgb48")]
-    public void CountsFrozenPackedBitmapsAcrossWorkerRanges(string formatName)
+    [InlineData("Gray8", false)]
+    [InlineData("Gray8", true)]
+    [InlineData("Gray16", false)]
+    [InlineData("Gray16", true)]
+    [InlineData("Bgr24", false)]
+    [InlineData("Bgr24", true)]
+    [InlineData("Rgb48", false)]
+    [InlineData("Rgb48", true)]
+    public void CountsFrozenBitmapsAcrossWorkerRanges(string formatName, bool padded)
     {
         StaTest.Run(() =>
         {
-            var (format, width, redOffset, greenOffset, blueOffset) = formatName switch
+            var (format, packedWidth, redOffset, greenOffset, blueOffset) = formatName switch
             {
                 "Gray8" => (PixelFormats.Gray8, 2052, 0, 0, 0),
                 "Gray16" => (PixelFormats.Gray16, 2050, 1, 0, 0),
                 "Bgr24" => (PixelFormats.Bgr24, 2052, 2, 1, 0),
                 _ => (PixelFormats.Rgb48, 2050, 1, 3, 5),
             };
+            int width = padded ? packedWidth + 1 : packedWidth;
             bool gray = format == PixelFormats.Gray8 || format == PixelFormats.Gray16;
             const int height = 1025;
             int pixelBytes = format.BitsPerPixel / 8;
@@ -239,7 +244,7 @@ public sealed class ImageHistogramTests
             var source = new WriteableBitmap(width, height, 96, 96, format, null);
             source.WritePixels(new Int32Rect(0, 0, width, height), pixels, stride, 0);
             source.Freeze();
-            Assert.Equal(stride, source.BackBufferStride);
+            Assert.Equal(padded, source.BackBufferStride > stride);
 
             var (redBins, greenBins, blueBins) = ImageUtils.RenderHistogram(source);
 

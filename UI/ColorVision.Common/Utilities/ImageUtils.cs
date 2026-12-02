@@ -61,9 +61,9 @@ namespace ColorVision.Common.Utilities
             if (workers > 1 && (long)width * height >= 2 * 1024 * 1024 && stride <= bandBufferBytes && height >= 8)
             {
                 if (bitmapSource is WriteableBitmap bitmap && bitmap.IsFrozen
-                    && bitmap.BackBufferStride == stride && bitmap.BackBuffer != IntPtr.Zero
-                    && (long)stride * height <= int.MaxValue)
-                    CountFrozenPackedHistogram(bitmap, height, stride, pixelBytes, isGray, isWideRgb,
+                    && bitmap.BackBufferStride >= stride && bitmap.BackBuffer != IntPtr.Zero
+                    && (long)bitmap.BackBufferStride * height <= int.MaxValue)
+                    CountFrozenHistogram(bitmap, height, stride, pixelBytes, isGray, isWideRgb,
                         firstColorBins, channel2, lastColorBins, workers);
                 else
                     CountHistogramBands(bitmapSource, width, height, stride, pixelBytes, isGray, isWideRgb,
@@ -83,11 +83,12 @@ namespace ColorVision.Common.Utilities
             return (channel1, channel2, channel3);
         }
 
-        private static unsafe void CountFrozenPackedHistogram(WriteableBitmap bitmap, int height, int stride, int pixelBytes,
+        private static unsafe void CountFrozenHistogram(WriteableBitmap bitmap, int height, int stride, int pixelBytes,
             bool isGray, bool isWideRgb, int[] first, int[] green, int[] last, int workers)
         {
             // Freezing retains WPF's back buffer as the immutable bitmap source.
             nint pixels = bitmap.BackBuffer;
+            int backBufferStride = bitmap.BackBufferStride;
             var counters = new (int[] First, int[] Green, int[] Last)[workers];
             var options = new ParallelOptions { MaxDegreeOfParallelism = workers, TaskScheduler = TaskScheduler.Default };
             try
@@ -101,8 +102,20 @@ namespace ColorVision.Common.Utilities
                     var localLast = new int[HistogramBinCount];
                     Span<int> scratch = stackalloc int[3 * HistogramBinCount];
                     scratch.Clear();
-                    var packed = new ReadOnlySpan<byte>((void*)(pixels + from * stride), (to - from) * stride);
-                    CountHistogramPixels(packed, pixelBytes, isGray, isWideRgb, localFirst, localGreen, localLast, scratch);
+                    if (backBufferStride == stride)
+                    {
+                        var packed = new ReadOnlySpan<byte>((void*)(pixels + from * stride), (to - from) * stride);
+                        CountHistogramPixels(packed, pixelBytes, isGray, isWideRgb, localFirst, localGreen, localLast, scratch);
+                    }
+                    else
+                    {
+                        for (int row = from; row < to; row++)
+                        {
+                            // Ignore the bytes WPF adds to align each row.
+                            var rowPixels = new ReadOnlySpan<byte>((void*)(pixels + row * backBufferStride), stride);
+                            CountHistogramPixels(rowPixels, pixelBytes, isGray, isWideRgb, localFirst, localGreen, localLast, scratch);
+                        }
+                    }
                     MergeHistogramScratch(localFirst, localGreen, localLast, scratch, isGray);
                     counters[worker] = (localFirst, localGreen, localLast);
                 });
