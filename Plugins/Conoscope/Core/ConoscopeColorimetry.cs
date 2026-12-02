@@ -1,5 +1,7 @@
 using System;
 using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using OpenCvSharp;
 
 namespace Conoscope.Core
@@ -205,9 +207,45 @@ namespace Conoscope.Core
         public static OpenCvSharp.Mat CreateContrastMat(OpenCvSharp.Mat currentYMat, OpenCvSharp.Mat referenceYMat, ContrastReferenceKind referenceKind)
         {
             EnsureSameSize(currentYMat, referenceYMat, Properties.Resources.Conoscope_ContrastReferenceImage);
-            return referenceKind == ContrastReferenceKind.Black
-                ? DivideWithZeroGuard(currentYMat, referenceYMat)
-                : DivideWithZeroGuard(referenceYMat, currentYMat);
+            Mat numerator = referenceKind == ContrastReferenceKind.Black ? currentYMat : referenceYMat;
+            Mat denominator = referenceKind == ContrastReferenceKind.Black ? referenceYMat : currentYMat;
+            if (Vector256.IsHardwareAccelerated && numerator.Total() is >= 4096 and <= int.MaxValue
+                && IsPackedFloatPlane(numerator) && IsPackedFloatPlane(denominator))
+                return CreatePackedContrastMat(numerator, denominator);
+
+            return DivideWithZeroGuard(numerator, denominator);
+        }
+
+        private static Mat CreatePackedContrastMat(Mat numerator, Mat denominator)
+        {
+            Mat result = new(numerator.Rows, numerator.Cols, MatType.CV_32FC1);
+            try
+            {
+                ReadOnlySpan<float> left = numerator.AsSpan<float>(), right = denominator.AsSpan<float>();
+                Span<float> output = result.AsSpan<float>();
+                var leftVectors = MemoryMarshal.Cast<float, Vector256<float>>(left);
+                var rightVectors = MemoryMarshal.Cast<float, Vector256<float>>(right);
+                var outputVectors = MemoryMarshal.Cast<float, Vector256<float>>(output);
+                var zero = Vector256<float>.Zero;
+                for (int index = 0; index < outputVectors.Length; index++)
+                {
+                    var divisor = rightVectors[index];
+                    // The OpenCV mask clears only denominators that compare <= 0, preserving NaN quotients.
+                    outputVectors[index] = Vector256.ConditionalSelect(
+                        Vector256.LessThanOrEqual(divisor, zero), zero, leftVectors[index] / divisor);
+                }
+                for (int index = outputVectors.Length * Vector256<float>.Count; index < output.Length; index++)
+                    output[index] = right[index] <= 0 ? 0 : left[index] / right[index];
+
+                GC.KeepAlive(numerator);
+                GC.KeepAlive(denominator);
+                return result;
+            }
+            catch
+            {
+                result.Dispose();
+                throw;
+            }
         }
 
         public static double CalculateContrast(double currentY, double referenceY, ContrastReferenceKind referenceKind)

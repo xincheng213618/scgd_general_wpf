@@ -114,6 +114,37 @@ public class ConoscopeColorimetryTests
         Assert.Equal(expected, result.At<float>(0, 0), precision: 6);
     }
 
+    [Theory]
+    [InlineData(ContrastReferenceKind.Black)]
+    [InlineData(ContrastReferenceKind.White)]
+    public void PackedContrastMatchesOpenCvBitsIncludingTheScalarTail(ContrastReferenceKind kind)
+    {
+        const int rows = 37, cols = 263;
+        using Mat current = new(rows, cols, MatType.CV_32FC1);
+        using Mat reference = new(rows, cols, MatType.CV_32FC1);
+        Span<uint> currentBits = MemoryMarshal.Cast<float, uint>(current.AsSpan<float>());
+        Span<uint> referenceBits = MemoryMarshal.Cast<float, uint>(reference.AsSpan<float>());
+        uint[] samples = [0, 0x80000000, 1, 0x80000001, 0x3f800000, 0xc0000000, 0x7f7fffff,
+            0x7f800000, 0xff800000, 0x7f80beef, 0xffe12345, 0x7fc01234];
+        for (int index = 0; index < currentBits.Length; index++)
+        {
+            currentBits[index] = samples[index % samples.Length];
+            referenceBits[index] = samples[(index / samples.Length) % samples.Length];
+        }
+
+        Mat numerator = kind == ContrastReferenceKind.Black ? current : reference;
+        Mat denominator = kind == ContrastReferenceKind.Black ? reference : current;
+        using Mat mask = new(), expected = new();
+        Cv2.Compare(denominator, Scalar.All(0), mask, CmpTypes.LE);
+        Cv2.Divide(numerator, denominator, expected);
+        expected.SetTo(Scalar.All(0), mask);
+
+        using Mat actual = ConoscopeColorimetry.CreateContrastMat(current, reference, kind);
+
+        Assert.True(MemoryMarshal.Cast<float, uint>(expected.AsSpan<float>())
+            .SequenceEqual(MemoryMarshal.Cast<float, uint>(actual.AsSpan<float>())));
+    }
+
     [Fact]
     public void ChromaticityMatrixKeepsLegacyInvalidDenominatorBehavior()
     {
