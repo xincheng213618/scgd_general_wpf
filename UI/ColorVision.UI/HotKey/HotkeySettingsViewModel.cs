@@ -197,8 +197,7 @@ public sealed class HotkeySettingsViewModel : INotifyPropertyChanged
         foreach (HotkeySettingsRow row in _rows)
         {
             if (FilterIndex == 1 && row.IsAssigned || FilterIndex == 2 && !row.IsModified) continue;
-            string haystack = Normalize($"{row.Name} {row.Description} {row.Shortcut} {row.Details} {(row.IsModified ? HotkeyEditorText.Modified : "")} {(row.IsGlobal ? HotkeyEditorText.Global : "")}");
-            if (terms.All(term => haystack.Contains(term, StringComparison.OrdinalIgnoreCase))) Rows.Add(row);
+            if (terms.Length == 0 || MatchesTerms(row, terms, FilterIndex == 2 || row.IsModified)) Rows.Add(row);
         }
         OnChanged(nameof(Summary));
         OnChanged(nameof(IsEmpty));
@@ -207,7 +206,30 @@ public sealed class HotkeySettingsViewModel : INotifyPropertyChanged
         OnChanged(nameof(EmptyHelp));
     }
 
-    private static string Normalize(string value) => string.Concat(value.Where(c => !char.IsWhiteSpace(c) && c != '+'));
+    private static bool MatchesTerms(HotkeySettingsRow row, string[] terms, bool isModified)
+    {
+        string haystack = Normalize($"{row.Name} {row.Description} {row.Shortcut} {row.Details} {(isModified ? HotkeyEditorText.Modified : "")} {(row.IsGlobal ? HotkeyEditorText.Global : "")}");
+        foreach (string term in terms)
+            if (!haystack.Contains(term, StringComparison.OrdinalIgnoreCase)) return false;
+        return true;
+    }
+
+    private static string Normalize(string value)
+    {
+        int length = 0;
+        foreach (char character in value)
+            if (IsSearchCharacter(character)) length++;
+        if (length == value.Length) return value;
+
+        return string.Create(length, value, static (destination, text) =>
+        {
+            int index = 0;
+            foreach (char character in text)
+                if (IsSearchCharacter(character)) destination[index++] = character;
+        });
+    }
+
+    private static bool IsSearchCharacter(char character) => !char.IsWhiteSpace(character) && character != '+';
     public event PropertyChangedEventHandler? PropertyChanged;
     private void OnChanged([CallerMemberName] string? propertyName = null) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
 }
