@@ -143,11 +143,50 @@ namespace Pattern.Ring
                 fovHeight = (int)(height * fovy);
             }
 
-            int ringWidth = Config.RingWidth;
+            Scalar background = Config.MainBrush.ToScalar();
+            if (fovWidth == width && fovHeight == height)
+                return DrawInto(new Mat(height, width, MatType.CV_8UC3, background), null);
 
-            // Generate ring pattern within FOV dimensions
-            var ring = new Mat(fovHeight, fovWidth, MatType.CV_8UC3, Config.MainBrush.ToScalar());
-            
+            var area = new Rect((width - fovWidth) / 2, (height - fovHeight) / 2, fovWidth, fovHeight);
+            if (fovWidth > 0 && fovHeight > 0)
+                return DrawInto(new Mat(height, width, MatType.CV_8UC3, background), area);
+
+            // Keep the original draw and copy behavior for empty fields.
+            using Mat empty = DrawInto(new Mat(fovHeight, fovWidth, MatType.CV_8UC3, background), null);
+            var image = new Mat(height, width, MatType.CV_8UC3, background);
+            try
+            {
+                using Mat field = image[area];
+                empty.CopyTo(field);
+                return image;
+            }
+            catch
+            {
+                image.Dispose();
+                throw;
+            }
+        }
+
+        private Mat DrawInto(Mat image, Rect? area)
+        {
+            try
+            {
+                using Mat? field = area is Rect region ? image[region] : null;
+                DrawRing(field ?? image);
+                return image;
+            }
+            catch
+            {
+                image.Dispose();
+                throw;
+            }
+        }
+
+        private void DrawRing(Mat ring)
+        {
+            int ringWidth = Config.RingWidth;
+            int fovWidth = ring.Cols;
+            int fovHeight = ring.Rows;
             // Calculate center point with validation
             double centerX = Config.UseCustomCenter ? Math.Max(0, Math.Min(Config.CenterX, fovWidth)) : fovWidth / 2.0;
             double centerY = Config.UseCustomCenter ? Math.Max(0, Math.Min(Config.CenterY, fovHeight)) : fovHeight / 2.0;
@@ -199,23 +238,6 @@ namespace Pattern.Ring
                 Cv2.Line(ring, new Point(centerXInt, 0), new Point(centerXInt, fovHeight - 1), Config.AltBrush.ToScalar(), lineWidth);
             }
 
-            // If dimensions match the entire image, return directly
-            if (fovWidth == width && fovHeight == height)
-            {
-                return ring;
-            }
-            else
-            {
-                // Create background mat and paste ring in center
-                var mat = new Mat(height, width, MatType.CV_8UC3, Config.MainBrush.ToScalar());
-                int startX = (width - fovWidth) / 2;
-                int startY = (height - fovHeight) / 2;
-
-                ring.CopyTo(mat[new Rect(startX, startY, fovWidth, fovHeight)]);
-                ring.Dispose();
-
-                return mat;
-            }
         }
     }
 }
