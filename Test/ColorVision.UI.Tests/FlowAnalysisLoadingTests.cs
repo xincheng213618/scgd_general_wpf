@@ -666,9 +666,11 @@ public sealed class FlowAnalysisLoadingTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void SessionKeepsChronologicalEventSnapshotAndStablePhaseTies(bool disordered)
+    [InlineData(false, "invalid JSON")]
+    [InlineData(true, "invalid JSON")]
+    [InlineData(false, """{"elapsedMs":null}""")]
+    [InlineData(true, """{"elapsedMs":"2"}""")]
+    public void SessionKeepsChronologicalEventSnapshotAndStablePhaseTies(bool disordered, string postProcessData)
     {
         DateTime start = new(2026, 10, 3, 8, 0, 0, DateTimeKind.Utc);
         FlowExecutionEvent[] chronological =
@@ -678,7 +680,7 @@ public sealed class FlowAnalysisLoadingTests : IDisposable
             MakeEvent(3, 3, 100, "PreProcessCompleted", """{"elapsedMs":17}"""),
             MakeEvent(4, 3, 100, "PreProcessCompleted", """{"elapsedMs":29}"""),
             MakeEvent(5, 5, 200, "PostProcessStarted"),
-            MakeEvent(6, 6, 340, "PostProcessCompleted", "invalid JSON"),
+            MakeEvent(6, 6, 340, "PostProcessCompleted", postProcessData),
             MakeEvent(7, 7, 500, "PostProcessStarted"),
         ];
         List<FlowExecutionEvent> events = disordered

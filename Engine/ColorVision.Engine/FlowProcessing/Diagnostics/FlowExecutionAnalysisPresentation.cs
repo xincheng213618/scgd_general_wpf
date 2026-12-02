@@ -379,6 +379,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                             property.Name,
                             "elapsedMs",
                             StringComparison.OrdinalIgnoreCase)
+                        && property.Value.ValueKind == JsonValueKind.Number
                         && property.Value.TryGetInt64(out long value))
                     {
                         elapsedMs = Math.Max(0, value);
