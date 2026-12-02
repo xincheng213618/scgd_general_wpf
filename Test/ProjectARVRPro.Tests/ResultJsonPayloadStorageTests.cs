@@ -99,6 +99,33 @@ public sealed class ResultJsonPayloadStorageTests
         Assert.Null(ResultJsonPayloadStorage.LoadViewResultJson(db, item.Id));
     }
 
+    [Theory]
+    [InlineData("{\"status\":\"pending\"}")]
+    [InlineData("")]
+    public void IgnoredFlowPayloadWriteRollsBackNewHistoryAndCanRetry(string json)
+    {
+        using var database = new TemporaryPayloadDatabase();
+        using var manager = new ViewResultManager(database.Path, new ViewResultManagerConfig());
+        using var db = database.CreateClient();
+        db.Ado.ExecuteCommand("""
+            CREATE TRIGGER skip_view_payload BEFORE UPDATE OF "ViewResultJsonGzip" ON "ARVRReuslt"
+            BEGIN SELECT RAISE(IGNORE); END;
+            """);
+        var item = new ProjectARVRReuslt { SN = "ignored payload", Model = "step", ViewResultJson = json };
+
+        var error = Assert.Throws<InvalidOperationException>(() => manager.Save(item));
+
+        Assert.Contains(ResultJsonPayloadStorage.ViewResultColumnName, error.Message, StringComparison.Ordinal);
+        Assert.Equal(0, item.Id);
+        Assert.Empty(manager.ViewResluts);
+        Assert.False(db.Queryable<ProjectARVRReuslt>().Any());
+
+        db.Ado.ExecuteCommand("DROP TRIGGER skip_view_payload;");
+        manager.Save(item);
+        Assert.Same(item, Assert.Single(manager.ViewResluts));
+        Assert.Equal(json.Length == 0 ? null : json, ResultJsonPayloadStorage.LoadViewResultJson(db, item.Id));
+    }
+
     [Fact]
     public void FinalizingBatchStoresLatestSnapshotWithCompletionAndPreservesOriginalStart()
     {
@@ -130,8 +157,10 @@ public sealed class ResultJsonPayloadStorageTests
         Assert.Equal(snapshot.ObjectiveTestResultJson, stored.ObjectiveTestResultJson);
     }
 
-    [Fact]
-    public void RejectedTerminalPayloadNeverFinalizesAnEarlierPassingSnapshot()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RejectedTerminalPayloadNeverFinalizesAnEarlierPassingSnapshot(bool ignoreUpdate)
     {
         using var database = new TemporaryPayloadDatabase();
         using var manager = new ViewResultManager(database.Path, new ViewResultManagerConfig());
@@ -142,19 +171,21 @@ public sealed class ResultJsonPayloadStorageTests
         int objectiveId = manager.SaveObjectiveTestResult(0, first, new ObjectiveTestResult { Msg = "previous passing snapshot" });
         ObjectiveTestResultRecord previous = Assert.IsType<ObjectiveTestResultRecord>(manager.StatisticsStore.GetRecord(objectiveId));
         manager.Save(last);
-        db.Ado.ExecuteCommand("""
+        string reject = ignoreUpdate ? "RAISE(IGNORE)" : "RAISE(ABORT, 'terminal payload rejected')";
+        db.Ado.ExecuteCommand($$"""
             CREATE TRIGGER reject_terminal_summary BEFORE UPDATE OF "ObjectiveTestResultJsonGzip" ON "ObjectiveTestResultRecord"
             WHEN NEW."TotalResult" = 0
-            BEGIN SELECT RAISE(ABORT, 'terminal payload rejected'); END;
+            BEGIN SELECT {{reject}}; END;
             """);
+        string errorMessage = ignoreUpdate ? ResultJsonPayloadStorage.ObjectiveResultColumnName : "terminal payload rejected";
         var objective = new ObjectiveTestResult { TotalResult = false, Msg = "current failure" };
-        Assert.Contains("terminal payload rejected", Assert.ThrowsAny<Exception>(
+        Assert.Contains(errorMessage, Assert.ThrowsAny<Exception>(
             () => manager.SaveObjectiveTestResult(objectiveId, last, objective)).Message);
 
         ObjectiveTestResultRecord snapshot = ObjectiveTestResultRecord.Create(last, objective);
         snapshot.Id = objectiveId;
         DateTime completedAt = DateTime.Now;
-        Assert.Contains("terminal payload rejected", Assert.ThrowsAny<Exception>(
+        Assert.Contains(errorMessage, Assert.ThrowsAny<Exception>(
             () => manager.FinalizeObjectiveTestResult(snapshot, completedAt)).Message);
 
         ObjectiveTestResultRecord stored = Assert.IsType<ObjectiveTestResultRecord>(manager.StatisticsStore.GetRecord(objectiveId));

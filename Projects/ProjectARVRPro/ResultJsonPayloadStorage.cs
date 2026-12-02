@@ -374,18 +374,12 @@ namespace ProjectARVRPro
             ArgumentNullException.ThrowIfNull(db);
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(id);
 
-            if (payload == null)
-            {
-                db.Ado.ExecuteCommand(
-                    $"UPDATE \"{tableName}\" SET \"{columnName}\" = NULL WHERE \"Id\" = @id;",
-                    new SugarParameter("@id", id));
-                return;
-            }
-
-            db.Ado.ExecuteCommand(
+            int updatedRows = db.Ado.ExecuteCommand(
                 $"UPDATE \"{tableName}\" SET \"{columnName}\" = @payload WHERE \"Id\" = @id;",
-                new SugarParameter("@payload", payload, System.Data.DbType.Binary),
+                new SugarParameter("@payload", payload ?? (object)DBNull.Value, System.Data.DbType.Binary),
                 new SugarParameter("@id", id));
+            if (updatedRows != 1)
+                throw new InvalidOperationException($"无法保存 {tableName} 编号 {id} 的结果载荷，{columnName} 更新了 {updatedRows} 行。");
         }
 
         private static string? LoadPayload(SqlSugarClient db, string tableName, string columnName, int id)
