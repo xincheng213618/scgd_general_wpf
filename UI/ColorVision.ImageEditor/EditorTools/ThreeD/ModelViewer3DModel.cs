@@ -14,6 +14,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
+using NativeModel = SharpAssimp;
 
 namespace ColorVision.ImageEditor.EditorTools.ThreeD
 {
@@ -414,7 +415,7 @@ namespace ColorVision.ImageEditor.EditorTools.ThreeD
 
     internal sealed class ModelViewerLoadException : Exception
     {
-        public ModelViewerLoadException(string message) : base(message)
+        public ModelViewerLoadException(string message, Exception? innerException = null) : base(message, innerException)
         {
         }
     }
@@ -513,42 +514,32 @@ namespace ColorVision.ImageEditor.EditorTools.ThreeD
         private static ErrorCode ExportCore(string sourceFilePath, string destinationFilePath, string formatId, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            using Importer importer = new();
-            ErrorCode importResult = importer.Load(sourceFilePath, out HelixToolkitScene? scene);
-            if (!importResult.HasFlag(ErrorCode.Succeed) || scene?.Root == null)
-            {
-                scene?.Root?.Dispose();
-                throw new ModelViewerLoadException($"Assimp failed to import the model for export ({importResult}).");
-            }
+            using NativeModel.AssimpContext converter = new();
+            NativeModel.Scene scene;
+            try { scene = converter.ImportFile(sourceFilePath); }
+            catch (NativeModel.AssimpException error) { throw new ModelViewerLoadException("Assimp failed to import the model for export.", error); }
+            if (scene.RootNode == null)
+                throw new ModelViewerLoadException("Assimp imported an empty scene for export.");
 
-            try
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                return ExportStaged(destinationFilePath, scene, formatId, cancellationToken);
-            }
-            finally
-            {
-                scene.Root.Dispose();
-            }
-        }
-
-        private static ErrorCode ExportStaged(string destinationFilePath, HelixToolkitScene scene, string formatId,
-            CancellationToken cancellationToken)
-        {
+            cancellationToken.ThrowIfCancellationRequested();
             string destinationDirectory = Path.GetDirectoryName(destinationFilePath)!;
             if (!Directory.Exists(destinationDirectory))
                 return ErrorCode.Failed;
+
+            if (formatId.Equals("obj", StringComparison.OrdinalIgnoreCase))
+                RebaseTexturePaths(scene, Path.GetDirectoryName(sourceFilePath)!, destinationDirectory, cancellationToken);
 
             DirectoryInfo staging = Directory.CreateDirectory(Path.Combine(destinationDirectory, $".__colorvision_{Guid.NewGuid():N}"));
             string stagedModel = Path.Combine(staging.FullName, Path.GetFileName(destinationFilePath));
             try
             {
                 // Export with the final name so the OBJ keeps the correct relative material reference.
-                using Exporter exporter = new();
-                ErrorCode result = exporter.ExportToFile(stagedModel, scene, formatId);
+                NativeModel.PostProcessSteps exportSteps = formatId.Equals("stl", StringComparison.OrdinalIgnoreCase)
+                    ? NativeModel.PostProcessSteps.Triangulate : NativeModel.PostProcessSteps.None;
                 cancellationToken.ThrowIfCancellationRequested();
-                if (!result.HasFlag(ErrorCode.Succeed)) return result;
-                if (!File.Exists(stagedModel)) return ErrorCode.Failed;
+                bool exported = converter.ExportFile(scene, stagedModel, formatId, exportSteps);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!exported || !File.Exists(stagedModel)) return ErrorCode.Failed;
 
                 var files = new List<StagedFilePublication.Entry>();
                 foreach (FileInfo file in staging.EnumerateFiles())
@@ -558,7 +549,7 @@ namespace ColorVision.ImageEditor.EditorTools.ThreeD
                 }
                 files.Add(new(stagedModel, destinationFilePath));
                 StagedFilePublication.Commit(files, overwrite: true, cancellationToken);
-                return result;
+                return ErrorCode.Succeed;
             }
             finally
             {
@@ -568,6 +559,26 @@ namespace ColorVision.ImageEditor.EditorTools.ThreeD
                     staging.Delete();
                 }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            }
+        }
+
+        private static void RebaseTexturePaths(NativeModel.Scene scene, string sourceDirectory, string destinationDirectory, CancellationToken cancellationToken)
+        {
+            if (sourceDirectory.Equals(destinationDirectory, StringComparison.OrdinalIgnoreCase)) return;
+
+            foreach (NativeModel.Material material in scene.Materials)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                foreach (NativeModel.TextureSlot texture in material.GetAllMaterialTextures())
+                {
+                    string path = texture.FilePath;
+                    if (string.IsNullOrEmpty(path) || path[0] == '*' || Path.IsPathRooted(path) || Uri.TryCreate(path, UriKind.Absolute, out _))
+                        continue;
+
+                    NativeModel.TextureSlot rebased = texture;
+                    rebased.FilePath = Path.GetRelativePath(destinationDirectory, Path.GetFullPath(path, sourceDirectory)).Replace('\\', '/');
+                    material.AddMaterialTexture(in rebased, onlySetFilePath: true);
+                }
             }
         }
     }

@@ -1,6 +1,8 @@
 using ColorVision.ImageEditor.EditorTools.ThreeD;
 using HelixToolkit.SharpDX.Assimp;
 using System.IO;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace ColorVision.UI.Tests;
 
@@ -74,6 +76,46 @@ public class ModelViewer3DModelTests
         {
             foreach (string path in Directory.EnumerateFiles(directory)) File.Delete(path);
             Directory.Delete(directory);
+        }
+    }
+
+    [Fact]
+    public async Task ObjExportRebasesExternalTextureFromNestedMaterialToTheFinalDirectory()
+    {
+        DirectoryInfo root = Directory.CreateTempSubdirectory("ColorVision-ModelTexture-");
+        DirectoryInfo source = root.CreateSubdirectory("source");
+        DirectoryInfo materials = source.CreateSubdirectory("materials");
+        DirectoryInfo output = root.CreateSubdirectory("output");
+        string sourcePath = Path.Combine(source.FullName, "triangle.obj");
+        string outputPath = Path.Combine(output.FullName, "result.obj");
+        try
+        {
+            await File.WriteAllTextAsync(sourcePath, "mtllib materials/paint.mtl\no Triangle\nv 0 0 0\nv 1 0 0\nv 0 1 0\n"
+                + "vt 0 0\nvt 1 0\nvt 0 1\nusemtl Paint\nf 1/1 2/2 3/3\n");
+            await File.WriteAllTextAsync(Path.Combine(materials.FullName, "paint.mtl"), "newmtl Paint\nKd 1 1 1\nmap_Kd texture.png\n");
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(1, 1, 96, 96, PixelFormats.Bgra32, null, new byte[] { 8, 16, 32, 255 }, 4)));
+            using (FileStream texture = File.Create(Path.Combine(materials.FullName, "texture.png"))) encoder.Save(texture);
+            using ModelViewer3DModel original = await ModelViewer3DLoader.LoadAsync(sourcePath, CancellationToken.None);
+            Assert.Equal(1, original.Statistics.TextureCount);
+            Assert.Empty(original.Statistics.MissingTexturePaths);
+
+            ErrorCode status = await ModelViewer3DLoader.ExportAsync(sourcePath, outputPath, "obj", CancellationToken.None);
+
+            Assert.True(status.HasFlag(ErrorCode.Succeed));
+            Assert.Contains("map_Kd ../source/materials/texture.png", File.ReadAllLines(Path.Combine(output.FullName, "result.mtl")));
+            using ModelViewer3DModel exported = await ModelViewer3DLoader.LoadAsync(outputPath, CancellationToken.None);
+            Assert.Equal(1, exported.Statistics.TextureCount);
+            Assert.Empty(exported.Statistics.MissingTexturePaths);
+            Assert.Equal(original.Statistics.TriangleCount, exported.Statistics.TriangleCount);
+        }
+        finally
+        {
+            foreach (DirectoryInfo directory in new[] { output, materials, source, root })
+            {
+                foreach (FileInfo file in directory.EnumerateFiles()) file.Delete();
+                directory.Delete();
+            }
         }
     }
 

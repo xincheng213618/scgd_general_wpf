@@ -172,7 +172,7 @@ CIE 在同一个窗口提供 **色度图 / 色域计算 / 样品与色差**，�
 ### OBJ/STL 模型场景
 
 - `ModelViewer3DControl` / `ModelViewer3DModel` 是 SharpDX/Assimp 的 OBJ/STL 模型查看链，支持场景树、可见性和隔离状态。模型名称、几何统计和当前视图显示在状态栏中间。线框由 `MeshNode.RenderWireframe` 控制，不能照旧说明把它写成 `FindEdges` 加边圆柱，或把高度曲面的 WPF 工具链直接套过来。
-- 界面 `ExportModel_Click` 调用 `ModelViewer3DLoader.ExportAsync(model.FilePath, ...)`，导出时重新由 `Importer` 读取源文件，再交给 `Exporter`，不是序列化当前显示场景。因此隐藏/隔离、线框与窗口变换不构成模型导出内容；源文件后续变化也可能影响输出。`ModelViewer3DModel.ExportToFile()` 则是另一条对已有场景操作的 API，不能因其存在就推断界面使用了它。
+- 界面 `ExportModel_Click` 调用 `ModelViewer3DLoader.ExportAsync(model.FilePath, ...)`，通过 SharpAssimp 重新读取并导出源场景。隐藏、隔离、线框和窗口变换只影响显示。源文件后续变化会影响导出。跨目录导出 OBJ 时，按最终目录重新计算相对纹理路径，继续引用原位置的纹理文件。`ModelViewer3DModel.ExportToFile()` 操作已有场景，供直接调用者使用。
 - 高度图导出的 OBJ、材质和纹理成组落位。模型查看器也先在目标目录下暂存 Assimp 生成的模型与配套文件，保留最终文件名，再一起落位。落位失败会回滚已替换的文件。回滚失败时保留可用备份并报告路径。导出保真以实际样本重新导入为准。
 
 实际格式兼容性、性能与交互应在目标显卡、目标样本和实际桌面上验证。
