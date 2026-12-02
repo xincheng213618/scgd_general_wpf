@@ -133,8 +133,10 @@ namespace Pattern.Checkerboard
                 fovHeight = (int)(height * fovy);
             }
 
-            // Generate checkerboard pattern
-            Mat checker = new Mat(fovHeight, fovWidth, MatType.CV_8UC3, Config.MainBrush.ToScalar());
+            bool fullField = fovWidth == width && fovHeight == height;
+            var area = new Rect((width - fovWidth) / 2, (height - fovHeight) / 2, fovWidth, fovHeight);
+            if (fovWidth <= 0 || fovHeight <= 0)
+                return CreateEmptyField(height, width, area, fullField);
 
             double gridX, gridY, cellW, cellH;
             if (Config.CheckerboardSizeMode == CheckerboardSizeMode.ByGridCount)
@@ -148,41 +150,97 @@ namespace Pattern.Checkerboard
             {
                 cellW = Config.CellW;
                 cellH = Config.CellH;
-                gridX = fovWidth / cellW;
-                gridY = fovHeight / cellH;
-                // 保证至少有一格
-                if (gridX < 1) gridX = 1;
-                if (gridY < 1) gridY = 1;
+                if (cellW == 0) throw new ArgumentOutOfRangeException(nameof(Config.CellW));
+                if (cellH == 0) throw new ArgumentOutOfRangeException(nameof(Config.CellH));
+                gridX = Math.Max(1, fovWidth / cellW);
+                gridY = Math.Max(1, fovHeight / cellH);
             }
 
-            for (int y = 0; y < gridY; y++)
+            var image = fullField ? new Mat(height, width, MatType.CV_8UC3)
+                : new Mat(height, width, MatType.CV_8UC3, Config.BackGroundBrush.ToScalar());
+            try
             {
-                for (int x = 0; x < gridX; x++)
+                using var field = fullField ? null : image[area];
+                DrawRows(field ?? image, fovWidth, fovHeight, gridX, gridY, cellW, cellH);
+                return image;
+            }
+            catch
+            {
+                image.Dispose();
+                throw;
+            }
+        }
+
+        private void DrawRows(Mat field, int width, int height, double columns, double rows, double cellWidth, double cellHeight)
+        {
+            Color main = Config.MainBrush.Color, alternate = Config.AltBrush.Color;
+            var mainPixel = new Vec3b(main.B, main.G, main.R);
+            var alternatePixel = new Vec3b(alternate.B, alternate.G, alternate.R);
+            byte[] xCoverage = GetParityCoverage(width, columns, cellWidth);
+            byte[] yCoverage = GetParityCoverage(height, rows, cellHeight);
+
+            // Adjacent cells can overlap where fractional starts are floored and extents are rounded up.
+            // A pixel is alternate whenever any covering row/column pair has opposite parity.
+            Vec3b[] evenRow = new Vec3b[width], oddRow = new Vec3b[width], overlapRow = new Vec3b[width];
+            for (int x = 0; x < width; x++)
+            {
+                byte coverage = xCoverage[x];
+                evenRow[x] = (coverage & 2) != 0 ? alternatePixel : mainPixel;
+                oddRow[x] = (coverage & 1) != 0 ? alternatePixel : mainPixel;
+                overlapRow[x] = coverage != 0 ? alternatePixel : mainPixel;
+            }
+
+            var destination = field.AsRows<Vec3b>();
+            for (int y = 0; y < height; y++)
+            {
+                Span<Vec3b> row = destination[y];
+                switch (yCoverage[y])
                 {
-                    double cellStartX = x * cellW;
-                    double cellStartY = y * cellH;
-                    double w = (x == gridX - 1) ? fovWidth - cellStartX : cellW;
-                    double h = (y == gridY - 1) ? fovHeight - cellStartY : cellH;
-                    if ((x + y) % 2 == 1)
-                        Cv2.Rectangle(checker, new Rect((int)cellStartX, (int)cellStartY, (int)Math.Ceiling(w), (int)Math.Ceiling(h)), Config.AltBrush.ToScalar(), -1);
+                    case 1: evenRow.AsSpan().CopyTo(row); break;
+                    case 2: oddRow.AsSpan().CopyTo(row); break;
+                    case 3: overlapRow.AsSpan().CopyTo(row); break;
+                    default: row.Fill(mainPixel); break;
                 }
             }
+            GC.KeepAlive(field);
+        }
 
-            // If dimensions match the entire image, return directly
-            if (fovWidth == width && fovHeight == height)
+        private static byte[] GetParityCoverage(int length, double count, double size)
+        {
+            byte[] coverage = new byte[length];
+            for (int index = 0; index < count; index++)
             {
-                return checker;
+                double position = index * size;
+                double extent = index == count - 1 ? length - position : size;
+                int start = (int)position;
+                int end = (int)Math.Min(length, start + (long)Math.Ceiling(extent));
+                byte parity = (byte)(1 << (index & 1));
+                for (int pixel = start; pixel < end; pixel++)
+                    coverage[pixel] |= parity;
             }
-            else
-            {
-                // Create background mat and paste checkerboard in center
-                var mat = new Mat(height, width, MatType.CV_8UC3, Config.BackGroundBrush.ToScalar());
-                int startX = (width - fovWidth) / 2;
-                int startY = (height - fovHeight) / 2;
+            return coverage;
+        }
 
-                checker.CopyTo(mat[new Rect(startX, startY, fovWidth, fovHeight)]);
-                checker.Dispose();
-                return mat;
+        private Mat CreateEmptyField(int height, int width, Rect area, bool fullField)
+        {
+            var empty = new Mat(area.Height, area.Width, MatType.CV_8UC3, Config.MainBrush.ToScalar());
+            if (fullField)
+                return empty;
+
+            using (empty)
+            {
+                var image = new Mat(height, width, MatType.CV_8UC3, Config.BackGroundBrush.ToScalar());
+                try
+                {
+                    using var field = image[area];
+                    empty.CopyTo(field);
+                    return image;
+                }
+                catch
+                {
+                    image.Dispose();
+                    throw;
+                }
             }
         }
     }
