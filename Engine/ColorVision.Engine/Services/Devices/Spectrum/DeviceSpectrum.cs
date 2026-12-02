@@ -1087,7 +1087,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             {
                 string spectrumPath = ResolveSpectrumResultFilePath(entity.fPL_file_name, fileRoots);
                 if (!File.Exists(spectrumPath))
-                    throw new InvalidOperationException($"光谱数据文件不存在：{spectrumPath}");
+                    throw new InvalidOperationException(EngineLocalization.Format($"光谱数据文件不存在：{spectrumPath}"));
                 json = File.ReadAllText(spectrumPath);
             }
 

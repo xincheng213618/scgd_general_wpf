@@ -191,7 +191,7 @@ internal sealed class LocalCameraMotorSession(ILocalCameraMotorNative native)
 
     internal int Home()
     {
-        Check(native.Home(handle, RequireOpen()), "本地电机回零");
+        Check(native.Home(handle, RequireOpen()), EngineLocalization.Get("本地电机回零"));
         return ReadPosition();
     }
 

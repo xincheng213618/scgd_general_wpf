@@ -483,9 +483,6 @@
   <data name="RefreshDeviceList" xml:space="preserve">
     <value>Refresh device list</value>
   </data>
-  <data name="UnauthorizedOrCameraLicenseExpiredz" xml:space="preserve">
-    <value>Unauthorized or expired camera license</value>
-  </data>
   <data name="PleaseConfigureCameraIDFirst" xml:space="preserve">
     <value>Please configure the camera ID first</value>
   </data>
@@ -544,9 +541,6 @@
   <data name="FlowTemplate" xml:space="preserve">
     <value>Flow Template</value>
   </data>
-  <data name="FlowResultManagement" xml:space="preserve">
-    <value>Flow Result Management</value>
-  </data>
 
   <data name="Camera" xml:space="preserve">
     <value>Camera</value>
@@ -582,13 +576,7 @@
   
   
   
-  <data name="UnauthorizedOrLicenseExpired" xml:space="preserve">
-    <value>Unauthorized or expired license</value>
-  </data>
 
-  <data name="DataDirectory" xml:space="preserve">
-    <value>Data Catalog</value>
-  </data>
   <data name="PortAddress" xml:space="preserve">
     <value>Port Address</value>
   </data>
@@ -1463,9 +1451,6 @@
   <data name="TimeoutDuration" xml:space="preserve">
     <value>Timeout(ms)</value>
   </data>
-  <data name="ProcessHandlingConfig" xml:space="preserve">
-    <value>Post-Process Configuration</value>
-  </data>
   
 
   <data name="DeleteSelected" xml:space="preserve">
@@ -1535,9 +1520,6 @@
   <data name="Debug" xml:space="preserve">
     <value>Debug</value>
   </data>
-  <data name="ToggleList" xml:space="preserve">
-    <value>Toggle List</value>
-  </data>
 
   <data name="ModifyLicense" xml:space="preserve">
     <value>Modify License</value>
@@ -1558,9 +1540,6 @@
     <value>Step</value>
   </data>
 
-  <data name="DataBaseConfig" xml:space="preserve">
-    <value>Database configuration</value>
-  </data>
   <data name="TenantId" xml:space="preserve">
     <value>Tenant ID</value>
   </data>
@@ -1688,18 +1667,12 @@
   <data name="IsSyncFrequencyEnabled" xml:space="preserve">
     <value>Enable Sync Frequency</value>
   </data>
-  <data name="EditDisplayConfig" xml:space="preserve">
-    <value>Edit Display Configuration</value>
-  </data>
 
   <data name="Annotation" xml:space="preserve">
     <value>Notes</value>
   </data>
   <data name="PropertyEdit" xml:space="preserve">
     <value>Edit properties</value>
-  </data>
-  <data name="PreprocessManager" xml:space="preserve">
-    <value>Preprocess Manager</value>
   </data>
   <data name="CurrentVoltageV" xml:space="preserve">
     <value>Voltage (V)</value>
@@ -1716,9 +1689,6 @@
   
   <data name="ExportSucceeded" xml:space="preserve">
     <value>Export successful</value>
-  </data>
-  <data name="ConfirmReset" xml:space="preserve">
-    <value>Confirm to reset</value>
   </data>
   <data name="ImportException" xml:space="preserve">
     <value>Import error</value>
@@ -1809,26 +1779,8 @@
   <data name="Device" xml:space="preserve">
     <value>Device</value>
   </data>
-  <data name="AvoidCreationUnlessNecessary" xml:space="preserve">
-    <value>Please do not create a new service unless necessary</value>
-  </data>
   <data name="AvoidDeletionOfServiceUnlessNecessary" xml:space="preserve">
     <value>Please do not delete the service unless necessary</value>
-  </data>
-  <data name="DeviceIdentifierAlreadyExists" xml:space="preserve">
-    <value>Device identifier already exists, duplicate addition is not allowed</value>
-  </data>
-  <data name="CreationSuccessRestartingService" xml:space="preserve">
-    <value>Created successfully, restarting service</value>
-  </data>
-  <data name="CreationFailedDatabaseInsertFailed" xml:space="preserve">
-    <value>Creation failed, database insert failed, please contact the developer</value>
-  </data>
-  <data name="UnsupportedDeviceTypeCreation" xml:space="preserve">
-    <value>Creating {0} type device is not supported yet</value>
-  </data>
-  <data name="ResourceIdentifier" xml:space="preserve">
-    <value>Resource Identifier</value>
   </data>
   <data name="ResourceName" xml:space="preserve">
     <value>Resource Name</value>
@@ -2190,12 +2142,6 @@
   <data name="CaptureSettings" xml:space="preserve">
     <value>Capture Settings</value>
   </data>
-  <data name="CaptureTimeoutConfigureCalibration" xml:space="preserve">
-    <value>Capture timeout, configure calibration for physical camera?</value>
-  </data>
-  <data name="CaptureTimeoutResetTime" xml:space="preserve">
-    <value>Capture timeout, please reset timeout</value>
-  </data>
   <data name="ChannelCount" xml:space="preserve">
     <value>Channel Count</value>
   </data>
@@ -2404,9 +2350,6 @@ Please check serial port settings.</value>
     <value>Measure</value>
   </data>
 
-  <data name="NoAvailableCameraDevice" xml:space="preserve">
-    <value>NoAvailableCameraDevice</value>
-  </data>
   <data name="NoDeviceDetected" xml:space="preserve">
     <value>NoDeviceDetected</value>
   </data>
@@ -2593,9 +2536,6 @@ Please close camera or other programs using this serial port, or check device co
   <data name="Flow_SaveFailed" xml:space="preserve">
     <value>Save failed: {0}</value>
   </data>
-  <data name="Flow_PreProcess_Title" xml:space="preserve">
-    <value>PreProcess Configuration</value>
-  </data>
   <data name="Flow_PreProcess_SaveNow" xml:space="preserve">
     <value>Save Now</value>
   </data>
@@ -2604,45 +2544,6 @@ Please close camera or other programs using this serial port, or check device co
   </data>
   <data name="Flow_PreProcess_DisabledStatus" xml:space="preserve">
     <value>Disabled</value>
-  </data>
-  <data name="Flow_MeasureBatch_SelectProcessType" xml:space="preserve">
-    <value>Select Process Type:</value>
-  </data>
-  <data name="Flow_MeasureBatch_NotSelected" xml:space="preserve">
-    <value>Not Selected</value>
-  </data>
-  <data name="Flow_MeasureBatch_SelectProcessTypeToViewConfig" xml:space="preserve">
-    <value>Please select a process type to view configuration</value>
-  </data>
-  <data name="Flow_MeasureBatch_ExecutePostProcess" xml:space="preserve">
-    <value>Execute Post-Process</value>
-  </data>
-  <data name="Flow_MeasureBatch_ProcessResult" xml:space="preserve">
-    <value>Process Result</value>
-  </data>
-  <data name="Flow_MeasureBatch_ProcessSuccess" xml:space="preserve">
-    <value>Process succeeded: {0}</value>
-  </data>
-  <data name="Flow_MeasureBatch_ProcessFailed" xml:space="preserve">
-    <value>Process failed: {0}</value>
-  </data>
-  <data name="Flow_MeasureBatch_ProcessError" xml:space="preserve">
-    <value>Process error: {0}</value>
-  </data>
-  <data name="Flow_MeasureBatch_ProcessInfo" xml:space="preserve">
-    <value>Process Information</value>
-  </data>
-  <data name="Flow_MeasureBatch_NameLabel" xml:space="preserve">
-    <value>Name:</value>
-  </data>
-  <data name="Flow_MeasureBatch_DescriptionLabel" xml:space="preserve">
-    <value>Description:</value>
-  </data>
-  <data name="Flow_MeasureBatch_ClassificationLabel" xml:space="preserve">
-    <value>Category:</value>
-  </data>
-  <data name="Flow_MeasureBatch_ConfigOptions" xml:space="preserve">
-    <value>Configuration Options</value>
   </data>
   <data name="Flow_MeasureBatch_BatchResultTitle" xml:space="preserve">
     <value>Batch {0} Results</value>
@@ -2847,15 +2748,15 @@ Please close camera or other programs using this serial port, or check device co
   </data>
   
   <data name="Engine_Msg_LoadingResultTableStats" xml:space="preserve">
-    <value>Failed to load result table stats: {0}</value>
+    <value>Loading result table statistics…</value>
   </data>
 
   <data name="Engine_Msg_CleanupHistoryFailed" xml:space="preserve">
-    <value>Failed to cleanup history results: {0}</value>
+    <value>Could not clean up historical results</value>
   </data>
 
   <data name="Engine_Msg_ClearResultTablesFailed" xml:space="preserve">
-    <value>Failed to clear result tables: {0}</value>
+    <value>Could not clear result tables</value>
   </data>
   <data name="Engine_Msg_BackupInProgress" xml:space="preserve">
     <value>Backup in progress</value>
@@ -2874,9 +2775,6 @@ Please close camera or other programs using this serial port, or check device co
   </data>
   <data name="Engine_Msg_OnlyThreeChannelCvRaw" xml:space="preserve">
     <value>Only three-channel CVRAW files are supported for CIE calculation.</value>
-  </data>
-  <data name="Engine_Msg_CalculateCieFailed" xml:space="preserve">
-    <value>CIE calculation failed: {0}</value>
   </data>
   <data name="Engine_Msg_CalculateCie" xml:space="preserve">
     <value>Calculate CIE</value>
@@ -3338,9 +3236,6 @@ Please close camera or other programs using this serial port, or check device co
   <data name="AngleShift" xml:space="preserve">
     <value>Angle shift</value>
   </data>
-  <data name="NDFilter" xml:space="preserve">
-    <value>ND filter</value>
-  </data>
   <data name="FilterWheelHoleMapping" xml:space="preserve">
     <value>Hole mapping</value>
   </data>
@@ -3448,7 +3343,6 @@ Please close camera or other programs using this serial port, or check device co
   <data name="Camera_RefreshIntervalMs" xml:space="preserve"><value>Refresh interval (ms)</value></data>
   <data name="Camera_RoiRegion" xml:space="preserve"><value>ROI region</value></data>
   <data name="Camera_TolerancePx" xml:space="preserve"><value>Pass tolerance (px)</value></data>
-  <data name="Camera_UnknownError" xml:space="preserve"><value>Unknown error</value></data>
   <data name="Channel" xml:space="preserve"><value>Channel</value></data>
   <data name="Copilot_Ask" xml:space="preserve"><value>Ask Copilot</value></data>
   <data name="Copilot_ContextNotReady" xml:space="preserve"><value>The current template context is not ready and cannot be sent to Copilot.</value></data>
@@ -3573,13 +3467,10 @@ Please close camera or other programs using this serial port, or check device co
   <data name="SpectrumCalibrationGroups_AutoSwitchNd" xml:space="preserve"><value>Switch ND automatically during capture</value></data>
   <data name="SpectrumCalibrationGroups_AutoSwitchNdHint" xml:space="preserve"><value>Switches positions based on attenuation when capture uses ND and auto integration.</value></data>
   <data name="SpectrumCalibrationGroups_CalibrationFiles" xml:space="preserve"><value>Calibration files</value></data>
-  <data name="SpectrumCalibrationGroups_CurrentAmplitude" xml:space="preserve"><value>Current amplitude</value></data>
   <data name="SpectrumCalibrationGroups_CurrentGroup" xml:space="preserve"><value>Current group</value></data>
-  <data name="SpectrumCalibrationGroups_CurrentWavelength" xml:space="preserve"><value>Current wavelength</value></data>
   <data name="SpectrumCalibrationGroups_DatFileFilter" xml:space="preserve"><value>DAT files (*.dat)|*.dat|All files|*.*</value></data>
   <data name="SpectrumCalibrationGroups_FilterWheelPosition" xml:space="preserve"><value>Linked position</value></data>
   <data name="SpectrumCalibrationGroups_FilterWheelService" xml:space="preserve"><value>Filter-wheel service</value></data>
-  <data name="SpectrumCalibrationGroups_GroupDetails" xml:space="preserve"><value>Group details</value></data>
   <data name="SpectrumCalibrationGroups_GroupName" xml:space="preserve"><value>Group name</value></data>
   <data name="SpectrumCalibrationGroups_KeepAtLeastOneGroup" xml:space="preserve"><value>Keep at least one group</value></data>
   <data name="SpectrumCalibrationGroups_NoAssociation" xml:space="preserve"><value>No association</value></data>
@@ -3662,7 +3553,6 @@ Please close camera or other programs using this serial port, or check device co
 
   <data name="Mysql_DictionaryDependenciesAdded" xml:space="preserve"><value>Added dictionary dependencies referenced by the template</value></data>
   <data name="Mysql_DictionaryDependenciesAddFailed" xml:space="preserve"><value>Failed to add template dictionary dependencies: {0}</value></data>
-  <data name="Camera_DatabaseFailureRecord" xml:space="preserve"><value>Database failure record Id:{0}, ResultCode:{1}, Message:{2}</value></data>
   <data name="Camera_LocalVideoPoiTemplateSupport" xml:space="preserve"><value>Whether POI templates can be selected in local video mode</value></data>
   <data name="Camera_HkRoiAlignmentWarning" xml:space="preserve"><value>It is recommended to set the width and height of an HK camera ROI to multiples of {0}.&#xD;&#xA;&#xD;&#xA;Current ROI: Width={1}, Height={2}&#xD;&#xA;Unaligned fields: {3}&#xD;&#xA;&#xD;&#xA;Continue saving with the current values?</value></data>
   <data name="Calibration_PackageFileNotFound" xml:space="preserve"><value>File not found in the calibration package: {0}&#xD;&#xA;{1}</value></data>
@@ -4188,7 +4078,6 @@ Please close camera or other programs using this serial port, or check device co
   <data name="保留最近" xml:space="preserve"><value>Keep the latest</value></data>
   <data name="个月" xml:space="preserve"><value>month(s)</value></data>
   <data name="清理过期数据" xml:space="preserve"><value>Clean Expired Data</value></data>
-  <data name="清空选中表" xml:space="preserve"><value>Clear Selected Tables</value></data>
   <data name="可清理数据表" xml:space="preserve"><value>Cleanable Tables</value></data>
   <data name="全选可用表" xml:space="preserve"><value>Select All Available Tables</value></data>
   <data name="清除选择" xml:space="preserve"><value>Clear Selection</value></data>
@@ -4353,14 +4242,12 @@ Please close camera or other programs using this serial port, or check device co
   <data name="点3" xml:space="preserve"><value>Point 3</value></data>
   <data name="点4" xml:space="preserve"><value>Point 4</value></data>
   <data name="端口地址" xml:space="preserve"><value>Endpoint Address</value></data>
-  <data name="分别配置 R、G、B 三个曝光值；关闭时只使用一个曝光值。" xml:space="preserve"><value>Configure separate R, G, and B exposure values. When disabled, a single exposure value is used.</value></data>
   <data name="高度" xml:space="preserve"><value>Height</value></data>
   <data name="高级设置" xml:space="preserve"><value>Advanced Settings</value></data>
   <data name="缓存大小" xml:space="preserve"><value>Cache Size</value></data>
   <data name="矩形" xml:space="preserve"><value>Rectangle</value></data>
   <data name="宽度" xml:space="preserve"><value>Width</value></data>
   <data name="使用本地校正" xml:space="preserve"><value>Use Local Correction</value></data>
-  <data name="使用三通道曝光" xml:space="preserve"><value>Use Three-channel Exposure</value></data>
   <data name="四边形" xml:space="preserve"><value>Quadrilateral</value></data>
   <data name="亚像素" xml:space="preserve"><value>Subpixel</value></data>
   <data name="圆形" xml:space="preserve"><value>Circle</value></data>
@@ -4417,7 +4304,6 @@ Please close camera or other programs using this serial port, or check device co
   <data name="SpectrumDarkSettingsHint" xml:space="preserve"><value>Integration start, interval and steps</value></data>
   <data name="EmissionSP100Set" xml:space="preserve"><value>SP100 dark current</value></data>
   <data name="SpectrumSp100Hint" xml:space="preserve"><value>Dark pixel range and mean threshold</value></data>
-  <data name="SpectrumDisplayHint" xml:space="preserve"><value>Integration, averaging and display</value></data>
   <data name="SpectrumLog" xml:space="preserve"><value>Spectrometer log</value></data>
   <data name="SpectrumLogHint" xml:space="preserve"><value>Connection and measurement logs</value></data>
   <data name="SpectrumDiscoveryFailed" xml:space="preserve"><value>Discovery failed, return code: {0}</value></data>
@@ -4430,7 +4316,6 @@ Please close camera or other programs using this serial port, or check device co
   <data name="SpectrumShutterSettings" xml:space="preserve"><value>Shutter settings</value></data>
   <data name="SpectrumDarkSettings" xml:space="preserve"><value>Adaptive dark settings</value></data>
   <data name="SpectrumNdSettings" xml:space="preserve"><value>ND filter wheel settings</value></data>
-  <data name="SpectrumFileSettings" xml:space="preserve"><value>File storage settings</value></data>
   <data name="SpectrumAcquisitionSettings" xml:space="preserve"><value>Acquisition settings</value></data>
   <data name="SpectrumGroupName" xml:space="preserve"><value>Group name</value></data>
   <data name="SpectrumNdIndex" xml:space="preserve"><value>ND position index</value></data>
@@ -4454,7 +4339,6 @@ Please close camera or other programs using this serial port, or check device co
   <data name="SpectrumNdPosition" xml:space="preserve"><value>ND position</value></data>
   <data name="SpectrumVoltage" xml:space="preserve"><value>Voltage (V)</value></data>
   <data name="SpectrumCurrent" xml:space="preserve"><value>Manual current (local A / service mA)</value></data>
-  <data name="SpectrumCalibrationFileSettingsHint" xml:space="preserve"><value>Manage wavelength and magnitude files in the calibration groups window.</value></data>
   <data name="ShutterConfig" xml:space="preserve"><value>Shutter settings</value></data>
   <data name="SelfAdaptionInitDark" xml:space="preserve"><value>Adaptive dark settings</value></data>
   <data name="NDConfig" xml:space="preserve"><value>ND filter wheel settings</value></data>
@@ -4474,8 +4358,6 @@ Please close camera or other programs using this serial port, or check device co
   <data name="CommandCalibrationCacheHint" xml:space="preserve"><value>Inspect and release calibration and image file caches</value></data>
   <data name="CommandCameraCalibrationHint" xml:space="preserve"><value>Configure associated calibration files</value></data>
   <data name="CommandPhysicalCameraHint" xml:space="preserve"><value>View and configure physical cameras</value></data>
-  <data name="CommandRefreshDevicesHint" xml:space="preserve"><value>Refresh the service device list</value></data>
-  <data name="CommandDisplayConfigHint" xml:space="preserve"><value>Acquisition and result display options</value></data>
   <data name="SmuTemplateSettings" xml:space="preserve"><value>Source meter templates</value></data>
   <data name="CommandSmuTemplateHint" xml:space="preserve"><value>Manage source meter measurement templates</value></data>
   <data name="CommandPgTemplateHint" xml:space="preserve"><value>Manage PG image and output templates</value></data>
@@ -4610,15 +4492,6 @@ Only license records will be removed. Device settings, exported files and record
   <data name="NDFilterPosition" xml:space="preserve"><value>ND position</value></data>
   <data name="OpenShutter" xml:space="preserve"><value>Open shutter</value></data>
   <data name="CloseShutter" xml:space="preserve"><value>Close shutter</value></data>
-  <data name="ServiceConfigurations" xml:space="preserve">
-    <value>Service configurations</value>
-  </data>
-  <data name="CreateServiceAndDevice" xml:space="preserve">
-    <value>Create service configuration and add device</value>
-  </data>
-  <data name="LocalConfigurationCreated" xml:space="preserve">
-    <value>Local configuration created.</value>
-  </data>
   <data name="ServiceType_Camera" xml:space="preserve">
     <value>Camera</value>
   </data>
@@ -5077,9 +4950,6 @@ Only license records will be removed. Device settings, exported files and record
   <data name="曝光" xml:space="preserve">
     <value>Exposure</value>
   </data>
-  <data name="更多采集设置" xml:space="preserve">
-    <value>More Acquisition Settings</value>
-  </data>
   <data name="替换当前文件并重启服务" xml:space="preserve">
     <value>Replace Current File and Restart Service</value>
   </data>
@@ -5339,12 +5209,6 @@ These data may produce incorrect corrections. Canceling and reacquiring is recom
   </data>
   <data name="{0} Height为0{1}" xml:space="preserve">
     <value>{0} Height is 0{1}</value>
-  </data>
-  <data name="{0} X为0{1}" xml:space="preserve">
-    <value>{0} X is 0{1}</value>
-  </data>
-  <data name="{0} Y为0{1}" xml:space="preserve">
-    <value>{0} Y is 0{1}</value>
   </data>
   <data name="{0} width为0{1}" xml:space="preserve">
     <value>{0} Width is 0{1}</value>
@@ -6197,7 +6061,6 @@ Active cache operations will finish first. Disk files will be kept, and the cach
   <data name="CameraPanel_Connect" xml:space="preserve"><value>Open</value></data>
   <data name="CameraPanel_Disconnect" xml:space="preserve"><value>Close</value></data>
   <data name="CameraPanel_Disconnected" xml:space="preserve"><value>Disconnected</value></data>
-  <data name="PhyCamera_LocalDetection" xml:space="preserve"><value>Local detection</value></data>
   <data name="CameraPanel_Ready" xml:space="preserve"><value>Connected · Ready</value></data>
   <data name="CameraPanel_Working" xml:space="preserve"><value>Working…</value></data>
   <data name="CameraPanel_WaitingToClose" xml:space="preserve"><value>Waiting to close…</value></data>
@@ -6279,7 +6142,6 @@ Active cache operations will finish first. Disk files will be kept, and the cach
   <data name="{0} · #{1}（已关闭，等待导出完成）" xml:space="preserve"><value>{0} · #{1} (closed, awaiting export)</value></data>
   <data name="截图缓存已释放 {0}，待归还后释放 {1}。已保存的截图文件保留。" xml:space="preserve"><value>Released {0} of snapshot buffers; {1} pending return. Saved images are kept.</value></data>
   <data name="已停用" xml:space="preserve"><value>Disabled</value></data>
-  <data name="当前进程的缓存与缓冲区" xml:space="preserve"><value>Caches and buffers in this process</value></data>
   <data name="缓存分类" xml:space="preserve"><value>Cache categories</value></data>
   <data name="搜索当前页" xml:space="preserve"><value>Search this page</value></data>
   <data name="搜索当前页…" xml:space="preserve"><value>Search this page…</value></data>
@@ -6363,42 +6225,25 @@ Continue investigating with the original error below.</value></data>
   <data name="Camera_PhysicalBindingInUse" xml:space="preserve"><value>The current camera is still in use by a local session, video, or service. Close it before switching physical cameras.</value></data>
   <data name="{0} 迁移状态检查失败：{1}" xml:space="preserve"><value>{0} migration status check failed: {1}</value></data>
   <data name="切换画布拖动/框选" xml:space="preserve"><value>Toggle canvas panning / box selection</value></data>
-  <data name="双击打开测量结果 · 右键查看更多操作" xml:space="preserve"><value>Double-click to open measurement results · Right-click for more actions</value></data>
-  <data name="可重置查询条件，或使用高级查询查找历史记录" xml:space="preserve"><value>Reset the search criteria or use advanced search to find historical records</value></data>
   <data name="流程处理" xml:space="preserve"><value>Flow Processing</value></data>
   <data name="预处理" xml:space="preserve"><value>Pre-processing</value></data>
   <data name="后处理" xml:space="preserve"><value>Post-processing</value></data>
   <data name="将当前数据库中的流程节点标识更新为当前版本，保留参数和连线" xml:space="preserve"><value>Update flow node identities in the current database to the current version, preserving parameters and connections</value></data>
   <data name="已完成" xml:space="preserve"><value>Completed</value></data>
-  <data name="已读取 {0} 条，最多 {1} 条；概览仅统计本次查询结果。" xml:space="preserve"><value>Loaded {0} records, up to {1}; the overview covers only these query results.</value></data>
-  <data name="平均耗时（已完成 / 秒）" xml:space="preserve"><value>Average duration (completed / seconds)</value></data>
   <data name="当前批次" xml:space="preserve"><value>Current batch</value></data>
   <data name="当前数据库已完成迁移，无需再次创建备份或执行迁移。" xml:space="preserve"><value>The current database has already been migrated. No additional backup or migration is required.</value></data>
   <data name="批次编号" xml:space="preserve"><value>Batch ID</value></data>
   <data name="批次详情" xml:space="preserve"><value>Batch details</value></data>
   <data name="拍照前自动曝光模板" xml:space="preserve"><value>Pre-capture auto-exposure template</value></data>
-  <data name="暂无批次记录" xml:space="preserve"><value>No batch records</value></data>
   <data name="更新流程节点" xml:space="preserve"><value>Update flow nodes</value></data>
-  <data name="本次查询" xml:space="preserve"><value>Current query</value></data>
-  <data name="条件已修改，按 Enter 或点击搜索应用查询。" xml:space="preserve"><value>Search criteria changed. Press Enter or click Search to apply.</value></data>
-  <data name="查看批次记录、执行详情与后处理" xml:space="preserve"><value>View batch records, execution details and post-processing</value></data>
-  <data name="查询失败，保留原有列表：{0}" xml:space="preserve"><value>Query failed; the previous list is retained: {0}</value></data>
   <data name="查询设置" xml:space="preserve"><value>Query settings</value></data>
   <data name="正在更新数据库 {0} 的流程节点，请稍候。" xml:space="preserve"><value>Updating flow nodes in database {0}. Please wait.</value></data>
-  <data name="正在查询批次记录…" xml:space="preserve"><value>Querying batch records…</value></data>
-  <data name="流程结果管理" xml:space="preserve"><value>Flow results</value></data>
   <data name="流程节点更新失败：{0}" xml:space="preserve"><value>Failed to update flow nodes: {0}</value></data>
   <data name="测量结果" xml:space="preserve"><value>Measurement results</value></data>
-  <data name="状态 / 耗时（秒）" xml:space="preserve"><value>Status / duration (seconds)</value></data>
   <data name="独立自曝沿用相机当前增益；拍前自曝使用本次取图增益" xml:space="preserve"><value>Standalone auto-exposure uses the camera's current gain; pre-capture auto-exposure uses the gain for this capture</value></data>
-  <data name="结果信息" xml:space="preserve"><value>Result information</value></data>
-  <data name="耗时（秒）" xml:space="preserve"><value>Duration (seconds)</value></data>
-  <data name="输入完整批次编号，按 Enter 查询" xml:space="preserve"><value>Enter the full batch ID and press Enter to search</value></data>
   <data name="迁移状态检查失败。" xml:space="preserve"><value>Migration status check failed.</value></data>
   <data name="重新加载流程后生效。" xml:space="preserve"><value>Takes effect after reloading the flow.</value></data>
   <data name="预览增益；测量使用校正组增益" xml:space="preserve"><value>Preview gain; measurements use the calibration group's gain</value></data>
-  <data name="高级查询失败或未完成，当前列表可能保留旧数据。" xml:space="preserve"><value>Advanced search failed or did not complete; the list may retain previous data.</value></data>
-  <data name="高级查询：{0} 条；概览仅统计本次查询结果。" xml:space="preserve"><value>Advanced search: {0} records; the overview covers only these query results.</value></data>
   <data name="平均波长 (nm)" xml:space="preserve"><value>Mean wavelength (nm)</value></data>
   <data name="显色性状态" xml:space="preserve"><value>CRI status</value></data>
   <data name="有效（CIE 13.3；R15 为扩展色样）" xml:space="preserve"><value>Valid (CIE 13.3; R15 extended sample)</value></data>
@@ -6434,9 +6279,6 @@ Continue investigating with the original error below.</value></data>
   <data name="色温不可用：色度无效" xml:space="preserve">
     <value>CCT unavailable: invalid chromaticity</value>
   </data>
-  <data name="显示或隐藏光谱数据" xml:space="preserve">
-    <value>Show or hide spectral data</value>
-  </data>
   <data name="补色波长(nm)" xml:space="preserve">
     <value>Complementary wavelength (nm)</value>
   </data>
@@ -6444,7 +6286,6 @@ Continue investigating with the original error below.</value></data>
     <value>Chromaticity status</value>
   </data>
   <data name="兴奋纯度(%)" xml:space="preserve"><value>Excitation purity (%)</value></data>
-  <data name="在光谱图上移动鼠标读取采样值" xml:space="preserve"><value>Move over the spectrum to read measured samples</value></data>
   <data name="导出测量结果 CSV" xml:space="preserve"><value>Export measurement results CSV</value></data>
   <data name="每个波长一行，保留全部采样点和负值" xml:space="preserve"><value>One row per wavelength, preserving all samples and negative values</value></data>
   <data name="请先选择要导出的数据。" xml:space="preserve"><value>Select measurements to export first.</value></data>
@@ -6616,12 +6457,6 @@ Continue investigating with the original error below.</value></data>
   <data name="预览宽 × 高(px)" xml:space="preserve"><value>Preview Width × Height (px)</value></data>
   <data name="高级 JSON" xml:space="preserve"><value>Advanced JSON</value></data>
   <data name="模板文件" xml:space="preserve"><value>Template File</value></data>
-  <data name="
-仅保留前 {0} 字节，复制内容同样已截断。" xml:space="preserve"><value>
-Only the first {0} bytes are retained. Copied content is also truncated.</value></data>
-  <data name="
-编码 {0} · {1} 字节" xml:space="preserve"><value>
-Encoding {0} · {1} bytes</value></data>
   <data name=" · 校正参数" xml:space="preserve"><value> · Calibration Parameters</value></data>
   <data name=" · 通信调试" xml:space="preserve"><value> · Diagnostics</value></data>
   <data name="/ {0} 页 · {1:N0} 项" xml:space="preserve"><value>/ {0} pages · {1:N0} items</value></data>
@@ -6634,9 +6469,6 @@ Encoding {0} · {1} bytes</value></data>
   <data name="RGB 三组系数和多项式阶数会同步调整。" xml:space="preserve"><value>The three RGB coefficient sets and polynomial orders are adjusted together.</value></data>
   <data name="RGB 系数数组长度不一致，请先核对。" xml:space="preserve"><value>RGB coefficient arrays have different lengths. Check them first.</value></data>
   <data name="{0} / {1} 点" xml:space="preserve"><value>{0} / {1} Points</value></data>
-  <data name="{0} · V{1} · {2} × {3} · {4} 通道 · 源位深 {5}
-范围 {6:G8} 至 {7:G8}；映射仅查看，预览为采样热力图，V1 按像素交错通道。" xml:space="preserve"><value>{0} · V{1} · {2} × {3} · {4} channels · Source bit depth {5}
-Range {6:G8} to {7:G8}; map is read-only. Preview is a sampled heatmap. V1 uses pixel-interleaved channels.</value></data>
   <data name="{0} · 第 {1} 轮的{2}无效。" xml:space="preserve"><value>{0} · Invalid {2} in round {1}.</value></data>
   <data name="{0} · 通道 {1} · {2} · {3} · 用时 {4} ms" xml:space="preserve"><value>{0} · Channel {1} · {2} · {3} · Duration {4} ms</value></data>
   <data name="{0} 个节点支持逐轮参数；其它节点按自身配置执行。" xml:space="preserve"><value>{0} nodes support per-round parameters. Other nodes use their own configuration.</value></data>
@@ -6926,9 +6758,6 @@ Range {6:G8} to {7:G8}; map is read-only. Preview is a sampled heatmap. V1 uses 
   <data name="鬼影" xml:space="preserve"><value>Ghost</value></data>
   <data name="默认开启；下次打开时直接连接 TCP 或串口。已打开的连接在关闭前保持当前模式。" xml:space="preserve"><value>Enabled by default. The next open connects directly via TCP or serial port. An open connection keeps its current mode until closed.</value></data>
   <data name="默认跟随软件主题。选择浅色、深色或自定义配色后，仅改变流程编辑器的显示。" xml:space="preserve"><value>Follows the application theme by default. Light, dark and custom colors affect only the flow editor.</value></data>
-  <data name="
-字段：" xml:space="preserve"><value>
-Field: </value></data>
   <data name="B 通道径向位移系数（从常数项开始）" xml:space="preserve"><value>B Radial Displacement Coefficients (Starting with Constant Term)</value></data>
   <data name="G 通道径向位移系数（从常数项开始）" xml:space="preserve"><value>G Radial Displacement Coefficients (Starting with Constant Term)</value></data>
   <data name="GB 通道径向位移系数（从常数项开始）" xml:space="preserve"><value>GB Radial Displacement Coefficients (Starting with Constant Term)</value></data>
@@ -7322,7 +7151,6 @@ Field: </value></data>
   <data name="Flow_PreProcess_ConfigUnavailable" xml:space="preserve"><value>Preprocessing configuration could not be read. Restore a valid configuration file, then select Reload.</value></data>
   <data name="Flow_PostProcess_InvalidConfiguration" xml:space="preserve"><value>Invalid configuration</value></data>
   <data name="Flow_PostProcess_InvalidConfigurationHint" xml:space="preserve"><value>The saved post-processing parameters could not be read. Edit this step and configure it again.</value></data>
-  <data name="在{0}添加设备" xml:space="preserve"><value>Add device to {0}</value></data>
   <data name="AlgorithmSideSaveFailures" xml:space="preserve"><value>Could not export data for {0} results (IDs {1}). Check the application log, then retry those results.</value></data>
   <data name="PoiHistoryDetailsUnavailable" xml:space="preserve"><value>Could not load result details (ID {0}). Check the database connection and application log, then select this result again or retry the data export.</value></data>
   <data name="数据库连接已更改，请刷新统计后再执行。" xml:space="preserve"><value>The database connection changed. Refresh statistics before continuing.</value></data>
@@ -7330,7 +7158,6 @@ Field: </value></data>
   <data name="重新加载终端设备" xml:space="preserve"><value>Reload Terminal Devices</value></data>
   <data name="未能提交终端设备重载请求。" xml:space="preserve"><value>The reload request for terminal devices could not be submitted.</value></data>
   <data name="滤色轮配置" xml:space="preserve"><value>Filter Wheel Configuration</value></data>
-  <data name="孔位与读回" xml:space="preserve"><value>Position and Readback</value></data>
   <data name="服务设置" xml:space="preserve"><value>Service Settings</value></data>
   <data name="正在读取当前孔位…" xml:space="preserve"><value>Reading current position…</value></data>
   <data name="{0}（当前）" xml:space="preserve"><value>{0} (current)</value></data>
@@ -7361,9 +7188,7 @@ Field: </value></data>
   <data name="WorkstationSourceAutomatic" xml:space="preserve"><value>Use connection at startup</value></data>
   <data name="WorkstationSourceLocal" xml:space="preserve"><value>Local SQLite</value></data>
   <data name="WorkstationSourceActive" xml:space="preserve"><value>Current source: {0}</value></data>
-  <data name="DeviceDataPathNoDevices" xml:space="preserve"><value>No devices currently need a data path.</value></data>
   <data name="DeviceDataPathStale" xml:space="preserve"><value>The device list or configuration database has changed. Reopen Device Configuration and try again.</value></data>
-  <data name="DeviceDataPathAlreadyApplied" xml:space="preserve"><value>Device configurations already use this path.</value></data>
   <data name="DeviceDataPathUpdated" xml:space="preserve"><value>Updated the data root for {0} devices.</value></data>
   <data name="DeviceDataPathReloadRequested" xml:space="preserve"><value>Requested reload for {0} devices.</value></data>
   <data name="DeviceDataPathReloadPending" xml:space="preserve"><value>Reload pending for {0}. Apply again to retry.</value></data>
@@ -7448,4 +7273,410 @@ Field: </value></data>
   <data name="CreateDeviceLicenseUnavailable" xml:space="preserve">
     <value>The selected license is no longer available. Reopen the Create Device window.</value>
   </data>
+  <data name="MySQL 连接尚未验证。" xml:space="preserve"><value>The MySQL connection has not been verified.</value></data>
+  <data name="备份与清理必须使用同一个 MySQL 数据库。" xml:space="preserve"><value>Backup and cleanup must use the same MySQL database.</value></data>
+  <data name="MySQL 连接尚未验证，请连接数据库并刷新统计。" xml:space="preserve"><value>The MySQL connection has not been verified. Connect to the database and refresh the statistics.</value></data>
+  <data name="MySQL 连接已更改，请刷新统计并重新确认。" xml:space="preserve"><value>The MySQL connection has changed. Refresh the statistics and confirm again.</value></data>
+  <data name="流程标识 {0} 对应多个模板，无法确定要执行的模板。" xml:space="preserve"><value>Flow ID {0} matches multiple templates. The template to run could not be determined.</value></data>
+  <data name="所选本地流程无法读取，请在流程模板管理器中核对后重新选择。" xml:space="preserve"><value>The selected local flow could not be read. Check it in the flow template manager and select it again.</value></data>
+  <data name="所选流程模板已不存在或无法识别，已保留原画布。请重新选择。" xml:space="preserve"><value>The selected flow template is missing or unrecognized. The previous canvas has been kept. Select a template again.</value></data>
+  <data name="诊断选中事故" xml:space="preserve"><value>Diagnose selected incident</value></data>
+  <data name="模板读取失败" xml:space="preserve"><value>Could not read the template</value></data>
+  <data name="无法核对上游图像 {0} 的文件路径，已取消缓存清理。" xml:space="preserve"><value>Could not verify the file path of upstream image {0}. Cache cleanup was canceled.</value></data>
+  <data name="CSV 保存目录" xml:space="preserve"><value>CSV output folder</value></data>
+  <data name="打开目录" xml:space="preserve"><value>Open folder</value></data>
+  <data name="共用后处理保存目录，可在外层窗口的齿轮设置中修改。" xml:space="preserve"><value>Uses the shared post-processing output folder. To change it, open Settings with the gear button in the parent window.</value></data>
+  <data name="请先修复流程的后处理绑定，再修改流程名称。" xml:space="preserve"><value>Fix the post-processing bindings before renaming the flow.</value></data>
+  <data name="流程名称重复，请编辑后处理项并重新选择绑定模板。" xml:space="preserve"><value>The flow name is duplicated. Edit the post-processing item and select the flow template again.</value></data>
+  <data name="{0} 个本地流程无法读取" xml:space="preserve"><value>Local flows that could not be read: {0}</value></data>
+  <data name="所选版本已不存在，请刷新版本历史。" xml:space="preserve"><value>The selected revision no longer exists. Refresh the revision history.</value></data>
+  <data name="当前权限不足，无法保存设备配置。" xml:space="preserve"><value>You do not have permission to save the device configuration.</value></data>
+  <data name="原设备或配置库已失效，请关闭窗口后重新选择设备。" xml:space="preserve"><value>The previous device or configuration store is no longer valid. Close the window and select the device again.</value></data>
+  <data name="设备配置写入失败，详情请查看日志。" xml:space="preserve"><value>Could not save the device configuration. See the log for details.</value></data>
+  <data name="设备配置已失效或记录已被修改，请重新选择设备后重试。" xml:space="preserve"><value>The device configuration is no longer valid or its record has changed. Select the device again and retry.</value></data>
+  <data name="请填写源表连接地址。" xml:space="preserve"><value>Enter the source meter connection address.</value></data>
+  <data name="终端或配置库已变更，请重新打开后再保存。" xml:space="preserve"><value>The terminal or configuration store has changed. Reopen it before saving.</value></data>
+  <data name="当前权限不足，无法删除此资源。" xml:space="preserve"><value>You do not have permission to delete this resource.</value></data>
+  <data name="原资源或配置库已变更，请重新选择后再删除。" xml:space="preserve"><value>The original resource or configuration store has changed. Select the resource again before deleting it.</value></data>
+  <data name="删除资源失败，请查看日志。" xml:space="preserve"><value>Could not delete the resource. See the log for details.</value></data>
+  <data name="设备服务已释放，命令结果待确认。" xml:space="preserve"><value>The device service was disposed. The command result is unconfirmed.</value></data>
+  <data name="设备已创建，但本机显示配置保存失败：{0}" xml:space="preserve"><value>The device was created, but local display settings could not be saved: {0}</value></data>
+  <data name="关联的物理相机已变更，请重新选择设备。" xml:space="preserve"><value>The linked physical camera has changed. Select the device again.</value></data>
+  <data name="找不到校正模板：{0}" xml:space="preserve"><value>Calibration template not found: {0}</value></data>
+  <data name="填写运行 PG 连接的电脑上的串口名，例如 COM7。" xml:space="preserve"><value>Enter the serial port name on the computer that connects to the PG, such as COM7.</value></data>
+  <data name="本地模式填写本机串口；服务模式填写服务电脑串口。例如 COM7。" xml:space="preserve"><value>Use the local serial port in local mode and the service computer's serial port in service mode, such as COM7.</value></data>
+  <data name="数据库未连接，无法查询相机结果。" xml:space="preserve"><value>Connect to the database to query camera results.</value></data>
+  <data name="原算法设备或 MQTT 连接已失效，请重新选择设备后重试。" xml:space="preserve"><value>The previous algorithm device or MQTT connection is no longer available. Select the device again and retry.</value></data>
+  <data name="原校正设备或 MQTT 连接已失效，请重新选择设备后重试。" xml:space="preserve"><value>The previous calibration device or MQTT connection is no longer available. Select the device again and retry.</value></data>
+  <data name="数据库未连接，无法查询校准结果。" xml:space="preserve"><value>Connect to the database to query calibration results.</value></data>
+  <data name="校准设备或数据库已变更，无法查询历史结果。" xml:space="preserve"><value>The calibration device or database has changed. Historical results could not be queried.</value></data>
+  <data name="校准历史查询失败，当前列表已保留。详情请查看日志。" xml:space="preserve"><value>Could not query the calibration history. The current list has been kept. See the log for details.</value></data>
+  <data name="原相机设备或 MQTT 连接已失效，请重新选择设备后重试。" xml:space="preserve"><value>The previous camera device or MQTT connection is no longer available. Select the device again and retry.</value></data>
+  <data name="原光谱仪或 MQTT 连接已失效，请重新选择设备后采集。" xml:space="preserve"><value>The previous spectrometer or MQTT connection is no longer available. Select the device again before acquiring data.</value></data>
+  <data name="数据库未连接，无法查询光谱结果。" xml:space="preserve"><value>Connect to the database to query spectral results.</value></data>
+  <data name="图像中心" xml:space="preserve"><value>Image center</value></data>
+  <data name="保存标定配置失败：{0}" xml:space="preserve"><value>Could not save the calibration settings: {0}</value></data>
+  <data name="设备标定配置已变更，请重新打开后编辑。" xml:space="preserve"><value>The device calibration settings have changed. Reopen the settings before editing.</value></data>
+  <data name="使用 ND" xml:space="preserve"><value>Use ND</value></data>
+  <data name="清除当前连接的暗数据，并关闭自动校零和自适应暗校正。" xml:space="preserve"><value>Clear dark data for the current connection and turn off auto zeroing and adaptive dark correction.</value></data>
+  <data name="遮光" xml:space="preserve"><value>Block light</value></data>
+  <data name="按光闸配置遮光。此按钮只切换光路，不执行校零。" xml:space="preserve"><value>Block light using the configured shutter. This switches the optical path without zeroing.</value></data>
+  <data name="通光" xml:space="preserve"><value>Pass light</value></data>
+  <data name="按光闸配置通光，用于正常测量。" xml:space="preserve"><value>Use the configured shutter to let light through for normal measurements.</value></data>
+  <data name="无法显示算法结果（ID {0}）。请检查结果记录、图像文件和运行日志。" xml:space="preserve"><value>Could not display algorithm result {0}. Check the result record, image files, and run log.</value></data>
+  <data name="&#xA;编码 {0} · {1} 字节" xml:space="preserve"><value>&#xA;Encoding {0} · {1} bytes</value></data>
+  <data name="&#xA;仅保留前 {0} 字节，复制内容同样已截断。" xml:space="preserve"><value>&#xA;Only the first {0} bytes are available for viewing or copying.</value></data>
+  <data name="原源表服务或 MQTT 路由已不可用。" xml:space="preserve"><value>The previous source meter service or MQTT route is no longer available.</value></data>
+  <data name="未找到传感器默认类型 {0}（ID {1}）。" xml:space="preserve"><value>Default sensor type {0} (ID {1}) was not found.</value></data>
+  <data name="传感器模板仅支持 {0}，当前传感器类型为“{1}”。" xml:space="preserve"><value>The sensor template only supports {0}. The current sensor type is "{1}".</value></data>
+  <data name="不能删除传感器默认类型 {0}。" xml:space="preserve"><value>The default sensor type {0} cannot be deleted.</value></data>
+  <data name="当前权限不足，无法保存物理相机配置。" xml:space="preserve"><value>You do not have permission to save the physical camera settings.</value></data>
+  <data name="{0} 无法刷新许可证列表。{1}" xml:space="preserve"><value>{0} could not refresh the license list.{1}</value></data>
+  <data name="许可证来源已变更，请刷新列表后重试。" xml:space="preserve"><value>The license source has changed. Refresh the list and try again.</value></data>
+  <data name="&#xA;字段：" xml:space="preserve"><value>&#xA;Field: </value></data>
+  <data name="{0} · V{1} · {2} × {3} · {4} 通道 · 源位深 {5}&#xA;范围 {6:G8} 至 {7:G8}；映射仅查看，预览为采样热力图，V1 按像素交错通道。" xml:space="preserve"><value>{0} · V{1} · {2} × {3} · {4} channels · source bit depth {5}&#xA;Range {6:G8} to {7:G8}. The map is read-only and the preview is a sampled heatmap. V1 interleaves channels per pixel.</value></data>
+  <data name="基准测试" xml:space="preserve"><value>Benchmark</value></data>
+  <data name="读取基准测试历史失败" xml:space="preserve"><value>Could not read benchmark history</value></data>
+  <data name="正在测试 CPU 和内存…" xml:space="preserve"><value>Testing CPU and memory…</value></data>
+  <data name="正在保存测试结果…" xml:space="preserve"><value>Saving benchmark results…</value></data>
+  <data name="基准测试失败" xml:space="preserve"><value>Benchmark failed</value></data>
+  <data name="无法打开测试结果。{0}" xml:space="preserve"><value>Could not open the result. {0}</value></data>
+  <data name="已切换导出参考记录。" xml:space="preserve"><value>The export reference has changed.</value></data>
+  <data name="设置导出参考失败" xml:space="preserve"><value>Could not set the export reference</value></data>
+  <data name="导出基准测试结果" xml:space="preserve"><value>Export benchmark results</value></data>
+  <data name="结果已导出到 {0}" xml:space="preserve"><value>Results exported to {0}</value></data>
+  <data name="导出测试结果失败" xml:space="preserve"><value>Could not export benchmark results</value></data>
+  <data name="测试已取消。" xml:space="preserve"><value>The benchmark was canceled.</value></data>
+  <data name="历史成绩" xml:space="preserve"><value>Previous results</value></data>
+  <data name="历史成绩（{0}）" xml:space="preserve"><value>Previous results ({0})</value></data>
+  <data name="正在保存…" xml:space="preserve"><value>Saving…</value></data>
+  <data name="正在测试…" xml:space="preserve"><value>Running…</value></data>
+  <data name="开始测试" xml:space="preserve"><value>Start benchmark</value></data>
+  <data name="正在取消测试…" xml:space="preserve"><value>Canceling benchmark…</value></data>
+  <data name="应用启动 {0:yyyy-MM-dd HH:mm:ss}&#xA;Windows 启动 {1:yyyy-MM-dd HH:mm:ss}（约）" xml:space="preserve"><value>App started {0:yyyy-MM-dd HH:mm:ss}&#xA;Windows started {1:yyyy-MM-dd HH:mm:ss} (approx.)</value></data>
+  <data name="{0:N1} 分" xml:space="preserve"><value>{0:N1} pts</value></data>
+  <data name="已分享" xml:space="preserve"><value>Shared</value></data>
+  <data name="分享待重试" xml:space="preserve"><value>Share pending retry</value></data>
+  <data name="未分享" xml:space="preserve"><value>Not shared</value></data>
+  <data name="{0}  ·  导出参考" xml:space="preserve"><value>{0} · Export reference</value></data>
+  <data name="运行测试" xml:space="preserve"><value>Run benchmark</value></data>
+  <data name="图像处理基准" xml:space="preserve"><value>Image processing benchmark</value></data>
+  <data name="测量 CPU 与内存处理全幅图像的速度" xml:space="preserve"><value>Measure CPU and memory performance on full-frame images</value></data>
+  <data name="基准测试正在运行" xml:space="preserve"><value>Benchmark running</value></data>
+  <data name="打开最近一次成绩" xml:space="preserve"><value>Open latest result</value></data>
+  <data name="最近一次成绩" xml:space="preserve"><value>Latest result</value></data>
+  <data name="完成测试后，成绩会出现在这里。" xml:space="preserve"><value>Results appear here after the benchmark finishes.</value></data>
+  <data name="测试历史" xml:space="preserve"><value>Benchmark history</value></data>
+  <data name="查看成绩" xml:space="preserve"><value>View result</value></data>
+  <data name="设为导出参考" xml:space="preserve"><value>Set as export reference</value></data>
+  <data name="导出 JSON" xml:space="preserve"><value>Export JSON</value></data>
+  <data name="正在读取测试历史…" xml:space="preserve"><value>Reading benchmark history…</value></data>
+  <data name="导出文件不能覆盖基准测试历史。" xml:space="preserve"><value>The export file cannot overwrite benchmark history.</value></data>
+  <data name="基准测试历史的数据格式无效或版本不兼容。" xml:space="preserve"><value>The benchmark history has an invalid format or an incompatible version.</value></data>
+  <data name="找不到所选的基准测试记录。" xml:space="preserve"><value>The selected benchmark record was not found.</value></data>
+  <data name="读取基准测试历史超时。" xml:space="preserve"><value>Reading benchmark history timed out.</value></data>
+  <data name="服务器返回的公开对照数据无效。" xml:space="preserve"><value>The server returned invalid public comparison data.</value></data>
+  <data name="服务器返回的成绩信息无效。" xml:space="preserve"><value>The server returned invalid results.</value></data>
+  <data name="暂时无法连接性能榜服务，请稍后重试。" xml:space="preserve"><value>The leaderboard service is unavailable. Try again later.</value></data>
+  <data name="连接性能榜服务器超时，请稍后重试。" xml:space="preserve"><value>The leaderboard server timed out. Try again later.</value></data>
+  <data name="性能榜服务器返回了无效数据。" xml:space="preserve"><value>The leaderboard server returned invalid data.</value></data>
+  <data name="当前没有可用的性能榜地址。" xml:space="preserve"><value>No leaderboard address is available.</value></data>
+  <data name="无法加密提交密钥。" xml:space="preserve"><value>Could not encrypt the submission key.</value></data>
+  <data name="无法读取原有分享身份。历史成绩仍保存在本机。" xml:space="preserve"><value>Could not read the existing sharing identity. Previous results are still saved on this computer.</value></data>
+  <data name="性能榜分享设置正在使用，请稍后重试。" xml:space="preserve"><value>The leaderboard sharing settings are in use. Try again later.</value></data>
+  <data name="无法读取或保存本机的性能榜分享设置。" xml:space="preserve"><value>Could not read or save the local leaderboard sharing settings.</value></data>
+  <data name="服务器拒绝了分享身份或当前请求。" xml:space="preserve"><value>The server rejected the sharing identity or the request.</value></data>
+  <data name="服务器不接受该测试结果，请确认客户端和服务版本。" xml:space="preserve"><value>The server did not accept this result. Verify the client and server versions.</value></data>
+  <data name="服务器发现分享身份或记录冲突。" xml:space="preserve"><value>The server found a conflict in the sharing identity or record.</value></data>
+  <data name="服务器未提供公开对照接口。" xml:space="preserve"><value>The server does not provide a public comparison endpoint.</value></data>
+  <data name="服务器未提供性能榜分享接口。" xml:space="preserve"><value>The server does not provide a leaderboard sharing endpoint.</value></data>
+  <data name="提交过于频繁，请稍后重试。" xml:space="preserve"><value>Too many submissions. Try again later.</value></data>
+  <data name="性能榜服务器返回 HTTP {0}。" xml:space="preserve"><value>The leaderboard server returned HTTP {0}.</value></data>
+  <data name="可用物理内存不足 1 GiB，无法可靠完成全幅图像基准测试。" xml:space="preserve"><value>At least 1 GiB of available physical memory is required to run the full-frame benchmark reliably.</value></data>
+  <data name="基准项目 {0} 返回了无效计时。" xml:space="preserve"><value>Benchmark task {0} returned an invalid duration.</value></data>
+  <data name="成绩已公开分享。" xml:space="preserve"><value>The result was shared publicly.</value></data>
+  <data name="成绩已保存在本机，可以重试分享。" xml:space="preserve"><value>The result was saved on this computer. You can retry sharing it.</value></data>
+  <data name="测试 {0:yyyy-MM-dd HH:mm:ss}   ·   应用启动 {1:HH:mm:ss}   ·   Windows 启动 {2:MM-dd HH:mm:ss}（约）" xml:space="preserve"><value>Benchmark {0:yyyy-MM-dd HH:mm:ss} · App started {1:HH:mm:ss} · Windows started {2:MM-dd HH:mm:ss} (approx.)</value></data>
+  <data name="中位数 {0:N2} ms" xml:space="preserve"><value>Median {0:N2} ms</value></data>
+  <data name="CPU · {0} 个逻辑处理器" xml:space="preserve"><value>CPU · {0} logical processors</value></data>
+  <data name="内存  {0:N1} GiB" xml:space="preserve"><value>Memory {0:N1} GiB</value></data>
+  <data name="这条历史记录无法按当前标准计分" xml:space="preserve"><value>This previous result cannot be scored using the current benchmark standard.</value></data>
+  <data name="比标准参考高 {0:N1}%" xml:space="preserve"><value>{0:N1}% above the standard reference</value></data>
+  <data name="比标准参考低 {0:N1}%" xml:space="preserve"><value>{0:N1}% below the standard reference</value></data>
+  <data name="与标准参考持平" xml:space="preserve"><value>Matches the standard reference</value></data>
+  <data name="标准参考" xml:space="preserve"><value>Standard reference</value></data>
+  <data name="示例" xml:space="preserve"><value>Example</value></data>
+  <data name="持平" xml:space="preserve"><value>Unchanged</value></data>
+  <data name="{0:+0.0;-0.0} 分" xml:space="preserve"><value>{0:+0.0;-0.0} pts</value></data>
+  <data name="正在读取公开成绩…" xml:space="preserve"><value>Reading public results…</value></data>
+  <data name="榜单采用了不同的基准版本。" xml:space="preserve"><value>The leaderboard uses a different benchmark version.</value></data>
+  <data name="等待其他电脑分享。带有「示例」标记的条目仅用于演示。" xml:space="preserve"><value>Waiting for other computers to share results. Entries labeled Example are for demonstration.</value></data>
+  <data name="公开成绩 · {0:HH:mm:ss} 更新，有两次成绩时显示分差" xml:space="preserve"><value>Public results · Updated at {0:HH:mm:ss}. The score change appears when two results are available.</value></data>
+  <data name="暂时无法读取公开成绩。" xml:space="preserve"><value>Public results are temporarily unavailable.</value></data>
+  <data name="暂时无法刷新，正在显示上次读取的成绩。" xml:space="preserve"><value>Could not refresh. Showing the last retrieved results.</value></data>
+  <data name="正在重新连接分享服务…" xml:space="preserve"><value>Reconnecting to the sharing service…</value></data>
+  <data name="正在分享…" xml:space="preserve"><value>Sharing…</value></data>
+  <data name="成绩已提交，公开对比暂不可用。" xml:space="preserve"><value>The result was submitted. Public comparison is temporarily unavailable.</value></data>
+  <data name="成绩已保存在本机。{0}" xml:space="preserve"><value>The result was saved on this computer. {0}</value></data>
+  <data name="已分享，本机暂时无法记录分享状态。" xml:space="preserve"><value>The result was shared, but the sharing status could not be saved on this computer.</value></data>
+  <data name="分享暂未成功，成绩已保存在本机。" xml:space="preserve"><value>Sharing did not complete. The result was saved on this computer.</value></data>
+  <data name="已分享，正在打开网页对比。" xml:space="preserve"><value>The result was shared. Opening the comparison page.</value></data>
+  <data name="已分享。可重试打开对比网页。" xml:space="preserve"><value>The result was shared. You can try opening the comparison page again.</value></data>
+  <data name="测试详情 ▴" xml:space="preserve"><value>Benchmark details ▴</value></data>
+  <data name="测试详情 ▾" xml:space="preserve"><value>Benchmark details ▾</value></data>
+  <data name="打开对比网页" xml:space="preserve"><value>Open comparison page</value></data>
+  <data name="分享成绩" xml:space="preserve"><value>Share result</value></data>
+  <data name="重试打开网页" xml:space="preserve"><value>Retry opening page</value></data>
+  <data name="正在重试…" xml:space="preserve"><value>Retrying…</value></data>
+  <data name="重试分享" xml:space="preserve"><value>Retry sharing</value></data>
+  <data name="整帧内存复制" xml:space="preserve"><value>Full-frame memory copy</value></data>
+  <data name="16 位红蓝通道交换" xml:space="preserve"><value>16-bit red/blue channel swap</value></data>
+  <data name="BayerRG16 转换（合成输入）" xml:space="preserve"><value>BayerRG16 conversion (synthetic input)</value></data>
+  <data name="全幅像素计算" xml:space="preserve"><value>Full-frame pixel computation</value></data>
+  <data name="基准测试成绩" xml:space="preserve"><value>Benchmark result</value></data>
+  <data name="基准测试得分" xml:space="preserve"><value>Benchmark score</value></data>
+  <data name="分" xml:space="preserve"><value>pts</value></data>
+  <data name="分享后公开硬件配置和得分" xml:space="preserve"><value>Sharing makes the hardware configuration and score public</value></data>
+  <data name="和其他电脑对比" xml:space="preserve"><value>Compare with other computers</value></data>
+  <data name="显卡" xml:space="preserve"><value>Graphics</value></data>
+  <data name="内存 {0:N1} GiB" xml:space="preserve"><value>Memory {0:N1} GiB</value></data>
+  <data name="无法启动官方安装向导。" xml:space="preserve"><value>Could not launch the official installer.</value></data>
+  <data name="下载文件名与所选版本不一致，已阻止安装。" xml:space="preserve"><value>Installation was blocked because the downloaded file name does not match the selected version.</value></data>
+  <data name="安装包 SHA256 与官网不一致，已阻止安装。请重新下载或切换官方源。" xml:space="preserve"><value>Installation was blocked because the package SHA256 does not match the official checksum. Download it again or switch to another official source.</value></data>
+  <data name="安装包发布者不是 {0}，已阻止安装。" xml:space="preserve"><value>Installation was blocked because the package publisher is not {0}.</value></data>
+  <data name="Windows 无法确认安装包数字签名可信（0x{0:X8}），已阻止安装。请检查网络、系统时间及证书状态。" xml:space="preserve"><value>Installation was blocked because Windows could not verify the package signature (0x{0:X8}). Check the network, system time, and certificate status.</value></data>
+  <data name="应用 PATH" xml:space="preserve"><value>Application PATH</value></data>
+  <data name="系统 / 用户 PATH" xml:space="preserve"><value>System / user PATH</value></data>
+  <data name="常见安装目录" xml:space="preserve"><value>Common install folder</value></data>
+  <data name="版本来自文件元数据；检测不会运行脚本，也不会修改 PATH。" xml:space="preserve"><value>Versions are read from file metadata. Detection leaves scripts and PATH untouched.</value></data>
+  <data name=" 检测到 Windows 应用执行别名，别名存在不代表解释器已安装。" xml:space="preserve"><value> A Windows app execution alias was found. The interpreter may still need to be installed.</value></data>
+  <data name=" 检测到 Node 版本管理器，请优先用原管理器升级，避免与 MSI 安装冲突。" xml:space="preserve"><value> A Node version manager was found. Use it to upgrade and avoid conflicts with the MSI installer.</value></data>
+  <data name=" 应用当前 PATH 与系统登记 PATH 不同；新开终端或重启应用后再核对。" xml:space="preserve"><value> The application's current PATH differs from the registered PATH. Open a new terminal or restart the application, then check again.</value></data>
+  <data name="注册表 · {0}/{1}" xml:space="preserve"><value>Registry · {0}/{1}</value></data>
+  <data name="注册表 · Node.js" xml:space="preserve"><value>Registry · Node.js</value></data>
+  <data name="未检测到 pip" xml:space="preserve"><value>pip not detected</value></data>
+  <data name="未检测到随附 npm" xml:space="preserve"><value>Bundled npm not detected</value></data>
+  <data name="官网未提供可识别的 SHA256 校验信息，已阻止安装。请使用官方安装页。" xml:space="preserve"><value>Installation was blocked because no recognizable SHA256 checksum was available. Use the official installation page.</value></data>
+  <data name="官网校验清单中没有所选安装包，已阻止安装。" xml:space="preserve"><value>Installation was blocked because the selected package is absent from the official checksum list.</value></data>
+  <data name="本地资源组只能引用存在的本地资源。" xml:space="preserve"><value>A local resource group can only reference existing local resources.</value></data>
+  <data name="MySQL 未连接，不能修改服务器资源组。" xml:space="preserve"><value>Connect to MySQL to modify server resource groups.</value></data>
+  <data name="无法确定导出目录。" xml:space="preserve"><value>Could not determine the export folder.</value></data>
+  <data name="压缩包包含不安全的路径: {0}" xml:space="preserve"><value>The archive contains an unsafe path: {0}</value></data>
+  <data name="未知校正类型。" xml:space="preserve"><value>Unknown calibration type.</value></data>
+  <data name="找不到生成的校正文件。" xml:space="preserve"><value>The generated calibration file could not be found.</value></data>
+  <data name="光谱数据文件不存在：{0}" xml:space="preserve"><value>Spectral data file not found: {0}</value></data>
+  <data name="本地光谱流程不支持 {0}。" xml:space="preserve"><value>Local spectrum workflows do not support {0}.</value></data>
+  <data name="光谱仪与流程批次所属的结果库不一致，请重新启动流程。" xml:space="preserve"><value>The spectrometer and the flow batch use different result databases. Restart the flow.</value></data>
+  <data name="流程已停止，丢弃本地光谱结果。" xml:space="preserve"><value>The flow stopped. The local spectrum result was discarded.</value></data>
+  <data name="本地光谱仪未返回结果。" xml:space="preserve"><value>The local spectrometer returned no result.</value></data>
+  <data name="本地电机回零" xml:space="preserve"><value>Home local motor</value></data>
+  <data name="匹配配置" xml:space="preserve"><value>Matching settings</value></data>
+  <data name="参考图与参数保存在节点内，随流程保存；可单独导入或导出 .cvtm。" xml:space="preserve"><value>The reference image and settings are stored in the node and saved with the flow. They can also be imported or exported as a .cvtm file.</value></data>
+  <data name="搜索区域" xml:space="preserve"><value>Search region</value></data>
+  <data name="像素 ROI（X,Y,Width,Height），0,0,0,0 表示整图；输出为整图坐标。" xml:space="preserve"><value>Pixel ROI (X,Y,Width,Height). Use 0,0,0,0 for the full image. Results use full-image coordinates.</value></data>
+  <data name="本地光谱采集" xml:space="preserve"><value>Local spectrum acquisition</value></data>
+  <data name="积分时间(ms)" xml:space="preserve"><value>Integration time (ms)</value></data>
+  <data name="本次测量的积分时间" xml:space="preserve"><value>Integration time for this measurement.</value></data>
+  <data name="本次测量的平均次数" xml:space="preserve"><value>Number of acquisitions to average for this measurement.</value></data>
+  <data name="自动选择积分时间" xml:space="preserve"><value>Select the integration time automatically.</value></data>
+  <data name="按实际 ND 孔位选择标定；自动积分时联动 ND" xml:space="preserve"><value>Use the calibration for the actual ND position. Auto integration can also switch the ND filter.</value></data>
+  <data name="测量前进行暗采集，请确保光路已遮光" xml:space="preserve"><value>Acquire dark data before measurement. Block the optical path before acquisition.</value></data>
+  <data name="使用已初始化的自适应暗数据" xml:space="preserve"><value>Use the initialized adaptive dark data.</value></data>
+  <data name="未打开时按当前设备配置连接本机光谱仪" xml:space="preserve"><value>Connect to the local spectrometer using the current device settings if it is not already open.</value></data>
+  <data name="光通量/EQE" xml:space="preserve"><value>Luminous flux / EQE</value></data>
+  <data name="默认使用本次流程的上游源表电压、电流测量 EQE；也可关闭上游输入后手动填写。" xml:space="preserve"><value>EQE uses voltage and current measured by the upstream source meter during this flow run by default. Disable upstream input to enter values manually.</value></data>
+  <data name="使用上游源表电压/流" xml:space="preserve"><value>Use upstream source meter voltage and current</value></data>
+  <data name="默认开启；EQE 必须取得本次流程上游 SMU 的实际测量结果，否则报错。关闭后手动填写 V/A。" xml:space="preserve"><value>Enabled by default. EQE requires actual readings from the upstream SMU in this run. Disable this option to enter V and A manually.</value></data>
+  <data name="EQE 修正系数，必须大于 0" xml:space="preserve"><value>EQE correction factor. It must be greater than 0.</value></data>
+  <data name="电压(V)" xml:space="preserve"><value>Voltage (V)</value></data>
+  <data name="EQE 的电压输入" xml:space="preserve"><value>Voltage input for EQE.</value></data>
+  <data name="电流(A)" xml:space="preserve"><value>Current (A)</value></data>
+  <data name="EQE 的电流输入，必须大于 0" xml:space="preserve"><value>Current input for EQE. It must be greater than 0.</value></data>
+  <data name="光谱参考校正" xml:space="preserve"><value>Spectral reference correction</value></data>
+  <data name="与光谱仪视场对应的参考点。上游只有一个 POI 时可留空，多个点时必须填写唯一名称。" xml:space="preserve"><value>Reference point corresponding to the spectrometer field of view. Leave blank if there is one upstream POI, or enter its unique name if there are several.</value></data>
+  <data name="每次使用本次光谱参考生成倍率，合入当前 CVRAW 的色度矩阵；不修改相机校正模板，不生成 CVCIE。" xml:space="preserve"><value>Calculate a scale from the spectral reference in each run and apply it to the current CVRAW chromaticity matrix. The camera calibration template stays intact and no CVCIE is generated.</value></data>
+  <data name="本地通用传感器" xml:space="preserve"><value>Local general-purpose sensor</value></data>
+  <data name="未连接时先尝试连接，再执行模板；指令超时、延时和回包判定均取模板配置" xml:space="preserve"><value>Connect if needed, then run the template. Command timeouts, delays, and response validation use the template settings.</value></data>
+  <data name="圆环鬼影" xml:space="preserve"><value>Ring ghost</value></data>
+  <data name="结果目录" xml:space="preserve"><value>Result folder</value></data>
+  <data name="保存计算结果文件，供 ARVRPro 解析和历史回看。留空自动使用本机 LocalAppData 下的 ColorVision/Results/RingGhost，无需配置。" xml:space="preserve"><value>Save result files for ARVRPro and historical review. Leave blank to use ColorVision/Results/RingGhost under LocalAppData.</value></data>
+  <data name="十字 RGB 分离" xml:space="preserve"><value>RGB cross separation</value></data>
+  <data name="算法参数" xml:space="preserve"><value>Algorithm settings</value></data>
+  <data name="独立的十字检测配置，不使用 FindCross 算法模板。" xml:space="preserve"><value>Uses independent cross detection settings without the FindCross algorithm template.</value></data>
+  <data name="搜索区域关注点" xml:space="preserve"><value>Search region POI</value></data>
+  <data name="寻找发光区写入的 POI 模板，每次运行读取最新区域，优先于固定搜索区域。" xml:space="preserve"><value>POI template written by Find Luminous Area. Each run reads the latest region and uses it in place of the fixed search region.</value></data>
+  <data name="固定像素 ROI；0,0,0,0 使用整图。" xml:space="preserve"><value>Fixed pixel ROI. Use 0,0,0,0 for the full image.</value></data>
+  <data name="留空使用算法服务的数据基础路径/服务标识/Data/当天日期；填写则覆盖默认目录。" xml:space="preserve"><value>Leave blank to use the algorithm service's data root/service ID/Data/current date. Enter a path to override that folder.</value></data>
+  <data name="要计算的 POI 模板；上游为本地灯珠点集时使用该点集，无需选择模板且测量明细不入库。" xml:space="preserve"><value>POI template to calculate. With an upstream local LED point set, the node uses those points without a template and does not save measurement details to the database.</value></data>
+  <data name="图像基础调整" xml:space="preserve"><value>Basic image adjustments</value></data>
+  <data name="曝光补偿 (EV)" xml:space="preserve"><value>Exposure compensation (EV)</value></data>
+  <data name="数字曝光补偿，范围 -5 到 5 EV。" xml:space="preserve"><value>Digital exposure compensation, from -5 to 5 EV.</value></data>
+  <data name="亮度 (%)" xml:space="preserve"><value>Brightness (%)</value></data>
+  <data name="亮度偏移，范围 -100 到 100。" xml:space="preserve"><value>Brightness offset, from -100 to 100.</value></data>
+  <data name="对比度 (%)" xml:space="preserve"><value>Contrast (%)</value></data>
+  <data name="对比度调整，范围 -100 到 100。" xml:space="preserve"><value>Contrast adjustment, from -100 to 100.</value></data>
+  <data name="Gamma，范围 0.1 到 5，默认 1。" xml:space="preserve"><value>Gamma, from 0.1 to 5. The default is 1.</value></data>
+  <data name="RGB 通道处理" xml:space="preserve"><value>RGB channel processing</value></data>
+  <data name="R 增益" xml:space="preserve"><value>Red gain</value></data>
+  <data name="红色通道乘数，范围 0 到 16。" xml:space="preserve"><value>Red channel multiplier, from 0 to 16.</value></data>
+  <data name="G 增益" xml:space="preserve"><value>Green gain</value></data>
+  <data name="绿色通道乘数，范围 0 到 16。" xml:space="preserve"><value>Green channel multiplier, from 0 to 16.</value></data>
+  <data name="B 增益" xml:space="preserve"><value>Blue gain</value></data>
+  <data name="蓝色通道乘数，范围 0 到 16。" xml:space="preserve"><value>Blue channel multiplier, from 0 to 16.</value></data>
+  <data name="输出通道" xml:space="preserve"><value>Output channel</value></data>
+  <data name="Rgb 输出彩色图像，R/G/B 提取单通道，Gray 按 RGB 转灰度。" xml:space="preserve"><value>Rgb outputs a color image, R/G/B extracts one channel, and Gray converts RGB to grayscale.</value></data>
+  <data name="伪彩色输出" xml:space="preserve"><value>Pseudocolor output</value></data>
+  <data name="源通道" xml:space="preserve"><value>Source channel</value></data>
+  <data name="Gray 使用灰度值，彩色图像可选择红、绿或蓝通道。" xml:space="preserve"><value>Gray uses grayscale values. For a color image, you can choose the red, green, or blue channel.</value></data>
+  <data name="色图" xml:space="preserve"><value>Color map</value></data>
+  <data name="用于伪彩色映射的色图，默认 Jet。" xml:space="preserve"><value>Color map for pseudocolor. The default is Jet.</value></data>
+  <data name="范围模式" xml:space="preserve"><value>Range mode</value></data>
+  <data name="Auto 按当前图像计算范围；Fixed 使用设置的固定上下限。" xml:space="preserve"><value>Auto calculates the range from the input image. Fixed uses the configured lower and upper limits.</value></data>
+  <data name="固定下限" xml:space="preserve"><value>Fixed lower limit</value></data>
+  <data name="输入图像的像素值，必须小于固定上限。" xml:space="preserve"><value>Input image pixel value. It must be below the fixed upper limit.</value></data>
+  <data name="固定上限" xml:space="preserve"><value>Fixed upper limit</value></data>
+  <data name="输入图像的像素值，8 位图像通常设为 255，16 位图像可设至 65535。" xml:space="preserve"><value>Input image pixel value. Typically use 255 for 8-bit images or up to 65535 for 16-bit images.</value></data>
+  <data name="保存 PNG" xml:space="preserve"><value>Save PNG</value></data>
+  <data name="每次执行成功后保存一张伪彩图。" xml:space="preserve"><value>Save a pseudocolor image after each successful execution.</value></data>
+  <data name="输出目录" xml:space="preserve"><value>Output folder</value></data>
+  <data name="留空时保存到 %LOCALAPPDATA%\ColorVision\Results\PseudoColor。" xml:space="preserve"><value>Leave blank to save to %LOCALAPPDATA%\ColorVision\Results\PseudoColor.</value></data>
+  <data name="MTF计算(V2)" xml:space="preserve"><value>MTF calculation (V2)</value></data>
+  <data name="与 ImageView 共用的本地条纹算法参数，不使用数据库模板。" xml:space="preserve"><value>Local stripe algorithm settings shared with ImageView, independent of database templates.</value></data>
+  <data name="结果名称" xml:space="preserve"><value>Result name</value></data>
+  <data name="仅用于原 MTF 2.0 主记录的名称，不查询模板。" xml:space="preserve"><value>Name used for the original MTF 2.0 master record only. No template lookup is performed.</value></data>
+  <data name="测量区域" xml:space="preserve"><value>Measurement region</value></data>
+  <data name="IN_POI 有结果时使用布点矩形；否则使用本矩形，0,0,0,0 表示整图。单向为测量框，四部为一组图案搜索框。" xml:space="preserve"><value>Use the IN_POI rectangle when available, or this rectangle otherwise. Use 0,0,0,0 for the full image. Use the rectangle for measurement in single-direction mode or to search for the pattern in four-part mode.</value></data>
+  <data name="留空保存到当前用户 LocalAppData 下 ColorVision\Results\MTF。" xml:space="preserve"><value>Leave blank to save to ColorVision\Results\MTF under the current user's LocalAppData.</value></data>
+  <data name="灯珠定位" xml:space="preserve"><value>LED localization</value></data>
+  <data name="图卡行数" xml:space="preserve"><value>Chart rows</value></data>
+  <data name="点阵行数，支持 3 到 15 的奇数；7×7 图卡填 7。缺失点不补点。" xml:space="preserve"><value>Number of dot rows. Use an odd count from 3 to 15, or 7 for a 7×7 chart. Missing dots are left missing.</value></data>
+  <data name="图卡列数" xml:space="preserve"><value>Chart columns</value></data>
+  <data name="点阵列数，支持 3 到 15 的奇数；7×7 图卡填 7。" xml:space="preserve"><value>Number of dot columns. Use an odd count from 3 to 15, or 7 for a 7×7 chart.</value></data>
+  <data name="亮点模式" xml:space="preserve"><value>Bright dot mode</value></data>
+  <data name="默认勾选：亮点、暗背景（发光屏幕）；取消勾选：暗点、亮背景（反射图卡）。两种模式共用几何与畸变计算口径。" xml:space="preserve"><value>Selected by default for bright dots on a dark background (emissive screen). Clear for dark dots on a bright background (reflective chart). Both modes use the same geometry and distortion calculations.</value></data>
+  <data name="可选；选择寻找发光区写入的 POI 模板，每次运行读取最新矩形或四角点外接矩形。填写后优先于固定搜索区域；模板无效或越界时停止。留空保持原搜索区域行为。" xml:space="preserve"><value>Optional POI template from Find Luminous Area. Each run reads the latest rectangle or the bounds of its four corners. This takes priority over the fixed search region. An invalid or out-of-bounds template stops execution. Leave blank to use the fixed search region.</value></data>
+  <data name="固定像素 ROI（X,Y,Width,Height）；未选择搜索区域关注点时使用，0,0,0,0 表示整图。点坐标始终使用整图坐标。" xml:space="preserve"><value>Fixed pixel ROI (X,Y,Width,Height) used when no search region POI is selected. Use 0,0,0,0 for the full image. Points always use full-image coordinates.</value></data>
+  <data name="最小对比度" xml:space="preserve"><value>Minimum contrast</value></data>
+  <data name="点目标相对背景的最小归一化对比度，范围 0 到 1；不足时拒绝测量。" xml:space="preserve"><value>Minimum normalized contrast between a dot and the background, from 0 to 1. Measurements below this threshold are discarded.</value></data>
+  <data name="可选；留空保存到当前用户 LocalAppData 下 ColorVision\Results\GridDistortion。" xml:space="preserve"><value>Optional. Leave blank to save to ColorVision\Results\GridDistortion under the current user's LocalAppData.</value></data>
+  <data name="FOV 计算系数，默认 9410；应与当前相机及镜头标定一致。" xml:space="preserve"><value>FOV calculation coefficient, default 9410. Match it to the current camera and lens calibration.</value></data>
+  <data name="相机镜头有效像素范围对应的标定角度，默认 74.2。" xml:space="preserve"><value>Calibration angle corresponding to the effective pixel range of the lens, default 74.2.</value></data>
+  <data name="测量模式" xml:space="preserve"><value>Measurement mode</value></data>
+  <data name="默认四角模式保持原有计算；轮廓模式独立读图，支持曲边及非四边形，测量中心水平、垂直与斜向跨度。相机角度参数不变。" xml:space="preserve"><value>The default four-corner mode uses the existing calculation. Contour mode reads the image directly and measures center horizontal, vertical, and diagonal spans for curved or non-quadrilateral shapes. It uses the same camera angle settings.</value></data>
+  <data name="最低可信度" xml:space="preserve"><value>Minimum confidence</value></data>
+  <data name="旧流程保存的四角自动定位门槛。" xml:space="preserve"><value>Automatic four-corner localization threshold saved by older flows.</value></data>
+  <data name="亮度边界比例" xml:space="preserve"><value>Luminance boundary ratio</value></data>
+  <data name="旧配置兼容字段，不参与几何 FOV 计算。" xml:space="preserve"><value>Field retained for compatibility with existing configurations. It is excluded from the geometric FOV calculation.</value></data>
+  <data name="可选；定位成功后按旧发光区服务契约更新一个 Rect/LTRect 或四个 PolygonFour 模板明细" xml:space="preserve"><value>Optional. After successful detection, update one Rect/LTRect or four PolygonFour template entries as required by the legacy luminous-area service.</value></data>
+  <data name="可选 ROI（X,Y,Width,Height）；0,0,0,0 表示整幅图像" xml:space="preserve"><value>Optional ROI (X,Y,Width,Height). Use 0,0,0,0 for the full image.</value></data>
+  <data name="最小置信度" xml:space="preserve"><value>Minimum confidence</value></data>
+  <data name="低于该值时拒绝输出四角点；范围 0 到 1" xml:space="preserve"><value>Below this threshold, the four corners are not returned. Valid range: 0 to 1.</value></data>
+  <data name="生产参数只需名义角度、最大允许旋转偏差和光学校准；极性、阈值、臂长、可信度、处理尺寸及旋转算法均由内部鲁棒配置管理。省略 stdCenter 时以整幅图像中心作为光学基准。" xml:space="preserve"><value>Production settings require only the nominal angle, maximum rotation deviation, and optical calibration. Polarity, thresholds, arm length, confidence, processing dimensions, and rotation are internally configured. Omit stdCenter to use the full image center as the optical reference.</value></data>
+  <data name="固定像素 ROI（X,Y,Width,Height）；未选择搜索区域关注点时使用，0,0,0,0 表示整幅图像。" xml:space="preserve"><value>Fixed pixel ROI (X,Y,Width,Height) used when no search region POI is selected. Use 0,0,0,0 for the full image.</value></data>
+  <data name="可选；留空时保存到当前用户 LocalAppData 下的 ColorVision\Results\FindCross" xml:space="preserve"><value>Optional. Leave blank to save to ColorVision\Results\FindCross under the current user's LocalAppData.</value></data>
+  <data name="输入方式" xml:space="preserve"><value>Input method</value></data>
+  <data name="读取文件夹中的图片，或使用按焦点顺序排列的文件列表。" xml:space="preserve"><value>Read images from a folder or use a file list ordered by focus position.</value></data>
+  <data name="输入文件夹" xml:space="preserve"><value>Input folder</value></data>
+  <data name="只读取直接子文件，按文件名自然排序；不递归子文件夹。" xml:space="preserve"><value>Read only files directly in the folder, sorted by natural file name order.</value></data>
+  <data name="有序文件列表" xml:space="preserve"><value>Ordered file list</value></data>
+  <data name="使用列表顺序；至少两张同尺寸、同通道的 8-bit 图片。" xml:space="preserve"><value>Use the list order. Provide at least two 8-bit images with the same dimensions and channel count.</value></data>
+  <data name="计算模式" xml:space="preserve"><value>Compute mode</value></data>
+  <data name="自动模式对 2–4 张图片使用 CPU。启用 CUDA 后，两张起可手动选择 GPU 或 GPUAsync。" xml:space="preserve"><value>Auto mode uses the CPU for 2–4 images. With CUDA enabled, you can select GPU or GPUAsync for two or more images.</value></data>
+  <data name="清晰度窗口（像素）" xml:space="preserve"><value>Sharpness window (px)</value></data>
+  <data name="默认 5，3–31 的奇数。小窗口保留细节，大窗口使清晰度判断更平稳，但可能混合深度边缘。" xml:space="preserve"><value>Default 5. Use an odd count from 3 to 31. A smaller window preserves detail. A larger window smooths sharpness estimates and may blend depth boundaries.</value></data>
+  <data name="选焦可信度阈值（dB）" xml:space="preserve"><value>Focus selection confidence threshold (dB)</value></data>
+  <data name="默认 13，范围 0–60。调低偏向最清晰帧，调高增加多帧混合以抑制噪声，但可能变软。" xml:space="preserve"><value>Default 13, range 0–60. A lower value favors the sharpest frame. A higher value blends more frames to reduce noise but may soften the image.</value></data>
+  <data name="拟合取样间隔（帧）" xml:space="preserve"><value>Fit sampling interval (frames)</value></data>
+  <data name="默认 2，范围 1–1024。不是电机步距，不跳过图片；少于 2×间隔+1 张时使用普通清晰度加权。" xml:space="preserve"><value>Default 2, range 1–1024. This controls fitting while retaining all frames. With fewer than 2 × interval + 1 images, the algorithm uses ordinary sharpness weighting.</value></data>
+  <data name="可信度平滑窗口（像素）" xml:space="preserve"><value>Confidence smoothing window (px)</value></data>
+  <data name="默认 3，3–31 的奇数。调大减少零散的选焦变化，但扩大区域过渡。" xml:space="preserve"><value>Default 3. Use an odd count from 3 to 31. A larger window reduces isolated focus changes and widens transitions.</value></data>
+  <data name="选择性系数 α" xml:space="preserve"><value>Selectivity coefficient α</value></data>
+  <data name="默认 0.2，范围 0.01–1。通常调小偏向最清晰帧，调大增加多帧混合；同时影响过渡和强度，建议保持默认。" xml:space="preserve"><value>Default 0.2, range 0.01–1. Smaller values typically favor the sharpest frame and larger values increase blending. Keep the default unless you need to tune transitions and intensity.</value></data>
+  <data name="留空保存到 LocalAppData/ColorVision/Results/Fusion；不得与输入图片所在目录相同。" xml:space="preserve"><value>Leave blank to save to LocalAppData/ColorVision/Results/Fusion. Use a different folder from the input images.</value></data>
+  <data name="启用时保存 CVRAW，写入完成后继续；关闭时仅保留缓存。数据库记录始终先写入，后续色度参数沿用此设置。" xml:space="preserve"><value>When enabled, save CVRAW and continue after writing finishes. When disabled, retain the result in cache. The database record is always written first and downstream chromaticity settings follow this option.</value></data>
+  <data name="X=上下翻转，Y=左右镜像，XY=180°（不支持 90°/270°旋转）。空间/普通校正始终先执行，再翻转校正后的 RAW；色度保留参数供下游按需计算。未选择校正模板时保留方向配置，等待下游本地校正后应用；POI 使用最终方向的坐标。" xml:space="preserve"><value>X flips vertically, Y mirrors horizontally, and XY rotates 180°. Spatial and standard calibration run before the corrected RAW is flipped. Chromaticity settings are retained for downstream use. With no calibration template selected, the orientation is applied after downstream local calibration. POI coordinates use the final orientation.</value></data>
+  <data name="9点校准" xml:space="preserve"><value>9-point calibration</value></data>
+  <data name="仅在关注点恰好为9个时，在当前校正图像中寻找对应亮块中心。找不到的点保留原坐标；其他点数自动跳过。" xml:space="preserve"><value>When there are exactly nine POIs, locate the corresponding bright region centers in the corrected image and keep the original coordinates for any missing centers.</value></data>
+  <data name="开启后保留 RAW 和色度校正参数，不生成整幅 CIE 内存。本地 POI 按关注点区域计算；需要完整 CIE 的下游应关闭此项。" xml:space="preserve"><value>Keep RAW and chromaticity settings without allocating a full-image CIE buffer. Local POI calculation uses the POI regions. Clear this option when downstream steps require the full CIE image.</value></data>
+  <data name="仅本地取图分支生效；启用时保存 CVRAW，写入完成后继续；关闭时只写缓存。数据库始终先写入，后续色度参数沿用此设置。" xml:space="preserve"><value>Applies to local capture only. When enabled, save CVRAW and continue after writing finishes. When disabled, keep the image in cache. The database record is written first and downstream chromaticity settings follow this option.</value></data>
+  <data name="选择保存标定参数的 POI 修正模板，可通过设置按钮新建；留空时不保存模板。" xml:space="preserve"><value>Select the POI correction template in which to save calibration settings, or create one in Settings. Leave blank to skip saving a template.</value></data>
+  <data name="{0} X小于0 ({1})" xml:space="preserve"><value>{0} X is below zero ({1})</value></data>
+  <data name="{0} Y小于0 ({1})" xml:space="preserve"><value>{0} Y is below zero ({1})</value></data>
+  <data name="保存键盘模板失败，请查看日志。" xml:space="preserve"><value>Could not save the keyboard template. See the log for details.</value></data>
+  <data name="名称 {0} 已被无法读取的本地流程占用。" xml:space="preserve"><value>The name {0} is already in use by an unreadable local flow.</value></data>
+  <data name="所有文件" xml:space="preserve"><value>All files</value></data>
+  <data name="数据库未连接，无法查询算法结果。" xml:space="preserve"><value>Connect to the database to query algorithm results.</value></data>
+  <data name="本机" xml:space="preserve"><value>This computer</value></data>
+  <data name="流程包缺少 flow.stn。" xml:space="preserve"><value>The flow package is missing flow.stn.</value></data>
+  <data name="流程模板 {0} 已存在。" xml:space="preserve"><value>Flow template {0} already exists.</value></data>
+  <data name="通光指令已完成。" xml:space="preserve"><value>The command to unblock the optical path has completed.</value></data>
+  <data name="遮光指令已完成。" xml:space="preserve"><value>The command to block the optical path has completed.</value></data>
+  <data name="键盘模板已不存在，请重新选择模板。" xml:space="preserve"><value>The keyboard template no longer exists. Select a template again.</value></data>
+  <data name="保留原参数、端口和结果类型。本地分支使用输入图像曝光及校正模板，等待内部调用完成；失败不补发服务请求。" xml:space="preserve"><value>The original parameters, ports, and result type are preserved. The local branch uses the input image exposure and calibration template and waits for the in-process call. A failure does not trigger a service request.</value></data>
+  <data name="配置 R/G/B 独立曝光、增益、平均次数和校正模板；本地分支要求 CV 三通道相机，CV2LVChannel 为 None。" xml:space="preserve"><value>Configure the independent R/G/B exposures, gain, averaging, and calibration template. The local branch requires a three-channel CV camera with CV2LVChannel set to None.</value></data>
+  <data name="本地分支保留三路曝光、校正和翻转，按节点设置保存 CVRAW，结果归入当前流程批次并交接内存帧；POI 测量由下游独立节点执行。" xml:space="preserve"><value>The local branch preserves the three exposures, calibration, and orientation, saves CVRAW according to the node settings, records the result in the current flow batch, and passes on the in-memory frame. A separate downstream node performs POI measurements.</value></data>
+  <data name="服务已打开时仍沿用服务；修改本地偏好不切换已有连接。打开或取图失败不补发服务请求。本地分支不使用节点最大超时，主动停止后释放晚到帧，不继续下游。循环节点不在转发范围内。" xml:space="preserve"><value>Open connections keep using the same backend when the local preference changes. A local open or capture failure does not retry through the service. The node timeout is not applied to local capture. Stopping the flow discards late frames and prevents downstream execution. Loop nodes are excluded from local routing.</value></data>
+  <data name="配置设备代码和命令；本地相机须在物理配置中启用电机，自动对焦须选择行程匹配的模板。" xml:space="preserve"><value>Configure the device code and command. Enable the motor in the physical camera configuration for local cameras, and select an autofocus template that matches the motor travel range.</value></data>
+  <data name="本地分支复用相机与电机会话，关闭且启用本地偏好时自动连接；服务分支沿用原请求。" xml:space="preserve"><value>The local branch reuses the camera and motor sessions and connects automatically when closed and local mode is preferred. The service branch sends the original request.</value></data>
+  <data name="本地执行失败不补发服务请求。预览期间须先停止预览。停止流程会阻止后续对焦采样，当前 SDK 调用返回前保留句柄；本地分支不使用节点最大超时。自动对焦只返回位置和评价结果，不生成测量记录或替换当前流程图像。" xml:space="preserve"><value>A local failure does not trigger a service retry. Stop any active preview before running. Stopping the flow prevents further focus samples and retains the handle until the active SDK call returns. The local branch does not use the node timeout. Autofocus returns the position and evaluation result only, without creating a measurement record or replacing the current flow image.</value></data>
+  <data name="设置平均次数、增益、曝光时间及校正模板，然后将输入、输出端口接入流程。" xml:space="preserve"><value>Set the averaging count, gain, exposure time, and calibration template, then connect the input and output ports to the flow.</value></data>
+  <data name="本地分支保留节点曝光、增益、平均次数、校正和翻转，结果归入当前流程批次并交接内存帧；POI 测量由下游独立节点执行。" xml:space="preserve"><value>The local branch preserves the node's exposure, gain, averaging, calibration, and orientation. It records the result in the current flow batch and passes on the in-memory frame. A separate downstream node performs POI measurements.</value></data>
+  <data name="相机已打开时修改本地偏好不切换后端。关闭时按设备配置自动打开本地测量会话，打开或取图失败不补发服务请求。最大超时仅对服务分支生效，本地分支等待操作完成或主动停止流程。本地分支按节点设置保存 CVRAW，先写数据库再保存图像；旧服务读取图像时须同步保存。循环节点不在转发范围内。" xml:space="preserve"><value>Open camera connections keep using the same backend when the local preference changes. A closed camera opens a local measurement session using the device settings. There is no service retry after a local open or capture failure. The node timeout applies to the service branch only. The local branch waits for completion or for the flow to stop. It saves CVRAW according to the node settings after writing the database record. Use synchronous image saving for older services that read the image file. Loop nodes are excluded from local routing.</value></data>
+  <data name="本地分支读取当前内存帧或带校正参数的 RAW，不要求生成 CVCIE 文件；过滤、修正、亚像素和文件输出设置保留但不参与本地测量。" xml:space="preserve"><value>The local branch reads the current in-memory frame or calibrated RAW without generating CVCIE files. It preserves filtering, correction, subpixel, and file output settings without using them for local measurement.</value></data>
+  <data name="本地分支接收 CIE 或带校正参数的 RAW，保留 POI 类型和尺寸设置；忽略过滤、修正、二次修正文件、亚像素、文件输出、POI 新增和色温/波长开关，始终计算可用的色度指标。原服务分支仍发送全部原参数。" xml:space="preserve"><value>The local branch accepts CIE or RAW with calibration settings and uses the POI type and dimensions. It calculates all available chromaticity metrics without using filtering, correction, secondary correction files, subpixel, file output, POI creation, or color temperature and wavelength toggles. The service branch still sends all original parameters.</value></data>
+  <data name="融合参数" xml:space="preserve"><value>Fusion settings</value></data>
+  <data name="融合高级参数" xml:space="preserve"><value>Advanced fusion settings</value></data>
+  <data name="本地十字定位" xml:space="preserve"><value>Local cross detection</value></data>
+  <data name="连接相机取图、校正或加载图片节点，按需设置搜索区域和最小置信度；POI保存模板为空时不回写模板。" xml:space="preserve"><value>Connect a camera capture, calibration, or image loading node. Configure the search region and minimum confidence if needed. Leave the POI output template blank to skip updating it.</value></data>
+  <data name="置信度是定位质量评分；低于门限或角点几何无效时拒绝。POI 回写先于结果提交，后续保存失败不会撤销已提交的模板修改。" xml:space="preserve"><value>Confidence scores localization quality. A low score or invalid corner geometry rejects the detection. The POI template is updated before the result is committed. A later save failure leaves the committed template change in place.</value></data>
+  <data name="本地发光区定位" xml:space="preserve"><value>Local luminous-area detection</value></data>
+  <data name="本地点阵畸变" xml:space="preserve"><value>Local dot-grid distortion</value></data>
+  <data name="本地 MTF" xml:space="preserve"><value>Local MTF</value></data>
+  <data name="将本地图像接到 IN，从 OUT 获取调整后的图像。曝光补偿以 EV 为单位。" xml:space="preserve"><value>Connect a local image to IN and retrieve the adjusted image from OUT. Exposure compensation is in EV.</value></data>
+  <data name="将 8 位或 16 位彩色图像接到 IN，设置各通道增益和输出通道。" xml:space="preserve"><value>Connect an 8-bit or 16-bit color image to IN and set the gain and output channel.</value></data>
+  <data name="将待着色图像接到 IN。范围默认 Auto；多张图共用色标时选择 Fixed。需要落盘时开启保存 PNG。" xml:space="preserve"><value>Connect the image to IN. The default range is Auto. Choose Fixed to use the same color scale across images. Enable Save PNG to write the output to disk.</value></data>
+  <data name="圆半径（px）" xml:space="preserve"><value>Circle radius (px)</value></data>
+  <data name="区域宽度（px）" xml:space="preserve"><value>Region width (px)</value></data>
+  <data name="区域高度（px）" xml:space="preserve"><value>Region height (px)</value></data>
+  <data name="在图形中央显示计算结果；修改后重新计算 POI 生效。" xml:space="preserve"><value>Show the result at the center of the shape. Recalculate the POI after changing this option.</value></data>
+  <data name="仅控制界面显示，不改变计算值及 CSV 导出。" xml:space="preserve"><value>Changes the display only. Calculated values and CSV output are unchanged.</value></data>
+  <data name="勾选回显字段并分别设置小数位；高级模板保留自定义排版。仅影响三通道图形回显，重新计算 POI 生效。" xml:space="preserve"><value>Select the displayed fields and set decimal places separately. Advanced templates preserve custom formatting. This changes only three-channel overlays and takes effect after recalculating the POI.</value></data>
+  <data name="替换非正 XYZ，并重算 xy、u′v′、CCT 和主波长；关闭后显示实际值。" xml:space="preserve"><value>Replace non-positive XYZ and recalculate xy, u′v′, CCT, and dominant wavelength. Turn off this option to show the actual values.</value></data>
+  <data name="非正 XYZ 值的替换值，默认 0.0001，必须大于或等于 0。" xml:space="preserve"><value>Replacement for non-positive XYZ values. The default is 0.0001 and the value must be at least 0.</value></data>
+  <data name="对角" xml:space="preserve"><value>Diagonal</value></data>
+  <data name="传感器有效宽度 (mm)" xml:space="preserve"><value>Active sensor width (mm)</value></data>
+  <data name="传感器当前有效成像区域的水平尺寸；使用相机 ROI 或裁切时应填写有效尺寸。" xml:space="preserve"><value>Horizontal size of the active sensor area. Use the effective width when applying a camera ROI or crop.</value></data>
+  <data name="传感器有效高度 (mm)" xml:space="preserve"><value>Active sensor height (mm)</value></data>
+  <data name="传感器当前有效成像区域的垂直尺寸；只计算水平 FOV 时可以不填。" xml:space="preserve"><value>Vertical size of the active sensor area. Leave blank if only horizontal FOV is needed.</value></data>
+  <data name="镜头有效焦距 (mm)" xml:space="preserve"><value>Effective lens focal length (mm)</value></data>
+  <data name="填写当前镜头和对焦状态下的有效焦距，而不是镜头型号名称。" xml:space="preserve"><value>Enter the effective focal length for the current lens and focus position.</value></data>
+  <data name="水平 FOV (°)" xml:space="preserve"><value>Horizontal FOV (°)</value></data>
+  <data name="垂直 FOV (°)" xml:space="preserve"><value>Vertical FOV (°)</value></data>
+  <data name="对角 FOV (°)" xml:space="preserve"><value>Diagonal FOV (°)</value></data>
+  <data name="参考方向" xml:space="preserve"><value>Reference direction</value></data>
+  <data name="选择写回 cameraDegrees 的方向；必须与 FovDist 所代表的参考像素跨度保持一致。" xml:space="preserve"><value>Select the direction to write back to cameraDegrees. It must match the reference pixel span represented by FovDist.</value></data>
+  <data name="将写入 cameraDegrees (°)" xml:space="preserve"><value>cameraDegrees to write (°)</value></data>
+  <data name="对应等效像素焦距 (px)" xml:space="preserve"><value>Equivalent focal length (px)</value></data>
+  <data name="由当前 FovDist 与待写入角度换算，仅用于检查两项参数是否配套。" xml:space="preserve"><value>Calculated from the current FovDist and the angle to write. Use it to check that these two settings are consistent.</value></data>
+  <data name="当前参数" xml:space="preserve"><value>Current settings</value></data>
+  <data name="当前 cameraDegrees" xml:space="preserve"><value>Current cameraDegrees</value></data>
+  <data name="仅用于核对当前配套参数；计算窗口不会修改 FovDist。" xml:space="preserve"><value>Use this value to verify the existing settings. This calculator leaves FovDist unchanged.</value></data>
+  <data name="使用进程内优化校正；流程中的校正及其下游实时关注点结点一起使用内部调用，实时关注点忽略高级参数。关闭后两者使用原 MQTT 服务。" xml:space="preserve"><value>Use optimized in-process calibration. Both the calibration node and its downstream real-time POI node run locally, and the POI node skips advanced settings. Disable this option to use the original MQTT service for both.</value></data>
+  <data name="使用单点或 RGBW 测量修正校正文件" xml:space="preserve"><value>Adjust the calibration file using a single-point or RGBW measurement</value></data>
+  <data name="默认开启；修改后下次打开相机时生效，当前连接、取图、自动曝光、电机和关闭方式不变。" xml:space="preserve"><value>Enabled by default. Changes take effect the next time the camera opens. Current connection, capture, auto exposure, motor, and close behavior are unaffected.</value></data>
+  <data name="默认开启。主面板本地取图及 L/BV 节点本地转发保存 CVRAW，包含已执行的色度校正参数。关闭后仍显示图像并保存结果记录。" xml:space="preserve"><value>Enabled by default. Local captures from the main panel and locally routed L/BV nodes save CVRAW with the applied chromaticity settings. Disabling this still displays images and saves result records.</value></data>
+  <data name="单位为毫秒。本地模式限制整次搜索；长行程或长曝光时需相应增加。" xml:space="preserve"><value>In milliseconds. In local mode it limits the full search. Increase it for longer motor travel or exposure.</value></data>
+  <data name="下次打开时由本机直接连接 PG；已打开的连接需先关闭。关闭后继续使用 PG 服务。" xml:space="preserve"><value>Connect the computer directly to the PG the next time it opens. Close an existing connection first. Disable this setting to keep using the PG service.</value></data>
+  <data name="仅本地串口连接生效，须与仪器设置一致；修改后关闭连接再重新打开。Keithley 2600/2604 支持到 115200，2400 支持到 57600。" xml:space="preserve"><value>Applies to local serial connections only. Match the instrument settings and reopen the connection after changing the value. Keithley 2600/2604 support up to 115200, while the 2400 supports up to 57600.</value></data>
+  <data name="启用限值检查" xml:space="preserve"><value>Enable limit checks</value></data>
+  <data name="电压源模式" xml:space="preserve"><value>Voltage source mode</value></data>
+  <data name="手动测量通道" xml:space="preserve"><value>Manual measurement channel</value></data>
+  <data name="启用本地光谱仪" xml:space="preserve"><value>Use local spectrometer</value></data>
+  <data name="默认开启；下次打开时直接连接本机光谱仪；已打开的连接在关闭前保持当前模式。" xml:space="preserve"><value>Enabled by default. Connect directly to the local spectrometer the next time it opens. An open connection keeps its current mode until closed.</value></data>
+  <data name="启用后，电机连接失败会使相机打开失败；关闭时，相机仍可继续取图。" xml:space="preserve"><value>If enabled, the camera fails to open when the motor connection fails. If disabled, the camera can still acquire images.</value></data>
+  <data name="未翻转图像的光心横坐标；未设置时读取已有畸变校正，无可用畸变时使用图像中心。" xml:space="preserve"><value>Horizontal optical center coordinate in the unflipped image. If unset, read it from the existing distortion calibration or use the image center if none is available.</value></data>
+  <data name="未翻转图像的光心纵坐标；可从畸变校正文件自动提取，也可手动编辑。" xml:space="preserve"><value>Vertical optical center coordinate in the unflipped image. Read it from the distortion calibration file automatically or enter it manually.</value></data>
+  <data name="相机镜头有效像素范围对应的标定角度，默认 74.2，范围 0 到 180 度。" xml:space="preserve"><value>Calibration angle for the lens's effective pixel range. The default is 74.2 degrees, with a range of 0 to 180 degrees.</value></data>
+  <data name="默认四角模式保持原有计算；轮廓模式支持曲边、圆形、椭圆等完整填充轮廓，独立读图测量中心水平、垂直及斜向跨度，使用相同的相机角度参数。" xml:space="preserve"><value>The default four-corner mode keeps the existing calculation. Contour mode reads the image directly and supports filled contours with curved edges, including circles and ellipses. It measures horizontal, vertical, and diagonal center spans using the same camera angle settings.</value></data>
+  <data name="四角自动定位所需的最低可信度，范围 0 到 1。" xml:space="preserve"><value>Minimum confidence for automatic four-corner localization, from 0 to 1.</value></data>
 </root>

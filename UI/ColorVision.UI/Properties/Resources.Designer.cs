@@ -151,24 +151,6 @@ namespace ColorVision.UI.Properties {
         }
         
         /// <summary>
-        ///   查找类似 正在检测是否支持CUDA 的本地化字符串。
-        /// </summary>
-        public static string CheckingCUDASupport {
-            get {
-                return ResourceManager.GetString("CheckingCUDASupport", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 正在检索是否存在附加项目 的本地化字符串。
-        /// </summary>
-        public static string CheckingForAdditionalProjects {
-            get {
-                return ResourceManager.GetString("CheckingForAdditionalProjects", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 清理备份文件失败 的本地化字符串。
         /// </summary>
         public static string CleanupBackupFailed {
@@ -237,15 +219,6 @@ namespace ColorVision.UI.Properties {
         public static string DependencyCheckException {
             get {
                 return ResourceManager.GetString("DependencyCheckException", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 依赖 {0} 未找到对应的dll: {1} 的本地化字符串。
-        /// </summary>
-        public static string DependencyDllNotFound {
-            get {
-                return ResourceManager.GetString("DependencyDllNotFound", resourceCulture);
             }
         }
         
@@ -619,33 +592,6 @@ namespace ColorVision.UI.Properties {
         }
         
         /// <summary>
-        ///   查找类似 加载热键 的本地化字符串。
-        /// </summary>
-        public static string HotKey_LoadHotkey {
-            get {
-                return ResourceManager.GetString("HotKey_LoadHotkey", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 恢复默认 的本地化字符串。
-        /// </summary>
-        public static string HotKey_RestoreDefault {
-            get {
-                return ResourceManager.GetString("HotKey_RestoreDefault", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 保存热键 的本地化字符串。
-        /// </summary>
-        public static string HotKey_SaveHotkey {
-            get {
-                return ResourceManager.GetString("HotKey_SaveHotkey", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 冲突 的本地化字符串。
         /// </summary>
         public static string HotkeyConflict {
@@ -781,15 +727,6 @@ namespace ColorVision.UI.Properties {
         }
         
         /// <summary>
-        ///   查找类似 索引 的本地化字符串。
-        /// </summary>
-        public static string ListEditor_Index {
-            get {
-                return ResourceManager.GetString("ListEditor_Index", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 [列表: {0} 项] 的本地化字符串。
         /// </summary>
         public static string ListEditor_ListCount {
@@ -903,15 +840,6 @@ namespace ColorVision.UI.Properties {
         public static string ListItemEditor_Title {
             get {
                 return ResourceManager.GetString("ListItemEditor_Title", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 加载了没有manifest的插件: {0} 的本地化字符串。
-        /// </summary>
-        public static string LoadedPluginWithoutManifest {
-            get {
-                return ResourceManager.GetString("LoadedPluginWithoutManifest", resourceCulture);
             }
         }
         
@@ -1222,29 +1150,11 @@ namespace ColorVision.UI.Properties {
         }
         
         /// <summary>
-        ///   查找类似 插件DLL不存在: {0} 的本地化字符串。
-        /// </summary>
-        public static string PluginDllNotFound {
-            get {
-                return ResourceManager.GetString("PluginDllNotFound", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 加载插件或manifest错误：{0} 的本地化字符串。
         /// </summary>
         public static string PluginLoadError {
             get {
                 return ResourceManager.GetString("PluginLoadError", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 插件 {0} 缺少唯一Id，已跳过 的本地化字符串。
-        /// </summary>
-        public static string PluginMissingId {
-            get {
-                return ResourceManager.GetString("PluginMissingId", resourceCulture);
             }
         }
         
@@ -1263,42 +1173,6 @@ namespace ColorVision.UI.Properties {
         public static string PropEditor_ClearSearch {
             get {
                 return ResourceManager.GetString("PropEditor_ClearSearch", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 JSON 生成错误： 的本地化字符串。
-        /// </summary>
-        public static string PropEditor_JsonGenerateError {
-            get {
-                return ResourceManager.GetString("PropEditor_JsonGenerateError", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 JSON 解析错误： 的本地化字符串。
-        /// </summary>
-        public static string PropEditor_JsonParseError {
-            get {
-                return ResourceManager.GetString("PropEditor_JsonParseError", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 加载错误： 的本地化字符串。
-        /// </summary>
-        public static string PropEditor_LoadError {
-            get {
-                return ResourceManager.GetString("PropEditor_LoadError", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 没有可编辑的属性 的本地化字符串。
-        /// </summary>
-        public static string PropEditor_NoEditableProperties {
-            get {
-                return ResourceManager.GetString("PropEditor_NoEditableProperties", resourceCulture);
             }
         }
         
@@ -1389,15 +1263,6 @@ namespace ColorVision.UI.Properties {
         public static string PropEditor_SortNameDesc {
             get {
                 return ResourceManager.GetString("PropEditor_SortNameDesc", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 验证失败： 的本地化字符串。
-        /// </summary>
-        public static string PropEditor_ValidationError {
-            get {
-                return ResourceManager.GetString("PropEditor_ValidationError", resourceCulture);
             }
         }
         
@@ -1515,15 +1380,6 @@ namespace ColorVision.UI.Properties {
         public static string SearchExternalActionsTitle {
             get {
                 return ResourceManager.GetString("SearchExternalActionsTitle", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 双击打开搜索设置 的本地化字符串。
-        /// </summary>
-        public static string SearchIconSettingsTooltip {
-            get {
-                return ResourceManager.GetString("SearchIconSettingsTooltip", resourceCulture);
             }
         }
         
@@ -1803,33 +1659,6 @@ namespace ColorVision.UI.Properties {
         public static string DisplayControlManagerTitle {
             get {
                 return ResourceManager.GetString("DisplayControlManagerTitle", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   查找本地化的 DisplayControlsTitle 字符串。
-        /// </summary>
-        public static string DisplayControlsTitle {
-            get {
-                return ResourceManager.GetString("DisplayControlsTitle", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   查找本地化的 DisplayControlsDescription 字符串。
-        /// </summary>
-        public static string DisplayControlsDescription {
-            get {
-                return ResourceManager.GetString("DisplayControlsDescription", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   查找本地化的 DisplayControlGroups 字符串。
-        /// </summary>
-        public static string DisplayControlGroups {
-            get {
-                return ResourceManager.GetString("DisplayControlGroups", resourceCulture);
             }
         }
 

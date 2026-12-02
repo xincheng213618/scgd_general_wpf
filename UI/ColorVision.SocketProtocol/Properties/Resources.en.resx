@@ -313,9 +313,6 @@
   <data name="Socket_SortByType" xml:space="preserve">
     <value>Sort by Type</value>
   </data>
-  <data name="Socket_MessageTable" xml:space="preserve">
-    <value>Socket Messages</value>
-  </data>
   <data name="SearchPlaceholder" xml:space="preserve">
     <value>Search events, clients, or content</value>
   </data>

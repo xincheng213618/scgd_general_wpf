@@ -160,15 +160,6 @@ namespace ImageProjector.Properties {
         }
         
         /// <summary>
-        ///   查找类似 图片选择 的本地化字符串。
-        /// </summary>
-        public static string ImageSelection {
-            get {
-                return ResourceManager.GetString("ImageSelection", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 显示器选择 的本地化字符串。
         /// </summary>
         public static string MonitorSelection {

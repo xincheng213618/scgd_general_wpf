@@ -109,4 +109,10 @@
   <data name="正在打开 {0}…" xml:space="preserve"><value>Opening {0}…</value></data>
   <data name="无法打开 {0}。可刷新重试。" xml:space="preserve"><value>Could not open {0}. Refresh to retry.</value></data>
   <data name="画面仍为上一张图。" xml:space="preserve"><value>The previous image is still displayed.</value></data>
+  <data name="融合参数…" xml:space="preserve"><value>Fusion parameters…</value></data>
+  <data name="按焦点顺序输入图片。先保持默认；需要调节时，优先修改清晰度窗口和选焦可信度阈值。" xml:space="preserve"><value>Add images in focus order. Start with the defaults. If adjustment is needed, change the sharpness window and focus confidence threshold first.</value></data>
+  <data name="参数" xml:space="preserve"><value>Parameters</value></data>
+  <data name="&#10;当前 {0} 张，不足拟合所需的 {1} 张，将使用普通清晰度加权（阈值、α 和可信度平滑不参与）。" xml:space="preserve"><value>
+Only {0} images are available. Fitting requires {1}. Basic sharpness weighting will be used without the threshold, α, or confidence smoothing.</value></data>
+  <data name="清晰度 {0}×{1} · 阈值 {2:g} dB · 取样间隔 {3} · 平滑 {4}×{5} · α {6:g}" xml:space="preserve"><value>Sharpness {0}×{1} · Threshold {2:g} dB · Sampling step {3} · Smoothing {4}×{5} · α {6:g}</value></data>
 </root>

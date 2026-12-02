@@ -275,9 +275,7 @@
   <data name="SearchBrowserEngine" xml:space="preserve">
     <value>浏览器搜索引擎</value>
   </data>
-  <data name="SearchIconSettingsTooltip" xml:space="preserve">
-    <value>双击打开搜索设置</value>
-  </data>  <data name="Delete" xml:space="preserve">
+  <data name="Delete" xml:space="preserve">
     <value>删除</value>
   </data>
   <data name="Version" xml:space="preserve">
@@ -287,10 +285,7 @@
     <value>选项</value>
   </data>  <data name="UpdateLog4NetLevel" xml:space="preserve">
     <value>更新Log4Net 日志级别：</value>
-  </data>  <data name="CheckingForAdditionalProjects" xml:space="preserve">
-    <value>正在检索是否存在附加项目</value>
-  </data>
-  <data name="FoundProjectDownloadConfirm" xml:space="preserve">
+  </data>  <data name="FoundProjectDownloadConfirm" xml:space="preserve">
     <value>找到项目{0}，{1}，是否下载</value>
   </data>
   <data name="AllFiles" xml:space="preserve">
@@ -298,10 +293,7 @@
   </data>
   <data name="UnsupportedFileFormat" xml:space="preserve">
     <value>不支持的文件格式</value>
-  </data>  <data name="CheckingCUDASupport" xml:space="preserve">
-    <value>正在检测是否支持CUDA</value>
-  </data>
-  <data name="RestoreConfigFileFailed" xml:space="preserve">
+  </data>  <data name="RestoreConfigFileFailed" xml:space="preserve">
     <value>恢复配置文件失败</value>
   </data>
   <data name="BackupConfigFileFailed" xml:space="preserve">
@@ -328,12 +320,6 @@
   <data name="OnlineCronGenerator" xml:space="preserve">
     <value>在线Cron表达式生成器</value>
   </data>
-  <data name="PluginMissingId" xml:space="preserve">
-    <value>插件 {0} 缺少唯一Id，已跳过</value>
-  </data>
-  <data name="DependencyDllNotFound" xml:space="preserve">
-    <value>依赖 {0} 未找到对应的dll: {1}</value>
-  </data>
   <data name="DependencyVersionInsufficient" xml:space="preserve">
     <value>依赖 {0} 版本不足，要求: {1}，实际: {2}</value>
   </data>
@@ -342,12 +328,6 @@
   </data>
   <data name="LoadingPlugin" xml:space="preserve">
     <value>加载插件: {0}</value>
-  </data>
-  <data name="PluginDllNotFound" xml:space="preserve">
-    <value>插件DLL不存在: {0}</value>
-  </data>
-  <data name="LoadedPluginWithoutManifest" xml:space="preserve">
-    <value>加载了没有manifest的插件: {0}</value>
   </data>
   <data name="PluginLoadError" xml:space="preserve">
     <value>加载插件或manifest错误：{0}</value>
@@ -455,21 +435,6 @@
   <data name="PropEditor_SortCategoryDesc" xml:space="preserve">
     <value>按分类排序 (降序)</value>
   </data>
-  <data name="PropEditor_JsonParseError" xml:space="preserve">
-    <value>JSON 解析错误：</value>
-  </data>
-  <data name="PropEditor_LoadError" xml:space="preserve">
-    <value>加载错误：</value>
-  </data>
-  <data name="PropEditor_NoEditableProperties" xml:space="preserve">
-    <value>没有可编辑的属性</value>
-  </data>
-  <data name="PropEditor_JsonGenerateError" xml:space="preserve">
-    <value>JSON 生成错误：</value>
-  </data>
-  <data name="PropEditor_ValidationError" xml:space="preserve">
-    <value>验证失败：</value>
-  </data>
   <data name="ListEditor_Title" xml:space="preserve">
     <value>编辑列表</value>
   </data>
@@ -487,9 +452,6 @@
   </data>
   <data name="ListEditor_MoveDown" xml:space="preserve">
     <value>下移</value>
-  </data>
-  <data name="ListEditor_Index" xml:space="preserve">
-    <value>索引</value>
   </data>
   <data name="ListEditor_Value" xml:space="preserve">
     <value>值</value>
@@ -550,15 +512,6 @@
   </data>
   <data name="DictEditor_ConfirmDeleteAllTitle" xml:space="preserve">
     <value>确认全部删除</value>
-  </data>
-  <data name="HotKey_RestoreDefault" xml:space="preserve">
-    <value>恢复默认</value>
-  </data>
-  <data name="HotKey_SaveHotkey" xml:space="preserve">
-    <value>保存热键</value>
-  </data>
-  <data name="HotKey_LoadHotkey" xml:space="preserve">
-    <value>加载热键</value>
   </data>
   <data name="Log_ReverseOrder" xml:space="preserve">
     <value>倒序</value>
@@ -658,15 +611,6 @@
   <data name="SettingsSectionOther" xml:space="preserve"><value>其他</value></data>
   <data name="DisplayControlManagerTitle" xml:space="preserve">
     <value>设备控制管理</value>
-  </data>
-  <data name="DisplayControlsTitle" xml:space="preserve">
-    <value>设备控制</value>
-  </data>
-  <data name="DisplayControlsDescription" xml:space="preserve">
-    <value>管理分组与控制项的显示方式</value>
-  </data>
-  <data name="DisplayControlGroups" xml:space="preserve">
-    <value>分组</value>
   </data>
   <data name="DisplayControlAllItems" xml:space="preserve">
     <value>全部控制项</value>
@@ -982,4 +926,19 @@
   <data name="AppearanceDefault" xml:space="preserve"><value>ColorVision（默认）</value></data>
   <data name="LanguageAutoDetect" xml:space="preserve"><value>自动检测</value></data>
   <data name="SettingsConfiguration" xml:space="preserve"><value>配置</value></data>
+  <data name="正在更新权限服务，随后结束目标进程" xml:space="preserve"><value>正在更新权限服务，随后结束目标进程</value></data>
+  <data name="权限服务版本过旧，自动更新未完成：{0}" xml:space="preserve"><value>权限服务版本过旧，自动更新未完成：{0}</value></data>
+  <data name="权限服务已发送强制结束请求，但目标进程在 5 秒后仍未退出。" xml:space="preserve"><value>权限服务已发送强制结束请求，但目标进程在 5 秒后仍未退出。</value></data>
+  <data name="权限服务发现目标进程身份与请求不一致，已停止结束操作。" xml:space="preserve"><value>权限服务发现目标进程身份与请求不一致，已停止结束操作。</value></data>
+  <data name="权限服务请求已过期，请重试结束。" xml:space="preserve"><value>权限服务请求已过期，请重试结束。</value></data>
+  <data name="目标程序不在权限服务允许结束的程序清单中，请更新权限服务中的程序白名单。" xml:space="preserve"><value>目标程序不在权限服务允许结束的程序清单中，请更新权限服务中的程序白名单。</value></data>
+  <data name="权限服务未能结束目标进程：{0}" xml:space="preserve"><value>权限服务未能结束目标进程：{0}</value></data>
+  <data name="无法通过权限服务结束进程（PID {0}）：{1}" xml:space="preserve"><value>无法通过权限服务结束进程（PID {0}）：{1}</value></data>
+  <data name="正在通过权限服务结束进程（PID {0}）" xml:space="preserve"><value>正在通过权限服务结束进程（PID {0}）</value></data>
+  <data name="正在更新权限服务，随后强制结束旧程序" xml:space="preserve"><value>正在更新权限服务，随后强制结束旧程序</value></data>
+  <data name="权限服务未能结束旧程序：{0}" xml:space="preserve"><value>权限服务未能结束旧程序：{0}</value></data>
+  <data name="无法通过权限服务强制结束旧程序：{0}" xml:space="preserve"><value>无法通过权限服务强制结束旧程序：{0}</value></data>
+  <data name="正在通过权限服务核验并强制结束旧程序" xml:space="preserve"><value>正在通过权限服务核验并强制结束旧程序</value></data>
+  <data name="权限服务更新后尚未就绪，请稍后重试或在帮助菜单中检查 ColorVision 服务主机。" xml:space="preserve"><value>权限服务更新后尚未就绪，请稍后重试或在帮助菜单中检查 ColorVision 服务主机。</value></data>
+  <data name="ColorVision 权限服务命令超时：{0}" xml:space="preserve"><value>ColorVision 权限服务命令超时：{0}</value></data>
 </root>

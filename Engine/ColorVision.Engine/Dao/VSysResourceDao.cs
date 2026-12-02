@@ -58,13 +58,13 @@ namespace ColorVision.Engine
             if (IsLocalId(groupId))
             {
                 if (GetById(groupId) == null || ids.Any(id => !IsLocalId(id) || GetById(id) == null))
-                    throw new InvalidOperationException("本地资源组只能引用存在的本地资源。");
+                    throw new InvalidOperationException(EngineLocalization.Get("本地资源组只能引用存在的本地资源。"));
                 var document = LocalStore.List("device-group-links").FirstOrDefault(row => row.Name == groupId.ToString(System.Globalization.CultureInfo.InvariantCulture));
                 var links = ids.Select(id => new SysResourceGoupModel { GroupId = groupId, ResourceId = id });
                 LocalStore.Save("device-group-links", document?.Id, groupId.ToString(System.Globalization.CultureInfo.InvariantCulture), 1, JsonConvert.SerializeObject(links));
                 return;
             }
-            if (UseLocal) throw new InvalidOperationException("MySQL 未连接，不能修改服务器资源组。");
+            if (UseLocal) throw new InvalidOperationException(EngineLocalization.Get("MySQL 未连接，不能修改服务器资源组。"));
             using var db = OpenDatabase();
             db.Ado.BeginTran();
             try

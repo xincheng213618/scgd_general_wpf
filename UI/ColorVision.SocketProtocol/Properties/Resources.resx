@@ -293,9 +293,6 @@
   <data name="Socket_SortByType" xml:space="preserve">
     <value>按类型排序</value>
   </data>
-  <data name="Socket_MessageTable" xml:space="preserve">
-    <value>Socket 消息</value>
-  </data>
   <data name="SearchPlaceholder" xml:space="preserve">
     <value>搜索事件、客户端或内容</value>
   </data>

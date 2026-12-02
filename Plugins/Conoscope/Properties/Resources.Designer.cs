@@ -2114,6 +2114,42 @@ namespace Conoscope.Properties {
         }
         
         /// <summary>
+        ///   查找类似 CVCIE 通道数据过大。 的本地化字符串。
+        /// </summary>
+        public static string CvcieChannelDataTooLarge {
+            get {
+                return ResourceManager.GetString("CvcieChannelDataTooLarge", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 CVCIE 数据长度不足以容纳 X/Y/Z 通道。 的本地化字符串。
+        /// </summary>
+        public static string CvcieIncompleteXyzData {
+            get {
+                return ResourceManager.GetString("CvcieIncompleteXyzData", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 Conoscope 的 CVCIE 数据至少需要 3 个通道。Channels={0}。 的本地化字符串。
+        /// </summary>
+        public static string CvcieRequiresColorChannels {
+            get {
+                return ResourceManager.GetString("CvcieRequiresColorChannels", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 Conoscope 仅支持 32 位浮点 CVCIE 数据。Bpp={0}。 的本地化字符串。
+        /// </summary>
+        public static string CvcieRequiresFloat32 {
+            get {
+                return ResourceManager.GetString("CvcieRequiresFloat32", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 灰尘 的本地化字符串。
         /// </summary>
         public static string DustLabel {
@@ -2771,15 +2807,6 @@ namespace Conoscope.Properties {
         }
         
         /// <summary>
-        ///   查找类似 当前值 的本地化字符串。
-        /// </summary>
-        public static string LabelCurrentValue {
-            get {
-                return ResourceManager.GetString("LabelCurrentValue", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 数据小数位数: 的本地化字符串。
         /// </summary>
         public static string LabelDecimalPlaces {
@@ -2852,15 +2879,6 @@ namespace Conoscope.Properties {
         }
         
         /// <summary>
-        ///   查找类似 图形 的本地化字符串。
-        /// </summary>
-        public static string LabelGraph {
-            get {
-                return ResourceManager.GetString("LabelGraph", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 语言 的本地化字符串。
         /// </summary>
         public static string LabelLanguage {
@@ -2884,15 +2902,6 @@ namespace Conoscope.Properties {
         public static string LabelMinArea {
             get {
                 return ResourceManager.GetString("LabelMinArea", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 模式 的本地化字符串。
-        /// </summary>
-        public static string LabelMode {
-            get {
-                return ResourceManager.GetString("LabelMode", resourceCulture);
             }
         }
         
@@ -3176,15 +3185,6 @@ namespace Conoscope.Properties {
         }
         
         /// <summary>
-        ///   查找类似 方位角 {0}° 导出成功 的本地化字符串。
-        /// </summary>
-        public static string MsgAzimuthExportSuccess {
-            get {
-                return ResourceManager.GetString("MsgAzimuthExportSuccess", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 拍照完成，但结果中没有找到可用的 CVCIE 或已校正 CVRAW 文件 的本地化字符串。
         /// </summary>
         public static string MsgCaptureCvcieNotFoundDetail {
@@ -3267,25 +3267,6 @@ namespace Conoscope.Properties {
         }
         
         /// <summary>
-        ///   查找类似 请输入文件前缀 的本地化字符串。
-        /// </summary>
-        public static string MsgEnterFilePrefix {
-            get {
-                return ResourceManager.GetString("MsgEnterFilePrefix", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 导出完成，共导出 {0} 个文件到:
-        ///{1} 的本地化字符串。
-        /// </summary>
-        public static string MsgExportDone {
-            get {
-                return ResourceManager.GetString("MsgExportDone", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 导出失败: {0} 的本地化字符串。
         /// </summary>
         public static string MsgExportFailed {
@@ -3301,15 +3282,6 @@ namespace Conoscope.Properties {
         public static string MsgExportSuccess {
             get {
                 return ResourceManager.GetString("MsgExportSuccess", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 固定角度 {0}° 的 H/V 截线已导出。 的本地化字符串。
-        /// </summary>
-        public static string MsgFixedCrossSectionExportSuccess {
-            get {
-                return ResourceManager.GetString("MsgFixedCrossSectionExportSuccess", resourceCulture);
             }
         }
         
@@ -3671,15 +3643,6 @@ namespace Conoscope.Properties {
         public static string MsgPolarExportFailed {
             get {
                 return ResourceManager.GetString("MsgPolarExportFailed", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 极角 {0}° 导出成功 的本地化字符串。
-        /// </summary>
-        public static string MsgPolarExportSuccess {
-            get {
-                return ResourceManager.GetString("MsgPolarExportSuccess", resourceCulture);
             }
         }
         
@@ -4189,6 +4152,24 @@ namespace Conoscope.Properties {
             }
         }
         
+        /// <summary>
+        ///   查找类似 Conoscope 需要 CVCIE 或带有可重放色度校正参数的 CVRAW 文件。 的本地化字符串。
+        /// </summary>
+        public static string SourceRequiresCvcieOrCalibratedCvraw {
+            get {
+                return ResourceManager.GetString("SourceRequiresCvcieOrCalibratedCvraw", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 Conoscope 需要完整的 XYZ 三通道色度数据。 的本地化字符串。
+        /// </summary>
+        public static string SourceRequiresXyzChannels {
+            get {
+                return ResourceManager.GetString("SourceRequiresXyzChannels", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   查找类似 {0} 标准色域面积无效 的本地化字符串。
         /// </summary>

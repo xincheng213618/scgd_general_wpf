@@ -124,29 +124,11 @@ namespace ColorVision.UI.Desktop.Properties {
         }
         
         /// <summary>
-        ///   查找类似 aria2c 启动失败 的本地化字符串。
-        /// </summary>
-        public static string Aria2cStartFailed {
-            get {
-                return ResourceManager.GetString("Aria2cStartFailed", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 附件 的本地化字符串。
         /// </summary>
         public static string Attachments {
             get {
                 return ResourceManager.GetString("Attachments", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 正在自动恢复 {0} 个未完成的下载 的本地化字符串。
-        /// </summary>
-        public static string AutoRestartingDownloads {
-            get {
-                return ResourceManager.GetString("AutoRestartingDownloads", resourceCulture);
             }
         }
         
@@ -313,15 +295,6 @@ namespace ColorVision.UI.Desktop.Properties {
         }
         
         /// <summary>
-        ///   查找类似 正在检索是否存在附加项目 的本地化字符串。
-        /// </summary>
-        public static string CheckingForAdditionalProjects {
-            get {
-                return ResourceManager.GetString("CheckingForAdditionalProjects", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 检测插件更新 的本地化字符串。
         /// </summary>
         public static string CheckPluginUpdates {
@@ -430,33 +403,6 @@ namespace ColorVision.UI.Desktop.Properties {
         }
         
         /// <summary>
-        ///   查找类似 选择导出文件位置 的本地化字符串。
-        /// </summary>
-        public static string Config_ExportTitle {
-            get {
-                return ResourceManager.GetString("Config_ExportTitle", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 选择导入文件 的本地化字符串。
-        /// </summary>
-        public static string Config_ImportTitle {
-            get {
-                return ResourceManager.GetString("Config_ImportTitle", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 配置已应用 的本地化字符串。
-        /// </summary>
-        public static string ConfigApplied {
-            get {
-                return ResourceManager.GetString("ConfigApplied", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 提示 的本地化字符串。
         /// </summary>
         public static string ConfigManager_Prompt {
@@ -543,15 +489,6 @@ namespace ColorVision.UI.Desktop.Properties {
         public static string CustomApp_Arguments {
             get {
                 return ResourceManager.GetString("CustomApp_Arguments", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 分类 的本地化字符串。
-        /// </summary>
-        public static string CustomApp_Category {
-            get {
-                return ResourceManager.GetString("CustomApp_Category", resourceCulture);
             }
         }
         
@@ -709,15 +646,6 @@ namespace ColorVision.UI.Desktop.Properties {
         }
         
         /// <summary>
-        ///   查找类似 快捷操作 的本地化字符串。
-        /// </summary>
-        public static string CustomApp_QuickActions {
-            get {
-                return ResourceManager.GetString("CustomApp_QuickActions", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 选择应用程序 的本地化字符串。
         /// </summary>
         public static string CustomApp_SelectApp {
@@ -862,15 +790,6 @@ namespace ColorVision.UI.Desktop.Properties {
         }
         
         /// <summary>
-        ///   查找类似 导出设置 的本地化字符串。
-        /// </summary>
-        public static string ExportSettings {
-            get {
-                return ResourceManager.GetString("ExportSettings", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 提取插件 的本地化字符串。
         /// </summary>
         public static string ExtractPlugin {
@@ -885,15 +804,6 @@ namespace ColorVision.UI.Desktop.Properties {
         public static string Failed {
             get {
                 return ResourceManager.GetString("Failed", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 添加截图或文件，帮助我们了解问题。 的本地化字符串。
-        /// </summary>
-        public static string FeedbackAttachmentsHint {
-            get {
-                return ResourceManager.GetString("FeedbackAttachmentsHint", resourceCulture);
             }
         }
         
@@ -1128,24 +1038,6 @@ namespace ColorVision.UI.Desktop.Properties {
         public static string GlobalSpeed {
             get {
                 return ResourceManager.GetString("GlobalSpeed", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 导入和导出设置 的本地化字符串。
-        /// </summary>
-        public static string ImportExportSettings {
-            get {
-                return ResourceManager.GetString("ImportExportSettings", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 导入设置 的本地化字符串。
-        /// </summary>
-        public static string ImportSettings {
-            get {
-                return ResourceManager.GetString("ImportSettings", resourceCulture);
             }
         }
         
@@ -1732,15 +1624,6 @@ namespace ColorVision.UI.Desktop.Properties {
         }
         
         /// <summary>
-        ///   查找类似 无网络时，可打开压缩包所在文件夹后手动复制。 的本地化字符串。
-        /// </summary>
-        public static string OfflinePackageHint {
-            get {
-                return ResourceManager.GetString("OfflinePackageHint", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 确定 的本地化字符串。
         /// </summary>
         public static string OK {
@@ -1755,15 +1638,6 @@ namespace ColorVision.UI.Desktop.Properties {
         public static string Open {
             get {
                 return ResourceManager.GetString("Open", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 打开配置文件夹 的本地化字符串。
-        /// </summary>
-        public static string OpenConfigFolder {
-            get {
-                return ResourceManager.GetString("OpenConfigFolder", resourceCulture);
             }
         }
         
@@ -1899,15 +1773,6 @@ namespace ColorVision.UI.Desktop.Properties {
         public static string PluginManagerWindow {
             get {
                 return ResourceManager.GetString("PluginManagerWindow", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 端口 {0} 已被占用，已切换至端口 {1} 的本地化字符串。
-        /// </summary>
-        public static string PortSwitched {
-            get {
-                return ResourceManager.GetString("PortSwitched", resourceCulture);
             }
         }
         
@@ -2838,5 +2703,41 @@ namespace ColorVision.UI.Desktop.Properties {
                 return ResourceManager.GetString("DeleteRecordsConfirm", resourceCulture);
             }
         }
+        /// <summary>
+        ///   查找类似 无法确定当前 ColorVision 可执行文件的路径。 的本地化字符串。
+        /// </summary>
+        public static string StartupReplacementExecutableUnavailable {
+            get {
+                return ResourceManager.GetString("StartupReplacementExecutableUnavailable", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 已发送强制结束请求，但旧进程（PID {0}）在 {1:0.###} 秒后仍未退出。 的本地化字符串。
+        /// </summary>
+        public static string StartupReplacementExitTimedOut {
+            get {
+                return ResourceManager.GetString("StartupReplacementExitTimedOut", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 正在结束旧进程（PID {0}） 的本地化字符串。
+        /// </summary>
+        public static string StartupReplacementTerminatingProcess {
+            get {
+                return ResourceManager.GetString("StartupReplacementTerminatingProcess", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 无法结束旧进程（PID {0}）：{1} 的本地化字符串。
+        /// </summary>
+        public static string StartupReplacementTerminationFailed {
+            get {
+                return ResourceManager.GetString("StartupReplacementTerminationFailed", resourceCulture);
+            }
+        }
+
     }
 }

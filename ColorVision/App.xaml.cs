@@ -522,7 +522,7 @@ namespace ColorVision
                         cancellationToken.ThrowIfCancellationRequested();
                         // Mutex ownership must stay on the startup UI thread.
                         if (!TryAcquireSingleInstanceMutex())
-                            throw new InvalidOperationException("旧进程已检查，但单实例锁仍被占用。可重试结束或直接打开。");
+                            throw new InvalidOperationException(LocalizedText.Get("StartupInstanceLockBusy"));
                     }, replacement == null ? string.Empty : string.Join("、", replacement.ProcessIds));
                     window.ShowDialog();
                     return window.Result;

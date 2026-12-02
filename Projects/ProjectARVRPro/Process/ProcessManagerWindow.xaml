@@ -164,7 +164,7 @@
                                             <GridViewColumn.CellTemplate>
                                                 <DataTemplate>
                                                     <TextBox Text="{Binding SocketCode, UpdateSourceTrigger=LostFocus}" MinWidth="65"
-                                                             ToolTip="LUX 命令 T00XX 的末两位，例如 21；00、01、31 为专用命令。"/>
+                                                             ToolTip="{display:DisplayText Key='LUX 命令 T00XX 的末两位，例如 21；00、01、31 为专用命令。'}"/>
                                                 </DataTemplate>
                                             </GridViewColumn.CellTemplate>
                                         </GridViewColumn>

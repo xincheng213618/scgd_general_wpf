@@ -132,9 +132,6 @@
   <data name="SecondaryMonitor" xml:space="preserve">
     <value>副顯示器</value>
   </data>
-  <data name="ImageSelection" xml:space="preserve">
-    <value>圖片選擇</value>
-  </data>
   <data name="Browse" xml:space="preserve">
     <value>瀏覽...</value>
   </data>

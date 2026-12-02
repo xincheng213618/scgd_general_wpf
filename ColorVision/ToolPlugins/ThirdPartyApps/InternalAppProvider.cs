@@ -13,7 +13,7 @@ namespace ColorVision.ToolPlugins.ThirdPartyApps
             {
                 new ThirdPartyAppInfo
                 {
-                    Name = "上网网卡选择",
+                    Name = DisplayText.Get("上网网卡选择"),
                     Group = ThirdPartyAppGroupNames.CommonTools,
                     Category = ThirdPartyAppCategory.Internal,
                     RequiredPermission = PermissionMode.Administrator,

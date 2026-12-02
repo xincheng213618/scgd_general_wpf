@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Globalization;
 
 namespace ColorVision.UI.Tests;
 
@@ -14,25 +15,38 @@ public sealed class SingleInstanceStartupCoordinatorTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task FailedTerminationStaysOpenWithReasonAndAllowsRetry(bool accessDenied)
+    [InlineData(true, "zh-CN", "系统仍拒绝访问")]
+    [InlineData(false, "zh-CN", "重启 Windows")]
+    [InlineData(true, "en-US", "Access is still denied")]
+    [InlineData(false, "en-US", "restart Windows")]
+    [InlineData(true, "zh-TW", "系統仍拒絕存取")]
+    [InlineData(false, "zh-TW", "重新啟動 Windows")]
+    public async Task FailedTerminationStaysOpenWithReasonAndAllowsRetry(bool accessDenied, string culture, string expectedAdvice)
     {
-        int attempts = 0;
-        var failed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var coordinator = new SingleInstanceStartupCoordinator(_ => ++attempts == 1
-            ? Task.FromException(accessDenied
-                ? new InvalidOperationException("PID 123", new Win32Exception(5))
-                : new TimeoutException("PID 123 仍未退出")) : Task.CompletedTask);
-        coordinator.StateChanged += () => { if (!coordinator.IsForcing) failed.TrySetResult(); };
-        Task<SingleInstanceStartupResult> run = coordinator.RunAsync();
-        await failed.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        Assert.False(run.IsCompleted);
-        Assert.Contains("123", coordinator.Detail);
-        Assert.Contains(accessDenied ? "系统仍拒绝访问" : "重启 Windows", coordinator.Detail);
-        coordinator.Choose(SingleInstanceStartupChoice.ForceClose);
-        Assert.Equal(SingleInstanceStartupResult.ClosedEarlierInstances, await run.WaitAsync(TimeSpan.FromSeconds(5)));
-        Assert.Equal(2, attempts);
+        CultureInfo previousCulture = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(culture);
+            int attempts = 0;
+            var failed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var coordinator = new SingleInstanceStartupCoordinator(_ => ++attempts == 1
+                ? Task.FromException(accessDenied
+                    ? new InvalidOperationException("PID 123", new Win32Exception(5))
+                    : new TimeoutException("PID 123 仍未退出")) : Task.CompletedTask);
+            coordinator.StateChanged += () => { if (!coordinator.IsForcing) failed.TrySetResult(); };
+            Task<SingleInstanceStartupResult> run = coordinator.RunAsync();
+            await failed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(run.IsCompleted);
+            Assert.Contains("123", coordinator.Detail);
+            Assert.Contains(expectedAdvice, coordinator.Detail);
+            coordinator.Choose(SingleInstanceStartupChoice.ForceClose);
+            Assert.Equal(SingleInstanceStartupResult.ClosedEarlierInstances, await run.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.Equal(2, attempts);
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = previousCulture;
+        }
     }
 
     [Theory]

@@ -9,7 +9,7 @@ public sealed class MenuHostBenchmark : MenuItemBase
 
     public override string OwnerGuid => MenuItemConstants.Tool;
     public override string GuidId => nameof(MenuHostBenchmark);
-    public override string Header => "基准测试";
+    public override string Header => EngineLocalization.Get("基准测试");
     public override int Order => 20;
 
     public override void Execute()

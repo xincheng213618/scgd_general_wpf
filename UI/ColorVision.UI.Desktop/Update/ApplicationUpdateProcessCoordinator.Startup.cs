@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using System.ComponentModel;
+using System.Globalization;
 using System.IO;
 using ColorVision.UI.ServiceHost;
+using Resources = ColorVision.UI.Desktop.Properties.Resources;
 
 namespace ColorVision.Update;
 
@@ -10,7 +12,7 @@ public static partial class ApplicationUpdateProcessCoordinator
     public static StartupReplacement PrepareStartupReplacement()
     {
         string executablePath = Environment.ProcessPath
-            ?? throw new InvalidOperationException("Unable to resolve the current ColorVision executable path.");
+            ?? throw new InvalidOperationException(Resources.StartupReplacementExecutableUnavailable);
         using Process currentProcess = Process.GetCurrentProcess();
         return PrepareStartupReplacement(executablePath, currentProcess.Id, currentProcess.SessionId, currentProcess.StartTime.ToUniversalTime());
     }
@@ -42,7 +44,7 @@ public static partial class ApplicationUpdateProcessCoordinator
                 cancellationToken.ThrowIfCancellationRequested();
                 if (!IsRunning(process))
                     continue;
-                progress.Report($"正在结束旧进程（PID {process.Id}）");
+                progress.Report(string.Format(CultureInfo.CurrentCulture, Resources.StartupReplacementTerminatingProcess, process.Id));
                 try
                 {
                     try
@@ -68,7 +70,7 @@ public static partial class ApplicationUpdateProcessCoordinator
                 {
                     if (!IsRunning(process))
                         continue;
-                    throw new InvalidOperationException($"无法结束旧进程（PID {process.Id}）：{exception.Message}", exception);
+                    throw new InvalidOperationException(string.Format(CultureInfo.CurrentCulture, Resources.StartupReplacementTerminationFailed, process.Id, exception.Message), exception);
                 }
             }
         }
@@ -88,7 +90,7 @@ public static partial class ApplicationUpdateProcessCoordinator
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             if (IsRunning(process))
-                throw new TimeoutException($"已发送强制结束请求，但旧进程（PID {process.Id}）在 {timeout.TotalSeconds:0.###} 秒后仍未退出。");
+                throw new TimeoutException(string.Format(CultureInfo.CurrentCulture, Resources.StartupReplacementExitTimedOut, process.Id, timeout.TotalSeconds));
         }
     }
 }

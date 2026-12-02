@@ -30,8 +30,8 @@
             <TextBlock x:Name="FailureText" Margin="0,0,0,16" TextWrapping="Wrap" LineHeight="22"
                        Visibility="Collapsed" Foreground="{DynamicResource UpdateDialog.TextPrimary}" />
             <TextBlock TextWrapping="Wrap" LineHeight="22" Foreground="{DynamicResource UpdateDialog.TextSecondary}">
-                强制结束会中断旧程序，确认退出后自动继续启动。未保存的数据可能丢失。<LineBreak />
-                “直接打开”仅本次允许多开，不修改全局设置。旧进程仍可能占用端口或设备。
+                <Run Text="{display:DisplayText Key='StartupForceCloseWarning'}" /><LineBreak />
+                <Run Text="{display:DisplayText Key='StartupAdditionalInstanceNotice'}" />
             </TextBlock>
         </StackPanel>
         <Grid Grid.Row="4" Margin="0,24,0,0">

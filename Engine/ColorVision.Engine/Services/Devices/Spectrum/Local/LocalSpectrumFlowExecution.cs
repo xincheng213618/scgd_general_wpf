@@ -61,7 +61,7 @@ internal sealed class LocalSpectrumFlowExecution : FlowLocalExecution
     {
         this.device = device; this.parameters = parameters; this.operation = operation;
         this.zIndex = zIndex; this.nodeId = nodeId;
-        if (operation is not ("GetData" or "EQE.GetData" or "InitDark")) throw new NotSupportedException($"本地光谱流程不支持 {operation}。");
+        if (operation is not ("GetData" or "EQE.GetData" or "InitDark")) throw new NotSupportedException(EngineLocalization.Format($"本地光谱流程不支持 {operation}。"));
         parameters.Validate();
         this.optics = optics ?? device.SnapshotLocalOptics(operation);
         this.licenseSource = autoConnect ? licenseSource ?? device.CaptureOpenLicense(this.optics) : null;
@@ -75,7 +75,7 @@ internal sealed class LocalSpectrumFlowExecution : FlowLocalExecution
         {
             resultDatabase = LocalFlowResultPersistence.ResolveEndpoint(action);
             if (resultDatabase != null && device.SysResourceModel.Id > 0 && !ReferenceEquals(device.ResultDatabaseEndpoint, resultDatabase))
-                throw new InvalidOperationException("光谱仪与流程批次所属的结果库不一致，请重新启动流程。");
+                throw new InvalidOperationException(EngineLocalization.Get("光谱仪与流程批次所属的结果库不一致，请重新启动流程。"));
         }
     }
 
@@ -94,9 +94,9 @@ internal sealed class LocalSpectrumFlowExecution : FlowLocalExecution
 
     public override object Complete(CVStartCFC action)
     {
-        if (action.RuntimeResources.IsDisposed || action.IsDel || action.TryGetStopStatus(out _)) throw new OperationCanceledException("流程已停止，丢弃本地光谱结果。");
+        if (action.RuntimeResources.IsDisposed || action.IsDel || action.TryGetStopStatus(out _)) throw new OperationCanceledException(EngineLocalization.Get("流程已停止，丢弃本地光谱结果。"));
         if (operation == "InitDark") return new { Message = "校零完成" };
-        if (capture == null) throw new InvalidOperationException("本地光谱仪未返回结果。");
+        if (capture == null) throw new InvalidOperationException(EngineLocalization.Get("本地光谱仪未返回结果。"));
         var model = LocalSpectrumResultService.SaveFlow(capture, parameters, action, zIndex, resultDatabase);
         action.MasterValue(null, model.Id, 300);
         action.Data["LocalSpectrum"] = capture;

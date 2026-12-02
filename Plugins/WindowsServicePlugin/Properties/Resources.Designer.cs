@@ -160,6 +160,24 @@ namespace WindowsServicePlugin.Properties {
         }
         
         /// <summary>
+        ///   查找类似 安装根目录不存在，请先设置 的本地化字符串。
+        /// </summary>
+        public static string ConfigMissingInstallRoot {
+            get {
+                return ResourceManager.GetString("ConfigMissingInstallRoot", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 配置已更新，是否重启注册中心服务？ 的本地化字符串。
+        /// </summary>
+        public static string ConfigRestartRegistrationCenterConfirm {
+            get {
+                return ResourceManager.GetString("ConfigRestartRegistrationCenterConfirm", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 连接与数据库设置 的本地化字符串。
         /// </summary>
         public static string ConnectionSettings {
@@ -382,11 +400,191 @@ namespace WindowsServicePlugin.Properties {
         }
         
         /// <summary>
+        ///   查找类似 ColorVision 重启失败：{0} 的本地化字符串。
+        /// </summary>
+        public static string MySqlApplicationRestartFailed {
+            get {
+                return ResourceManager.GetString("MySqlApplicationRestartFailed", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 请先设置安装根目录 的本地化字符串。
+        /// </summary>
+        public static string MySqlInstallRootRequired {
+            get {
+                return ResourceManager.GetString("MySqlInstallRootRequired", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 MySQL安装 的本地化字符串。
+        /// </summary>
+        public static string MySqlInstallTitle {
+            get {
+                return ResourceManager.GetString("MySqlInstallTitle", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 正在安装 MySQL... 的本地化字符串。
+        /// </summary>
+        public static string MySqlInstalling {
+            get {
+                return ResourceManager.GetString("MySqlInstalling", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 MySQL 运行环境检查 的本地化字符串。
         /// </summary>
         public static string MySqlPrerequisiteTitle {
             get {
                 return ResourceManager.GetString("MySqlPrerequisiteTitle", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 正在通过后台服务注册 MySQL 服务... 的本地化字符串。
+        /// </summary>
+        public static string MySqlRegisteringViaHost {
+            get {
+                return ResourceManager.GetString("MySqlRegisteringViaHost", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 注册中心服务重启失败，请查看服务日志并检查实际服务状态。 的本地化字符串。
+        /// </summary>
+        public static string MySqlRegistrationCenterRestartFailed {
+            get {
+                return ResourceManager.GetString("MySqlRegistrationCenterRestartFailed", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 将清除 {0}:{1} 上的数据库 {2}，再执行安装 SQL： {3}  现有表和数据会被删除，旧流程、模板和资源不会回写。此操作不能撤销，是否继续？ 的本地化字符串。
+        /// </summary>
+        public static string MySqlResetConfirm {
+            get {
+                return ResourceManager.GetString("MySqlResetConfirm", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 请先填写目标数据库名称。 的本地化字符串。
+        /// </summary>
+        public static string MySqlResetDatabaseRequired {
+            get {
+                return ResourceManager.GetString("MySqlResetDatabaseRequired", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 数据库重置未完成，请查看服务日志确认目标库当前状态。 的本地化字符串。
+        /// </summary>
+        public static string MySqlResetNotCompleted {
+            get {
+                return ResourceManager.GetString("MySqlResetNotCompleted", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 请先填写 root 密码。 的本地化字符串。
+        /// </summary>
+        public static string MySqlResetRootPasswordRequired {
+            get {
+                return ResourceManager.GetString("MySqlResetRootPasswordRequired", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 未找到 color_vision_all.sql，请确认服务安装目录下存在 SQL 目录。 的本地化字符串。
+        /// </summary>
+        public static string MySqlResetScriptMissing {
+            get {
+                return ResourceManager.GetString("MySqlResetScriptMissing", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 数据库可能已重建，但服务配置同步失败。请查看服务日志并核对目标库与服务配置。 的本地化字符串。
+        /// </summary>
+        public static string MySqlResetSyncFailed {
+            get {
+                return ResourceManager.GetString("MySqlResetSyncFailed", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 正在重置数据库... 的本地化字符串。
+        /// </summary>
+        public static string MySqlResetting {
+            get {
+                return ResourceManager.GetString("MySqlResetting", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 注册中心服务重启未成功。是否仍要重启 ColorVision 软件？ 的本地化字符串。
+        /// </summary>
+        public static string MySqlRestartApplicationAfterServiceFailureConfirm {
+            get {
+                return ResourceManager.GetString("MySqlRestartApplicationAfterServiceFailureConfirm", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 是否重启 ColorVision 软件以加载新数据库？ 的本地化字符串。
+        /// </summary>
+        public static string MySqlRestartApplicationConfirm {
+            get {
+                return ResourceManager.GetString("MySqlRestartApplicationConfirm", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 数据库已按安装 SQL 重建。是否重启注册中心服务以加载新数据库？ 的本地化字符串。
+        /// </summary>
+        public static string MySqlRestartRegistrationCenterConfirm {
+            get {
+                return ResourceManager.GetString("MySqlRestartRegistrationCenterConfirm", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 正在重启注册中心服务... 的本地化字符串。
+        /// </summary>
+        public static string MySqlRestartingRegistrationCenter {
+            get {
+                return ResourceManager.GetString("MySqlRestartingRegistrationCenter", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 正在执行 SQL 脚本... 的本地化字符串。
+        /// </summary>
+        public static string MySqlRunningSqlScript {
+            get {
+                return ResourceManager.GetString("MySqlRunningSqlScript", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 选择 mysqld.exe 的本地化字符串。
+        /// </summary>
+        public static string MySqlSelectMysqld {
+            get {
+                return ResourceManager.GetString("MySqlSelectMysqld", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 选择 SQL 脚本 的本地化字符串。
+        /// </summary>
+        public static string MySqlSelectSqlScript {
+            get {
+                return ResourceManager.GetString("MySqlSelectSqlScript", resourceCulture);
             }
         }
 
@@ -399,6 +597,60 @@ namespace WindowsServicePlugin.Properties {
             }
         }
         
+        /// <summary>
+        ///   查找类似 SQL 文件 (*.sql)|*.sql 的本地化字符串。
+        /// </summary>
+        public static string MySqlSqlScriptFilter {
+            get {
+                return ResourceManager.GetString("MySqlSqlScriptFilter", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 SQL 脚本不存在： {0} 的本地化字符串。
+        /// </summary>
+        public static string MySqlSqlScriptNotFound {
+            get {
+                return ResourceManager.GetString("MySqlSqlScriptNotFound", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 请先选择或输入 SQL 脚本路径。 的本地化字符串。
+        /// </summary>
+        public static string MySqlSqlScriptPathRequired {
+            get {
+                return ResourceManager.GetString("MySqlSqlScriptPathRequired", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 正在通过后台服务启动 MySQL... 的本地化字符串。
+        /// </summary>
+        public static string MySqlStartingViaHost {
+            get {
+                return ResourceManager.GetString("MySqlStartingViaHost", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 正在通过后台服务停止 MySQL... 的本地化字符串。
+        /// </summary>
+        public static string MySqlStoppingViaHost {
+            get {
+                return ResourceManager.GetString("MySqlStoppingViaHost", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 正在通过后台服务卸载 MySQL... 的本地化字符串。
+        /// </summary>
+        public static string MySqlUninstallingViaHost {
+            get {
+                return ResourceManager.GetString("MySqlUninstallingViaHost", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   查找类似 MySQL {0} 需要 Microsoft Visual C++ 2013 x64 运行库，但本机未检测到。
         ///请在“服务安装管理”窗口下载或选择 VC++ 2013 x64 安装程序并安装，然后重试。仅安装 x86 版本不能满足要求。 的本地化字符串。

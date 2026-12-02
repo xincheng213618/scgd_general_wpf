@@ -13,19 +13,19 @@ namespace WindowsServicePlugin.ServiceManager
         {
             var dlg = new Microsoft.Win32.OpenFileDialog
             {
-                Filter = "MySQL ZIP (*.zip)|*.zip",
-                Title = "选择 mysql-5.7.37-winx64.zip"
+                Filter = Properties.Resources.MySqlZipFilter,
+                Title = Properties.Resources.SelectMySqlPackageDialog
             };
             if (dlg.ShowDialog() != true) return;
 
             string basePath = Config.BaseLocation;
             if (string.IsNullOrEmpty(basePath))
             {
-                MessageBox.Show("请先设置安装根目录", "MySQL安装", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show(Properties.Resources.MySqlInstallRootRequired, Properties.Resources.MySqlInstallTitle, MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 
-            SetBusy(true, "正在安装 MySQL...");
+            SetBusy(true, Properties.Resources.MySqlInstalling);
             try
             {
                 if (!await CheckMySqlRuntimeAsync(dlg.FileName))
@@ -51,7 +51,7 @@ namespace WindowsServicePlugin.ServiceManager
 
         private async Task RegisterExistingMySqlServiceAsync()
         {
-            SetBusy(true, "正在通过后台服务注册 MySQL 服务...");
+            SetBusy(true, Properties.Resources.MySqlRegisteringViaHost);
             try
             {
                 if (!MySqlManager.ResolveSavedMySqlBasePath(log.Info)
@@ -89,7 +89,7 @@ namespace WindowsServicePlugin.ServiceManager
 
         private async Task StartMySqlAsync()
         {
-            SetBusy(true, "正在通过后台服务启动 MySQL...");
+            SetBusy(true, Properties.Resources.MySqlStartingViaHost);
             try
             {
                 bool ok = await MySqlManager.StartViaServiceHostAsync(log.Info).ConfigureAwait(true);
@@ -104,7 +104,7 @@ namespace WindowsServicePlugin.ServiceManager
 
         private async Task StopMySqlAsync()
         {
-            SetBusy(true, "正在通过后台服务停止 MySQL...");
+            SetBusy(true, Properties.Resources.MySqlStoppingViaHost);
             try
             {
                 bool ok = await MySqlManager.StopViaServiceHostAsync(log.Info).ConfigureAwait(true);
@@ -119,7 +119,7 @@ namespace WindowsServicePlugin.ServiceManager
 
         private async Task UninstallMySqlAsync()
         {
-            SetBusy(true, "正在通过后台服务卸载 MySQL...");
+            SetBusy(true, Properties.Resources.MySqlUninstallingViaHost);
             try
             {
                 bool ok = await MySqlManager.UninstallViaServiceHostAsync(log.Info).ConfigureAwait(true);
@@ -137,17 +137,17 @@ namespace WindowsServicePlugin.ServiceManager
             string filePath = MySqlManager.Config.SqlScriptPath;
             if (string.IsNullOrWhiteSpace(filePath))
             {
-                ShowUiMessage("请先选择或输入 SQL 脚本路径。", "脚本执行", MessageBoxButton.OK, MessageBoxImage.Warning);
+                ShowUiMessage(Properties.Resources.MySqlSqlScriptPathRequired, Properties.Resources.RunScript, MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
             if (!File.Exists(filePath))
             {
-                ShowUiMessage($"SQL 脚本不存在：\n{filePath}", "脚本执行", MessageBoxButton.OK, MessageBoxImage.Warning);
+                ShowUiMessage(string.Format(Properties.Resources.MySqlSqlScriptNotFound, filePath), Properties.Resources.RunScript, MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 
             MySqlManager.SetSqlScriptPath(filePath);
-            SetBusy(true, "正在执行 SQL 脚本...");
+            SetBusy(true, Properties.Resources.MySqlRunningSqlScript);
             try
             {
                 bool ok = await Task.Run(() => MySqlManager.ExecuteSqlFile(filePath, log.Info));
@@ -164,34 +164,35 @@ namespace WindowsServicePlugin.ServiceManager
         {
             if (string.IsNullOrWhiteSpace(MySqlManager.Config.RootPassword))
             {
-                ShowUiMessage("请先填写 root 密码。", "重置数据库", MessageBoxButton.OK, MessageBoxImage.Warning);
+                ShowUiMessage(Properties.Resources.MySqlResetRootPasswordRequired, Properties.Resources.ResetDatabase, MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 
             string? sqlFilePath = MySqlServiceManager.ResolveResetDatabaseSqlPath();
             if (string.IsNullOrWhiteSpace(sqlFilePath))
             {
-                ShowUiMessage("未找到 color_vision_all.sql，请确认服务安装目录下存在 SQL 目录。", "重置数据库", MessageBoxButton.OK, MessageBoxImage.Warning);
+                ShowUiMessage(Properties.Resources.MySqlResetScriptMissing, Properties.Resources.ResetDatabase, MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 
             if (string.IsNullOrWhiteSpace(MySqlManager.Config.Database))
             {
-                ShowUiMessage("请先填写目标数据库名称。", "重置数据库", MessageBoxButton.OK, MessageBoxImage.Warning);
+                ShowUiMessage(Properties.Resources.MySqlResetDatabaseRequired, Properties.Resources.ResetDatabase, MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 
             string host = string.IsNullOrWhiteSpace(MySqlManager.Config.Host) ? "127.0.0.1" : MySqlManager.Config.Host.Trim();
             var confirm = ShowUiMessage(
-                $"将清除 {host}:{MySqlManager.GetConfiguredPort(Config.MySqlPort)} 上的数据库 {MySqlManager.Config.Database.Trim()}，再执行安装 SQL：\n{sqlFilePath}\n\n现有表和数据会被删除，旧流程、模板和资源不会回写。此操作不能撤销，是否继续？",
-                "重置数据库",
+                string.Format(Properties.Resources.MySqlResetConfirm, host, MySqlManager.GetConfiguredPort(Config.MySqlPort),
+                    MySqlManager.Config.Database.Trim(), sqlFilePath),
+                Properties.Resources.ResetDatabase,
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Warning);
             if (confirm != MessageBoxResult.Yes)
                 return;
 
             bool resetSucceeded = false;
-            SetBusy(true, "正在重置数据库...");
+            SetBusy(true, Properties.Resources.MySqlResetting);
             try
             {
                 bool ok = await Task.Run(() => MySqlManager.ResetDatabaseFromServiceSql(log.Info));
@@ -204,13 +205,13 @@ namespace WindowsServicePlugin.ServiceManager
                 else
                 {
                     log.Info("数据库重置失败");
-                    ShowUiMessage("数据库重置未完成，请查看服务日志确认目标库当前状态。", "重置数据库", MessageBoxButton.OK, MessageBoxImage.Error);
+                    ShowUiMessage(Properties.Resources.MySqlResetNotCompleted, Properties.Resources.ResetDatabase, MessageBoxButton.OK, MessageBoxImage.Error);
                 }
             }
             catch (Exception ex)
             {
                 log.Error("数据库重置后的服务配置同步失败；请核对数据库和服务配置状态", ex);
-                ShowUiMessage("数据库可能已重建，但服务配置同步失败。请查看服务日志并核对目标库与服务配置。", "重置数据库", MessageBoxButton.OK, MessageBoxImage.Error);
+                ShowUiMessage(Properties.Resources.MySqlResetSyncFailed, Properties.Resources.ResetDatabase, MessageBoxButton.OK, MessageBoxImage.Error);
             }
             finally
             {
@@ -225,25 +226,25 @@ namespace WindowsServicePlugin.ServiceManager
         private async Task PromptForRestartsAfterResetAsync()
         {
             bool serviceRestartFailed = false;
-            if (ShowUiMessage("数据库已按安装 SQL 重建。是否重启注册中心服务以加载新数据库？",
-                    "重置数据库", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+            if (ShowUiMessage(Properties.Resources.MySqlRestartRegistrationCenterConfirm,
+                    Properties.Resources.ResetDatabase, MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
             {
-                SetBusy(true, "正在重启注册中心服务...");
+                SetBusy(true, Properties.Resources.MySqlRestartingRegistrationCenter);
                 try
                 {
                     bool restarted = await ServiceHostWindowsServiceController.ExecuteAsync(
                         "RegistrationCenterService", ServiceHostServiceOperation.Restart, log.Info, "注册中心服务");
                     serviceRestartFailed = !restarted;
                     if (!restarted)
-                        ShowUiMessage("注册中心服务重启失败，请查看服务日志并检查实际服务状态。",
-                            "重置数据库", MessageBoxButton.OK, MessageBoxImage.Error);
+                        ShowUiMessage(Properties.Resources.MySqlRegistrationCenterRestartFailed,
+                            Properties.Resources.ResetDatabase, MessageBoxButton.OK, MessageBoxImage.Error);
                 }
                 catch (Exception ex)
                 {
                     serviceRestartFailed = true;
                     log.Error("注册中心服务重启失败", ex);
-                    ShowUiMessage("注册中心服务重启失败，请查看服务日志并检查实际服务状态。",
-                        "重置数据库", MessageBoxButton.OK, MessageBoxImage.Error);
+                    ShowUiMessage(Properties.Resources.MySqlRegistrationCenterRestartFailed,
+                        Properties.Resources.ResetDatabase, MessageBoxButton.OK, MessageBoxImage.Error);
                 }
                 finally
                 {
@@ -253,9 +254,9 @@ namespace WindowsServicePlugin.ServiceManager
             }
 
             string restartPrompt = serviceRestartFailed
-                ? "注册中心服务重启未成功。是否仍要重启 ColorVision 软件？"
-                : "是否重启 ColorVision 软件以加载新数据库？";
-            if (ShowUiMessage(restartPrompt, "重置数据库", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                ? Properties.Resources.MySqlRestartApplicationAfterServiceFailureConfirm
+                : Properties.Resources.MySqlRestartApplicationConfirm;
+            if (ShowUiMessage(restartPrompt, Properties.Resources.ResetDatabase, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
                 return;
 
             try
@@ -269,7 +270,7 @@ namespace WindowsServicePlugin.ServiceManager
             catch (Exception ex)
             {
                 log.Error("ColorVision 重启失败", ex);
-                ShowUiMessage($"ColorVision 重启失败：{ex.Message}", "重置数据库", MessageBoxButton.OK, MessageBoxImage.Error);
+                ShowUiMessage(string.Format(Properties.Resources.MySqlApplicationRestartFailed, ex.Message), Properties.Resources.ResetDatabase, MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
@@ -299,8 +300,8 @@ namespace WindowsServicePlugin.ServiceManager
         {
             var dlg = new Microsoft.Win32.OpenFileDialog
             {
-                Filter = "SQL 文件 (*.sql)|*.sql",
-                Title = "选择 SQL 脚本",
+                Filter = Properties.Resources.MySqlSqlScriptFilter,
+                Title = Properties.Resources.MySqlSelectSqlScript,
                 FileName = MySqlManager.Config.SqlScriptPath
             };
             if (dlg.ShowDialog() == true)
@@ -314,7 +315,7 @@ namespace WindowsServicePlugin.ServiceManager
             var dlg = new Microsoft.Win32.OpenFileDialog
             {
                 Filter = "mysqld.exe|mysqld.exe",
-                Title = "选择 mysqld.exe"
+                Title = Properties.Resources.MySqlSelectMysqld
             };
             if (dlg.ShowDialog() == true)
             {

@@ -33,7 +33,7 @@ namespace ColorVision.Engine.Services.PhyCameras.Group
 
             string fullDestinationPath = Path.GetFullPath(destinationPath);
             string destinationDirectory = Path.GetDirectoryName(fullDestinationPath)
-                ?? throw new InvalidOperationException("无法确定导出目录。");
+                ?? throw new InvalidOperationException(EngineLocalization.Get("无法确定导出目录。"));
             string temporaryArchivePath = Path.Combine(
                 destinationDirectory,
                 $".{Path.GetFileName(fullDestinationPath)}.{Guid.NewGuid():N}.tmp");
@@ -152,7 +152,7 @@ namespace ColorVision.Engine.Services.PhyCameras.Group
                 if (!destinationPath.StartsWith(destinationPrefix, StringComparison.OrdinalIgnoreCase)
                     || relativePath.Split(Path.DirectorySeparatorChar).Any(segment => segment.Contains(':')))
                 {
-                    throw new IOException($"压缩包包含不安全的路径: {entry.FullName}");
+                    throw new IOException(EngineLocalization.Format($"压缩包包含不安全的路径: {entry.FullName}"));
                 }
             }
         }

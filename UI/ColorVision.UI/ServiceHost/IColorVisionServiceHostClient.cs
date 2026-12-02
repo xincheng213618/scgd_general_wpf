@@ -110,7 +110,7 @@ namespace ColorVision.UI.ServiceHost
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            throw new TimeoutException($"ColorVisionServiceHost command timed out: {command}");
+            throw new TimeoutException(DisplayText.Format($"ColorVision 权限服务命令超时：{command}"));
         }
 
         public Task<ServiceHostResponse> PingAsync(TimeSpan? timeout = null, CancellationToken cancellationToken = default)

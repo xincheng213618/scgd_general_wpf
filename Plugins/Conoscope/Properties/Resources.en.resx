@@ -484,24 +484,14 @@
   <data name="MsgSelectExportFolder" xml:space="preserve">
     <value>Select export folder</value>
   </data>
-  <data name="MsgExportDone" xml:space="preserve">
-    <value>Export done, {0} files exported to:
-{1}</value>
-  </data>
   <data name="MsgExportFailed" xml:space="preserve">
     <value>Export failed: {0}</value>
   </data>
   <data name="MsgSelectAzimuthFirst" xml:space="preserve">
     <value>Please select an azimuth first</value>
   </data>
-  <data name="MsgAzimuthExportSuccess" xml:space="preserve">
-    <value>Azimuth {0}° exported successfully</value>
-  </data>
   <data name="MsgSelectPolarFirst" xml:space="preserve">
     <value>Please select a polar angle first</value>
-  </data>
-  <data name="MsgPolarExportSuccess" xml:space="preserve">
-    <value>Polar angle {0}° exported successfully</value>
   </data>
   <data name="MsgNoFixedLightSource" xml:space="preserve">
     <value>Current color difference base is not a fixed light source</value>
@@ -559,15 +549,6 @@
   </data>
   <data name="LabelRefCurve" xml:space="preserve">
     <value>Reference Curve</value>
-  </data>
-  <data name="LabelMode" xml:space="preserve">
-    <value>Mode</value>
-  </data>
-  <data name="LabelCurrentValue" xml:space="preserve">
-    <value>Current</value>
-  </data>
-  <data name="LabelGraph" xml:space="preserve">
-    <value>Graph</value>
   </data>
   <data name="CbiD65" xml:space="preserve">
     <value>D65 Illuminant</value>
@@ -724,9 +705,6 @@
   </data>
   <data name="MsgSettingsError" xml:space="preserve">
     <value>Settings error: {0}</value>
-  </data>
-  <data name="MsgEnterFilePrefix" xml:space="preserve">
-    <value>Please enter a file prefix</value>
   </data>
   <data name="MsgInvalidAzimuthStep" xml:space="preserve">
     <value>Azimuth step must be between 0.1 and 180</value>
@@ -1193,9 +1171,6 @@ Source: {2}</value>
   <data name="MsgNoValidCurve" xml:space="preserve">
     <value>The current curve has no valid values to capture.</value>
   </data>
-  <data name="MsgFixedCrossSectionExportSuccess" xml:space="preserve">
-    <value>The H/V cross section at {0}° has been exported.</value>
-  </data>
   <data name="SnapshotSessionHint" xml:space="preserve">
     <value>All documents share this session. Closing an image keeps its snapshots. Import appends curves; save to restore later.</value>
   </data>
@@ -1457,5 +1432,23 @@ Choose No to discard changes, or Cancel to return.</value>
   </data>
   <data name="Conoscope_Screenshot" xml:space="preserve">
     <value>Screenshot</value>
+  </data>
+  <data name="CvcieChannelDataTooLarge" xml:space="preserve">
+    <value>The CVCIE channel data is too large.</value>
+  </data>
+  <data name="CvcieIncompleteXyzData" xml:space="preserve">
+    <value>The CVCIE data is too short to contain the X/Y/Z channels.</value>
+  </data>
+  <data name="CvcieRequiresColorChannels" xml:space="preserve">
+    <value>Conoscope requires at least three CVCIE channels. Channels={0}.</value>
+  </data>
+  <data name="CvcieRequiresFloat32" xml:space="preserve">
+    <value>Conoscope only supports 32-bit float CVCIE data. Bpp={0}.</value>
+  </data>
+  <data name="SourceRequiresCvcieOrCalibratedCvraw" xml:space="preserve">
+    <value>Conoscope requires a CVCIE file or a CVRAW file with replayable color calibration parameters.</value>
+  </data>
+  <data name="SourceRequiresXyzChannels" xml:space="preserve">
+    <value>Conoscope requires all three XYZ color channels.</value>
   </data>
 </root>

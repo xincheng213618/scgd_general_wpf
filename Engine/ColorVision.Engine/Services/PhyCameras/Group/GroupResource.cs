@@ -200,9 +200,9 @@ namespace ColorVision.Engine.Services.PhyCameras.Group
         internal CalibrationResource? ImportCalibrationFile(string slotKey, string srcFile, bool overwrite = false)
         {
             ServiceAuthorization.Demand("calibration.write", SysResourceModel);
-            if (!CalibrationSlotDefinitions.TryGet(slotKey, out var slot)) throw new ArgumentException("未知校正类型。", nameof(slotKey));
+            if (!CalibrationSlotDefinitions.TryGet(slotKey, out var slot)) throw new ArgumentException(EngineLocalization.Get("未知校正类型。"), nameof(slotKey));
             if (this.GetAncestor<PhyCamera>() is not PhyCamera phyCamera) throw new InvalidOperationException(Properties.Resources.PhysicalCameraNotFound);
-            if (!File.Exists(srcFile)) throw new FileNotFoundException("找不到生成的校正文件。", srcFile);
+            if (!File.Exists(srcFile)) throw new FileNotFoundException(EngineLocalization.Get("找不到生成的校正文件。"), srcFile);
             var serviceType = slot.ServiceType;
             string desDir = Path.Combine(phyCamera.Config.FileServerCfg.FileBasePath, phyCamera.Code, "cfg");
             Directory.CreateDirectory(desDir);

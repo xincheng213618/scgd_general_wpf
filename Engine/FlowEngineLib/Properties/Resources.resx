@@ -952,4 +952,53 @@
   <data name="{0}必须是整数。" xml:space="preserve"><value>{0}必须是整数。</value></data>
   <data name="{0}必须是有限数值。" xml:space="preserve"><value>{0}必须是有限数值。</value></data>
   <data name="次" xml:space="preserve"><value>次</value></data>
+  <data name="指令" xml:space="preserve"><value>指令</value></data>
+  <data name="打开" xml:space="preserve"><value>打开</value></data>
+  <data name="是否打开" xml:space="preserve"><value>是否打开</value></data>
+  <data name="XR类别" xml:space="preserve"><value>XR类别</value></data>
+  <data name="算子XR类别" xml:space="preserve"><value>算子XR类别</value></data>
+  <data name="XR模板" xml:space="preserve"><value>XR模板</value></data>
+  <data name="XR参数模板" xml:space="preserve"><value>XR参数模板</value></data>
+  <data name="R 曝光(ms)" xml:space="preserve"><value>R 曝光(ms)</value></data>
+  <data name="R 通道曝光时间(ms)" xml:space="preserve"><value>R 通道曝光时间(ms)</value></data>
+  <data name="G 曝光(ms)" xml:space="preserve"><value>G 曝光(ms)</value></data>
+  <data name="G 通道曝光时间(ms)" xml:space="preserve"><value>G 通道曝光时间(ms)</value></data>
+  <data name="B 曝光(ms)" xml:space="preserve"><value>B 曝光(ms)</value></data>
+  <data name="B 通道曝光时间(ms)" xml:space="preserve"><value>B 通道曝光时间(ms)</value></data>
+  <data name="手动开始" xml:space="preserve"><value>手动开始</value></data>
+  <data name="在 A/B 两条执行路径之间手动切换" xml:space="preserve"><value>在 A/B 两条执行路径之间手动切换</value></data>
+  <data name="当前路径" xml:space="preserve"><value>当前路径</value></data>
+  <data name="选择本次流程只执行 A 路径或 B 路径，也可直接点击节点上的 A/B 按钮" xml:space="preserve"><value>选择本次流程只执行 A 路径或 B 路径，也可直接点击节点上的 A/B 按钮</value></data>
+  <data name="合并值" xml:space="preserve"><value>合并值</value></data>
+  <data name="输出路径" xml:space="preserve"><value>输出路径</value></data>
+  <data name="以指定状态立即结束当前流程" xml:space="preserve"><value>以指定状态立即结束当前流程</value></data>
+  <data name="结束状态" xml:space="preserve"><value>结束状态</value></data>
+  <data name="Completed、Failed、Canceled 或 OverTime" xml:space="preserve"><value>Completed、Failed、Canceled 或 OverTime</value></data>
+  <data name="原因" xml:space="preserve"><value>原因</value></data>
+  <data name="写入流程结果的结束原因" xml:space="preserve"><value>写入流程结果的结束原因</value></data>
+  <data name="整理长连线或交叉连线，不改变流程信号" xml:space="preserve"><value>整理长连线或交叉连线，不改变流程信号</value></data>
+  <data name="根据流程状态或 Data 字段自动选择 TRUE/FALSE 路径" xml:space="preserve"><value>根据流程状态或 Data 字段自动选择 TRUE/FALSE 路径</value></data>
+  <data name="条件来源" xml:space="preserve"><value>条件来源</value></data>
+  <data name="按流程状态或 Data 字段进行判断" xml:space="preserve"><value>按流程状态或 Data 字段进行判断</value></data>
+  <data name="期望状态" xml:space="preserve"><value>期望状态</value></data>
+  <data name="条件来源为 FlowStatus 时使用" xml:space="preserve"><value>条件来源为 FlowStatus 时使用</value></data>
+  <data name="数据键" xml:space="preserve"><value>数据键</value></data>
+  <data name="条件来源为 DataField 时读取的 Data 字段名称" xml:space="preserve"><value>条件来源为 DataField 时读取的 Data 字段名称</value></data>
+  <data name="比较方式" xml:space="preserve"><value>比较方式</value></data>
+  <data name="Data 字段的比较方式" xml:space="preserve"><value>Data 字段的比较方式</value></data>
+  <data name="比较值" xml:space="preserve"><value>比较值</value></data>
+  <data name="Equal、大小比较和 Contains 使用的目标值" xml:space="preserve"><value>Equal、大小比较和 Contains 使用的目标值</value></data>
+  <data name="接收 A/B 任意一条路径的有效结果并继续执行" xml:space="preserve"><value>接收 A/B 任意一条路径的有效结果并继续执行</value></data>
+  <data name="自定义电压，单位 V" xml:space="preserve"><value>自定义电压，单位 V</value></data>
+  <data name="自定义电流，单位 mA，与服务请求保持一致" xml:space="preserve"><value>自定义电流，单位 mA，与服务请求保持一致</value></data>
+  <data name="模板名称" xml:space="preserve"><value>模板名称</value></data>
+  <data name="CAD映射类型" xml:space="preserve"><value>CAD映射类型</value></data>
+  <data name="CAD点文件" xml:space="preserve"><value>CAD点文件</value></data>
+  <data name="算子类别" xml:space="preserve"><value>算子类别</value></data>
+  <data name="自定义SN" xml:space="preserve"><value>自定义SN</value></data>
+  <data name="线缺陷启用/AOI总成" xml:space="preserve"><value>线缺陷启用/AOI总成</value></data>
+  <data name="点缺陷启用/AOI总成" xml:space="preserve"><value>点缺陷启用/AOI总成</value></data>
+  <data name="Mura启用/AOI总成" xml:space="preserve"><value>Mura启用/AOI总成</value></data>
+  <data name="合规类别" xml:space="preserve"><value>合规类别</value></data>
+  <data name="是否中断" xml:space="preserve"><value>是否中断</value></data>
 </root>

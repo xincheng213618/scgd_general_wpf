@@ -37,10 +37,16 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.GridDistortio
                 ResultTabs.SelectedItem = DiagnosticsTab;
             }
             _rows = BuildMetricRows(result, _analysis);
-            MetricsGrid.ItemsSource = _rows;
+            MetricsGrid.ItemsSource = _rows.Select(row => row with
+            {
+                Method = LocalizedText.Get(row.Method),
+                Name = LocalizedText.Get(row.Name),
+                Value = row.Value is "无" or "无有效指标" ? LocalizedText.Get(row.Value) : row.Value,
+                Description = LocalizedText.Get(row.Description)
+            }).ToArray();
             PointsGrid.ItemsSource = result.Points.OrderBy(p => p.Row).ThenBy(p => p.Col).Select(p => new
             {
-                p.Id, p.Row, p.Col, p.X, p.Y, p.Area, p.Contrast, Reference = result.ReferencePointIds.Contains(p.Id) ? "是" : string.Empty
+                p.Id, p.Row, p.Col, p.X, p.Y, p.Area, p.Contrast, Reference = result.ReferencePointIds.Contains(p.Id) ? LocalizedText.Get("是") : string.Empty
             });
             JsonText.Text = result.RawJson;
             _analysisJson = CreateAnalysisJson(result, _analysis);
@@ -81,7 +87,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.GridDistortio
                     光学相对估计：{(optical.IsAvailable ? LocalizedText.Get("可用") : LocalizedText.Get("不可用"))}
                     方法：{optical.Method}
                     居中径向模型估计，非已标定镜头畸变。
-                    {optical.ReferenceDescription}
+                    {LocalizedText.Get(optical.ReferenceDescription)}
                     参考中心：({optical.Origin.X:F4}, {optical.Origin.Y:F4}) px
                     列节距：({optical.ColumnPitch.X:F4}, {optical.ColumnPitch.Y:F4}) px
                     行节距：({optical.RowPitch.X:F4}, {optical.RowPitch.Y:F4}) px

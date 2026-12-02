@@ -583,4 +583,70 @@
   <data name="🟡 全部权限" xml:space="preserve">
     <value>🟡 全部權限</value>
   </data>
+  <data name="该检测记录包含空的按键明细，请修复记录后重试。" xml:space="preserve">
+    <value>這筆檢測記錄包含空白的按鍵明細，請修復記錄後重試。</value>
+  </data>
+  <data name="本批次 KB/KB_Raw 主记录均执行失败。记录：{0}" xml:space="preserve">
+    <value>本批次的 KB/KB_Raw 主記錄全數執行失敗。記錄：{0}</value>
+  </data>
+  <data name="本批次有多条可用 KB/KB_Raw 主记录（{0} 条），无法唯一确定键位模板及结果图。记录 ID：{1}" xml:space="preserve">
+    <value>本批次有 {0} 筆可用的 KB/KB_Raw 主記錄，無法唯一確定鍵位範本與結果影像。記錄 ID：{1}</value>
+  </data>
+  <data name="未能保存检测记录 {0} 的按键明细及 Recipe 快照，数据库报告更新 {1} 行。" xml:space="preserve">
+    <value>無法儲存檢測記錄 {0} 的按鍵明細與 Recipe 快照。資料庫回報更新了 {1} 列。</value>
+  </data>
+  <data name="检测记录 {0} 的按键明细无法读取：{1}" xml:space="preserve">
+    <value>無法讀取檢測記錄 {0} 的按鍵明細：{1}</value>
+  </data>
+  <data name="CSV 导出失败：{0}" xml:space="preserve">
+    <value>CSV 匯出失敗：{0}</value>
+  </data>
+  <data name="MES 未上报" xml:space="preserve">
+    <value>尚未回報 MES</value>
+  </data>
+  <data name="产品判定" xml:space="preserve">
+    <value>產品判定</value>
+  </data>
+  <data name="找不到本次流程的原始批次，请检查流程配置。" xml:space="preserve">
+    <value>找不到本次流程的原始批次，請檢查流程設定。</value>
+  </data>
+  <data name="找不到要更新的本地检测记录。" xml:space="preserve">
+    <value>找不到要更新的本機檢測記錄。</value>
+  </data>
+  <data name="按键亮度实测值冲突（{0} 个键位）。请检查本批次同名同宽的 POI 数据。冲突键位：{1}" xml:space="preserve">
+    <value>有 {0} 個鍵位的亮度實測值發生衝突。請檢查本批次同名且同寬的 POI 資料。衝突鍵位：{1}</value>
+  </data>
+  <data name="本地结果文件写入失败" xml:space="preserve">
+    <value>本機結果檔案寫入失敗</value>
+  </data>
+  <data name="缺少有效的按键亮度数据（{0}/{1}）。请检查 POI 结果与键位模板的名称及宽度。键位：{2}" xml:space="preserve">
+    <value>有 {0}/{1} 個鍵位缺少有效亮度資料。請核對 POI 結果與鍵位範本的名稱及寬度。鍵位：{2}</value>
+  </data>
+  <data name="读取原始批次结果失败，请检查该批次的数据库连接。" xml:space="preserve">
+    <value>無法讀取原始批次結果，請檢查該批次的資料庫連線。</value>
+  </data>
+  <data name="连接失败" xml:space="preserve">
+    <value>連線失敗</value>
+  </data>
+  <data name="连接成功" xml:space="preserve">
+    <value>連線成功</value>
+  </data>
+  <data name="键位模板“{0}”缺失、为空或无法读取，请检查流程配置。" xml:space="preserve">
+    <value>鍵位範本「{0}」缺失、空白或無法讀取，請檢查流程設定。</value>
+  </data>
+  <data name="本地检测历史已保存，结果列表刷新失败" xml:space="preserve">
+    <value>本機檢測歷史已儲存，結果清單重新整理失敗。</value>
+  </data>
+  <data name="匹配的 MES 审核仍在等待回执。" xml:space="preserve">
+    <value>相符的 MES 審核仍在等待回覆。</value>
+  </data>
+  <data name="匹配的 MES 审核未通过。" xml:space="preserve">
+    <value>相符的 MES 審核未通過。</value>
+  </data>
+  <data name="匹配的 MES 审核调用失败或未返回有效回执。" xml:space="preserve">
+    <value>相符的 MES 審核要求失敗或未傳回有效回覆。</value>
+  </data>
+  <data name="本轮没有匹配的 MES 审核。" xml:space="preserve">
+    <value>本次執行沒有相符的 MES 審核。</value>
+  </data>
 </root>

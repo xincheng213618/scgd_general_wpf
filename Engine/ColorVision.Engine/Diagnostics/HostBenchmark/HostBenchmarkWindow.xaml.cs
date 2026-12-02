@@ -40,7 +40,7 @@ public partial class HostBenchmarkWindow : Window
             if (closed) return;
             ShowHistory(loaded);
             StatusText.Text = string.Empty;
-        }, "读取基准测试历史失败");
+        }, EngineLocalization.Get("读取基准测试历史失败"));
     }
 
     private async void Run_Click(object sender, RoutedEventArgs e)
@@ -49,20 +49,20 @@ public partial class HostBenchmarkWindow : Window
         using var cancellation = new CancellationTokenSource();
         benchmarkCancellation = cancellation;
         HostBenchmarkRun? savedRun = null;
-        StatusText.Text = "正在测试 CPU 和内存…";
+        StatusText.Text = EngineLocalization.Get("正在测试 CPU 和内存…");
         await PerformAsync(async () =>
         {
             var run = await HostBenchmarkRunner.RunAsync(cancellation.Token);
             cancellation.Token.ThrowIfCancellationRequested();
             savingBenchmark = true;
             UpdateControls();
-            StatusText.Text = "正在保存测试结果…";
+            StatusText.Text = EngineLocalization.Get("正在保存测试结果…");
             var updated = await Task.Run(() => store.Add(run));
             savedRun = run;
             if (closed) return;
             ShowHistory(updated, run.Id);
             StatusText.Text = string.Empty;
-        }, "基准测试失败", cancellation.Token);
+        }, EngineLocalization.Get("基准测试失败"), cancellation.Token);
 
         benchmarkCancellation = null;
         savingBenchmark = false;
@@ -114,7 +114,7 @@ public partial class HostBenchmarkWindow : Window
         }
         catch (Exception ex)
         {
-            StatusText.Text = $"无法打开测试结果。{ex.Message}";
+            StatusText.Text = EngineLocalization.Format($"无法打开测试结果。{ex.Message}");
             return;
         }
 
@@ -123,7 +123,7 @@ public partial class HostBenchmarkWindow : Window
         {
             var updated = await Task.Run(store.Load);
             if (!closed) ShowHistory(updated, run.Id);
-        }, "读取基准测试历史失败");
+        }, EngineLocalization.Get("读取基准测试历史失败"));
     }
 
     private async void MakeReference_Click(object sender, RoutedEventArgs e)
@@ -134,8 +134,8 @@ public partial class HostBenchmarkWindow : Window
             var updated = await Task.Run(() => store.SetReference(run.Id));
             if (closed) return;
             ShowHistory(updated, run.Id);
-            StatusText.Text = "已切换导出参考记录。";
-        }, "设置导出参考失败");
+            StatusText.Text = EngineLocalization.Get("已切换导出参考记录。");
+        }, EngineLocalization.Get("设置导出参考失败"));
     }
 
     private async void Export_Click(object sender, RoutedEventArgs e)
@@ -143,7 +143,7 @@ public partial class HostBenchmarkWindow : Window
         if (busy || SelectedRun is not { } run) return;
         var dialog = new SaveFileDialog
         {
-            Title = "导出基准测试结果",
+            Title = EngineLocalization.Get("导出基准测试结果"),
             Filter = "JSON (*.json)|*.json",
             DefaultExt = ".json",
             AddExtension = true,
@@ -155,8 +155,8 @@ public partial class HostBenchmarkWindow : Window
         await PerformAsync(async () =>
         {
             await Task.Run(() => store.Export(path, run.Id));
-            if (!closed) StatusText.Text = $"结果已导出到 {path}";
-        }, "导出测试结果失败");
+            if (!closed) StatusText.Text = EngineLocalization.Format($"结果已导出到 {path}");
+        }, EngineLocalization.Get("导出测试结果失败"));
     }
 
     private async Task PerformAsync(Func<Task> operation, string errorMessage, CancellationToken cancellationToken = default)
@@ -166,7 +166,7 @@ public partial class HostBenchmarkWindow : Window
         try { await operation(); }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            if (!closed) StatusText.Text = "测试已取消。";
+            if (!closed) StatusText.Text = EngineLocalization.Get("测试已取消。");
         }
         catch (Exception ex)
         {
@@ -191,7 +191,7 @@ public partial class HostBenchmarkWindow : Window
         LatestResultButton.Visibility = HistoryList.Visibility = HistoryActions.Visibility =
             latest is null ? Visibility.Collapsed : Visibility.Visible;
         EmptyHistoryText.Visibility = latest is null ? Visibility.Visible : Visibility.Collapsed;
-        HistoryTab.Header = latest is null ? "历史成绩" : $"历史成绩（{rows.Length}）";
+        HistoryTab.Header = latest is null ? EngineLocalization.Get("历史成绩") : EngineLocalization.Format($"历史成绩（{rows.Length}）");
         if (latest is not null)
         {
             LatestResultTimeText.Text = $"{latest.MeasuredAt:MM-dd HH:mm:ss}  ·  {latest.ShareStatus}";
@@ -209,7 +209,7 @@ public partial class HostBenchmarkWindow : Window
     {
         bool running = busy && benchmarkCancellation is not null;
         RunButton.IsEnabled = !busy;
-        RunButton.Content = running ? (savingBenchmark ? "正在保存…" : "正在测试…") : "开始测试";
+        RunButton.Content = running ? (savingBenchmark ? EngineLocalization.Get("正在保存…") : EngineLocalization.Get("正在测试…")) : EngineLocalization.Get("开始测试");
         CancelButton.Visibility = running && !savingBenchmark ? Visibility.Visible : Visibility.Collapsed;
         CancelButton.IsEnabled = running && !savingBenchmark && benchmarkCancellation is { IsCancellationRequested: false };
         RunProgress.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
@@ -224,7 +224,7 @@ public partial class HostBenchmarkWindow : Window
     {
         if (savingBenchmark || benchmarkCancellation is not { IsCancellationRequested: false } cancellation) return;
         cancellation.Cancel();
-        StatusText.Text = "正在取消测试…";
+        StatusText.Text = EngineLocalization.Get("正在取消测试…");
         UpdateControls();
     }
 
@@ -246,9 +246,9 @@ public partial class HostBenchmarkWindow : Window
     {
         public DateTime MeasuredAt => Run.MeasuredAtUtc.LocalDateTime;
         public string StartupSummary =>
-            $"应用启动 {Run.AppStartedAtUtc.ToLocalTime():yyyy-MM-dd HH:mm:ss}\nWindows 启动 {Run.ApproximateSystemStartedAtUtc.ToLocalTime():yyyy-MM-dd HH:mm:ss}（约）";
-        public string ScoreText => Score is { } score ? $"{score:N1} 分" : "—";
-        public string ShareStatus => Run.PublicShare is not null ? "已分享" : Run.ShareAttempted ? "分享待重试" : "未分享";
-        public string Status => IsReference ? $"{ShareStatus}  ·  导出参考" : ShareStatus;
+            EngineLocalization.Format($"应用启动 {Run.AppStartedAtUtc.ToLocalTime():yyyy-MM-dd HH:mm:ss}\nWindows 启动 {Run.ApproximateSystemStartedAtUtc.ToLocalTime():yyyy-MM-dd HH:mm:ss}（约）");
+        public string ScoreText => Score is { } score ? EngineLocalization.Format($"{score:N1} 分") : "—";
+        public string ShareStatus => Run.PublicShare is not null ? EngineLocalization.Get("已分享") : Run.ShareAttempted ? EngineLocalization.Get("分享待重试") : EngineLocalization.Get("未分享");
+        public string Status => IsReference ? EngineLocalization.Format($"{ShareStatus}  ·  导出参考") : ShareStatus;
     }
 }

@@ -1105,19 +1105,14 @@
   <data name="色温不可用：色度无效" xml:space="preserve">
     <value>色温不可用：色度无效</value>
   </data>
-  <data name="显示或隐藏光谱数据" xml:space="preserve">
-    <value>显示或隐藏光谱数据</value>
-  </data>
   <data name="补色波长(nm)" xml:space="preserve">
     <value>补色波长(nm)</value>
   </data>
   <data name="色度状态" xml:space="preserve">
     <value>色度状态</value>
   </data>
-  <data name="在光谱图上移动鼠标读取采样值" xml:space="preserve"><value>在光谱图上移动鼠标读取采样值</value></data>
   <data name="导出" xml:space="preserve"><value>导出</value></data>
   <data name="导出测量结果 CSV" xml:space="preserve"><value>导出测量结果 CSV</value></data>
-  <data name="导出完整原始光谱 CSV" xml:space="preserve"><value>导出完整原始光谱 CSV</value></data>
   <data name="每个波长一行，保留全部采样点和负值" xml:space="preserve"><value>每个波长一行，保留全部采样点和负值</value></data>
   <data name="显示或隐藏测量列表" xml:space="preserve"><value>显示或隐藏测量列表</value></data>
   <data name="分析" xml:space="preserve"><value>分析</value></data>
@@ -1127,4 +1122,10 @@
   <data name="导出此条完整光谱 CSV" xml:space="preserve"><value>导出此条完整光谱 CSV</value></data>
   <data name="光谱分析" xml:space="preserve"><value>光谱分析</value></data>
   <data name="多曲线比较" xml:space="preserve"><value>多曲线比较</value></data>
+  <data name="遮光" xml:space="preserve">
+    <value>遮光</value>
+  </data>
+  <data name="通光" xml:space="preserve">
+    <value>通光</value>
+  </data>
 </root>

@@ -417,8 +417,8 @@ namespace ColorVision.Solution.Workspace
                 if (confirmDirty && Content.IsDirty)
                 {
                     string message = externalChange
-                        ? $"磁盘上的“{_title}”已被外部程序修改。重新加载将放弃当前未保存的更改，是否继续？"
-                        : $"重新加载“{_title}”将放弃当前未保存的更改，是否继续？";
+                        ? LocalizedText.Format($"磁盘上的“{_title}”已被外部程序修改。重新加载将放弃当前未保存的更改，是否继续？")
+                        : LocalizedText.Format($"重新加载“{_title}”将放弃当前未保存的更改，是否继续？");
                     if (MessageBox.Show(
                         Application.Current?.GetActiveWindow(),
                         message,

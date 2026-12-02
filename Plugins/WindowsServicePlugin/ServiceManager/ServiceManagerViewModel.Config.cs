@@ -22,7 +22,7 @@ namespace WindowsServicePlugin.ServiceManager
                 string baseLocation = Config.BaseLocation;
                 if (string.IsNullOrEmpty(baseLocation) || !Directory.Exists(baseLocation))
                 {
-                    MessageBox.Show("安装根目录不存在，请先设置", "更新配置", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    MessageBox.Show(Properties.Resources.ConfigMissingInstallRoot, Properties.Resources.UpdateConfig, MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
 
@@ -30,7 +30,7 @@ namespace WindowsServicePlugin.ServiceManager
 
                 log.Info("配置更新完成");
 
-                if (MessageBox.Show("配置已更新，是否重启注册中心服务？", "更新配置", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
+                if (MessageBox.Show(Properties.Resources.ConfigRestartRegistrationCenterConfirm, Properties.Resources.UpdateConfig, MessageBoxButton.YesNo) == MessageBoxResult.Yes)
                 {
                     _ = Task.Run(async () =>
                     {

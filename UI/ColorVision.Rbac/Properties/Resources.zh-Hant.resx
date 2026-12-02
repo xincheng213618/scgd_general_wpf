@@ -621,4 +621,6 @@
   <data name="另一个 ColorVision 窗口正在处理激活，请稍后重试。" xml:space="preserve">
     <value>另一個 ColorVision 視窗正在處理啟用，請稍後重試。</value>
   </data>
+  <data name="云盘正在上传，请先暂停，再添加图像。" xml:space="preserve"><value>雲端硬碟正在上傳。請先暫停，再加入影像。</value></data>
+  <data name="所有文件|*.*" xml:space="preserve"><value>所有檔案|*.*</value></data>
 </root>

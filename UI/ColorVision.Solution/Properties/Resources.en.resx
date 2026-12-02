@@ -220,7 +220,6 @@
   <data name="MultiImageViewer" xml:space="preserve"><value>Multi-Image Viewer</value></data>
   <data name="Sol_MivCfg_ShowFileList" xml:space="preserve"><value>Show File List</value></data>
   <data name="Sol_MivCfg_View" xml:space="preserve"><value>View</value></data>
-  <data name="Sol_MivCfg_ListHeight" xml:space="preserve"><value>List Height</value></data>
   <data name="Sol_MivCfg_ThumbSize" xml:space="preserve"><value>Thumbnail Size</value></data>
   <data name="Sol_MivCfg_Thumbnail" xml:space="preserve"><value>Thumbnail</value></data>
   <data name="Sol_MivCfg_MaxDisplay" xml:space="preserve"><value>Max Display Count</value></data>
@@ -256,18 +255,10 @@
   <data name="Sol_Fusion_CudaAvail" xml:space="preserve"><value>CUDA: Available</value></data>
   <data name="Sol_Fusion_CudaUnavail" xml:space="preserve"><value>CUDA: Not Available</value></data>
   <data name="Sol_Fusion_Executing" xml:space="preserve"><value>Executing fusion...</value></data>
-  <data name="Sol_Fusion_Failed" xml:space="preserve"><value>Fusion failed: {0}</value></data>
-  <data name="Sol_Fusion_Converting" xml:space="preserve"><value>Fusion complete, converting results...</value></data>
   <data name="Sol_Fusion_Done" xml:space="preserve"><value>Done  Fusion: {0}</value></data>
-  <data name="Sol_Fusion_MissingLib" xml:space="preserve"><value>Missing runtime library</value></data>
   <data name="Sol_Fusion_Error" xml:space="preserve"><value>Fusion error</value></data>
   <data name="Sol_Fusion_Result" xml:space="preserve"><value>Fusion result - {0}</value></data>
-  <data name="Sol_Fusion_SelectMin2" xml:space="preserve"><value>Please select at least 2 image files.</value></data>
-  <data name="Sol_Fusion_Hint" xml:space="preserve"><value>Hint</value></data>
   <data name="Sol_Fusion_FileNotExist" xml:space="preserve"><value>File does not exist: {0}</value></data>
-  <data name="Sol_Fusion_CalcFailed" xml:space="preserve"><value>Fusion calculation failed: {0}</value></data>
-  <data name="Sol_Fusion_MissingRuntime" xml:space="preserve"><value>Missing required runtime: {0}</value></data>
-  <data name="Sol_Fusion_ProcessError" xml:space="preserve"><value>Error during fusion: {0}</value></data>
   <data name="Sol_Fusion_ImageFiles" xml:space="preserve"><value>Image Files</value></data>
   <data name="Sol_Fusion_AllFiles" xml:space="preserve"><value>All Files</value></data>
   <data name="Sol_Workspace_Home" xml:space="preserve"><value>  Home</value></data>
@@ -312,12 +303,6 @@
   </data>
   <data name="Sol_Fusion_ModeCol" xml:space="preserve">
     <value>Mode</value>
-  </data>
-  <data name="Sol_Fusion_LoadMs" xml:space="preserve">
-    <value>Load(ms)</value>
-  </data>
-  <data name="Sol_Fusion_FusionMs" xml:space="preserve">
-    <value>Fusion(ms)</value>
   </data>
   <data name="Sol_Fusion_ConvertMs" xml:space="preserve">
     <value>Convert(ms)</value>
@@ -404,9 +389,6 @@
   </data>
   <data name="Sol_AddItem_Cancel" xml:space="preserve">
     <value>Cancel</value>
-  </data>
-  <data name="Sol_TreeView_New" xml:space="preserve">
-    <value>New</value>
   </data>
   <data name="Sol_OpenAs" xml:space="preserve">
     <value>Open With</value>
@@ -550,14 +532,8 @@
   <data name="Sol_UserMgr_Label" xml:space="preserve">
     <value>User and Role Management</value>
   </data>
-  <data name="Sol_UserMgr_Admin" xml:space="preserve">
-    <value>System Admin Mode</value>
-  </data>
   <data name="Sol_UserMgr_Refresh" xml:space="preserve">
     <value>Refresh Data</value>
-  </data>
-  <data name="Sol_UserMgr_Ops" xml:space="preserve">
-    <value>User Management Operations</value>
   </data>
   <data name="Sol_UserMgr_CreateUser" xml:space="preserve">
     <value>Create User</value>
@@ -636,9 +612,6 @@
   </data>
   <data name="Sol_UserMgr_ResetPwdTooltip" xml:space="preserve">
     <value>Reset Password</value>
-  </data>
-  <data name="Sol_UserMgr_PermStats" xml:space="preserve">
-    <value>Permission cache stats: Loading...</value>
   </data>
   <data name="Sol_UserMgr_DoubleClickHint" xml:space="preserve">
     <value>Tip: Double-click user to view details</value>
@@ -1197,9 +1170,6 @@
   <data name="更新项目失败" xml:space="preserve">
     <value>Failed to Update Project</value>
   </data>
-  <data name="有 {0} 项未能删除或移除，请查看前面的错误信息。" xml:space="preserve">
-    <value>{0} items could not be deleted or removed; see the preceding errors.</value>
-  </data>
   <data name="未打开工作区" xml:space="preserve">
     <value>No Workspace Open</value>
   </data>
@@ -1393,4 +1363,8 @@
   <data name="Terminal_ProjectCommands" xml:space="preserve">
     <value>Project Commands</value>
   </data>
+  <data name="有 {0} 项未能删除或移除。{1}{2}{3}" xml:space="preserve"><value>Could not delete or remove {0} items.{1}{2}{3}</value></data>
+  <data name="文件正在重命名或替换，请稍后再保存。" xml:space="preserve"><value>The file is being renamed or replaced. Try saving again shortly.</value></data>
+  <data name="磁盘上的“{0}”已被外部程序修改。重新加载将放弃当前未保存的更改，是否继续？" xml:space="preserve"><value>An external program changed “{0}” on disk. Reloading will discard unsaved changes. Continue?</value></data>
+  <data name="重新加载“{0}”将放弃当前未保存的更改，是否继续？" xml:space="preserve"><value>Reloading “{0}” will discard unsaved changes. Continue?</value></data>
 </root>

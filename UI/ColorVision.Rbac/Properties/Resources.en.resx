@@ -621,4 +621,6 @@ A new random password will be generated.</value>
   <data name="另一个 ColorVision 窗口正在处理激活，请稍后重试。" xml:space="preserve">
     <value>Another ColorVision window is processing activation. Try again shortly.</value>
   </data>
+  <data name="云盘正在上传，请先暂停，再添加图像。" xml:space="preserve"><value>Cloud Drive is uploading. Pause the upload before adding images.</value></data>
+  <data name="所有文件|*.*" xml:space="preserve"><value>All files|*.*</value></data>
 </root>

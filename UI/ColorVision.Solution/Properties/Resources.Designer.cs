@@ -1402,15 +1402,6 @@ namespace ColorVision.Solution.Properties {
         }
         
         /// <summary>
-        ///   查找类似 融合计算失败: {0} 的本地化字符串。
-        /// </summary>
-        public static string Sol_Fusion_CalcFailed {
-            get {
-                return ResourceManager.GetString("Sol_Fusion_CalcFailed", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 取消 的本地化字符串。
         /// </summary>
         public static string Sol_Fusion_Cancel {
@@ -1443,15 +1434,6 @@ namespace ColorVision.Solution.Properties {
         public static string Sol_Fusion_Config {
             get {
                 return ResourceManager.GetString("Sol_Fusion_Config", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 融合完成，正在转换结果... 的本地化字符串。
-        /// </summary>
-        public static string Sol_Fusion_Converting {
-            get {
-                return ResourceManager.GetString("Sol_Fusion_Converting", resourceCulture);
             }
         }
         
@@ -1519,15 +1501,6 @@ namespace ColorVision.Solution.Properties {
         }
         
         /// <summary>
-        ///   查找类似 融合失败: {0} 的本地化字符串。
-        /// </summary>
-        public static string Sol_Fusion_Failed {
-            get {
-                return ResourceManager.GetString("Sol_Fusion_Failed", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 图像文件列表（按顺序排列） 的本地化字符串。
         /// </summary>
         public static string Sol_Fusion_FileList {
@@ -1542,24 +1515,6 @@ namespace ColorVision.Solution.Properties {
         public static string Sol_Fusion_FileNotExist {
             get {
                 return ResourceManager.GetString("Sol_Fusion_FileNotExist", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 融合(ms) 的本地化字符串。
-        /// </summary>
-        public static string Sol_Fusion_FusionMs {
-            get {
-                return ResourceManager.GetString("Sol_Fusion_FusionMs", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 提示 的本地化字符串。
-        /// </summary>
-        public static string Sol_Fusion_Hint {
-            get {
-                return ResourceManager.GetString("Sol_Fusion_Hint", resourceCulture);
             }
         }
         
@@ -1587,33 +1542,6 @@ namespace ColorVision.Solution.Properties {
         public static string Sol_Fusion_Label {
             get {
                 return ResourceManager.GetString("Sol_Fusion_Label", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 加载(ms) 的本地化字符串。
-        /// </summary>
-        public static string Sol_Fusion_LoadMs {
-            get {
-                return ResourceManager.GetString("Sol_Fusion_LoadMs", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 缺少运行库 的本地化字符串。
-        /// </summary>
-        public static string Sol_Fusion_MissingLib {
-            get {
-                return ResourceManager.GetString("Sol_Fusion_MissingLib", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 缺少必要的运行库: {0} 的本地化字符串。
-        /// </summary>
-        public static string Sol_Fusion_MissingRuntime {
-            get {
-                return ResourceManager.GetString("Sol_Fusion_MissingRuntime", resourceCulture);
             }
         }
         
@@ -1663,15 +1591,6 @@ namespace ColorVision.Solution.Properties {
         }
         
         /// <summary>
-        ///   查找类似 融合过程中发生错误: {0} 的本地化字符串。
-        /// </summary>
-        public static string Sol_Fusion_ProcessError {
-            get {
-                return ResourceManager.GetString("Sol_Fusion_ProcessError", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 移除选中 的本地化字符串。
         /// </summary>
         public static string Sol_Fusion_Remove {
@@ -1686,15 +1605,6 @@ namespace ColorVision.Solution.Properties {
         public static string Sol_Fusion_Result {
             get {
                 return ResourceManager.GetString("Sol_Fusion_Result", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 请至少选择2张图像文件。 的本地化字符串。
-        /// </summary>
-        public static string Sol_Fusion_SelectMin2 {
-            get {
-                return ResourceManager.GetString("Sol_Fusion_SelectMin2", resourceCulture);
             }
         }
         
@@ -1848,15 +1758,6 @@ namespace ColorVision.Solution.Properties {
         public static string Sol_MivCfg_EnableCache {
             get {
                 return ResourceManager.GetString("Sol_MivCfg_EnableCache", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 列表高度 的本地化字符串。
-        /// </summary>
-        public static string Sol_MivCfg_ListHeight {
-            get {
-                return ResourceManager.GetString("Sol_MivCfg_ListHeight", resourceCulture);
             }
         }
         
@@ -2248,15 +2149,6 @@ namespace ColorVision.Solution.Properties {
         }
         
         /// <summary>
-        ///   查找类似 新建 的本地化字符串。
-        /// </summary>
-        public static string Sol_TreeView_New {
-            get {
-                return ResourceManager.GetString("Sol_TreeView_New", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 账户概览 的本地化字符串。
         /// </summary>
         public static string Sol_UserCenter_AccountOverview {
@@ -2437,15 +2329,6 @@ namespace ColorVision.Solution.Properties {
         }
         
         /// <summary>
-        ///   查找类似 系统管理员模式 的本地化字符串。
-        /// </summary>
-        public static string Sol_UserMgr_Admin {
-            get {
-                return ResourceManager.GetString("Sol_UserMgr_Admin", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 操作 的本地化字符串。
         /// </summary>
         public static string Sol_UserMgr_Col_Action {
@@ -2590,29 +2473,11 @@ namespace ColorVision.Solution.Properties {
         }
         
         /// <summary>
-        ///   查找类似 用户管理操作 的本地化字符串。
-        /// </summary>
-        public static string Sol_UserMgr_Ops {
-            get {
-                return ResourceManager.GetString("Sol_UserMgr_Ops", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 权限管理 的本地化字符串。
         /// </summary>
         public static string Sol_UserMgr_PermMgmt {
             get {
                 return ResourceManager.GetString("Sol_UserMgr_PermMgmt", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 权限缓存统计: 加载中... 的本地化字符串。
-        /// </summary>
-        public static string Sol_UserMgr_PermStats {
-            get {
-                return ResourceManager.GetString("Sol_UserMgr_PermStats", resourceCulture);
             }
         }
         

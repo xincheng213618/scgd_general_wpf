@@ -583,4 +583,70 @@ Sign in again to edit configuration.</value>
   <data name="🟡 全部权限" xml:space="preserve">
     <value>🟡 All Permissions</value>
   </data>
+  <data name="该检测记录包含空的按键明细，请修复记录后重试。" xml:space="preserve">
+    <value>This inspection record contains empty key details. Repair the record and try again.</value>
+  </data>
+  <data name="本批次 KB/KB_Raw 主记录均执行失败。记录：{0}" xml:space="preserve">
+    <value>All KB/KB_Raw main records in this batch failed. Records: {0}</value>
+  </data>
+  <data name="本批次有多条可用 KB/KB_Raw 主记录（{0} 条），无法唯一确定键位模板及结果图。记录 ID：{1}" xml:space="preserve">
+    <value>This batch has {0} usable KB/KB_Raw main records. The key layout template and result image could not be uniquely identified. Record IDs: {1}</value>
+  </data>
+  <data name="未能保存检测记录 {0} 的按键明细及 Recipe 快照，数据库报告更新 {1} 行。" xml:space="preserve">
+    <value>Could not save the key details and recipe snapshot for inspection record {0}. The database reported {1} rows updated.</value>
+  </data>
+  <data name="检测记录 {0} 的按键明细无法读取：{1}" xml:space="preserve">
+    <value>Could not read key details for inspection record {0}: {1}</value>
+  </data>
+  <data name="CSV 导出失败：{0}" xml:space="preserve">
+    <value>Could not export CSV: {0}</value>
+  </data>
+  <data name="MES 未上报" xml:space="preserve">
+    <value>Not Reported to MES</value>
+  </data>
+  <data name="产品判定" xml:space="preserve">
+    <value>Product Verdict</value>
+  </data>
+  <data name="找不到本次流程的原始批次，请检查流程配置。" xml:space="preserve">
+    <value>Could not find the original batch for this workflow run. Check the workflow configuration.</value>
+  </data>
+  <data name="找不到要更新的本地检测记录。" xml:space="preserve">
+    <value>Could not find the local inspection record to update.</value>
+  </data>
+  <data name="按键亮度实测值冲突（{0} 个键位）。请检查本批次同名同宽的 POI 数据。冲突键位：{1}" xml:space="preserve">
+    <value>Conflicting key luminance measurements at {0} positions. Check POI entries with the same name and width in this batch. Conflicting positions: {1}</value>
+  </data>
+  <data name="本地结果文件写入失败" xml:space="preserve">
+    <value>Could Not Write Local Result File</value>
+  </data>
+  <data name="缺少有效的按键亮度数据（{0}/{1}）。请检查 POI 结果与键位模板的名称及宽度。键位：{2}" xml:space="preserve">
+    <value>Valid luminance data is missing for {0}/{1} key positions. Check the names and widths in the POI results and the key layout template. Positions: {2}</value>
+  </data>
+  <data name="读取原始批次结果失败，请检查该批次的数据库连接。" xml:space="preserve">
+    <value>Could not read the original batch results. Check the database connection for that batch.</value>
+  </data>
+  <data name="连接失败" xml:space="preserve">
+    <value>Connection Failed</value>
+  </data>
+  <data name="连接成功" xml:space="preserve">
+    <value>Connected</value>
+  </data>
+  <data name="键位模板“{0}”缺失、为空或无法读取，请检查流程配置。" xml:space="preserve">
+    <value>The key layout template “{0}” is missing, empty, or unreadable. Check the workflow configuration.</value>
+  </data>
+  <data name="本地检测历史已保存，结果列表刷新失败" xml:space="preserve">
+    <value>Local inspection history was saved. The results list could not be refreshed.</value>
+  </data>
+  <data name="匹配的 MES 审核仍在等待回执。" xml:space="preserve">
+    <value>The matching MES review is still awaiting a response.</value>
+  </data>
+  <data name="匹配的 MES 审核未通过。" xml:space="preserve">
+    <value>The matching MES review did not pass.</value>
+  </data>
+  <data name="匹配的 MES 审核调用失败或未返回有效回执。" xml:space="preserve">
+    <value>The matching MES review request failed or returned no valid response.</value>
+  </data>
+  <data name="本轮没有匹配的 MES 审核。" xml:space="preserve">
+    <value>There is no matching MES review for this run.</value>
+  </data>
 </root>

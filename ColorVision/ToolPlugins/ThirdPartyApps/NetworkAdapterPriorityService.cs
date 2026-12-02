@@ -26,8 +26,8 @@ namespace ColorVision.ToolPlugins.ThirdPartyApps
         public int? RouteMetric { get; set; }
 
         public bool IsConnected => ConnectionState.Equals("Connected", StringComparison.OrdinalIgnoreCase);
-        public string ConnectionStateText => IsConnected ? "已连接" : "未连接";
-        public string AutomaticMetricText => AutomaticMetric.Equals("Enabled", StringComparison.OrdinalIgnoreCase) ? "是" : "否";
+        public string ConnectionStateText => DisplayText.Get(IsConnected ? "已连接" : "未连接");
+        public string AutomaticMetricText => DisplayText.Get(AutomaticMetric.Equals("Enabled", StringComparison.OrdinalIgnoreCase) ? "是" : "否");
         public string RouteMetricText => RouteMetric?.ToString(CultureInfo.InvariantCulture) ?? "-";
         public string EffectiveMetricText => RouteMetric.HasValue
             ? (RouteMetric.Value + InterfaceMetric).ToString(CultureInfo.InvariantCulture)
@@ -76,24 +76,24 @@ namespace ColorVision.ToolPlugins.ThirdPartyApps
         {
             ProcessResult result = await RunPowerShellAsync(ReadAdaptersScript, requireAdministrator: false, cancellationToken).ConfigureAwait(false);
             if (result.ExitCode != 0)
-                throw new InvalidOperationException(CreatePowerShellError("读取 IPv4 网卡失败", result));
+                throw new InvalidOperationException(CreatePowerShellError(DisplayText.Get("读取 IPv4 网卡失败"), result));
 
             return ParseAdapters(result.Output);
         }
 
         public static Task SetPreferredAsync(int interfaceIndex, CancellationToken cancellationToken = default)
         {
-            return RunElevatedCommandAsync(BuildSetPreferredScript(interfaceIndex), "设置网卡优先级失败", cancellationToken);
+            return RunElevatedCommandAsync(BuildSetPreferredScript(interfaceIndex), DisplayText.Get("设置网卡优先级失败"), cancellationToken);
         }
 
         public static Task RestoreAutomaticMetricAsync(int interfaceIndex, CancellationToken cancellationToken = default)
         {
-            return RunElevatedCommandAsync(BuildRestoreAutomaticMetricScript(interfaceIndex), "恢复自动 Metric 失败", cancellationToken);
+            return RunElevatedCommandAsync(BuildRestoreAutomaticMetricScript(interfaceIndex), DisplayText.Get("恢复自动 Metric 失败"), cancellationToken);
         }
 
         public static Task SetDnsAndFlushAsync(int interfaceIndex, CancellationToken cancellationToken = default)
         {
-            return RunElevatedCommandAsync(BuildSetDnsAndFlushScript(interfaceIndex), "设置 DNS 或刷新缓存失败", cancellationToken);
+            return RunElevatedCommandAsync(BuildSetDnsAndFlushScript(interfaceIndex), DisplayText.Get("设置 DNS 或刷新缓存失败"), cancellationToken);
         }
 
         internal static IReadOnlyList<NetworkAdapterInfo> ParseAdapters(string json)
@@ -181,7 +181,7 @@ namespace ColorVision.ToolPlugins.ThirdPartyApps
             {
                 using Process? process = Process.Start(startInfo);
                 if (process == null)
-                    throw new InvalidOperationException("无法启动 Windows PowerShell。");
+                    throw new InvalidOperationException(DisplayText.Get("无法启动 Windows PowerShell。"));
 
                 if (needsElevation)
                 {
@@ -199,7 +199,7 @@ namespace ColorVision.ToolPlugins.ThirdPartyApps
             }
             catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
             {
-                throw new OperationCanceledException("已取消管理员授权。", ex, cancellationToken);
+                throw new OperationCanceledException(DisplayText.Get("已取消管理员授权。"), ex, cancellationToken);
             }
         }
 
@@ -217,8 +217,8 @@ namespace ColorVision.ToolPlugins.ThirdPartyApps
         {
             string detail = string.IsNullOrWhiteSpace(result.Error) ? result.Output : result.Error;
             return string.IsNullOrWhiteSpace(detail)
-                ? $"{prefix}（PowerShell 退出代码 {result.ExitCode}）。"
-                : $"{prefix}：{detail.Trim()}";
+                ? DisplayText.Format($"{prefix}（PowerShell 退出代码 {result.ExitCode}）。")
+                : DisplayText.Format($"{prefix}：{detail.Trim()}");
         }
 
         private static void ValidateInterfaceIndex(int interfaceIndex)

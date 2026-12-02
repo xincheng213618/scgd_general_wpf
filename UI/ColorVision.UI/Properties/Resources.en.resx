@@ -236,9 +236,7 @@
   <data name="SearchBrowserEngine" xml:space="preserve">
     <value>Browser Search Engine</value>
   </data>
-  <data name="SearchIconSettingsTooltip" xml:space="preserve">
-    <value>Double-click to open search settings</value>
-  </data>  <data name="Delete" xml:space="preserve">
+  <data name="Delete" xml:space="preserve">
     <value>Delete</value>
   </data>
   <data name="Version" xml:space="preserve">
@@ -248,10 +246,7 @@
     <value>Options</value>
   </data>  <data name="UpdateLog4NetLevel" xml:space="preserve">
     <value>Updating Log4Net log level:</value>
-  </data>  <data name="CheckingForAdditionalProjects" xml:space="preserve">
-    <value>Checking for additional projects</value>
-  </data>
-  <data name="FoundProjectDownloadConfirm" xml:space="preserve">
+  </data>  <data name="FoundProjectDownloadConfirm" xml:space="preserve">
     <value>Found project {0}, {1}, download?</value>
   </data>
   <data name="AllFiles" xml:space="preserve">
@@ -259,10 +254,7 @@
   </data>
   <data name="UnsupportedFileFormat" xml:space="preserve">
     <value>Unsupported file format</value>
-  </data>  <data name="CheckingCUDASupport" xml:space="preserve">
-    <value>Checking CUDA support</value>
-  </data>
-  <data name="RestoreConfigFileFailed" xml:space="preserve">
+  </data>  <data name="RestoreConfigFileFailed" xml:space="preserve">
     <value>Failed to restore configuration file</value>
   </data>
   <data name="BackupConfigFileFailed" xml:space="preserve">
@@ -289,12 +281,6 @@
   <data name="OnlineCronGenerator" xml:space="preserve">
     <value>Online Cron Expression Generator</value>
   </data>
-  <data name="PluginMissingId" xml:space="preserve">
-    <value>Plugin {0} missing unique ID, skipped</value>
-  </data>
-  <data name="DependencyDllNotFound" xml:space="preserve">
-    <value>Dependency {0} DLL not found: {1}</value>
-  </data>
   <data name="DependencyVersionInsufficient" xml:space="preserve">
     <value>Dependency {0} version insufficient, required: {1}, actual: {2}</value>
   </data>
@@ -303,12 +289,6 @@
   </data>
   <data name="LoadingPlugin" xml:space="preserve">
     <value>Loading plugin: {0}</value>
-  </data>
-  <data name="PluginDllNotFound" xml:space="preserve">
-    <value>Plugin DLL not found: {0}</value>
-  </data>
-  <data name="LoadedPluginWithoutManifest" xml:space="preserve">
-    <value>Loaded plugin without manifest: {0}</value>
   </data>
   <data name="PluginLoadError" xml:space="preserve">
     <value>Plugin or manifest load error: {0}</value>
@@ -416,21 +396,6 @@
   <data name="PropEditor_SortCategoryDesc" xml:space="preserve">
     <value>Sort by Category (Descending)</value>
   </data>
-  <data name="PropEditor_JsonParseError" xml:space="preserve">
-    <value>JSON parse error:</value>
-  </data>
-  <data name="PropEditor_LoadError" xml:space="preserve">
-    <value>Load error:</value>
-  </data>
-  <data name="PropEditor_NoEditableProperties" xml:space="preserve">
-    <value>No editable properties</value>
-  </data>
-  <data name="PropEditor_JsonGenerateError" xml:space="preserve">
-    <value>JSON generation error:</value>
-  </data>
-  <data name="PropEditor_ValidationError" xml:space="preserve">
-    <value>Validation failed:</value>
-  </data>
   <data name="ListEditor_Title" xml:space="preserve">
     <value>Edit List</value>
   </data>
@@ -448,9 +413,6 @@
   </data>
   <data name="ListEditor_MoveDown" xml:space="preserve">
     <value>Move Down</value>
-  </data>
-  <data name="ListEditor_Index" xml:space="preserve">
-    <value>Index</value>
   </data>
   <data name="ListEditor_Value" xml:space="preserve">
     <value>Value</value>
@@ -511,15 +473,6 @@
   </data>
   <data name="DictEditor_ConfirmDeleteAllTitle" xml:space="preserve">
     <value>Confirm Delete All</value>
-  </data>
-  <data name="HotKey_RestoreDefault" xml:space="preserve">
-    <value>Restore Default</value>
-  </data>
-  <data name="HotKey_SaveHotkey" xml:space="preserve">
-    <value>Save Hotkey</value>
-  </data>
-  <data name="HotKey_LoadHotkey" xml:space="preserve">
-    <value>Load Hotkey</value>
   </data>
   <data name="Log_ReverseOrder" xml:space="preserve">
     <value>Reverse</value>
@@ -619,15 +572,6 @@
   <data name="SettingsSectionOther" xml:space="preserve"><value>Other</value></data>
   <data name="DisplayControlManagerTitle" xml:space="preserve">
     <value>Device Control Manager</value>
-  </data>
-  <data name="DisplayControlsTitle" xml:space="preserve">
-    <value>Device Controls</value>
-  </data>
-  <data name="DisplayControlsDescription" xml:space="preserve">
-    <value>Manage groups and control visibility</value>
-  </data>
-  <data name="DisplayControlGroups" xml:space="preserve">
-    <value>Groups</value>
   </data>
   <data name="DisplayControlAllItems" xml:space="preserve">
     <value>All Controls</value>
@@ -943,4 +887,19 @@ Duration: {0:N0} ms</value>
   <data name="AppearanceDefault" xml:space="preserve"><value>ColorVision (default)</value></data>
   <data name="LanguageAutoDetect" xml:space="preserve"><value>Auto detect</value></data>
   <data name="SettingsConfiguration" xml:space="preserve"><value>Configuration</value></data>
+  <data name="正在更新权限服务，随后结束目标进程" xml:space="preserve"><value>Updating the privileged service before terminating the target process.</value></data>
+  <data name="权限服务版本过旧，自动更新未完成：{0}" xml:space="preserve"><value>The privileged service is out of date and could not be updated automatically: {0}</value></data>
+  <data name="权限服务已发送强制结束请求，但目标进程在 5 秒后仍未退出。" xml:space="preserve"><value>The privileged service requested forced termination, but the target process was still running after 5 seconds.</value></data>
+  <data name="权限服务发现目标进程身份与请求不一致，已停止结束操作。" xml:space="preserve"><value>The target process identity did not match the request, so the privileged service stopped the termination.</value></data>
+  <data name="权限服务请求已过期，请重试结束。" xml:space="preserve"><value>The privileged service request has expired. Try again.</value></data>
+  <data name="目标程序不在权限服务允许结束的程序清单中，请更新权限服务中的程序白名单。" xml:space="preserve"><value>The privileged service is not allowed to terminate this program. Update the service's list of allowed programs.</value></data>
+  <data name="权限服务未能结束目标进程：{0}" xml:space="preserve"><value>The privileged service could not terminate the target process: {0}</value></data>
+  <data name="无法通过权限服务结束进程（PID {0}）：{1}" xml:space="preserve"><value>Could not terminate the process (PID {0}) through the privileged service: {1}</value></data>
+  <data name="正在通过权限服务结束进程（PID {0}）" xml:space="preserve"><value>Terminating the process (PID {0}) through the privileged service</value></data>
+  <data name="正在更新权限服务，随后强制结束旧程序" xml:space="preserve"><value>Updating the privileged service before forcing the earlier instance to close</value></data>
+  <data name="权限服务未能结束旧程序：{0}" xml:space="preserve"><value>The privileged service could not close the earlier instance: {0}</value></data>
+  <data name="无法通过权限服务强制结束旧程序：{0}" xml:space="preserve"><value>Could not force the earlier instance to close through the privileged service: {0}</value></data>
+  <data name="正在通过权限服务核验并强制结束旧程序" xml:space="preserve"><value>Verifying and forcing the earlier instance to close through the privileged service</value></data>
+  <data name="权限服务更新后尚未就绪，请稍后重试或在帮助菜单中检查 ColorVision 服务主机。" xml:space="preserve"><value>The privileged service is not ready after updating. Try again later or check ColorVision Service Host in the Help menu.</value></data>
+  <data name="ColorVision 权限服务命令超时：{0}" xml:space="preserve"><value>ColorVision Service Host command timed out: {0}</value></data>
 </root>

@@ -132,9 +132,6 @@
   <data name="SecondaryMonitor" xml:space="preserve">
     <value>Secondary Monitor</value>
   </data>
-  <data name="ImageSelection" xml:space="preserve">
-    <value>Image Selection</value>
-  </data>
   <data name="Browse" xml:space="preserve">
     <value>Browse...</value>
   </data>

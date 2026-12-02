@@ -120,9 +120,6 @@
   <data name="Search" xml:space="preserve">
     <value>Search</value>
   </data>
-  <data name="OpenConfigFolder" xml:space="preserve">
-    <value>Open Configuration Folder</value>
-  </data>
   <data name="SetupWizard" xml:space="preserve">
     <value>Configuration wizard</value>
   </data>
@@ -141,15 +138,7 @@
   <data name="SkipIncompleteConfigPrompt" xml:space="preserve">
     <value>There are still some incomplete configurations. Do you want to skip them?</value>
   </data>
-  <data name="ExportSettings" xml:space="preserve">
-    <value>Export Settings</value>
-  </data>
-  <data name="ImportExportSettings" xml:space="preserve">
-    <value>Import/Export Settings</value>
-  </data>
-  <data name="ImportSettings" xml:space="preserve">
-    <value>Import Settings</value>
-  </data>  <data name="InstallPackage" xml:space="preserve">
+  <data name="InstallPackage" xml:space="preserve">
     <value>Install Package</value>
   </data>
   <data name="Restart" xml:space="preserve">
@@ -208,9 +197,6 @@
   </data>
   <data name="CheckPluginUpdatesDescription" xml:space="preserve">
     <value>Automatically check the plugin marketplace for available updates at startup.</value>
-  </data>
-  <data name="CheckingForAdditionalProjects" xml:space="preserve">
-    <value>Checking for additional projects</value>
   </data>
   <data name="Cancel" xml:space="preserve">
     <value>Cancel</value>
@@ -330,15 +316,7 @@
   <data name="ResumeDownload" xml:space="preserve">
     <value>Resume Download</value>
   </data>
-  <data name="PortSwitched" xml:space="preserve">
-    <value>Port {0} is in use, switched to port {1}</value>
-  </data>
-  <data name="AutoRestartingDownloads" xml:space="preserve">
-    <value>Auto-restarting {0} incomplete downloads</value>
-  </data>
-  <data name="Aria2cStartFailed" xml:space="preserve">
-    <value>aria2c failed to start</value>
-  </data>  <data name="ActiveDownloads" xml:space="preserve">
+  <data name="ActiveDownloads" xml:space="preserve">
     <value>Downloading: {0}</value>
   </data>
   <data name="Aria2cServiceStatus" xml:space="preserve">
@@ -350,9 +328,7 @@
   <data name="Aria2cDisconnected" xml:space="preserve">
     <value>Disconnected</value>
   </data>
-  <data name="ConfigApplied" xml:space="preserve">
-    <value>Configuration applied</value>
-  </data>  <data name="RpcPort" xml:space="preserve">
+  <data name="RpcPort" xml:space="preserve">
     <value>RPC Port</value>
   </data>
   <data name="UrlOrMagnetHint" xml:space="preserve">
@@ -387,9 +363,6 @@
   </data>
   <data name="FeedbackMessageHint" xml:space="preserve">
     <value>Include the steps, what happened, and what you expected.</value>
-  </data>
-  <data name="FeedbackAttachmentsHint" xml:space="preserve">
-    <value>Add screenshots or files to help us understand the issue.</value>
   </data>
   <data name="FeedbackNoAttachments" xml:space="preserve">
     <value>No attachments added</value>
@@ -457,9 +430,6 @@
   <data name="OpenLogFolder" xml:space="preserve">
     <value>Open log folder</value>
   </data>
-  <data name="OfflinePackageHint" xml:space="preserve">
-    <value>When offline, open the packaged file's folder and copy it manually.</value>
-  </data>
   <data name="FeedbackEmptyWarning" xml:space="preserve">
     <value>Please enter a message or add attachments</value>
   </data>
@@ -523,16 +493,12 @@
   <data name="CustomApp_SelectFolder" xml:space="preserve"><value>Select This Folder</value></data>
   <data name="CustomApp_AddTooltip" xml:space="preserve"><value>Add Custom Application</value></data>
   <data name="CustomApp_AddScriptTooltip" xml:space="preserve"><value>Add Quick Script</value></data>
-  <data name="CustomApp_Category" xml:space="preserve"><value>Category</value></data>
   <data name="CustomApp_ConfirmDelete" xml:space="preserve"><value>Are you sure you want to delete custom application "{0}"?</value></data>
   <data name="CustomApp_ConfirmDeleteTitle" xml:space="preserve"><value>Confirm Delete</value></data>
   <data name="CustomApp_AddScriptTitle" xml:space="preserve"><value>Add Quick Script</value></data>
-  <data name="CustomApp_QuickActions" xml:space="preserve"><value>Quick Actions</value></data>
   <data name="CustomApp_ExeFilter" xml:space="preserve"><value>Executable (*.exe)|*.exe|Batch (*.bat;*.cmd)|*.bat;*.cmd|All Files (*.*)|*.*</value></data>
   <data name="Marketplace_OpenConfig" xml:space="preserve"><value>Click to open {0} configuration</value></data>
   <data name="Marketplace_CreateShortcut" xml:space="preserve"><value>Create Shortcut</value></data>
-  <data name="Config_ExportTitle" xml:space="preserve"><value>Select Export File Location</value></data>
-  <data name="Config_ImportTitle" xml:space="preserve"><value>Select Import File</value></data>
   <data name="CfgApp_Name" xml:space="preserve"><value>Name</value></data>
   <data name="CfgApp_Group" xml:space="preserve"><value>Group</value></data>
   <data name="CfgApp_Type" xml:space="preserve"><value>Type</value></data>
@@ -1102,4 +1068,8 @@ Continue?</value></data>
   <data name="DefaultDeleteFileDescription" xml:space="preserve">
     <value>Delete files along with the record by default</value>
   </data>
+  <data name="StartupReplacementExecutableUnavailable" xml:space="preserve"><value>Unable to resolve the current ColorVision executable path.</value></data>
+  <data name="StartupReplacementTerminatingProcess" xml:space="preserve"><value>Terminating the earlier process (PID {0})</value></data>
+  <data name="StartupReplacementTerminationFailed" xml:space="preserve"><value>Could not terminate the earlier process (PID {0}): {1}</value></data>
+  <data name="StartupReplacementExitTimedOut" xml:space="preserve"><value>Forced termination was requested, but the earlier process (PID {0}) was still running after {1:0.###} seconds.</value></data>
 </root>

@@ -19,7 +19,7 @@ internal sealed class SingleInstanceStartupCoordinator
 
     public event Action? StateChanged;
     public bool IsForcing { get; private set; }
-    public string Status { get; private set; } = "正在关闭旧程序";
+    public string Status { get; private set; } = DisplayText.Get("正在关闭旧程序");
     public string Detail { get; private set; } = string.Empty;
 
     public SingleInstanceStartupCoordinator(Func<CancellationToken, Task> forceCloseAsync) => _forceCloseAsync = forceCloseAsync;
@@ -40,7 +40,7 @@ internal sealed class SingleInstanceStartupCoordinator
                 using var cancellation = new CancellationTokenSource();
                 _attemptCancellation = cancellation;
                 IsForcing = true;
-                Status = "正在关闭旧程序";
+                Status = DisplayText.Get("正在关闭旧程序");
                 Detail = string.Empty;
                 StateChanged?.Invoke();
                 try
@@ -53,7 +53,7 @@ internal sealed class SingleInstanceStartupCoordinator
                 catch (Exception exception)
                 {
                     Log.Error("Unable to terminate earlier ColorVision instances during startup.", exception);
-                    Status = "旧进程未能结束";
+                    Status = DisplayText.Get("旧进程未能结束");
                     Detail = exception.Message + "\n\n" + GetFailureAdvice(exception);
                 }
                 finally
@@ -78,9 +78,9 @@ internal sealed class SingleInstanceStartupCoordinator
         for (Exception? current = exception; current != null; current = current.InnerException)
         {
             if (current is UnauthorizedAccessException or Win32Exception { NativeErrorCode: 5 })
-                return "系统仍拒绝访问。请检查 ColorVision 服务主机；也可用管理员任务管理器结束对应进程后重试。";
+                return DisplayText.Get("StartupCloseAccessDeniedAdvice");
         }
-        return "请检查 ColorVision 服务主机，或在任务管理器的“详细信息”中按进程号检查。若以管理员身份仍无法结束，请保存其他工作后重启 Windows。";
+        return DisplayText.Get("StartupCloseFailureAdvice");
     }
 
     private SingleInstanceStartupResult Finish(SingleInstanceStartupResult result)

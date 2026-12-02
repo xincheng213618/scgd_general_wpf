@@ -38,7 +38,7 @@ namespace ColorVision.Engine.Services.DeveloperTools
                     start.ArgumentList.Add(_file.Name);
                 }
                 else start.FileName = _file.Name;
-                return Process.Start(start) ?? throw new IOException("无法启动官方安装向导。");
+                return Process.Start(start) ?? throw new IOException(EngineLocalization.Get("无法启动官方安装向导。"));
             }
             public void Dispose() => _file.Dispose();
         }
@@ -46,10 +46,10 @@ namespace ColorVision.Engine.Services.DeveloperTools
         private static string VerifyLockedInstaller(FileStream file, DeveloperToolRelease release, string expectedSha256)
         {
             if (!string.Equals(Path.GetFileName(file.Name), release.FileName, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("下载文件名与所选版本不一致，已阻止安装。");
+                throw new InvalidDataException(EngineLocalization.Get("下载文件名与所选版本不一致，已阻止安装。"));
             string hash = Convert.ToHexString(SHA256.HashData(file));
             if (expectedSha256.Length != 64 || !string.Equals(hash, expectedSha256, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("安装包 SHA256 与官网不一致，已阻止安装。请重新下载或切换官方源。");
+                throw new InvalidDataException(EngineLocalization.Get("安装包 SHA256 与官网不一致，已阻止安装。请重新下载或切换官方源。"));
 
             VerifyAuthenticode(file.Name);
             // X509CertificateLoader cannot extract the Authenticode signer from an EXE/MSI.
@@ -60,7 +60,7 @@ namespace ColorVision.Engine.Services.DeveloperTools
             string expectedPublisher = release.Kind == DeveloperToolKind.Python ? "Python Software Foundation" : "OpenJS Foundation";
             string publisher = signer.GetNameInfo(X509NameType.SimpleName, false);
             if (!string.Equals(publisher, expectedPublisher, StringComparison.Ordinal))
-                throw new InvalidDataException($"安装包发布者不是 {expectedPublisher}，已阻止安装。");
+                throw new InvalidDataException(EngineLocalization.Format($"安装包发布者不是 {expectedPublisher}，已阻止安装。"));
             return hash;
         }
 
@@ -87,7 +87,7 @@ namespace ColorVision.Engine.Services.DeveloperTools
                 }, filePointer, false);
                 int result = WinVerifyTrust(new IntPtr(-1), ref action, ref data);
                 if (result != 0)
-                    throw new InvalidDataException($"Windows 无法确认安装包数字签名可信（0x{result:X8}），已阻止安装。请检查网络、系统时间及证书状态。");
+                    throw new InvalidDataException(EngineLocalization.Format($"Windows 无法确认安装包数字签名可信（0x{result:X8}），已阻止安装。请检查网络、系统时间及证书状态。"));
             }
             finally
             {

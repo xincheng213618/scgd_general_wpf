@@ -23,8 +23,8 @@ namespace ColorVision.Engine.Services.DeveloperTools
             string currentCommand = ResolvePathCommand(currentPath, executable);
             string refreshedCommand = ResolvePathCommand(registeredPath, executable);
             var candidates = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            AddPathCandidates(currentPath, executable, "应用 PATH", candidates);
-            AddPathCandidates(registeredPath, executable, "系统 / 用户 PATH", candidates);
+            AddPathCandidates(currentPath, executable, EngineLocalization.Get("应用 PATH"), candidates);
+            AddPathCandidates(registeredPath, executable, EngineLocalization.Get("系统 / 用户 PATH"), candidates);
             if (kind == DeveloperToolKind.Python)
             {
                 AddPythonRegistryCandidates(candidates);
@@ -33,14 +33,14 @@ namespace ColorVision.Engine.Services.DeveloperTools
                 {
                     if (Directory.Exists(pythonRoot))
                         foreach (string directory in Directory.EnumerateDirectories(pythonRoot).Take(64))
-                            AddCandidate(Path.Combine(directory, executable), "常见安装目录", candidates);
+                            AddCandidate(Path.Combine(directory, executable), EngineLocalization.Get("常见安装目录"), candidates);
                 }
                 catch (Exception ex) when (IsInspectionFailure(ex)) { }
             }
             else
             {
                 foreach (string root in new[] { Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86) })
-                    AddCandidate(Path.Combine(root, "nodejs", executable), "常见安装目录", candidates);
+                    AddCandidate(Path.Combine(root, "nodejs", executable), EngineLocalization.Get("常见安装目录"), candidates);
                 AddNodeRegistryCandidates(candidates);
             }
 
@@ -51,7 +51,7 @@ namespace ColorVision.Engine.Services.DeveloperTools
                 try
                 {
                     FileVersionInfo info = FileVersionInfo.GetVersionInfo(candidate.Key);
-                    string version = info.ProductVersion ?? info.FileVersion ?? "未知";
+                    string version = info.ProductVersion ?? info.FileVersion ?? EngineLocalization.Get("未知");
                     string directory = Path.GetDirectoryName(candidate.Key)!;
                     string packageVersion = kind == DeveloperToolKind.Python
                         ? ReadPipVersion(directory)
@@ -64,13 +64,13 @@ namespace ColorVision.Engine.Services.DeveloperTools
             string packageManagerPath = kind == DeveloperToolKind.NodeJs
                 ? ResolvePathCommand(registeredPath, "npm.cmd")
                 : "";
-            string note = "版本来自文件元数据；检测不会运行脚本，也不会修改 PATH。";
+            string note = EngineLocalization.Get("版本来自文件元数据；检测不会运行脚本，也不会修改 PATH。");
             if (IsWindowsExecutionAlias(currentCommand) || IsWindowsExecutionAlias(refreshedCommand))
-                note += " 检测到 Windows 应用执行别名，别名存在不代表解释器已安装。";
+                note += EngineLocalization.Get(" 检测到 Windows 应用执行别名，别名存在不代表解释器已安装。");
             if (kind == DeveloperToolKind.NodeJs && HasVersionManager())
-                note += " 检测到 Node 版本管理器，请优先用原管理器升级，避免与 MSI 安装冲突。";
+                note += EngineLocalization.Get(" 检测到 Node 版本管理器，请优先用原管理器升级，避免与 MSI 安装冲突。");
             if (!string.Equals(currentCommand, refreshedCommand, StringComparison.OrdinalIgnoreCase))
-                note += " 应用当前 PATH 与系统登记 PATH 不同；新开终端或重启应用后再核对。";
+                note += EngineLocalization.Get(" 应用当前 PATH 与系统登记 PATH 不同；新开终端或重启应用后再核对。");
             return new DeveloperToolSnapshot(installations, currentCommand, refreshedCommand, packageManagerPath, note);
         }
 
@@ -131,7 +131,7 @@ namespace ColorVision.Engine.Services.DeveloperTools
                             string? path = install.GetValue("ExecutablePath") as string;
                             if (string.IsNullOrWhiteSpace(path) && install.GetValue("") is string directory)
                                 path = Path.Combine(directory, "python.exe");
-                            AddCandidate(path, $"注册表 · {companyName}/{tag}", candidates);
+                            AddCandidate(path, EngineLocalization.Format($"注册表 · {companyName}/{tag}"), candidates);
                         }
                     }
                 }
@@ -149,7 +149,7 @@ namespace ColorVision.Engine.Services.DeveloperTools
                     using RegistryKey root = RegistryKey.OpenBaseKey(hive, view);
                     using RegistryKey? node = root.OpenSubKey(@"SOFTWARE\Node.js");
                     if (node?.GetValue("InstallPath") is string directory)
-                        AddCandidate(Path.Combine(directory, "node.exe"), "注册表 · Node.js", candidates);
+                        AddCandidate(Path.Combine(directory, "node.exe"), EngineLocalization.Get("注册表 · Node.js"), candidates);
                 }
                 catch (Exception ex) when (IsInspectionFailure(ex)) { }
             }
@@ -158,18 +158,18 @@ namespace ColorVision.Engine.Services.DeveloperTools
         private static string ReadPipVersion(string directory)
         {
             string sitePackages = Path.Combine(directory, "Lib", "site-packages");
-            if (!Directory.Exists(sitePackages)) return "未检测到 pip";
+            if (!Directory.Exists(sitePackages)) return EngineLocalization.Get("未检测到 pip");
             string? metadata = Directory.EnumerateDirectories(sitePackages, "pip-*.dist-info").Take(1).FirstOrDefault();
-            if (metadata == null) return "未检测到 pip";
+            if (metadata == null) return EngineLocalization.Get("未检测到 pip");
             return "pip " + Path.GetFileName(metadata)[4..^10];
         }
 
         private static string ReadNpmVersion(string directory)
         {
             string file = Path.Combine(directory, "node_modules", "npm", "package.json");
-            if (!File.Exists(file) || new FileInfo(file).Length > 1024 * 1024) return "未检测到随附 npm";
+            if (!File.Exists(file) || new FileInfo(file).Length > 1024 * 1024) return EngineLocalization.Get("未检测到随附 npm");
             using JsonDocument json = JsonDocument.Parse(File.ReadAllText(file));
-            return json.RootElement.TryGetProperty("version", out var version) && version.ValueKind == JsonValueKind.String ? "npm " + version.GetString() : "未知";
+            return json.RootElement.TryGetProperty("version", out var version) && version.ValueKind == JsonValueKind.String ? "npm " + version.GetString() : EngineLocalization.Get("未知");
         }
 
         private static bool HasVersionManager() => new[] { "NVM_HOME", "FNM_DIR", "VOLTA_HOME" }

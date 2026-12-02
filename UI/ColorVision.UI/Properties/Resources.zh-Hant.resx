@@ -236,9 +236,7 @@
   <data name="SearchBrowserEngine" xml:space="preserve">
     <value>瀏覽器搜尋引擎</value>
   </data>
-  <data name="SearchIconSettingsTooltip" xml:space="preserve">
-    <value>雙擊開啟搜尋設定</value>
-  </data>  <data name="Delete" xml:space="preserve">
+  <data name="Delete" xml:space="preserve">
     <value>刪除</value>
   </data>
   <data name="Version" xml:space="preserve">
@@ -248,10 +246,7 @@
     <value>選項</value>
   </data>  <data name="UpdateLog4NetLevel" xml:space="preserve">
     <value>更新Log4Net 日誌級別：</value>
-  </data>  <data name="CheckingForAdditionalProjects" xml:space="preserve">
-    <value>正在檢索是否存在附加項目</value>
-  </data>
-  <data name="FoundProjectDownloadConfirm" xml:space="preserve">
+  </data>  <data name="FoundProjectDownloadConfirm" xml:space="preserve">
     <value>找到項目{0}，{1}，是否下載</value>
   </data>
   <data name="AllFiles" xml:space="preserve">
@@ -259,10 +254,7 @@
   </data>
   <data name="UnsupportedFileFormat" xml:space="preserve">
     <value>不支持的文件格式</value>
-  </data>  <data name="CheckingCUDASupport" xml:space="preserve">
-    <value>正在檢測是否支持CUDA</value>
-  </data>
-  <data name="RestoreConfigFileFailed" xml:space="preserve">
+  </data>  <data name="RestoreConfigFileFailed" xml:space="preserve">
     <value>恢復配置文件失敗</value>
   </data>
   <data name="BackupConfigFileFailed" xml:space="preserve">
@@ -289,12 +281,6 @@
   <data name="OnlineCronGenerator" xml:space="preserve">
     <value>在線Cron表達式生成器</value>
   </data>
-  <data name="PluginMissingId" xml:space="preserve">
-    <value>插件 {0} 缺少唯一Id，已跳過</value>
-  </data>
-  <data name="DependencyDllNotFound" xml:space="preserve">
-    <value>依賴 {0} 未找到對應的dll: {1}</value>
-  </data>
   <data name="DependencyVersionInsufficient" xml:space="preserve">
     <value>依賴 {0} 版本不足，要求: {1}，實際: {2}</value>
   </data>
@@ -303,12 +289,6 @@
   </data>
   <data name="LoadingPlugin" xml:space="preserve">
     <value>加載插件: {0}</value>
-  </data>
-  <data name="PluginDllNotFound" xml:space="preserve">
-    <value>插件DLL不存在: {0}</value>
-  </data>
-  <data name="LoadedPluginWithoutManifest" xml:space="preserve">
-    <value>加載了沒有manifest的插件: {0}</value>
   </data>
   <data name="PluginLoadError" xml:space="preserve">
     <value>加載插件或manifest錯誤：{0}</value>
@@ -382,18 +362,12 @@
   <data name="PropEditor_SortNameDesc" xml:space="preserve"><value>Sort by Name (Descending)</value></data>
   <data name="PropEditor_SortCategoryAsc" xml:space="preserve"><value>Sort by Category (Ascending)</value></data>
   <data name="PropEditor_SortCategoryDesc" xml:space="preserve"><value>Sort by Category (Descending)</value></data>
-  <data name="PropEditor_JsonParseError" xml:space="preserve"><value>JSON parse error:</value></data>
-  <data name="PropEditor_LoadError" xml:space="preserve"><value>Load error:</value></data>
-  <data name="PropEditor_NoEditableProperties" xml:space="preserve"><value>No editable properties</value></data>
-  <data name="PropEditor_JsonGenerateError" xml:space="preserve"><value>JSON generation error:</value></data>
-  <data name="PropEditor_ValidationError" xml:space="preserve"><value>Validation failed:</value></data>
   <data name="ListEditor_Title" xml:space="preserve"><value>Edit List</value></data>
   <data name="ListEditor_Add" xml:space="preserve"><value>Add</value></data>
   <data name="ListEditor_Delete" xml:space="preserve"><value>Delete</value></data>
   <data name="ListEditor_DeleteAll" xml:space="preserve"><value>Delete All</value></data>
   <data name="ListEditor_MoveUp" xml:space="preserve"><value>Move Up</value></data>
   <data name="ListEditor_MoveDown" xml:space="preserve"><value>Move Down</value></data>
-  <data name="ListEditor_Index" xml:space="preserve"><value>Index</value></data>
   <data name="ListEditor_Value" xml:space="preserve"><value>Value</value></data>
   <data name="ListItemEditor_Title" xml:space="preserve"><value>Edit Item</value></data>
   <data name="ListItemEditor_EditorType" xml:space="preserve"><value>Editor Type:</value></data>
@@ -414,9 +388,6 @@
   <data name="DictEditor_ConfirmDeleteTitle" xml:space="preserve"><value>Confirm Delete</value></data>
   <data name="DictEditor_ConfirmDeleteAll" xml:space="preserve"><value>Are you sure you want to delete all {0} items?</value></data>
   <data name="DictEditor_ConfirmDeleteAllTitle" xml:space="preserve"><value>Confirm Delete All</value></data>
-  <data name="HotKey_RestoreDefault" xml:space="preserve"><value>Restore Default</value></data>
-  <data name="HotKey_SaveHotkey" xml:space="preserve"><value>Save Hotkey</value></data>
-  <data name="HotKey_LoadHotkey" xml:space="preserve"><value>Load Hotkey</value></data>
   <data name="Log_ReverseOrder" xml:space="preserve"><value>Reverse</value></data>
   <data name="Log_OpenFolder" xml:space="preserve"><value>Open Folder</value></data>
   <data name="TimedOp_NoHistory" xml:space="preserve"><value>暫無耗時記錄。</value></data>
@@ -515,15 +486,6 @@
   <data name="SettingsSectionOther" xml:space="preserve"><value>其他</value></data>
   <data name="DisplayControlManagerTitle" xml:space="preserve">
     <value>設備控制管理</value>
-  </data>
-  <data name="DisplayControlsTitle" xml:space="preserve">
-    <value>設備控制</value>
-  </data>
-  <data name="DisplayControlsDescription" xml:space="preserve">
-    <value>管理分組與控制項的顯示方式</value>
-  </data>
-  <data name="DisplayControlGroups" xml:space="preserve">
-    <value>分組</value>
   </data>
   <data name="DisplayControlAllItems" xml:space="preserve">
     <value>全部控制項</value>
@@ -839,4 +801,19 @@
   <data name="AppearanceDefault" xml:space="preserve"><value>ColorVision（預設）</value></data>
   <data name="LanguageAutoDetect" xml:space="preserve"><value>自動偵測</value></data>
   <data name="SettingsConfiguration" xml:space="preserve"><value>設定</value></data>
+  <data name="正在更新权限服务，随后结束目标进程" xml:space="preserve"><value>正在更新權限服務，隨後結束目標處理程序</value></data>
+  <data name="权限服务版本过旧，自动更新未完成：{0}" xml:space="preserve"><value>權限服務版本過舊，自動更新未完成：{0}</value></data>
+  <data name="权限服务已发送强制结束请求，但目标进程在 5 秒后仍未退出。" xml:space="preserve"><value>權限服務已送出強制結束請求，但目標處理程序在 5 秒後仍未結束。</value></data>
+  <data name="权限服务发现目标进程身份与请求不一致，已停止结束操作。" xml:space="preserve"><value>權限服務發現目標處理程序身分與請求不符，已停止結束作業。</value></data>
+  <data name="权限服务请求已过期，请重试结束。" xml:space="preserve"><value>權限服務請求已過期，請重試。</value></data>
+  <data name="目标程序不在权限服务允许结束的程序清单中，请更新权限服务中的程序白名单。" xml:space="preserve"><value>目標程式不在權限服務允許結束的程式清單中，請更新權限服務的允許清單。</value></data>
+  <data name="权限服务未能结束目标进程：{0}" xml:space="preserve"><value>權限服務未能結束目標處理程序：{0}</value></data>
+  <data name="无法通过权限服务结束进程（PID {0}）：{1}" xml:space="preserve"><value>無法透過權限服務結束處理程序（PID {0}）：{1}</value></data>
+  <data name="正在通过权限服务结束进程（PID {0}）" xml:space="preserve"><value>正在透過權限服務結束處理程序（PID {0}）</value></data>
+  <data name="正在更新权限服务，随后强制结束旧程序" xml:space="preserve"><value>正在更新權限服務，隨後強制關閉舊執行個體</value></data>
+  <data name="权限服务未能结束旧程序：{0}" xml:space="preserve"><value>權限服務未能關閉舊執行個體：{0}</value></data>
+  <data name="无法通过权限服务强制结束旧程序：{0}" xml:space="preserve"><value>無法透過權限服務強制關閉舊執行個體：{0}</value></data>
+  <data name="正在通过权限服务核验并强制结束旧程序" xml:space="preserve"><value>正在透過權限服務驗證並強制關閉舊執行個體</value></data>
+  <data name="权限服务更新后尚未就绪，请稍后重试或在帮助菜单中检查 ColorVision 服务主机。" xml:space="preserve"><value>權限服務更新後尚未就緒，請稍後再試，或在說明選單中檢查 ColorVision 服務主機。</value></data>
+  <data name="ColorVision 权限服务命令超时：{0}" xml:space="preserve"><value>ColorVision 權限服務命令逾時：{0}</value></data>
 </root>

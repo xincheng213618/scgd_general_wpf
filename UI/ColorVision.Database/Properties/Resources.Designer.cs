@@ -117,15 +117,6 @@ namespace ColorVision.Database.Properties {
         public static string DB_MoreQueryActions => ResourceManager.GetString("DB_MoreQueryActions", resourceCulture);
 
         /// <summary>
-        ///   查找类似 + 添加 的本地化字符串。
-        /// </summary>
-        public static string DB_Add {
-            get {
-                return ResourceManager.GetString("DB_Add", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 全部添加 的本地化字符串。
         /// </summary>
         public static string DB_AddAll {
@@ -171,24 +162,6 @@ namespace ColorVision.Database.Properties {
         }
         
         /// <summary>
-        ///   查找类似 数据库浏览器 的本地化字符串。
-        /// </summary>
-        public static string DB_Browser_Title {
-            get {
-                return ResourceManager.GetString("DB_Browser_Title", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 清空 的本地化字符串。
-        /// </summary>
-        public static string DB_Clear {
-            get {
-                return ResourceManager.GetString("DB_Clear", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 清除条件 的本地化字符串。
         /// </summary>
         public static string DB_ClearConditions {
@@ -225,24 +198,6 @@ namespace ColorVision.Database.Properties {
         }
         
         /// <summary>
-        ///   查找类似 确认删除 的本地化字符串。
-        /// </summary>
-        public static string DB_ConfirmDelete {
-            get {
-                return ResourceManager.GetString("DB_ConfirmDelete", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 确定删除表 {0} 中的选中行吗？ 的本地化字符串。
-        /// </summary>
-        public static string DB_ConfirmDeleteRows {
-            get {
-                return ResourceManager.GetString("DB_ConfirmDeleteRows", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 无法连接到MySQL服务器，请检查端口和网络！ 的本地化字符串。
         /// </summary>
         public static string DB_ConnectFailed {
@@ -257,24 +212,6 @@ namespace ColorVision.Database.Properties {
         public static string DB_ConnectSuccess {
             get {
                 return ResourceManager.GetString("DB_ConnectSuccess", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 数据源 的本地化字符串。
-        /// </summary>
-        public static string DB_DataSource {
-            get {
-                return ResourceManager.GetString("DB_DataSource", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 数据库标识符不能为空。 的本地化字符串。
-        /// </summary>
-        public static string DB_DbIdEmpty {
-            get {
-                return ResourceManager.GetString("DB_DbIdEmpty", resourceCulture);
             }
         }
         
@@ -297,65 +234,11 @@ namespace ColorVision.Database.Properties {
         }
         
         /// <summary>
-        ///   查找类似 删除 的本地化字符串。
-        /// </summary>
-        public static string DB_Delete {
-            get {
-                return ResourceManager.GetString("DB_Delete", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 删除失败: {0} 的本地化字符串。
-        /// </summary>
-        public static string DB_DeleteFailed {
-            get {
-                return ResourceManager.GetString("DB_DeleteFailed", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 删除成功 的本地化字符串。
-        /// </summary>
-        public static string DB_DeleteSuccess {
-            get {
-                return ResourceManager.GetString("DB_DeleteSuccess", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 删除中... 的本地化字符串。
-        /// </summary>
-        public static string DB_Deleting {
-            get {
-                return ResourceManager.GetString("DB_Deleting", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 编辑行 的本地化字符串。
-        /// </summary>
-        public static string DB_EditRow {
-            get {
-                return ResourceManager.GetString("DB_EditRow", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 错误 的本地化字符串。
         /// </summary>
         public static string DB_Error {
             get {
                 return ResourceManager.GetString("DB_Error", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 从左侧展开数据源、库和表。 的本地化字符串。
-        /// </summary>
-        public static string DB_ExpandHint {
-            get {
-                return ResourceManager.GetString("DB_ExpandHint", resourceCulture);
             }
         }
         
@@ -567,51 +450,6 @@ namespace ColorVision.Database.Properties {
         }
         
         /// <summary>
-        ///   查找类似 新增失败: {0} 的本地化字符串。
-        /// </summary>
-        public static string DB_InsertFailed {
-            get {
-                return ResourceManager.GetString("DB_InsertFailed", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 插入中... 的本地化字符串。
-        /// </summary>
-        public static string DB_Inserting {
-            get {
-                return ResourceManager.GetString("DB_Inserting", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 新增成功 的本地化字符串。
-        /// </summary>
-        public static string DB_InsertSuccess {
-            get {
-                return ResourceManager.GetString("DB_InsertSuccess", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 加载失败 的本地化字符串。
-        /// </summary>
-        public static string DB_LoadFailed {
-            get {
-                return ResourceManager.GetString("DB_LoadFailed", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 加载中... 的本地化字符串。
-        /// </summary>
-        public static string DB_Loading {
-            get {
-                return ResourceManager.GetString("DB_Loading", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 最多返回 的本地化字符串。
         /// </summary>
         public static string DB_MaxResults {
@@ -630,74 +468,11 @@ namespace ColorVision.Database.Properties {
         }
         
         /// <summary>
-        ///   查找类似 新增 的本地化字符串。
-        /// </summary>
-        public static string DB_New {
-            get {
-                return ResourceManager.GetString("DB_New", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 最新优先 的本地化字符串。
         /// </summary>
         public static string DB_NewestFirst {
             get {
                 return ResourceManager.GetString("DB_NewestFirst", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 暂无数据 的本地化字符串。
-        /// </summary>
-        public static string DB_NoData {
-            get {
-                return ResourceManager.GetString("DB_NoData", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 没有可浏览的库 的本地化字符串。
-        /// </summary>
-        public static string DB_NoDatabase {
-            get {
-                return ResourceManager.GetString("DB_NoDatabase", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 没有注册数据库浏览器数据源 的本地化字符串。
-        /// </summary>
-        public static string DB_NoDataSource {
-            get {
-                return ResourceManager.GetString("DB_NoDataSource", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 尚未添加筛选条件 的本地化字符串。
-        /// </summary>
-        public static string DB_NoFilterConditions {
-            get {
-                return ResourceManager.GetString("DB_NoFilterConditions", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 当前表没有可插入的列。 的本地化字符串。
-        /// </summary>
-        public static string DB_NoInsertableColumn {
-            get {
-                return ResourceManager.GetString("DB_NoInsertableColumn", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 没有数据表 的本地化字符串。
-        /// </summary>
-        public static string DB_NoTable {
-            get {
-                return ResourceManager.GetString("DB_NoTable", resourceCulture);
             }
         }
         
@@ -783,78 +558,6 @@ namespace ColorVision.Database.Properties {
         }
         
         /// <summary>
-        ///   查找类似 第 的本地化字符串。
-        /// </summary>
-        public static string DB_Page {
-            get {
-                return ResourceManager.GetString("DB_Page", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 10 条/页 的本地化字符串。
-        /// </summary>
-        public static string DB_PageSize10 {
-            get {
-                return ResourceManager.GetString("DB_PageSize10", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 100 条/页 的本地化字符串。
-        /// </summary>
-        public static string DB_PageSize100 {
-            get {
-                return ResourceManager.GetString("DB_PageSize100", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 20 条/页 的本地化字符串。
-        /// </summary>
-        public static string DB_PageSize20 {
-            get {
-                return ResourceManager.GetString("DB_PageSize20", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 50 条/页 的本地化字符串。
-        /// </summary>
-        public static string DB_PageSize50 {
-            get {
-                return ResourceManager.GetString("DB_PageSize50", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 页 的本地化字符串。
-        /// </summary>
-        public static string DB_PageSuffix {
-            get {
-                return ResourceManager.GetString("DB_PageSuffix", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 主键 的本地化字符串。
-        /// </summary>
-        public static string DB_PrimaryKey {
-            get {
-                return ResourceManager.GetString("DB_PrimaryKey", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 ProviderId 不能为空。 的本地化字符串。
-        /// </summary>
-        public static string DB_ProviderIdEmpty {
-            get {
-                return ResourceManager.GetString("DB_ProviderIdEmpty", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 查询 的本地化字符串。
         /// </summary>
         public static string DB_Query {
@@ -900,33 +603,6 @@ namespace ColorVision.Database.Properties {
         }
         
         /// <summary>
-        ///   查找类似 就绪 的本地化字符串。
-        /// </summary>
-        public static string DB_Ready {
-            get {
-                return ResourceManager.GetString("DB_Ready", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 {0} 条记录 的本地化字符串。
-        /// </summary>
-        public static string DB_RecordCount {
-            get {
-                return ResourceManager.GetString("DB_RecordCount", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 刷新 的本地化字符串。
-        /// </summary>
-        public static string DB_Refresh {
-            get {
-                return ResourceManager.GetString("DB_Refresh", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 移除此条件 的本地化字符串。
         /// </summary>
         public static string DB_RemoveCondition {
@@ -954,74 +630,11 @@ namespace ColorVision.Database.Properties {
         }
         
         /// <summary>
-        ///   查找类似 保存 的本地化字符串。
-        /// </summary>
-        public static string DB_Save {
-            get {
-                return ResourceManager.GetString("DB_Save", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 保存完成: {0} 的本地化字符串。
-        /// </summary>
-        public static string DB_SaveComplete {
-            get {
-                return ResourceManager.GetString("DB_SaveComplete", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 保存失败: {0} 的本地化字符串。
-        /// </summary>
-        public static string DB_SaveFailed {
-            get {
-                return ResourceManager.GetString("DB_SaveFailed", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 保存中... 的本地化字符串。
-        /// </summary>
-        public static string DB_Saving {
-            get {
-                return ResourceManager.GetString("DB_Saving", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 搜索 的本地化字符串。
-        /// </summary>
-        public static string DB_Search {
-            get {
-                return ResourceManager.GetString("DB_Search", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 选择筛选字段 的本地化字符串。
         /// </summary>
         public static string DB_SelectFilterField {
             get {
                 return ResourceManager.GetString("DB_SelectFilterField", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 请先选择一行 的本地化字符串。
-        /// </summary>
-        public static string DB_SelectRowFirst {
-            get {
-                return ResourceManager.GetString("DB_SelectRowFirst", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 请选择一个表 的本地化字符串。
-        /// </summary>
-        public static string DB_SelectTable {
-            get {
-                return ResourceManager.GetString("DB_SelectTable", resourceCulture);
             }
         }
         
@@ -1089,24 +702,6 @@ namespace ColorVision.Database.Properties {
         }
         
         /// <summary>
-        ///   查找类似 撤销 的本地化字符串。
-        /// </summary>
-        public static string DB_Undo {
-            get {
-                return ResourceManager.GetString("DB_Undo", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 已撤销未保存更改 的本地化字符串。
-        /// </summary>
-        public static string DB_Undone {
-            get {
-                return ResourceManager.GetString("DB_Undone", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 数据库连接发生未知错误！ 的本地化字符串。
         /// </summary>
         public static string DB_UnknownError {
@@ -1143,29 +738,11 @@ namespace ColorVision.Database.Properties {
         }
         
         /// <summary>
-        ///   查找类似 数据库浏览器 的本地化字符串。
-        /// </summary>
-        public static string MenuEntityBrowser {
-            get {
-                return ResourceManager.GetString("MenuEntityBrowser", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 初始化 MySQL 表 的本地化字符串。
         /// </summary>
         public static string MenuMySqlInitTables {
             get {
                 return ResourceManager.GetString("MenuMySqlInitTables", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 Mysql连接 的本地化字符串。
-        /// </summary>
-        public static string MysqlConnection {
-            get {
-                return ResourceManager.GetString("MysqlConnection", resourceCulture);
             }
         }
         

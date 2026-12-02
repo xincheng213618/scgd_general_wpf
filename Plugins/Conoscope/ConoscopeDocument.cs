@@ -116,7 +116,7 @@ namespace Conoscope
             var raw = new CalibratedRawFileReader(fileName);
             if (raw.Channels == 3) return raw;
             raw.Dispose();
-            throw new InvalidDataException("Conoscope 需要完整的 XYZ 三通道色度数据。");
+            throw new InvalidDataException(Properties.Resources.SourceRequiresXyzChannels);
         }
 
         public event EventHandler<ConoscopeDocumentChangedEventArgs>? Changed;
@@ -531,29 +531,29 @@ namespace Conoscope
         {
             if (rawSource != null) return rawSource.ReadChannel(channelIndex, cancellationToken);
             if (!string.Equals(Path.GetExtension(fileName), ".cvcie", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("Conoscope 需要 CVCIE 或带有可重放色度校正参数的 CVRAW 文件。");
+                throw new InvalidDataException(Properties.Resources.SourceRequiresCvcieOrCalibratedCvraw);
             bool channelRead = CVFileUtil.ReadCIEFileChannel(fileName, channelIndex, out CVCIEFile file, cancellationToken);
             try
             {
                 if (file.Bpp != 32)
                 {
-                    throw new InvalidDataException($"Conoscope only supports 32-bit float CVCIE data. Bpp={file.Bpp}.");
+                    throw new InvalidDataException(string.Format(Properties.Resources.CvcieRequiresFloat32, file.Bpp));
                 }
 
                 if (file.Channels < 3)
                 {
-                    throw new InvalidDataException($"Conoscope CVCIE data requires at least 3 channels. Channels={file.Channels}.");
+                    throw new InvalidDataException(string.Format(Properties.Resources.CvcieRequiresColorChannels, file.Channels));
                 }
 
                 long channelSize = checked((long)file.Rows * file.Cols * sizeof(float));
                 if (channelSize > int.MaxValue)
                 {
-                    throw new InvalidDataException("CVCIE channel data is too large.");
+                    throw new InvalidDataException(Properties.Resources.CvcieChannelDataTooLarge);
                 }
 
                 if (!channelRead || file.Data == null || file.Data.Length != (int)channelSize)
                 {
-                    throw new InvalidDataException("CVCIE data length is insufficient for X/Y/Z channels.");
+                    throw new InvalidDataException(Properties.Resources.CvcieIncompleteXyzData);
                 }
 
                 return file;

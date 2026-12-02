@@ -220,7 +220,6 @@
   <data name="MultiImageViewer" xml:space="preserve"><value>Multi-Image Viewer</value></data>
   <data name="Sol_MivCfg_ShowFileList" xml:space="preserve"><value>顯示檔案列表</value></data>
   <data name="Sol_MivCfg_View" xml:space="preserve"><value>檢視</value></data>
-  <data name="Sol_MivCfg_ListHeight" xml:space="preserve"><value>列表高度</value></data>
   <data name="Sol_MivCfg_ThumbSize" xml:space="preserve"><value>縮圖大小</value></data>
   <data name="Sol_MivCfg_Thumbnail" xml:space="preserve"><value>縮圖</value></data>
   <data name="Sol_MivCfg_MaxDisplay" xml:space="preserve"><value>最大顯示數量</value></data>
@@ -256,18 +255,10 @@
   <data name="Sol_Fusion_CudaAvail" xml:space="preserve"><value>CUDA: 可用</value></data>
   <data name="Sol_Fusion_CudaUnavail" xml:space="preserve"><value>CUDA: 不可用</value></data>
   <data name="Sol_Fusion_Executing" xml:space="preserve"><value>正在執行融合...</value></data>
-  <data name="Sol_Fusion_Failed" xml:space="preserve"><value>融合失敗: {0}</value></data>
-  <data name="Sol_Fusion_Converting" xml:space="preserve"><value>融合完成，正在轉換結果...</value></data>
   <data name="Sol_Fusion_Done" xml:space="preserve"><value>完成  融合: {0}</value></data>
-  <data name="Sol_Fusion_MissingLib" xml:space="preserve"><value>缺少執行庫</value></data>
   <data name="Sol_Fusion_Error" xml:space="preserve"><value>融合出錯</value></data>
   <data name="Sol_Fusion_Result" xml:space="preserve"><value>融合結果 - {0}</value></data>
-  <data name="Sol_Fusion_SelectMin2" xml:space="preserve"><value>請至少選擇2張圖像檔案。</value></data>
-  <data name="Sol_Fusion_Hint" xml:space="preserve"><value>提示</value></data>
   <data name="Sol_Fusion_FileNotExist" xml:space="preserve"><value>檔案不存在: {0}</value></data>
-  <data name="Sol_Fusion_CalcFailed" xml:space="preserve"><value>融合計算失敗: {0}</value></data>
-  <data name="Sol_Fusion_MissingRuntime" xml:space="preserve"><value>缺少必要的執行庫: {0}</value></data>
-  <data name="Sol_Fusion_ProcessError" xml:space="preserve"><value>融合過程中發生錯誤: {0}</value></data>
   <data name="Sol_Fusion_ImageFiles" xml:space="preserve"><value>圖像檔案</value></data>
   <data name="Sol_Fusion_AllFiles" xml:space="preserve"><value>所有檔案</value></data>
   <data name="Sol_Workspace_Home" xml:space="preserve"><value>  主頁</value></data>
@@ -312,12 +303,6 @@
   </data>
   <data name="Sol_Fusion_ModeCol" xml:space="preserve">
     <value>模式</value>
-  </data>
-  <data name="Sol_Fusion_LoadMs" xml:space="preserve">
-    <value>載入(ms)</value>
-  </data>
-  <data name="Sol_Fusion_FusionMs" xml:space="preserve">
-    <value>融合(ms)</value>
   </data>
   <data name="Sol_Fusion_ConvertMs" xml:space="preserve">
     <value>轉換(ms)</value>
@@ -404,9 +389,6 @@
   </data>
   <data name="Sol_AddItem_Cancel" xml:space="preserve">
     <value>取消</value>
-  </data>
-  <data name="Sol_TreeView_New" xml:space="preserve">
-    <value>新增</value>
   </data>
   <data name="Sol_OpenAs" xml:space="preserve">
     <value>開啟方式</value>
@@ -550,14 +532,8 @@
   <data name="Sol_UserMgr_Label" xml:space="preserve">
     <value>使用者和角色管理</value>
   </data>
-  <data name="Sol_UserMgr_Admin" xml:space="preserve">
-    <value>系統管理員模式</value>
-  </data>
   <data name="Sol_UserMgr_Refresh" xml:space="preserve">
     <value>重新整理資料</value>
-  </data>
-  <data name="Sol_UserMgr_Ops" xml:space="preserve">
-    <value>使用者管理操作</value>
   </data>
   <data name="Sol_UserMgr_CreateUser" xml:space="preserve">
     <value>建立使用者</value>
@@ -636,9 +612,6 @@
   </data>
   <data name="Sol_UserMgr_ResetPwdTooltip" xml:space="preserve">
     <value>重設密碼</value>
-  </data>
-  <data name="Sol_UserMgr_PermStats" xml:space="preserve">
-    <value>權限快取統計：載入中...</value>
   </data>
   <data name="Sol_UserMgr_DoubleClickHint" xml:space="preserve">
     <value>提示：雙擊使用者可查看詳細資訊</value>
@@ -1197,9 +1170,6 @@
   <data name="更新项目失败" xml:space="preserve">
     <value>更新項目失敗</value>
   </data>
-  <data name="有 {0} 项未能删除或移除，请查看前面的错误信息。" xml:space="preserve">
-    <value>有 {0} 項未能刪除或移除，請查看前面的錯誤信息。</value>
-  </data>
   <data name="未打开工作区" xml:space="preserve">
     <value>未打開工作區</value>
   </data>
@@ -1393,4 +1363,8 @@
   <data name="Terminal_ProjectCommands" xml:space="preserve">
     <value>專案命令</value>
   </data>
+  <data name="有 {0} 项未能删除或移除。{1}{2}{3}" xml:space="preserve"><value>有 {0} 個項目無法刪除或移除。{1}{2}{3}</value></data>
+  <data name="文件正在重命名或替换，请稍后再保存。" xml:space="preserve"><value>檔案正在重新命名或替換，請稍後再儲存。</value></data>
+  <data name="磁盘上的“{0}”已被外部程序修改。重新加载将放弃当前未保存的更改，是否继续？" xml:space="preserve"><value>磁碟上的「{0}」已被外部程式修改。重新載入將放棄未儲存的變更，要繼續嗎？</value></data>
+  <data name="重新加载“{0}”将放弃当前未保存的更改，是否继续？" xml:space="preserve"><value>重新載入「{0}」將放棄未儲存的變更，要繼續嗎？</value></data>
 </root>
