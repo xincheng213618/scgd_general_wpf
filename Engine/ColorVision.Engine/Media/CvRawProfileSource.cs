@@ -25,6 +25,7 @@ internal sealed class CvRawProfileSource : IBatchedImageProfileMeasurementSource
     private readonly MemoryMappedFile? _mapping;
     private readonly MemoryMappedViewAccessor? _view;
     private readonly long _payloadStart;
+    private readonly int _retainedPayloadLength;
     private readonly int _bpp;
     private readonly int _channels;
     private readonly bool _interleaved;
@@ -75,7 +76,7 @@ internal sealed class CvRawProfileSource : IBatchedImageProfileMeasurementSource
     private CvRawProfileSource(string path, bool calibrated, CancellationToken token, FileStream? verifiedSource)
     {
         if (verifiedSource == null) token.ThrowIfCancellationRequested();
-        _stream = verifiedSource ?? CVFileReadCache.OpenRead(path, populateCache: false);
+        _stream = verifiedSource ?? CVFileReadCache.OpenRetainedRead(path);
         try
         {
             token.ThrowIfCancellationRequested();
@@ -111,9 +112,16 @@ internal sealed class CvRawProfileSource : IBatchedImageProfileMeasurementSource
             }
             else
             {
-                _cachedPixels = GC.AllocateUninitializedArray<byte>(checked(Width * Height * _channels * (_bpp / 8)));
-                _stream.ReadExactly(_cachedPixels);
-                _stream.Dispose();
+                int length = checked(Width * Height * _channels * (_bpp / 8));
+                // Keep the snapshot, so even a sparse profile can read it without copying the frame.
+                if (CVFileReadCache.TryUseCachedRange(_stream, _payloadStart, length, static _ => { }))
+                    _retainedPayloadLength = length;
+                else
+                {
+                    _cachedPixels = GC.AllocateUninitializedArray<byte>(length);
+                    _stream.ReadExactly(_cachedPixels);
+                    _stream.Dispose();
+                }
             }
             _token = token;
         }
@@ -160,13 +168,18 @@ internal sealed class CvRawProfileSource : IBatchedImageProfileMeasurementSource
             Span<ushort> bgr = stackalloc ushort[3];
             if (_rawSource.TryReadBitmapBgr48([(x, y)], bgr, _token))
             {
-                double sample = ReadCore(x, y, channel, null, bgr);
+                double sample = ReadCore(x, y, channel, default, bgr);
                 _token.ThrowIfCancellationRequested();
                 _checkContent?.Invoke();
                 return sample;
             }
         }
-        return _rawSource != null ? _rawSource.BorrowRaw(file => ReadCore(x, y, channel, file.Data)) : ReadCore(x, y, channel, null);
+        if (_rawSource != null) return _rawSource.BorrowRaw(file => ReadCore(x, y, channel, file.Data));
+        if (_retainedPayloadLength == 0) return ReadCore(x, y, channel, _cachedPixels);
+
+        double result = 0;
+        UseRetainedPayload(raw => result = ReadCore(x, y, channel, raw));
+        return result;
     }
 
     public void ReadPixels(ReadOnlyMemory<(int X, int Y)> pixels, Memory<double> destination)
@@ -183,12 +196,12 @@ internal sealed class CvRawProfileSource : IBatchedImageProfileMeasurementSource
             int count = Math.Min(TransformBlockPixels, pixels.Length - offset);
             ReadOnlyMemory<(int X, int Y)> block = pixels.Slice(offset, count);
             Memory<double> target = destination.Slice(offset * channelCount, count * channelCount);
-            if (_rawSource == null) ReadPixelBlock(block.Span, target.Span, null);
+            if (_rawSource == null) ReadPixelBlock(block, target, _cachedPixels);
             else if (!TryReadBitmapBlock(block.Span, target.Span))
             {
                 _rawSource.BorrowRaw(file =>
                 {
-                    ReadPixelBlock(block.Span, target.Span, file.Data);
+                    ReadPixelBlock(block, target, file.Data);
                     return 0;
                 });
             }
@@ -216,12 +229,25 @@ internal sealed class CvRawProfileSource : IBatchedImageProfileMeasurementSource
         return true;
     }
 
-    private unsafe void ReadPixelBlock(ReadOnlySpan<(int X, int Y)> pixels, Span<double> destination, byte[]? livePixels)
+    private void UseRetainedPayload(Action<ReadOnlySpan<byte>> read)
     {
-        byte[]? buffer = livePixels ?? _cachedPixels;
+        if (!CVFileReadCache.TryUseCachedRange(_stream!, _payloadStart, _retainedPayloadLength, read))
+            throw new ObjectDisposedException(nameof(CvRawProfileSource));
+    }
+
+    private unsafe void ReadPixelBlock(ReadOnlyMemory<(int X, int Y)> pixels, Memory<double> destination, byte[]? buffer)
+    {
+        if (_retainedPayloadLength != 0)
+        {
+            UseRetainedPayload(raw =>
+            {
+                fixed (byte* source = raw) ReadPixelBlockCore(pixels.Span, destination.Span, source);
+            });
+            return;
+        }
         if (buffer != null)
         {
-            fixed (byte* source = buffer) ReadPixelBlockCore(pixels, destination, source);
+            fixed (byte* source = buffer) ReadPixelBlockCore(pixels.Span, destination.Span, source);
             return;
         }
 
@@ -232,7 +258,7 @@ internal sealed class CvRawProfileSource : IBatchedImageProfileMeasurementSource
         var handle = view.SafeMemoryMappedViewHandle;
         byte* mapped = null;
         handle.AcquirePointer(ref mapped);
-        try { ReadPixelBlockCore(pixels, destination, mapped + payloadOffset); }
+        try { ReadPixelBlockCore(pixels.Span, destination.Span, mapped + payloadOffset); }
         finally { handle.ReleasePointer(); }
     }
 
@@ -280,14 +306,14 @@ internal sealed class CvRawProfileSource : IBatchedImageProfileMeasurementSource
                 destination[index * channelCount + _channels + channel] = xyz[channel * count + index];
     }
 
-    private double ReadCore(int x, int y, int channel, byte[]? livePixels, ReadOnlySpan<ushort> bitmapBgr = default)
+    private double ReadCore(int x, int y, int channel, ReadOnlySpan<byte> raw, ReadOnlySpan<ushort> bitmapBgr = default)
     {
         long pixel = (long)y * Width + x;
-        if (channel < _channels) return bitmapBgr.IsEmpty ? ReadRaw(pixel, channel, livePixels) : bitmapBgr[channel];
+        if (channel < _channels) return bitmapBgr.IsEmpty ? ReadRaw(pixel, channel, raw) : bitmapBgr[channel];
         foreach (var cached in _cache)
             if (cached.Values != null && cached.Pixel == pixel) return cached.Values[channel - _channels];
         float[] values;
-        if (bitmapBgr.IsEmpty) values = TransformPixel(pixel, livePixels);
+        if (bitmapBgr.IsEmpty) values = TransformPixel(pixel, raw);
         else
         {
             values = new float[_channels];
@@ -297,24 +323,23 @@ internal sealed class CvRawProfileSource : IBatchedImageProfileMeasurementSource
         return values[channel - _channels];
     }
 
-    private ushort ReadRaw(long pixel, int channel, byte[]? livePixels)
+    private ushort ReadRaw(long pixel, int channel, ReadOnlySpan<byte> raw)
     {
         long element = _interleaved || _channels == 1 ? pixel * _channels + channel : (2 - channel) * (long)Width * Height + pixel;
         long offset = checked(element * (_bpp / 8));
-        byte[]? pixels = livePixels ?? _cachedPixels;
-        if (pixels != null) return _bpp == 8 ? pixels[checked((int)offset)] : BitConverter.ToUInt16(pixels, checked((int)offset));
+        if (!raw.IsEmpty) return _bpp == 8 ? raw[checked((int)offset)] : BinaryPrimitives.ReadUInt16LittleEndian(raw[checked((int)offset)..]);
         offset += _payloadStart;
         return _bpp == 8 ? _view!.ReadByte(offset) : _view!.ReadUInt16(offset);
     }
 
-    private float[] TransformPixel(long pixel, byte[]? livePixels)
+    private float[] TransformPixel(long pixel, ReadOnlySpan<byte> source)
     {
         Span<byte> raw = stackalloc byte[_channels * (_bpp / 8)];
         for (int channel = 0; channel < _channels; channel++)
         {
             // A 1x1 planar RGB buffer and a 1x1 interleaved BGR buffer differ only in order.
             int inputChannel = _interleaved || _channels == 1 ? channel : 2 - channel;
-            ushort value = ReadRaw(pixel, inputChannel, livePixels);
+            ushort value = ReadRaw(pixel, inputChannel, source);
             if (_bpp == 8) raw[channel] = (byte)value;
             else BinaryPrimitives.WriteUInt16LittleEndian(raw.Slice(channel * sizeof(ushort), sizeof(ushort)), value);
         }

@@ -184,8 +184,9 @@ public sealed class CvRawProfileTests
             using var channelReader = new CalibratedRawFileReader(path);
             CVFileReadCacheSnapshot opened = CVFileReadCache.GetSnapshot();
             Assert.Equal(1, opened.HitCount - before.HitCount);
-            Assert.Equal(before.ActiveReaders, opened.ActiveReaders);
+            Assert.Equal(before.ActiveReaders + 1, opened.ActiveReaders);
             using var profile = new CvRawProfileSource(path, true);
+            Assert.Equal(2, Assert.Single(CVFileReadCache.GetSnapshot().Entries, entry => entry.FilePath == path).ActiveReaders);
 
             using CVCIEFile replacement = RawColorCalibrationTests.CreateRaw(3, 2, 16, 3);
             Array.Clear(replacement.Data);
@@ -200,6 +201,18 @@ public sealed class CvRawProfileTests
             Buffer.BlockCopy(y.Data, 0, values, 0, y.Data.Length);
             Assert.Equal((float)BitConverter.ToUInt16(raw.Data, sizeof(ushort)), values[0]);
             for (int x = 0; x < 3; x++) Assert.Equal(values[x], profile.Read(x, 0, 4));
+            (int X, int Y)[] pixels = [(2, 1), (0, 0), (1, 0)];
+            double[] batch = new double[pixels.Length * profile.RawChannelCount];
+            profile.ReadPixels(pixels, batch);
+            for (int index = 0; index < pixels.Length; index++)
+            {
+                var (x, row) = pixels[index];
+                int offset = index * profile.RawChannelCount;
+                Assert.Equal(BitConverter.ToUInt16(raw.Data, (row * 3 + x) * 3 * sizeof(ushort)), batch[offset]);
+                Assert.Equal(values[row * 3 + x], batch[offset + 4]);
+            }
+            profile.Dispose();
+            Assert.Equal(2, CVFileReadCache.GetSnapshot().Entries.Where(entry => entry.FilePath == path).Sum(entry => entry.ActiveReaders));
             using CVCIEFile replacementY = replacementReader.ReadChannel(1);
             Assert.Equal(21f, BitConverter.ToSingle(replacementY.Data, 0));
             Assert.False(File.Exists(path));
