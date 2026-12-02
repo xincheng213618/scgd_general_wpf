@@ -29,28 +29,23 @@ namespace Conoscope.Processing.Preprocess
                 return default;
             }
 
-            int darkComponents;
-            int brightComponents;
-            using Mat darkMask = ShouldDetectDarkDust(options.Mode)
-                ? CreateDustMask(yMat, options, darkSpot: true, out darkComponents)
-                : CreateEmptyMask(yMat, out darkComponents);
-            using Mat brightMask = ShouldDetectBrightDust(options.Mode)
-                ? CreateDustMask(yMat, options, darkSpot: false, out brightComponents)
-                : CreateEmptyMask(yMat, out brightComponents);
+            using Mat? kernel = CreateBackgroundKernel(options);
+            if (kernel == null)
+                return default;
 
-            int darkPixels = Cv2.CountNonZero(darkMask);
-            int brightPixels = Cv2.CountNonZero(brightMask);
-            if (darkPixels == 0 && brightPixels == 0)
+            using Mat darkMask = new();
+            using Mat brightMask = new();
+            DustRemovalSummary summary = DetectDust(yMat, options, kernel, darkMask, brightMask);
+            if (summary.HasCandidates)
             {
-                return new DustRemovalSummary(darkComponents, brightComponents, darkPixels, brightPixels);
+                using Mat background = new();
+                Mat? darkRepairMask = summary.DarkPixelCount > 0 ? darkMask : null;
+                Mat? brightRepairMask = summary.BrightPixelCount > 0 ? brightMask : null;
+                xMat = ReplaceChannelWithDustRepair(xMat, darkRepairMask, brightRepairMask, kernel, background);
+                yMat = ReplaceChannelWithDustRepair(yMat, darkRepairMask, brightRepairMask, kernel, background);
+                zMat = ReplaceChannelWithDustRepair(zMat, darkRepairMask, brightRepairMask, kernel, background);
             }
-
-            bool hasDarkDust = darkPixels > 0;
-            bool hasBrightDust = brightPixels > 0;
-            xMat = ReplaceChannelWithDustRepair(xMat, darkMask, brightMask, options, hasDarkDust, hasBrightDust);
-            yMat = ReplaceChannelWithDustRepair(yMat, darkMask, brightMask, options, hasDarkDust, hasBrightDust);
-            zMat = ReplaceChannelWithDustRepair(zMat, darkMask, brightMask, options, hasDarkDust, hasBrightDust);
-            return new DustRemovalSummary(darkComponents, brightComponents, darkPixels, brightPixels);
+            return summary;
         }
 
         public static DustRemovalSummary ApplyToSingleChannel(ref Mat? channelMat, Mat luminanceMat, DustRemovalOptions options)
@@ -60,94 +55,83 @@ namespace Conoscope.Processing.Preprocess
                 return default;
             }
 
-            int darkComponents;
-            int brightComponents;
-            using Mat darkMask = ShouldDetectDarkDust(options.Mode)
-                ? CreateDustMask(luminanceMat, options, darkSpot: true, out darkComponents)
-                : CreateEmptyMask(luminanceMat, out darkComponents);
-            using Mat brightMask = ShouldDetectBrightDust(options.Mode)
-                ? CreateDustMask(luminanceMat, options, darkSpot: false, out brightComponents)
-                : CreateEmptyMask(luminanceMat, out brightComponents);
+            using Mat? kernel = CreateBackgroundKernel(options);
+            if (kernel == null)
+                return default;
 
-            int darkPixels = Cv2.CountNonZero(darkMask);
-            int brightPixels = Cv2.CountNonZero(brightMask);
-            if (darkPixels == 0 && brightPixels == 0)
+            using Mat darkMask = new();
+            using Mat brightMask = new();
+            DustRemovalSummary summary = DetectDust(luminanceMat, options, kernel, darkMask, brightMask);
+            if (summary.HasCandidates)
             {
-                return new DustRemovalSummary(darkComponents, brightComponents, darkPixels, brightPixels);
+                using Mat background = new();
+                Mat? darkRepairMask = summary.DarkPixelCount > 0 ? darkMask : null;
+                Mat? brightRepairMask = summary.BrightPixelCount > 0 ? brightMask : null;
+                channelMat = ReplaceChannelWithDustRepair(channelMat, darkRepairMask, brightRepairMask, kernel, background);
+            }
+            return summary;
+        }
+
+        private static Mat? CreateBackgroundKernel(DustRemovalOptions options)
+        {
+            return options.Mode is DustRemovalMode.DarkSpot or DustRemovalMode.BrightSpot or DustRemovalMode.Both
+                ? CreateEllipseKernel(options.RepairRadius * 2 + 1)
+                : null;
+        }
+
+        private static Mat CreateEllipseKernel(int size)
+        {
+            int oddSize = ConoscopeNumericHelper.NormalizeOddKernelSize(size);
+            return Cv2.GetStructuringElement(MorphShapes.Ellipse, new Size(oddSize, oddSize));
+        }
+
+        private static DustRemovalSummary DetectDust(Mat luminance, DustRemovalOptions options, Mat kernel, Mat darkMask, Mat brightMask)
+        {
+            int darkComponents = 0;
+            int brightComponents = 0;
+            using (Mat gray8 = new())
+            using (Mat difference = new())
+            {
+                NormalizeToGray8(luminance, gray8);
+                if (options.Mode is DustRemovalMode.DarkSpot or DustRemovalMode.Both)
+                    darkComponents = FillDustMask(gray8, kernel, difference, darkMask, options, darkSpot: true);
+                if (options.Mode is DustRemovalMode.BrightSpot or DustRemovalMode.Both)
+                    brightComponents = FillDustMask(gray8, kernel, difference, brightMask, options, darkSpot: false);
             }
 
-            channelMat = ReplaceChannelWithDustRepair(channelMat, darkMask, brightMask, options, darkPixels > 0, brightPixels > 0);
+            if (darkComponents == 0 && brightComponents == 0)
+                return default;
+
+            using Mat dilateKernel = CreateEllipseKernel(options.RepairRadius);
+            int darkPixels = darkComponents > 0 ? DilateAndCount(darkMask, dilateKernel) : 0;
+            int brightPixels = brightComponents > 0 ? DilateAndCount(brightMask, dilateKernel) : 0;
             return new DustRemovalSummary(darkComponents, brightComponents, darkPixels, brightPixels);
         }
 
-        private static bool ShouldDetectDarkDust(DustRemovalMode mode)
+        private static int FillDustMask(Mat gray8, Mat kernel, Mat difference, Mat mask, DustRemovalOptions options, bool darkSpot)
         {
-            return mode is DustRemovalMode.DarkSpot or DustRemovalMode.Both;
-        }
-
-        private static bool ShouldDetectBrightDust(DustRemovalMode mode)
-        {
-            return mode is DustRemovalMode.BrightSpot or DustRemovalMode.Both;
-        }
-
-        private static Mat CreateEmptyMask(Mat source, out int componentCount)
-        {
-            componentCount = 0;
-            return new Mat(source.Rows, source.Cols, MatType.CV_8UC1, Scalar.All(0));
-        }
-
-        private static Mat CreateDustMask(Mat luminance, DustRemovalOptions options, bool darkSpot, out int componentCount)
-        {
-            using Mat gray8 = NormalizeToGray8(luminance);
-            int backgroundKernelSize = ConoscopeNumericHelper.NormalizeOddKernelSize(options.RepairRadius * 2 + 1);
-            using Mat kernel = Cv2.GetStructuringElement(
-                MorphShapes.Ellipse,
-                new Size(backgroundKernelSize, backgroundKernelSize));
-            using Mat background = new Mat();
-            using Mat diff = new Mat();
-
-            Cv2.MorphologyEx(gray8, background, darkSpot ? MorphTypes.Close : MorphTypes.Open, kernel);
+            Cv2.MorphologyEx(gray8, difference, darkSpot ? MorphTypes.Close : MorphTypes.Open, kernel);
             if (darkSpot)
-            {
-                Cv2.Subtract(background, gray8, diff);
-            }
+                Cv2.Subtract(difference, gray8, difference);
             else
-            {
-                Cv2.Subtract(gray8, background, diff);
-            }
+                Cv2.Subtract(gray8, difference, difference);
 
-            var mask = new Mat();
-            try
-            {
-                double threshold = Math.Max(1, Math.Min(255, 255.0 * options.ThresholdPercent / 100.0));
-                Cv2.Threshold(diff, mask, threshold, 255, ThresholdTypes.Binary);
-                componentCount = FilterMaskByArea(mask, options.MinArea, options.MaxArea);
-                if (componentCount > 0)
-                {
-                    int dilateKernelSize = ConoscopeNumericHelper.NormalizeOddKernelSize(Math.Max(1, options.RepairRadius));
-                    using Mat dilateKernel = Cv2.GetStructuringElement(
-                        MorphShapes.Ellipse,
-                        new Size(dilateKernelSize, dilateKernelSize));
-                    Cv2.Dilate(mask, mask, dilateKernel);
-                }
-
-                return mask;
-            }
-            catch
-            {
-                mask.Dispose();
-                throw;
-            }
+            double threshold = Math.Max(1, Math.Min(255, 255.0 * options.ThresholdPercent / 100.0));
+            Cv2.Threshold(difference, mask, threshold, 255, ThresholdTypes.Binary);
+            return FilterMaskByArea(mask, options.MinArea, options.MaxArea);
         }
 
-        private static Mat NormalizeToGray8(Mat source)
+        private static int DilateAndCount(Mat mask, Mat kernel)
         {
-            Mat normalized = new Mat();
-            Mat gray8 = new Mat();
+            Cv2.Dilate(mask, mask, kernel);
+            return Cv2.CountNonZero(mask);
+        }
+
+        private static void NormalizeToGray8(Mat source, Mat gray8)
+        {
+            using Mat normalized = new();
             Cv2.Normalize(source, normalized, 0, 255, NormTypes.MinMax);
             normalized.ConvertTo(gray8, MatType.CV_8UC1);
-            normalized.Dispose();
-            return gray8;
         }
 
         private static unsafe int FilterMaskByArea(Mat mask, int minArea, int maxArea)
@@ -171,17 +155,9 @@ namespace Conoscope.Processing.Preprocess
                 componentCount++;
             }
 
-            // The threshold mask already has the right pixels if no component was rejected.
-            if (componentCount == labelsCount - 1)
-            {
+            // Only a mix of accepted and rejected components needs the mask rewritten.
+            if (componentCount == 0 || componentCount == labelsCount - 1)
                 return componentCount;
-            }
-
-            if (componentCount == 0)
-            {
-                mask.SetTo(Scalar.All(0));
-                return 0;
-            }
 
             int rows = labels.Rows;
             int columns = labels.Cols;
@@ -203,45 +179,33 @@ namespace Conoscope.Processing.Preprocess
 
         private static Mat ReplaceChannelWithDustRepair(
             Mat channel,
-            Mat darkMask,
-            Mat brightMask,
-            DustRemovalOptions options,
-            bool hasDarkDust,
-            bool hasBrightDust)
+            Mat? darkMask,
+            Mat? brightMask,
+            Mat kernel,
+            Mat background)
         {
-            Mat repaired = ApplyDustRepairToChannel(channel, darkMask, brightMask, options, hasDarkDust, hasBrightDust);
+            Mat result = channel.Clone();
+            try
+            {
+                if (darkMask != null)
+                {
+                    Cv2.MorphologyEx(channel, background, MorphTypes.Close, kernel);
+                    background.CopyTo(result, darkMask);
+                }
+
+                if (brightMask != null)
+                {
+                    Cv2.MorphologyEx(channel, background, MorphTypes.Open, kernel);
+                    background.CopyTo(result, brightMask);
+                }
+            }
+            catch
+            {
+                result.Dispose();
+                throw;
+            }
+
             channel.Dispose();
-            return repaired;
-        }
-
-        private static Mat ApplyDustRepairToChannel(
-            Mat source,
-            Mat darkMask,
-            Mat brightMask,
-            DustRemovalOptions options,
-            bool hasDarkDust,
-            bool hasBrightDust)
-        {
-            Mat result = source.Clone();
-            int backgroundKernelSize = ConoscopeNumericHelper.NormalizeOddKernelSize(options.RepairRadius * 2 + 1);
-            using Mat kernel = Cv2.GetStructuringElement(
-                MorphShapes.Ellipse,
-                new Size(backgroundKernelSize, backgroundKernelSize));
-
-            if (hasDarkDust)
-            {
-                using Mat darkBackground = new Mat();
-                Cv2.MorphologyEx(source, darkBackground, MorphTypes.Close, kernel);
-                darkBackground.CopyTo(result, darkMask);
-            }
-
-            if (hasBrightDust)
-            {
-                using Mat brightBackground = new Mat();
-                Cv2.MorphologyEx(source, brightBackground, MorphTypes.Open, kernel);
-                brightBackground.CopyTo(result, brightMask);
-            }
-
             return result;
         }
     }

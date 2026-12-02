@@ -7,6 +7,49 @@ namespace Conoscope.Tests;
 public sealed class DustRemovalProcessorTests
 {
     [Theory]
+    [InlineData(DustRemovalMode.DarkSpot, 1, 0)]
+    [InlineData(DustRemovalMode.BrightSpot, 0, 1)]
+    [InlineData(DustRemovalMode.Both, 1, 1)]
+    public void RepairsTheSelectedPolaritiesInAllThreeChannels(DustRemovalMode mode, int darkCount, int brightCount)
+    {
+        Mat? x = CreateChannel(60);
+        Mat? y = CreateChannel(40);
+        Mat? z = CreateChannel(80);
+        var options = new DustRemovalOptions(mode, 12, 1, 1, 2);
+
+        try
+        {
+            DustRemovalSummary summary = DustRemovalProcessor.Apply(ref x, ref y, ref z, options);
+
+            Assert.Equal(new DustRemovalSummary(darkCount, brightCount, 5 * darkCount, 5 * brightCount), summary);
+            AssertChannel(x, 60);
+            AssertChannel(y, 40);
+            AssertChannel(z, 80);
+        }
+        finally
+        {
+            x?.Dispose();
+            y?.Dispose();
+            z?.Dispose();
+        }
+
+        void AssertChannel(Mat? channel, float background)
+        {
+            Assert.NotNull(channel);
+            Assert.Equal(darkCount == 1 ? background : background - 35, channel.At<float>(11, 10));
+            Assert.Equal(brightCount == 1 ? background : background + 60, channel.At<float>(11, 18));
+        }
+
+        static Mat CreateChannel(float background)
+        {
+            var channel = new Mat(28, 27, MatType.CV_32FC1, Scalar.All(background));
+            channel.Set(11, 10, background - 35);
+            channel.Set(11, 18, background + 60);
+            return channel;
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void DetectsAndRepairsOnlyAcceptedComponentsWithinAStridedImage(bool includeRejectedComponents)
