@@ -70,9 +70,9 @@ related: ["ui.discovery","ui.image-editor-context","ui.property-grid","engine.re
 
 ### 图像组导航
 
-`OpenImageGroup`、`AppendImageToGroup` 和 `SelectImageInGroup` 通过 `ImageGroupNavigation` 管理项目与索引，`ImageView` 只适配 Dispatcher、按钮状态和实际打开回调。组内路径按大小写不敏感去重，保留首次出现的项目元数据，忽略空白路径；初始索引按规范化后的集合截取到有效范围。空组输入执行完整 `Clear`。
+`OpenImageGroup`、`AppendImage` 和 `SelectImage` 通过 `ImageGroupNavigation` 管理项目与索引，`ImageView` 只适配 Dispatcher、按钮状态和实际打开回调。组内路径按大小写不敏感去重，保留首次出现的项目元数据，忽略空白路径；初始索引按规范化后的集合截取到有效范围。空组输入执行完整 `Clear`。
 
-自动跟随默认开启；手动选择旧图后暂停跟随，选到末项恢复。关闭自动跟随后追加新项目不自动切图，仍可显式选择；追加已存在路径不会创建重复项，`open=true` 仍可选择该项。选择先更新导航状态和按钮，再打开图像，最后发出选中事件；该事件本身不替代打开器的图像加载完成信号。
+自动跟随默认开启，手动选择旧图后暂停跟随，选到末项恢复。关闭自动跟随后追加新项目不自动切图，仍可显式选择。追加已存在路径不会创建重复项，`open=true` 仍可选择该项。选择先更新导航状态和按钮。导航刷新回调结束后，仍有效的选择才会打开图像。打开回调结束时再次确认选择有效才发出选中事件。图像加载完成以打开器的完成信号为准。
 
 ## 设置扩展与模块边界
 

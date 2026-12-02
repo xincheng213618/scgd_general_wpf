@@ -10,6 +10,7 @@ namespace ColorVision.ImageEditor.Navigation
         private readonly List<ImageViewImageItem> _items = new();
         private Dictionary<string, int>? _indexByPath;
         private readonly Action<string> _openImage;
+        private long _selectionVersion;
         private bool _userPinned;
 
         internal ImageGroupNavigation(Action<string> openImage) => _openImage = openImage;
@@ -86,6 +87,7 @@ namespace ColorVision.ImageEditor.Navigation
 
         internal void Clear()
         {
+            _selectionVersion++;
             _indexByPath = null;
             _items.Clear();
             SelectedIndex = -1;
@@ -93,32 +95,36 @@ namespace ColorVision.ImageEditor.Navigation
             Changed?.Invoke(this, EventArgs.Empty);
         }
 
-        internal void SetSingle(string filePath)
+        internal bool SetSingle(string filePath)
         {
-            if (_items.Count == 1 && SelectedIndex == 0
-                && string.Equals(_items[0].FilePath, filePath, StringComparison.OrdinalIgnoreCase))
+            long version = ++_selectionVersion;
+            if (_items.Count != 1 || SelectedIndex != 0
+                || !string.Equals(_items[0].FilePath, filePath, StringComparison.OrdinalIgnoreCase))
             {
-                Changed?.Invoke(this, EventArgs.Empty);
-                return;
+                ImageViewImageItem item = new(filePath);
+                _items.EnsureCapacity(1);
+                _items.Clear();
+                _items.Add(item);
+                _indexByPath = null;
+                SelectedIndex = 0;
+                _userPinned = false;
             }
-
-            ImageViewImageItem item = new(filePath);
-            _items.EnsureCapacity(1);
-            _items.Clear();
-            _items.Add(item);
-            _indexByPath = null;
-            SelectedIndex = 0;
-            _userPinned = false;
             Changed?.Invoke(this, EventArgs.Empty);
+            return version == _selectionVersion;
         }
 
         private void OpenItem(int index, bool userInitiated)
         {
             if (_items.Count == 0) return;
+            long version = ++_selectionVersion;
             SelectedIndex = Math.Clamp(index, 0, _items.Count - 1);
             ImageViewImageItem item = _items[SelectedIndex];
             Changed?.Invoke(this, EventArgs.Empty);
+            if (version != _selectionVersion) return;
+
             _openImage(item.FilePath);
+            if (version != _selectionVersion) return;
+
             SelectedImageChanged?.Invoke(this, new ImageViewImageChangedEventArgs(item, SelectedIndex, _items.Count, userInitiated));
         }
 

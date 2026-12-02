@@ -913,8 +913,8 @@ namespace ColorVision.ImageEditor
 
             if (FindImageOpener(filePath) is not { } imageOpen) return false;
 
-            _imageGroup.SetSingle(filePath);
-            OpenImageCore(filePath, imageOpen, showOpenError: showOpenError);
+            if (_imageGroup.SetSingle(filePath))
+                OpenImageCore(filePath, imageOpen, showOpenError: showOpenError);
             return true;
         }
 
