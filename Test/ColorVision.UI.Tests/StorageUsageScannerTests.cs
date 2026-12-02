@@ -38,6 +38,23 @@ public sealed class StorageUsageScannerTests : IDisposable
     }
 
     [Fact]
+    public void UsageReadsCurrentFileMetadataAfterTheOwnerFilterRuns()
+    {
+        string path = CreateFile("frame.cvraw", 7);
+        DateTime modified = new(2025, 7, 9, 10, 11, 12, DateTimeKind.Utc);
+        StorageUsageSnapshot result = StorageUsageScanner.Scan([new(_root, "*.cvraw", IncludeFile: candidate =>
+        {
+            File.WriteAllBytes(candidate, new byte[13]);
+            File.SetLastWriteTimeUtc(candidate, modified);
+            return true;
+        })]);
+
+        Assert.Empty(result.Issues);
+        Assert.Equal(13, result.Bytes);
+        Assert.Equal(new FileMaintenanceEntry(path, 13, modified), Assert.Single(result.Files));
+    }
+
+    [Fact]
     public void CancellationReturnsAnIncompleteReadOnlySnapshot()
     {
         string original = CreateFile("frame.cvraw", 13);
