@@ -299,35 +299,32 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 
         internal static FlowNodeExecutionOutcome GetNodeExecutionOutcome(
             FlowNodeRecord record,
-            IEnumerable<FlowNodeMessage> messages)
+            IReadOnlyList<FlowNodeMessage>? messages)
         {
             if (!record.EndTime.HasValue)
                 return FlowNodeExecutionOutcome.Failed;
+            if (messages == null)
+                return FlowNodeExecutionOutcome.Completed;
 
-            List<FlowNodeMessage> messageList = messages?.ToList()
-                ?? new List<FlowNodeMessage>();
-            if (messageList.Any(message =>
-                message.State == FlowMessageState.Canceled
-                || message.StatusCode == -4))
+            int count = messages.Count;
+            bool hasFailure = false, allSucceeded = true;
+            for (int index = 0; index < count; index++)
             {
-                return FlowNodeExecutionOutcome.Canceled;
+                FlowNodeMessage message = messages[index];
+                FlowMessageState state = message.State;
+                int? statusCode = message.StatusCode;
+                if (state == FlowMessageState.Canceled || statusCode == -4)
+                    return FlowNodeExecutionOutcome.Canceled;
+
+                hasFailure |= state is FlowMessageState.Fail or FlowMessageState.Timeout
+                    || statusCode.HasValue && statusCode.Value != 0;
+                allSucceeded &= state == FlowMessageState.Success || statusCode == 0;
             }
-            if (messageList.Any(message =>
-                message.State == FlowMessageState.Fail
-                || message.State == FlowMessageState.Timeout
-                || message.StatusCode is int statusCode && statusCode != 0))
-            {
+
+            if (hasFailure)
                 return FlowNodeExecutionOutcome.Failed;
-            }
-
-            if (messageList.Count > 0
-                && messageList.All(message =>
-                    message.State == FlowMessageState.Success
-                    || message.StatusCode == 0))
-            {
+            if (count > 0 && allSucceeded)
                 return FlowNodeExecutionOutcome.Succeeded;
-            }
-
             return FlowNodeExecutionOutcome.Completed;
         }
 

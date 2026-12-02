@@ -384,6 +384,25 @@ public sealed class FlowNodeComparisonTests : IDisposable
     }
 
     [Fact]
+    public void HistoryOutcomePreservesStatusPrecedenceAcrossMessages()
+    {
+        var record = new FlowNodeRecord { StartTime = _time, EndTime = _time.AddSeconds(1) };
+        var success = new FlowNodeMessage { State = FlowMessageState.Sent, StatusCode = 0 };
+        var unknown = new FlowNodeMessage { State = FlowMessageState.Sent };
+        var failure = new FlowNodeMessage { State = FlowMessageState.Success, StatusCode = -1 };
+        var timeout = new FlowNodeMessage { State = FlowMessageState.Timeout, StatusCode = 0 };
+        var canceled = new FlowNodeMessage { State = FlowMessageState.Success, StatusCode = -4 };
+
+        Assert.Equal(FlowNodeExecutionOutcome.Succeeded, FlowExecutionAnalysisPresentation.GetNodeExecutionOutcome(record, [success]));
+        Assert.Equal(FlowNodeExecutionOutcome.Completed, FlowExecutionAnalysisPresentation.GetNodeExecutionOutcome(record, [success, unknown]));
+        Assert.Equal(FlowNodeExecutionOutcome.Failed, FlowExecutionAnalysisPresentation.GetNodeExecutionOutcome(record, [success, failure]));
+        Assert.Equal(FlowNodeExecutionOutcome.Failed, FlowExecutionAnalysisPresentation.GetNodeExecutionOutcome(record, [success, timeout]));
+        Assert.Equal(FlowNodeExecutionOutcome.Canceled, FlowExecutionAnalysisPresentation.GetNodeExecutionOutcome(record, [failure, timeout, canceled]));
+        record.EndTime = null;
+        Assert.Equal(FlowNodeExecutionOutcome.Failed, FlowExecutionAnalysisPresentation.GetNodeExecutionOutcome(record, [canceled]));
+    }
+
+    [Fact]
     public void LinkedMessagesKeepBatchAndSerialRulesAndTakePrecedenceOverLegacyMatches()
     {
         var record = new FlowNodeRecord
