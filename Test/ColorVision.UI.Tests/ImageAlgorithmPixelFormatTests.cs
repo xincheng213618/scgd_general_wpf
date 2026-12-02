@@ -89,6 +89,16 @@ public sealed class ImageAlgorithmPixelFormatTests
         var snapshot = Assert.IsType<ImageProfileAlgorithmProvider.DisplaySampleSnapshot>(
             ImageProfileAlgorithmProvider.TryCaptureDisplaySamples(bitmap, path, parameters, scope, null));
         Assert.InRange(snapshot.Data.Length, 1, 2048);
+        var writable = new WriteableBitmap(bitmap);
+        if (format == PixelFormats.Rgb48 || format == PixelFormats.Bgr24)
+            Assert.True(writable.BackBufferStride > stride);
+        var writableSnapshot = Assert.IsType<ImageProfileAlgorithmProvider.DisplaySampleSnapshot>(
+            ImageProfileAlgorithmProvider.TryCaptureDisplaySamples(writable, path, parameters, scope, null));
+        Assert.Equal(snapshot.Data, writableSnapshot.Data);
+        writable.Freeze();
+        var frozenSnapshot = Assert.IsType<ImageProfileAlgorithmProvider.DisplaySampleSnapshot>(
+            ImageProfileAlgorithmProvider.TryCaptureDisplaySamples(writable, path, parameters, scope, null));
+        Assert.Equal(snapshot.Data, frozenSnapshot.Data);
 
         ImageProfileAlgorithmProvider provider = new();
         Int32Rect full = new(0, 0, width, height);

@@ -16,7 +16,7 @@ namespace ColorVision.ImageEditor.Algorithms
 
         // Capture the neighbors on the bitmap's dispatcher before scheduling analysis.
         // The worker only needs the packed copy and never touches the displayed bitmap.
-        internal static DisplaySampleSnapshot? TryCaptureDisplaySamples(BitmapSource bitmap, PolylineAlgorithmRoi path,
+        internal static unsafe DisplaySampleSnapshot? TryCaptureDisplaySamples(BitmapSource bitmap, PolylineAlgorithmRoi path,
             ImageProfileParameters parameters, ImageSelectionScope scope, Int32Rect? denseBounds)
         {
             PixelFormat sourceFormat = bitmap.Format;
@@ -46,25 +46,59 @@ namespace ColorVision.ImageEditor.Algorithms
             int sampleBytes = stride * side;
             DisplaySampleSnapshot samples = new(new byte[count * sampleBytes], format, stride, sampleBytes);
             int width = scope.PixelWidth, height = scope.PixelHeight;
-            int segmentIndex = 0;
-            for (int index = 0; index < count; index++)
+            WriteableBitmap? locked = null;
+            try
             {
-                ProfileSample sample = GetSample(index, count, length, parameters, segments, ref segmentIndex);
-                if (IsOutside(sample, width, height))
+                byte* source = null;
+                int sourceStride = 0;
+                if (bitmap is WriteableBitmap writable && writable.GetType() == typeof(WriteableBitmap)
+                    && writable.PixelWidth == width && writable.PixelHeight == height)
                 {
-                    if (parameters.BoundaryMode == ImageProfileBoundaryMode.Reject) break;
-                    if (parameters.BoundaryMode == ImageProfileBoundaryMode.Skip) continue;
-                    sample = ClampSample(sample, width, height);
+                    // If rendering owns the back buffer, keep the existing CopyPixels path.
+                    if (!writable.IsFrozen && writable.TryLock(new Duration(TimeSpan.Zero))) locked = writable;
+                    if ((writable.IsFrozen || locked != null) && writable.BackBufferStride >= (long)width * pixelBytes)
+                    {
+                        source = (byte*)writable.BackBuffer;
+                        sourceStride = writable.BackBufferStride;
+                    }
                 }
 
-                Int32Rect tile;
-                if (bilinear)
+                int segmentIndex = 0;
+                for (int index = 0; index < count; index++)
                 {
-                    var (x0, y0, x1, y1, _, _) = BilinearFootprint(width, height, sample.X, sample.Y);
-                    tile = new Int32Rect(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+                    ProfileSample sample = GetSample(index, count, length, parameters, segments, ref segmentIndex);
+                    if (IsOutside(sample, width, height))
+                    {
+                        if (parameters.BoundaryMode == ImageProfileBoundaryMode.Reject) break;
+                        if (parameters.BoundaryMode == ImageProfileBoundaryMode.Skip) continue;
+                        sample = ClampSample(sample, width, height);
+                    }
+
+                    Int32Rect tile;
+                    if (bilinear)
+                    {
+                        var (x0, y0, x1, y1, _, _) = BilinearFootprint(width, height, sample.X, sample.Y);
+                        tile = new Int32Rect(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+                    }
+                    else tile = new Int32Rect(NearestPixel(sample.X, width), NearestPixel(sample.Y, height), 1, 1);
+
+                    if (source == null)
+                    {
+                        bitmap.CopyPixels(tile, samples.Data, stride, samples.GetOffset(index, 0));
+                        continue;
+                    }
+
+                    int rowBytes = tile.Width * pixelBytes;
+                    byte* tileStart = source + (long)tile.Y * sourceStride + tile.X * pixelBytes;
+                    for (int row = 0; row < tile.Height; row++)
+                        new ReadOnlySpan<byte>(tileStart + (long)row * sourceStride, rowBytes)
+                            .CopyTo(samples.Data.AsSpan(samples.GetOffset(index, row), rowBytes));
                 }
-                else tile = new Int32Rect(NearestPixel(sample.X, width), NearestPixel(sample.Y, height), 1, 1);
-                bitmap.CopyPixels(tile, samples.Data, stride, samples.GetOffset(index, 0));
+            }
+            finally
+            {
+                locked?.Unlock();
+                GC.KeepAlive(bitmap);
             }
             ImageAlgorithmInputFactory.NormalizePackedPixels(samples.Data, sourceFormat, side, count * side, stride, pixelBytes);
             return samples;
