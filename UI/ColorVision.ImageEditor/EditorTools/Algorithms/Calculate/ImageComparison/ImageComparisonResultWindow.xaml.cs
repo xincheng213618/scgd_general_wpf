@@ -1,6 +1,7 @@
 using LocalizedText = global::ColorVision.ImageEditor.DisplayText;
 using ColorVision.Algorithms;
 using ColorVision.ImageEditor.Algorithms;
+using ColorVision.ImageEditor.Output;
 using ColorVision.ImageEditor.Draw;
 using ColorVision.Themes;
 using Microsoft.Win32;
@@ -175,8 +176,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.ImageComparis
                 if (File.Exists(dialog.FileName)) throw new IOException($"拒绝覆盖已有文件：{dialog.FileName}");
                 PngBitmapEncoder encoder = new();
                 encoder.Frames.Add(BitmapFrame.Create(source));
-                using FileStream stream = File.Open(dialog.FileName, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                encoder.Save(stream);
+                ImageSnapshotEncoder.SaveEncoderAtomically(encoder, dialog.FileName, overwrite: false);
             }
             catch (Exception exception)
             {

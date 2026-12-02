@@ -130,10 +130,11 @@ namespace ColorVision.ImageEditor.Output
         internal static void SaveEncoderAtomically(
             BitmapEncoder encoder,
             string fileName,
-            CancellationToken cancellationToken = default) =>
-            SaveAtomically(encoder.Save, fileName, cancellationToken);
+            CancellationToken cancellationToken = default,
+            bool overwrite = true) =>
+            SaveAtomically(encoder.Save, fileName, cancellationToken, overwrite);
 
-        private static void SaveAtomically(Action<Stream> save, string fileName, CancellationToken cancellationToken)
+        private static void SaveAtomically(Action<Stream> save, string fileName, CancellationToken cancellationToken, bool overwrite = true)
         {
             cancellationToken.ThrowIfCancellationRequested();
             string? directory = Path.GetDirectoryName(fileName);
@@ -153,12 +154,12 @@ namespace ColorVision.ImageEditor.Output
                 }
 
                 cancellationToken.ThrowIfCancellationRequested();
-                File.Move(temporaryFile, fileName, overwrite: true);
+                File.Move(temporaryFile, fileName, overwrite);
             }
             finally
             {
-                if (File.Exists(temporaryFile))
-                    File.Delete(temporaryFile);
+                try { File.Delete(temporaryFile); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
             }
         }
 

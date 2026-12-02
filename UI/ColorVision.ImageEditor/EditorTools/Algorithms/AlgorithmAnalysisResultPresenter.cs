@@ -1,6 +1,7 @@
 using LocalizedText = global::ColorVision.ImageEditor.DisplayText;
 using ColorVision.Algorithms;
 using ColorVision.ImageEditor.Algorithms;
+using ColorVision.ImageEditor.Output;
 using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
@@ -205,20 +206,8 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms
             if (bitmap.CanFreeze) bitmap.Freeze();
             DisplayRangePolicy = policy;
             encoder.Frames.Add(BitmapFrame.Create(bitmap));
-            string temporary = Path.Combine(directory, $".{Path.GetFileName(fullPath)}.{Guid.NewGuid():N}.tmp");
-            try
-            {
-                using (FileStream stream = new(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                    encoder.Save(stream);
-                cancellationToken.ThrowIfCancellationRequested();
-                File.Move(temporary, fullPath, overwrite);
-                return fullPath;
-            }
-            finally
-            {
-                try { if (File.Exists(temporary)) File.Delete(temporary); }
-                catch { }
-            }
+            ImageSnapshotEncoder.SaveEncoderAtomically(encoder, fullPath, cancellationToken, overwrite);
+            return fullPath;
         }
 
         private (BitmapSource Bitmap, string Policy) CreateDisplayBitmap(bool fullResolution, CancellationToken cancellationToken)
