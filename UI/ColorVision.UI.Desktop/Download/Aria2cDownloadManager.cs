@@ -723,7 +723,8 @@ namespace ColorVision.UI.Desktop.Download
 
         public async Task DeleteRecordsAsync(int[] ids, bool deleteFiles = false)
         {
-            ids = ids.Distinct().ToArray();
+            var selectedIds = new HashSet<int>();
+            ids = ids.Where(selectedIds.Add).ToArray();
             if (ids.Length == 0) return;
             foreach (int id in ids)
                 if (_knownTasks.TryGetValue(id, out var active)) active.Runtime.Stop(delete: true);
@@ -750,7 +751,7 @@ namespace ColorVision.UI.Desktop.Download
             await Task.Run(() => _store.DeleteMany(ids)).ConfigureAwait(false);
             await OnUIAsync(() =>
             {
-                foreach (var task in Tasks.Where(task => ids.Contains(task.Id)).ToArray()) Tasks.Remove(task);
+                foreach (var task in Tasks.Where(task => selectedIds.Contains(task.Id)).ToArray()) Tasks.Remove(task);
             }).ConfigureAwait(false);
             foreach (var entry in entries)
             {
@@ -773,15 +774,14 @@ namespace ColorVision.UI.Desktop.Download
         }
         public async Task ClearAllRecordsAsync()
         {
-            var entries = await Task.Run(_store.GetAllEntries).ConfigureAwait(false);
             // Delete the snapshot, so a download added while clearing is not accidentally removed.
-            await DeleteRecordsAsync(entries.Select(entry => entry.Id).ToArray()).ConfigureAwait(false);
+            int[] ids = await Task.Run(() => _store.GetRecordIds(completedOnly: false)).ConfigureAwait(false);
+            await DeleteRecordsAsync(ids).ConfigureAwait(false);
         }
         public async Task ClearCompletedRecordsAsync()
         {
-            var entries = await Task.Run(_store.GetAllEntries).ConfigureAwait(false);
-            await DeleteRecordsAsync(entries.Where(entry => entry.Status is (int)DownloadStatus.Completed or (int)DownloadStatus.FileDeleted)
-                .Select(entry => entry.Id).ToArray()).ConfigureAwait(false);
+            int[] ids = await Task.Run(() => _store.GetRecordIds(completedOnly: true)).ConfigureAwait(false);
+            await DeleteRecordsAsync(ids).ConfigureAwait(false);
         }
 
         public async Task LoadRecordsAsync(CancellationToken cancellationToken = default)

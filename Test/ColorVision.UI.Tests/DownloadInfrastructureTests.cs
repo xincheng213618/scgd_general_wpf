@@ -127,6 +127,29 @@ public sealed class DownloadInfrastructureTests : IDisposable
     }
 
     [Fact]
+    public void ClearHistorySnapshotsSelectCompletedAndMissingFilesWithoutIncludingLaterRows()
+    {
+        var store = new DownloadTaskStore(Path.Combine(_root, "Downloads.db"));
+        store.Initialize();
+        int missing = Add(DownloadStatus.FileDeleted);
+        int running = Add(DownloadStatus.Downloading);
+        int completed = Add(DownloadStatus.Completed);
+        int failed = Add(DownloadStatus.Failed);
+        int paused = Add(DownloadStatus.Paused);
+        int waiting = Add(DownloadStatus.Waiting);
+
+        int[] finishedIds = store.GetRecordIds(completedOnly: true);
+        int[] allIds = store.GetRecordIds(completedOnly: false);
+        int later = Add(DownloadStatus.Completed);
+
+        Assert.Equal(new[] { missing, completed }, finishedIds);
+        Assert.Equal(new[] { missing, running, completed, failed, paused, waiting }, allIds);
+        Assert.Contains(later, store.GetRecordIds(completedOnly: true));
+
+        int Add(DownloadStatus status) => store.Insert(new DownloadEntry { Status = (int)status });
+    }
+
+    [Fact]
     public async Task RpcErrorsAreExceptionsAndBatchAuthenticatesEachChild()
     {
         JObject? request = null;

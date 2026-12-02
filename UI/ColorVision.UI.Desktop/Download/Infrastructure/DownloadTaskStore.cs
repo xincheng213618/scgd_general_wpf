@@ -98,6 +98,15 @@ namespace ColorVision.UI.Desktop.Download
             return db.Queryable<DownloadEntry>().ToList();
         }
 
+        public int[] GetRecordIds(bool completedOnly)
+        {
+            using var db = CreateDbClient(_dbPath);
+            var query = db.Queryable<DownloadEntry>();
+            if (completedOnly)
+                query = query.Where(entry => entry.Status == (int)DownloadStatus.Completed || entry.Status == (int)DownloadStatus.FileDeleted);
+            return query.OrderBy(entry => entry.Id).Select(entry => entry.Id).ToList().ToArray();
+        }
+
         public void UpdateContentHash(int id, string hash)
         {
             using var db = CreateDbClient(_dbPath);
