@@ -1,7 +1,9 @@
 using ColorVision.Core;
 using ColorVision.ImageEditor.Presentation;
 using System;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
 using System.Threading;
 using System.Threading.Tasks;
@@ -170,15 +172,37 @@ namespace ColorVision.ImageEditor.Output
             }
         }
 
-        private static unsafe void CopyHalfRgb48Rows(nint source, int sourceStride, nint target, int targetStride,
+        internal static unsafe void CopyHalfRgb48Rows(nint source, int sourceStride, nint target, int targetStride,
             int width, int firstRow, int endRow)
         {
+            var firstPair = Vector128.Create((byte)5, 11, 3, 9, 1, 7, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128);
+            var lastPair = Vector128.Create((byte)128, 128, 128, 128, 128, 128, 128, 128, 9, 15, 7, 13, 5, 11, 128, 128);
+            var ones = Vector128.Create((sbyte)1);
+            var round = Vector128.Create((short)2);
+            var opaque = Vector128.Create(0xFF000000u).AsByte();
             for (int y = firstRow; y < endRow; y++)
             {
                 byte* top = (byte*)source + 2L * y * sourceStride;
                 byte* bottom = top + sourceStride;
                 uint* output = (uint*)((byte*)target + (long)y * targetStride);
-                for (int x = 0; x < width; x++, top += 12, bottom += 12)
+                int x = 0;
+                if (Ssse3.IsSupported)
+                {
+                    for (; x <= width - 2; x += 2, top += 24, bottom += 24)
+                    {
+                        // Two destination pixels use exactly 24 bytes from each source row.
+                        // Shuffle the high color bytes into adjacent pairs before summing them.
+                        var topPairs = Ssse3.Shuffle(Sse2.LoadVector128(top), firstPair)
+                            | Ssse3.Shuffle(Sse2.LoadVector128(top + 8), lastPair);
+                        var bottomPairs = Ssse3.Shuffle(Sse2.LoadVector128(bottom), firstPair)
+                            | Ssse3.Shuffle(Sse2.LoadVector128(bottom + 8), lastPair);
+                        var sum = Ssse3.MultiplyAddAdjacent(topPairs, ones) + Ssse3.MultiplyAddAdjacent(bottomPairs, ones) + round;
+                        var average = Sse2.ShiftRightLogical(sum.AsUInt16(), 2).AsInt16();
+                        var packed = Sse2.PackUnsignedSaturate(average, Vector128<short>.Zero) | opaque;
+                        Unsafe.WriteUnaligned(output + x, packed.AsUInt64().GetElement(0));
+                    }
+                }
+                for (; x < width; x++, top += 12, bottom += 12)
                 {
                     uint b = (uint)(top[5] + top[11] + bottom[5] + bottom[11] + 2) >> 2;
                     uint g = (uint)(top[3] + top[9] + bottom[3] + bottom[9] + 2) >> 2;
