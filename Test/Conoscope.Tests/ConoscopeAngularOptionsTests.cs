@@ -98,6 +98,30 @@ public sealed class ConoscopeAngularOptionsTests
         Assert.Equal(At(luminance, -3) * 1e-6 * Math.Cos(3 * Math.PI / 180), At(intensity, -3), 12);
     }
 
+    [Fact]
+    public void ZeroIntensityProjectionPreservesAMissingRayInTheFullRing()
+    {
+        var source = new ConoscopeExportContext
+        {
+            ModelName = "Missing edge", Center = new Point(90, 90), ImageWidth = 181, ImageHeight = 181,
+            MaxAngle = 90, PixelsPerDegree = 1,
+            ReadXyz = (x, y) => new(0, x == 180 && y == 90 ? double.NaN : 100, 0)
+        };
+        var options = new ConoscopeAngularAnalysisOptions
+        {
+            Quantity = ConoscopeAngularQuantity.LuminousIntensity,
+            MirrorDirection = ConoscopeMirrorDirection.RightToLeft
+        };
+
+        var curves = ConoscopeAngularAnalysis.Analyze(source, options: options);
+
+        Assert.True(double.IsNaN(At(curves[0], -90)));
+        Assert.True(double.IsNaN(At(curves[0], 90)));
+        Assert.Equal(0, At(curves[2], 90));
+        Assert.True(double.IsNaN(At(curves[^1], 90)));
+        Assert.True(curves[^1].UnavailableMirrorRaySamples > 0);
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]
