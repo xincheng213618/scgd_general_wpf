@@ -455,7 +455,7 @@ public static class AlgorithmDescriptorContract
         {
             JsonValueKind.Undefined or JsonValueKind.Null or JsonValueKind.True or JsonValueKind.False => true,
             JsonValueKind.String => string.Equals(left.GetString(), right.GetString(), StringComparison.Ordinal),
-            JsonValueKind.Number => JsonNumberEquals(left.GetRawText(), right.GetRawText()),
+            JsonValueKind.Number => JsonNumberEquals(left, right),
             JsonValueKind.Array => JsonArrayEquals(left, right),
             JsonValueKind.Object => JsonObjectEquals(left, right),
             _ => false,
@@ -500,11 +500,20 @@ public static class AlgorithmDescriptorContract
         return leftNames.Count == rightProperties.Count;
     }
 
-    private static bool JsonNumberEquals(string left, string right)
-        => TryNormalizeJsonNumber(left, out BigInteger leftSignificand, out BigInteger leftExponent)
-            && TryNormalizeJsonNumber(right, out BigInteger rightSignificand, out BigInteger rightExponent)
+    private static bool JsonNumberEquals(JsonElement left, JsonElement right)
+    {
+        if (left.TryGetInt64(out long leftInteger) && right.TryGetInt64(out long rightInteger))
+            return leftInteger == rightInteger;
+
+        string leftText = left.GetRawText();
+        string rightText = right.GetRawText();
+        if (string.Equals(leftText, rightText, StringComparison.Ordinal)) return true;
+
+        return TryNormalizeJsonNumber(leftText, out BigInteger leftSignificand, out BigInteger leftExponent)
+            && TryNormalizeJsonNumber(rightText, out BigInteger rightSignificand, out BigInteger rightExponent)
             && leftSignificand == rightSignificand
             && leftExponent == rightExponent;
+    }
 
     private static bool TryNormalizeJsonNumber(
         string value,
