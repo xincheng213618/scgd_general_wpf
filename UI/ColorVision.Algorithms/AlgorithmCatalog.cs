@@ -102,6 +102,7 @@ public sealed class AlgorithmCatalog : IAlgorithmCatalog
     private readonly Dictionary<string, AlgorithmId> _interactivePresentationIds = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, AlgorithmInteractiveGroupPresentation> _interactiveGroups = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<int, AlgorithmId> _batchPresentationOrders = new();
+    private IReadOnlyCollection<AlgorithmDescriptor>? _orderedDescriptors;
 
     public IReadOnlyCollection<AlgorithmDescriptor> Descriptors
     {
@@ -109,10 +110,10 @@ public sealed class AlgorithmCatalog : IAlgorithmCatalog
         {
             lock (_sync)
             {
-                return _descriptors.Values
+                return _orderedDescriptors ??= Array.AsReadOnly(_descriptors.Values
                     .OrderBy(descriptor => descriptor.Category, StringComparer.Ordinal)
                     .ThenBy(descriptor => descriptor.Name, StringComparer.Ordinal)
-                    .ToArray();
+                    .ToArray());
             }
         }
     }
@@ -183,6 +184,7 @@ public sealed class AlgorithmCatalog : IAlgorithmCatalog
             foreach (AlgorithmInteractiveGroupPresentation group in interactiveGroups)
                 _interactiveGroups.TryAdd(group.Id, group);
             if (batchOrder.HasValue) _batchPresentationOrders.Add(batchOrder.Value, snapshot.Id);
+            _orderedDescriptors = null;
         }
     }
 

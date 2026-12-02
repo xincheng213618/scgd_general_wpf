@@ -55,6 +55,26 @@ public sealed class AlgorithmCatalogProjectionTests
     }
 
     [Fact]
+    public void DescriptorSnapshotsRemainOrderedAndReadOnlyAfterLateRegistration()
+    {
+        AlgorithmCatalog catalog = new();
+        IReadOnlyCollection<AlgorithmDescriptor> empty = catalog.Descriptors;
+        AlgorithmDescriptor firstRegistered = Descriptor("test.snapshot-z", AlgorithmHostCapabilities.Local, new()) with { Name = "Zulu" };
+        AlgorithmDescriptor earlierCategory = Descriptor("test.snapshot-first-category", AlgorithmHostCapabilities.Local, new()) with { Category = "first", Name = "Zulu" };
+        AlgorithmDescriptor earlierName = Descriptor("test.snapshot-a", AlgorithmHostCapabilities.Local, new()) with { Name = "Alpha" };
+
+        catalog.Register(firstRegistered);
+        IReadOnlyCollection<AlgorithmDescriptor> firstSnapshot = catalog.Descriptors;
+        catalog.Register(earlierCategory);
+        catalog.Register(earlierName);
+
+        Assert.Empty(empty);
+        Assert.Equal(firstRegistered.Id, Assert.Single(firstSnapshot).Id);
+        Assert.Throws<NotSupportedException>(() => ((IList<AlgorithmDescriptor>)firstSnapshot)[0] = earlierName);
+        Assert.Equal([earlierCategory.Id, earlierName.Id, firstRegistered.Id], catalog.Descriptors.Select(descriptor => descriptor.Id));
+    }
+
+    [Fact]
     public void CatalogRejectsAmbiguousOrInvalidPresentationMetadata()
     {
         AlgorithmCatalog catalog = new();
