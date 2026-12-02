@@ -218,7 +218,7 @@ public sealed class HeightMapPixelSamplerTests
             }
             WriteableBitmap bitmap = CreateBitmap(width, height, format, source, stride);
 
-            foreach ((int maxWidth, int maxHeight) in new[] { (73, 61), (37, 31), (19, 11), (2, 2) })
+            foreach ((int maxWidth, int maxHeight) in new[] { (73, 61), (53, 42), (37, 31), (19, 11), (19, 13), (2, 2) })
             {
                 var actual = InvokeSampler(bitmap, maxWidth, maxHeight);
                 var expected = ReferenceSample(bitmap, actual.Width, actual.Height);
