@@ -1,6 +1,7 @@
 using Microsoft.Data.Sqlite;
 using SqlSugar;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
@@ -14,6 +15,7 @@ namespace ColorVision.Database
     public sealed class ReadOnlySqliteDatabase
     {
         private readonly Dictionary<string, HashSet<string>> _schema = new(StringComparer.OrdinalIgnoreCase);
+        private readonly ConcurrentDictionary<Type, string> _selectSqlByEntity = new();
         public string FilePath { get; }
         public string ConnectionString { get; }
 
@@ -78,15 +80,18 @@ namespace ColorVision.Database
 
         // NULL projections make optional fields from newer application versions unavailable without altering the source.
         public string SelectSql<T>() where T : class, new()
+            => _selectSqlByEntity.GetOrAdd(typeof(T), static (type, database) => database.BuildSelectSql(type), this);
+
+        private string BuildSelectSql(Type entityType)
         {
-            string table = typeof(T).GetCustomAttribute<SugarTable>()?.TableName ?? typeof(T).Name;
-            if (!HasTable(table)) throw new InvalidDataException($"现场数据库未包含 {table} 表。");
-            var columns = typeof(T).GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            string table = entityType.GetCustomAttribute<SugarTable>()?.TableName ?? entityType.Name;
+            if (!_schema.TryGetValue(table, out var availableColumns)) throw new InvalidDataException($"现场数据库未包含 {table} 表。");
+            var columns = entityType.GetProperties(BindingFlags.Public | BindingFlags.Instance)
                 .Where(property => property.CanWrite && property.GetIndexParameters().Length == 0)
                 .Select(property => (Property: property, Column: property.GetCustomAttribute<SugarColumn>()))
                 .Where(item => item.Column?.IsIgnore != true)
                 .Select(item => string.IsNullOrEmpty(item.Column?.ColumnName) ? item.Property.Name : item.Column.ColumnName)
-                .Select(column => HasColumn(table, column) ? Quote(column) : $"NULL AS {Quote(column)}");
+                .Select(column => availableColumns.Contains(column) ? Quote(column) : $"NULL AS {Quote(column)}");
             return $"SELECT {string.Join(",", columns)} FROM {Quote(table)}";
         }
 
