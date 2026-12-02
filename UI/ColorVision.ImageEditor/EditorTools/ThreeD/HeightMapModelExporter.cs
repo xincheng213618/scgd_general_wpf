@@ -16,6 +16,8 @@ namespace ColorVision.ImageEditor.EditorTools.ThreeD
     /// <summary>Streams the immutable detail mesh; neither camera transforms nor reduced interaction geometry are exported.</summary>
     internal static class HeightMapModelExporter
     {
+        private const int MinimumCachedVertexCount = 4096;
+        private const int MaximumCachedColumns = 4096;
         private static readonly Lazy<string[]> PaletteTextureLines = new(() =>
         {
             var lines = new string[256];
@@ -121,13 +123,8 @@ namespace ColorVision.ImageEditor.EditorTools.ThreeD
             ReadOnlySpan<Vector2> textureCoordinates = geometry.TextureCoordinates;
             ReadOnlySpan<Vector3> normals = geometry.Normals;
             ReadOnlySpan<int> indices = geometry.Indices;
-            for (int i = 0; i < positions.Length; i++)
-            {
-                if ((i & 1023) == 0) token.ThrowIfCancellationRequested();
-                Vector3 p = positions[i];
-                WriteVector(writer, "v ", p.X, p.Y, p.Z * heightScale);
-            }
-            string[]? paletteTextureLines = textureCoordinates.Length >= 4096 ? PaletteTextureLines.Value : null;
+            WriteObjPositions(writer, positions, geometry.Sample.Width, heightScale, token);
+            string[]? paletteTextureLines = textureCoordinates.Length >= MinimumCachedVertexCount ? PaletteTextureLines.Value : null;
             for (int i = 0; i < textureCoordinates.Length; i++)
             {
                 if ((i & 1023) == 0) token.ThrowIfCancellationRequested();
@@ -182,6 +179,66 @@ namespace ColorVision.ImageEditor.EditorTools.ThreeD
                 }
                 writer.WriteLine(face[..length]);
             }
+        }
+
+        private static void WriteObjPositions(TextWriter writer, ReadOnlySpan<Vector3> positions, int columns,
+            double heightScale, CancellationToken token)
+        {
+            if (positions.Length < MinimumCachedVertexCount || columns < 2 || columns > MaximumCachedColumns
+                || positions.Length % columns != 0)
+            {
+                for (int index = 0; index < positions.Length; index++)
+                {
+                    if ((index & 1023) == 0) token.ThrowIfCancellationRequested();
+                    Vector3 point = positions[index];
+                    WriteVector(writer, "v ", point.X, point.Y, point.Z * heightScale);
+                }
+                return;
+            }
+
+            token.ThrowIfCancellationRequested();
+            string[] xPrefixes = new string[columns];
+            for (int x = 0; x < columns; x++)
+                xPrefixes[x] = $"v {FormatCoordinate(positions[x].X)} ";
+
+            Span<float> grayHeights = stackalloc float[256];
+            string[] zValues = new string[grayHeights.Length];
+            for (int gray = 0; gray < grayHeights.Length; gray++)
+            {
+                grayHeights[gray] = gray / 255f;
+                zValues[gray] = FormatCoordinate(grayHeights[gray] * heightScale);
+            }
+
+            // A regular mesh repeats each column's X, row's Y and one of 256 heights.
+            // Compare the stored coordinates so custom vertices retain their exact text too.
+            for (int row = 0; row < positions.Length; row += columns)
+            {
+                float rowY = positions[row].Y;
+                string yText = FormatCoordinate(rowY) + " ";
+                for (int x = 0; x < columns; x++)
+                {
+                    int index = row + x;
+                    if ((index & 1023) == 0) token.ThrowIfCancellationRequested();
+                    Vector3 point = positions[index];
+                    if (SameCoordinate(point.X, positions[x].X)) writer.Write(xPrefixes[x]);
+                    else { writer.Write("v "); WriteNumber(writer, point.X); writer.Write(' '); }
+                    if (SameCoordinate(point.Y, rowY)) writer.Write(yText);
+                    else { WriteNumber(writer, point.Y); writer.Write(' '); }
+
+                    int gray = (int)(point.Z * 255f + 0.5f);
+                    if ((uint)gray < zValues.Length && SameCoordinate(point.Z, grayHeights[gray])) writer.WriteLine(zValues[gray]);
+                    else { WriteNumber(writer, point.Z * heightScale); writer.WriteLine(); }
+                }
+            }
+        }
+
+        private static bool SameCoordinate(float left, float right)
+            => BitConverter.SingleToInt32Bits(left) == BitConverter.SingleToInt32Bits(right);
+
+        private static string FormatCoordinate(double value)
+        {
+            ValidateObjNumber(value);
+            return value.ToString("R", CultureInfo.InvariantCulture);
         }
 
         private static void WriteMaterial(string path, string? textureName)
@@ -273,10 +330,15 @@ namespace ColorVision.ImageEditor.EditorTools.ThreeD
 
         private static void WriteNumber(TextWriter writer, double value)
         {
-            if (!double.IsFinite(value)) throw new InvalidOperationException("OBJ coordinates and normals must be finite.");
+            ValidateObjNumber(value);
             Span<char> buffer = stackalloc char[32];
             value.TryFormat(buffer, out int written, "R", CultureInfo.InvariantCulture);
             writer.Write(buffer[..written]);
+        }
+
+        private static void ValidateObjNumber(double value)
+        {
+            if (!double.IsFinite(value)) throw new InvalidOperationException("OBJ coordinates and normals must be finite.");
         }
 
         private static void TryHideTexture(string path)
