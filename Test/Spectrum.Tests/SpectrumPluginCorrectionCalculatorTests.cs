@@ -63,6 +63,54 @@ public class SpectrumPluginCorrectionCalculatorTests
         Assert.All(brightness.Coefficients, coefficient => Assert.Equal(0.01d, coefficient, 10));
     }
 
+    [Fact]
+    public void FullCorrection_InterpolatesIrregularReferenceAndFillsMissingFactors()
+    {
+        MagnitudeCalibrationFile source = CreateCanonicalFile(2d);
+        ViewResultSpectrum measured = CreateResult(relativeValue: 1f, absoluteScale: 1f, brightness: 100f);
+        measured.fPL[0] = 0;
+        measured.fPL[2001] = 0;
+        measured.fPL[^1] = 0;
+        (double Wavelength, double Value)[] standard = [(380d, 2d), (403.827d, 7.125d), (580d, 9.5d), (625.027d, 4.75d), (780d, 5.625d)];
+
+        SpectrumCorrectionOutput output = SpectrumCorrectionCalculator.CorrectSpectrum(source, measured, standard);
+
+        double[] wavelengths = standard.Select(point => point.Wavelength).ToArray();
+        for (int index = 0; index < output.Wavelengths.Length; index++)
+        {
+            double wavelength = output.Wavelengths[index];
+            int upper = Array.BinarySearch(wavelengths, wavelength);
+            if (upper >= 0)
+            {
+                Assert.Equal(standard[upper].Value, output.StandardValues[index]);
+                continue;
+            }
+            upper = ~upper;
+            var (left, lowValue) = standard[upper - 1];
+            var (right, highValue) = standard[upper];
+            double expected = lowValue + (wavelength - left) / (right - left) * (highValue - lowValue);
+            Assert.Equal(BitConverter.DoubleToInt64Bits(expected), BitConverter.DoubleToInt64Bits(output.StandardValues[index]));
+        }
+        Assert.Equal(3, output.FilledFactorCount);
+        Assert.Equal(output.CorrectionFactors[1], output.CorrectionFactors[0]);
+        Assert.Equal(output.CorrectionFactors[2000] + 0.5 * (output.CorrectionFactors[2002] - output.CorrectionFactors[2000]), output.CorrectionFactors[2001]);
+        Assert.Equal(output.CorrectionFactors[^2], output.CorrectionFactors[^1]);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void AbsoluteSpectrum_RejectsNonFiniteWavelengthMetadata(int field)
+    {
+        ViewResultSpectrum measured = CreateResult(relativeValue: 1f, absoluteScale: 1f, brightness: 100f);
+        if (field == 0) measured.fSpect1 = float.NaN;
+        if (field == 1) measured.fSpect2 = float.NaN;
+        if (field == 2) measured.fInterval = float.NaN;
+
+        Assert.Throws<InvalidOperationException>(() => SpectrumCorrectionCalculator.GetAbsoluteSpectrum(measured));
+    }
+
     private static MagnitudeCalibrationFile CreateCanonicalFile(double coefficient)
     {
         double[] wavelengths = Enumerable.Range(0, 4001).Select(index => 380d + 0.1d * index).ToArray();
