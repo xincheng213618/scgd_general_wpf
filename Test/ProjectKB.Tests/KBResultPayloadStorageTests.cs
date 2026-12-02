@@ -310,6 +310,7 @@ public class KBResultPayloadStorageTests
         string databasePath = CreateDatabasePath();
         try
         {
+            string keyName = new string('键', 4_097) + "🎹 \"A\"\r\n";
             using SqlSugarClient db = CreateDbClient(databasePath);
             db.CodeFirst.InitTables<KBItemMaster>();
             KBResultPayloadStorage.EnsureSchema(db);
@@ -322,9 +323,9 @@ public class KBResultPayloadStorageTests
                 ImageHeight = 5460,
                 Items = new ObservableCollection<KBItem>
                 {
-                    new() { Name = "A", Lv = 12.5, Lc = 0.18, Result = false },
+                    new() { Name = keyName, Lv = 12.5, Lc = 0.18, Result = false },
                 },
-                RecipeSnapshot = KBRecipeSnapshot.Capture("MODEL-A", new KBRecipeConfig
+                RecipeSnapshot = KBRecipeSnapshot.Capture("配方 🎹", new KBRecipeConfig
                 {
                     MinKeyLv = 10,
                     MaxKeyLv = 20,
@@ -351,19 +352,21 @@ public class KBResultPayloadStorageTests
             KBResultPayloadStorage.LoadResult(db, metadata);
 
             KBItem restoredItem = Assert.Single(metadata.Items);
-            Assert.Equal("A", restoredItem.Name);
+            Assert.Equal(keyName, restoredItem.Name);
             Assert.Equal(12.5, restoredItem.Lv);
             Assert.NotNull(metadata.RecipeSnapshot);
             Assert.Equal(KBRecipeSnapshotOrigin.CapturedAtRun, metadata.RecipeSnapshot!.Origin);
             Assert.Equal(10, metadata.RecipeSnapshot.Recipe.MinKeyLv);
 
             DataTable payloads = db.Ado.GetDataTable(
-                $"SELECT length(\"{KBResultPayloadStorage.ResultPayloadColumnName}\") AS ResultBytes, " +
-                $"length(\"{KBResultPayloadStorage.RecipeSnapshotColumnName}\") AS RecipeBytes, " +
+                $"SELECT \"{KBResultPayloadStorage.ResultPayloadColumnName}\" AS ResultBytes, " +
+                $"\"{KBResultPayloadStorage.RecipeSnapshotColumnName}\" AS RecipeBytes, " +
                 $"\"{KBResultPayloadStorage.LegacyItemsColumnName}\" AS Legacy " +
                 $"FROM \"{KBResultPayloadStorage.TableName}\" WHERE \"Id\" = {result.Id};");
-            Assert.True(Convert.ToInt64(payloads.Rows[0]["ResultBytes"]) > 0);
-            Assert.True(Convert.ToInt64(payloads.Rows[0]["RecipeBytes"]) > 0);
+            Assert.Equal(KBResultPayloadStorage.SerializeResultPayload(result.Items),
+                KBResultPayloadStorage.Decompress(Assert.IsType<byte[]>(payloads.Rows[0]["ResultBytes"])));
+            Assert.Equal(JsonConvert.SerializeObject(result.RecipeSnapshot),
+                KBResultPayloadStorage.Decompress(Assert.IsType<byte[]>(payloads.Rows[0]["RecipeBytes"])));
             Assert.Equal(string.Empty, Convert.ToString(payloads.Rows[0]["Legacy"]));
         }
         finally

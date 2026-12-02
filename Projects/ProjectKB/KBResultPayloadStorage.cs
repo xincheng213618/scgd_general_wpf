@@ -21,6 +21,7 @@ namespace ProjectKB
     {
         private static readonly object DatabaseMaintenanceGate = new();
         private static readonly JsonSerializerSettings StoredItemsJsonSettings = new() { ContractResolver = new StoredItemsContractResolver() };
+        private static readonly Encoding PayloadUtf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
 
         internal const string TableName = "KBItemMaster";
         internal const string LegacyItemsColumnName = "ItemsJson";
@@ -54,12 +55,8 @@ namespace ProjectKB
             ArgumentNullException.ThrowIfNull(item);
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(item.Id);
 
-            string resultPayloadJson = SerializeResultPayload(item.Items);
-            byte[]? resultPayload = Compress(resultPayloadJson);
-            string? recipeSnapshotJson = item.RecipeSnapshot == null
-                ? null
-                : JsonConvert.SerializeObject(item.RecipeSnapshot);
-            byte[]? recipeSnapshotPayload = Compress(recipeSnapshotJson);
+            byte[]? resultPayload = CompressJson(CreateResultPayload(item.Items), StoredItemsJsonSettings);
+            byte[]? recipeSnapshotPayload = item.RecipeSnapshot is { } recipe ? CompressJson(recipe) : null;
 
             int updatedRows = db.Ado.ExecuteCommand(
                 $"UPDATE \"{TableName}\" SET \"{ResultPayloadColumnName}\" = @result, \"{RecipeSnapshotColumnName}\" = @recipe WHERE \"Id\" = @id;",
@@ -158,6 +155,18 @@ namespace ProjectKB
             return output.ToArray();
         }
 
+        private static byte[]? CompressJson(object value, JsonSerializerSettings? settings = null)
+        {
+            using var output = new MemoryStream();
+            using (var gzip = new GZipStream(output, CompressionLevel.Optimal, leaveOpen: true))
+            using (var writer = new StreamWriter(gzip, PayloadUtf8, leaveOpen: true))
+            using (var json = new JsonTextWriter(writer) { CloseOutput = false })
+            {
+                JsonSerializer.CreateDefault(settings).Serialize(json, value);
+            }
+            return output.Length == 0 ? null : output.ToArray();
+        }
+
         internal static string? Decompress(byte[]? payload)
         {
             if (payload == null || payload.Length == 0)
@@ -191,12 +200,15 @@ namespace ProjectKB
         }
 
         internal static string SerializeResultPayload(IEnumerable<KBItem> items)
+            => JsonConvert.SerializeObject(CreateResultPayload(items), StoredItemsJsonSettings);
+
+        private static KBResultPayload CreateResultPayload(IEnumerable<KBItem> items)
         {
             ArgumentNullException.ThrowIfNull(items);
-            return JsonConvert.SerializeObject(new KBResultPayload
+            return new KBResultPayload
             {
                 Items = RequireValidItems(new ObservableCollection<KBItem>(items)),
-            }, StoredItemsJsonSettings);
+            };
         }
 
         internal static ObservableCollection<KBItem> DeserializeResultPayload(string json)
