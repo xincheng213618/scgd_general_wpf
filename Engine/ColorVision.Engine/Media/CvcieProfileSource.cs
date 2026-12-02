@@ -12,7 +12,7 @@ using System.Threading;
 namespace ColorVision.Engine.Media;
 
 /// <summary>Request-owned, read-only mapping of the file's planar measurement payload.</summary>
-public sealed class CvcieProfileSource : IImageProfileMeasurementSource
+public sealed class CvcieProfileSource : IBatchedImageProfileMeasurementSource
 {
     private readonly FileStream _stream;
     private readonly MemoryMappedFile _mapping;
@@ -210,7 +210,7 @@ public sealed class CvcieProfileSource : IImageProfileMeasurementSource
         };
     }
 
-    internal unsafe void ReadPixels(ReadOnlyMemory<(int X, int Y)> pixels, Memory<double> destination)
+    public unsafe void ReadPixels(ReadOnlyMemory<(int X, int Y)> pixels, Memory<double> destination)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         _cancellationToken.ThrowIfCancellationRequested();

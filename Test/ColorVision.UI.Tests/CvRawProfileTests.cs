@@ -6,6 +6,7 @@ using ColorVision.Engine.Services.POI;
 using ColorVision.FileIO;
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Algorithms;
+using System.Buffers.Binary;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -164,6 +165,53 @@ public sealed class CvRawProfileTests
             File.Delete(ciePath);
             File.Delete(rawPath);
         }
+    }
+
+    [Theory]
+    [InlineData(8, 1)]
+    [InlineData(16, 0)]
+    [InlineData(32, 3)]
+    [InlineData(64, 4)]
+    public void StandaloneCvcieProfilesBatchSamplesWithoutChangingResults(int bits, int optionIndex)
+    {
+        const int width = 640, height = 9, channels = 3;
+        int sampleBytes = bits / 8;
+        string path = Path.Combine(Path.GetTempPath(), $"cv-cie-profile-{Guid.NewGuid():N}.cvcie");
+        try
+        {
+            using var file = new CVCIEFile
+            {
+                Version = 2, FileExtType = CVType.CIE, Cols = width, Rows = height, Bpp = bits, Channels = channels,
+                Exp = [1, 1, 1], Data = new byte[width * height * channels * sampleBytes],
+            };
+            for (int i = 0; i < width * height * channels; i++)
+            {
+                Span<byte> sample = file.Data.AsSpan(i * sampleBytes, sampleBytes);
+                switch (bits)
+                {
+                    case 8: sample[0] = (byte)i; break;
+                    case 16: BinaryPrimitives.WriteUInt16LittleEndian(sample, (ushort)(i * 29)); break;
+                    case 32: BinaryPrimitives.WriteSingleLittleEndian(sample, i == 2 ? float.NaN : (i % 123 - 50) / 9f); break;
+                    case 64: BinaryPrimitives.WriteDoubleLittleEndian(sample, i == 3 ? double.PositiveInfinity : (i % 193 - 97) / 13d); break;
+                }
+            }
+            Assert.True(CVFileUtil.WriteCIEFile(path, file));
+            var option = CvcieProfileSource.CreateOptions(path, channels)[optionIndex];
+            using var batched = Assert.IsAssignableFrom<IBatchedImageProfileMeasurementSource>(option.Open(default));
+            using var scalar = new ScalarProfileSource(option.Open(default));
+            var parameters = new ImageProfileParameters { SampleSpacingPixels = 0.75 };
+            var invocation = AlgorithmInvocation.Create(StandardAlgorithmIds.ImageProfile, parameters,
+                new PolylineAlgorithmRoi([new(0.15, 0.23), new(width - 1, height - 1)]));
+            var scope = new ImageSelectionScope(Guid.NewGuid(), 1, width, height, 96, 96);
+            var provider = new ImageProfileAlgorithmProvider();
+            using var expected = provider.ExecuteMeasurement(invocation, parameters, scalar, scope, default);
+            using var actual = provider.ExecuteMeasurement(invocation, parameters, batched, scope, default);
+            Assert.Equal(AlgorithmResultStatus.Succeeded, actual.Status);
+            Assert.True(actual.GetArtifact<AlgorithmTableArtifact>()!.Rows.Count > 512);
+            Assert.Equal(JsonSerializer.Serialize(expected.Artifacts, AlgorithmJson.Options),
+                JsonSerializer.Serialize(actual.Artifacts, AlgorithmJson.Options));
+        }
+        finally { File.Delete(path); }
     }
 
     [Fact]
