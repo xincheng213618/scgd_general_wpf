@@ -1,7 +1,6 @@
 #pragma warning disable
 using System;
 using System.Runtime.InteropServices;
-using System.Text;
 
 namespace cvColorVision
 {
@@ -22,9 +21,6 @@ namespace cvColorVision
 
         [DllImport(LIBRARY_CVCAMERA, CharSet = CharSet.Auto, EntryPoint = "CM_SetFlip", CallingConvention = CallingConvention.StdCall)]
         public static extern int CM_SetFlip(IntPtr handle, int flipCode);
-
-        [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_GetCfgToJson",  CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
-        public unsafe static extern int CM_GetCfgToJson(IntPtr handle, ConfigType eType, StringBuilder jsonCfg, int len, [MarshalAs(UnmanagedType.I1)] bool bDefault);
 
         //新的修改参数
         [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_UpdateCfgJson", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]

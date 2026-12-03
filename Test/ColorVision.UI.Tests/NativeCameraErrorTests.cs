@@ -182,13 +182,12 @@ public class NativeCameraErrorTests
         AssertLayout<CVImage>(24, [nameof(CVImage.nWidth), nameof(CVImage.nHeight), nameof(CVImage.nChannels), nameof(CVImage.nBpp), nameof(CVImage.pData)], [0, 4, 8, 12, 16]);
         AssertLayout<CRECT>(16, [nameof(CRECT.x), nameof(CRECT.y), nameof(CRECT.cx), nameof(CRECT.cy)], [0, 4, 8, 12]);
         AssertLayout<IRECT>(16, [nameof(IRECT.x), nameof(IRECT.y), nameof(IRECT.cx), nameof(IRECT.cy)], [0, 4, 8, 12]);
-        AssertLayout<AutoFocusCfg>(48, [nameof(AutoFocusCfg.forwardparam), nameof(AutoFocusCfg.curtailparam), nameof(AutoFocusCfg.curStep), nameof(AutoFocusCfg.stopStep), nameof(AutoFocusCfg.minPosition), nameof(AutoFocusCfg.maxPosition), nameof(AutoFocusCfg.eEvaFunc), nameof(AutoFocusCfg.dMinValue)], [0, 8, 16, 20, 24, 28, 32, 40]);
     }
 
     [Fact]
     public void NativeFrameAndFocusCallbacksReturnInt32UsingStdCall()
     {
-        Type[] callbacks = [typeof(cvCameraCSLib.QHYCCDProcCallBack), typeof(cvCameraCSLib.AutoFocusCallBack)];
+        Type[] callbacks = [typeof(cvCameraCSLib.QHYCCDProcCallBack), typeof(cvCameraCSLib.AutoFocusFrameCallBack)];
         Assert.All(callbacks, callback =>
         {
             Assert.Equal(typeof(int), callback.GetMethod("Invoke")!.ReturnType);
@@ -199,7 +198,6 @@ public class NativeCameraErrorTests
     [Fact]
     public void StringHelpersDoNotTurnInvalidHandleErrorsIntoEmptySuccess()
     {
-        Assert.Contains("-10000", Assert.Throws<InvalidOperationException>(() => cvCameraCSLib.GetCfgToJson(IntPtr.Zero, ConfigType.Cfg_Camera, false)).Message);
         Assert.Contains("-10000", Assert.Throws<InvalidOperationException>(() => cvCameraCSLib.CM_GetSN(IntPtr.Zero)).Message);
         Assert.Contains("-10000", Assert.Throws<InvalidOperationException>(() => cvCameraCSLib.CM_GetDeviceMode(IntPtr.Zero)).Message);
     }
@@ -266,8 +264,6 @@ public class NativeCameraErrorTests
         Assert.Equal(invalidHandle, cvCameraCSLib.CM_UnregisterCallBack(IntPtr.Zero));
         uint channels = 0;
         Assert.Equal(invalidHandle, cvCameraCSLib.CM_GetChannels(IntPtr.Zero, ref channels));
-        int position = 0;
-        Assert.Equal(invalidHandle, cvCameraCSLib.CM_GetAutoFocus(IntPtr.Zero, ref position));
         Assert.Equal(invalidHandle, cvCameraCSLib.IsOpen(IntPtr.Zero));
     }
 

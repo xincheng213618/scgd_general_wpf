@@ -30,7 +30,7 @@ FOV、SFR、畸变、鬼影与清晰度测量使用本地算法。依赖 `FovImg
 
 电机控制器 `FOCUS_COMMUN` 与原生及已有配置的数值保持一致：`VID_SERIAL=0`、`CANON_SERIAL=1`、`NED_SERIAL=2`、`LONGFOOT_SERIAL=3`、`TSM_SERIAL=4`、`SV6100=5`。`InitCom` / `CM_InitComEx` 的首参对应原生 `HANDLE&`，C# 必须传 `ref IntPtr` 接收独立电机句柄，不能传相机管理器句柄，也不能把整数状态码当句柄。旧调用方需要按此签名重新编译；新增类型需要配套 DLL，选择项存在不证明串口通信已验收。本地相机会话通过 `CM_InitComEx` 创建电机、下发配置，通过 `CM_ShutDown` 释放；托管适配器串行进入原生电机注册表，避免不同相机对未加锁的原生句柄表并发访问。
 
-`CM_EvaluateFocus(HANDLE, EvaFunc, double&)` 是本地对焦使用的同步单帧评价入口，成功为 1，失败保留采集错误码或返回对应的平台错误；失败不写输出。它只采集 RAW 并调用既有原生清晰度算法，不移动电机、不创建异步线程或保存图像。已通过现有 `CM_AutoFocusCallBackEx` 注册过程预览时，评价成功后同步借出同一 RAW 帧，回调返回后原生帧即释放，不额外取图；失败不发预览。Engine 在回调期间复制为独立显示快照，并在每次评价结束的 finally 中注销回调，委托保活至注销完成；显示错误不跨越原生边界，也不改变有效的清晰度结果。回调为 `int32/StdCall`，像素指针仅在调用期间有效。Live 模式、未打开的相机和未知评价类型会失败。移动、搜索范围、超时和句柄生命周期由 Engine 的本地相机会话管理，不通过遗留 `CM_CalcAutoFocus` / `CM_GetAutoFocus` 启动后台搜索；服务模式仍保留既有异步入口。
+`CM_EvaluateFocus(HANDLE, EvaFunc, double&)` 是本地对焦使用的同步单帧评价入口，成功为 1，失败保留采集错误码或返回对应的平台错误；失败不写输出。它只采集 RAW 并调用既有原生清晰度算法，不移动电机、不创建异步线程或保存图像。已通过现有 `CM_AutoFocusCallBackEx` 注册过程预览时，评价成功后同步借出同一 RAW 帧，回调返回后原生帧即释放，不额外取图；失败不发预览。Engine 在回调期间复制为独立显示快照，并在每次评价结束的 finally 中注销回调，委托保活至注销完成；显示错误不跨越原生边界，也不改变有效的清晰度结果。回调为 `int32/StdCall`，像素指针仅在调用期间有效。Live 模式、未打开的相机和未知评价类型会失败。移动、搜索范围、超时和句柄生命周期由 Engine 的本地相机会话管理。`CM_CalcAutoFocus`、`CM_GetAutoFocus` 等后台搜索入口已从桌面 SDK 退役，旧服务通过自带 DLL 使用原有异步对焦。
 
 当前内部版不包含本地 OLED/CUDA 链路：`cvCamera.dll` 不再导入 `cvOled.dll`，默认交付不含 `cvoled.dll`、`cudart64_12.dll`，C# 的 `CvOledDLL` 及其专用枚举也不再提供。原生导出 `CM_LedCalInit`、`CM_LedCalFind`、`CM_LedCalComBine`、`CM_LedCalFindHighDensity`、`CM_FindHighIndensityLed` 已删除；需要这些入口的旧插件不能直接使用此版本，按序号导入的外部二进制也需要重新核对。本地普通 LED 检测、远端 CVOLED 服务消息和流程节点不属于这条 DLL 依赖链。
 
@@ -46,7 +46,7 @@ Release 构建的 `ValidateGaolitongNativeDependencies` 会在 Build 前检查 `
 
 默认交付也不捆绑 `cfg_files` 中的 IKap `510.vlcf` 和 MIL 的位深映射/DCF 采集配置。HK 的 MVS、GenTL、MVFG 驱动分支不使用这组默认配置；相机驱动仍须按实际设备安装。IKap/MIL 设备需要另行提供与设备匹配的采集配置，这不代表移除了这些相机 SDK 或改变了相机类型枚举。
 
-内部版 `cvCamera.dll` 对 `HK_USB` 和 `HK_CARD` 的 BV/LV/LVTOBV 普通测量及视频采集默认直接调用已安装的 MVS x64 SDK；WPF 继续使用原有 `CM_*` 接口，不另设 HK 会话或兼容分支。旧后端预览的回调注销同时停止该回调启动的采集，重复注销及随后关闭不重复停止；重新注册先清理旧预览，再注册并启动。`CM_SetCallBack`/`CM_SetCallBackEx` 启动失败返回 `CV_ERR_CAM_BEGIN_LIVE`，注销时停止失败返回 `CV_ERR_CAM_STOP_LIVE`，回调设置失败返回 `CV_ERR_CAM_SET_PARAM`，原生 SDK 返回值和具体步骤写入 `CameraPreview` 日志；MVS 错误保留原始错误码。打开前通过 `CM_UpdateCfgJson(Cfg_Camera)` 顶层布尔字段 `useHikMvs` 选择后端：`true` 使用 MVS，`false` 使用旧 SCGDCamLayer。同一 JSON 的顶层整数 `hikBayerQuality` 可选 0 快速、1 均衡、2 最优、3 最优+，仅用于 MVS 彩色拍照；视频固定使用 2（最优）。顶层布尔字段 `hikOutputBgr` 选择彩色输出顺序：`true` 输出 BGR，与旧后端及现有校正契约一致；`false` 保留 RGB，仅供对照。新管理器默认后端 `true`、质量 3、BGR 输出 `true`；后续配置缺少字段时保留已设置值。只传后端、质量或通道顺序字段不重置物理相机参数；非布尔后端/通道顺序、非整数或超出 0–3 的质量、已打开时改变任一偏好均失败，已有连接及输出设置保持不变。WPF 的本机偏好允许随时编辑，仅下次实际打开时下发。彩色 MVS 拍照默认使用 Bayer 插值质量 3（最优+），视频固定使用 2（最优）；打开及切换模式时调用 SDK 设置对应质量，切回拍照恢复本次连接保存的拍照质量，失败回滚同时恢复原模式的质量，默认交付 BGR24/BGR48。
+内部版 `cvCamera.dll` 对 `HK_USB` 和 `HK_CARD` 的 BV/LV/LVTOBV 普通测量及视频采集默认直接调用已安装的 MVS x64 SDK；WPF 继续使用原有 `CM_*` 接口，不另设 HK 会话或兼容分支。旧后端预览的回调注销同时停止该回调启动的采集，重复注销及随后关闭不重复停止；重新注册先清理旧预览，再注册并启动。`CM_SetCallBack` 启动失败返回 `CV_ERR_CAM_BEGIN_LIVE`，注销时停止失败返回 `CV_ERR_CAM_STOP_LIVE`，回调设置失败返回 `CV_ERR_CAM_SET_PARAM`，原生 SDK 返回值和具体步骤写入 `CameraPreview` 日志；MVS 错误保留原始错误码。打开前通过 `CM_UpdateCfgJson(Cfg_Camera)` 顶层布尔字段 `useHikMvs` 选择后端：`true` 使用 MVS，`false` 使用旧 SCGDCamLayer。同一 JSON 的顶层整数 `hikBayerQuality` 可选 0 快速、1 均衡、2 最优、3 最优+，仅用于 MVS 彩色拍照；视频固定使用 2（最优）。顶层布尔字段 `hikOutputBgr` 选择彩色输出顺序：`true` 输出 BGR，与旧后端及现有校正契约一致；`false` 保留 RGB，仅供对照。新管理器默认后端 `true`、质量 3、BGR 输出 `true`；后续配置缺少字段时保留已设置值。只传后端、质量或通道顺序字段不重置物理相机参数；非布尔后端/通道顺序、非整数或超出 0–3 的质量、已打开时改变任一偏好均失败，已有连接及输出设置保持不变。WPF 的本机偏好允许随时编辑，仅下次实际打开时下发。彩色 MVS 拍照默认使用 Bayer 插值质量 3（最优+），视频固定使用 2（最优）；打开及切换模式时调用 SDK 设置对应质量，切回拍照恢复本次连接保存的拍照质量，失败回滚同时恢复原模式的质量，默认交付 BGR24/BGR48。
 
 9568 × 6380 全幅 BayerRG16 以质量档 3 拍照并输出 BGR 时，首张符合条件的实拍 RAW 先由同一 SDK 转成 RGB16 并交换红蓝通道。本帧交付这份 BGR16 作为像素基准。SDK `BGR16_Packed` 直出与本地 RGGB 转换各自基于同一张 RAW 独立校验，所有 BGR 样本逐值一致才启用对应路径。本地转换仍限 GigE `MV-CH610-10TC-TF`、紧凑零偏移全幅布局和相机配置读回匹配，并须先通过合成探针比对。现有 SDK 版本、曝光和增益随相机连接使用，候选资格取决于像素校验。
 
@@ -76,9 +76,9 @@ MVS 开始采集前自动配置触发参数，无需用户先在海康客户端�
 
 当前相机托管层已清理无调用且交付 DLL 不提供的 38 个旧导入及其便捷包装，并移除未使用的 `AoiParam.cs`、`C_AoiParam`、`PartiCle` 和旧角点/布点类型；这不改变服务端 AOI 流程。`CM_Reset` 必须传入原生的 `delayTimeMs`。C++ `bool` 参数显式使用一字节封送，Windows `BOOL` 状态返回仍使用四字节封送。
 
-跨 DLL 的 `CVImage`（对应原生 `HImage`）、`CRECT`/`IRECT`、`AutoFocusCfg` 使用按声明顺序的字段及 `Pack=8`；Release/x64 大小分别为 24、16、48 字节，对焦配置最后一个 `double` 位于偏移 40。修改字段类型、顺序或对齐时须同步原生定义。连续帧和对焦回调的返回值为 32 位 `int`，调用约定为 `StdCall`。配置、SN 和设备模式字符串便捷入口检查原生返回码后才返回字符串；原生文本复制在容量不足时返回平台错误，避免 CRT 的无效参数处理及错误成功。
+跨 DLL 的 `CVImage`（对应原生 `HImage`）和 `CRECT`/`IRECT` 使用按声明顺序的字段及 `Pack=8`。Release/x64 大小分别为 24、16 字节。修改字段类型、顺序或对齐时须同步原生定义。连续帧和对焦回调的返回值为 32 位 `int`，调用约定为 `StdCall`。SN 和设备模式字符串便捷入口检查原生返回码后才返回字符串；原生文本复制在容量不足时返回平台错误，避免 CRT 的无效参数处理及错误成功。
 
-纯状态查询 `CM_IsOpen`、`CM_GetDeviceOnline`、`CM_IsFeatureAvailable`、`CM_IsBurstmodeAvailable` 仍返回 `bool`；无效句柄返回 `false`，不能被负数平台错误码误判为可用。`CM_GetSrcFrameInfo` 成功返回 `1`，尺寸、位深和通道数经引用参数输出；`CM_GetFrameMemLength` 则返回缓冲字节数，调用方应按各入口的真实语义检查结果。
+纯状态查询 `CM_IsOpen`、`CM_GetDeviceOnline`、`CM_IsFeatureAvailable`、`CM_IsBurstmodeAvailable` 仍返回 `bool`；无效句柄返回 `false`，不能被负数平台错误码误判为可用。`CM_GetSrcFrameInfo` 成功返回 `1`，尺寸、位深和通道数经引用参数输出。调用方按输出布局计算缓冲区容量。
 
 本地取图、自动曝光和独立相机测试在设置曝光/增益失败时立即通过 `CM_GetErrorMessage` 构造错误，不继续采集；本地视频初始化检查采集模式、位深、曝光、增益和回调，界面手动设置和滑块调整失败也记录同一错误说明。
 

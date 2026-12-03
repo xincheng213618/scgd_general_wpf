@@ -1,7 +1,6 @@
 #pragma warning disable
 using System;
 using System.Runtime.InteropServices;
-using System.Text;
 
 namespace cvColorVision
 {
@@ -13,14 +12,6 @@ namespace cvColorVision
 
         [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_ReleaseCameraManager", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
         public unsafe static extern int ReleaseCameraManager(IntPtr handle);
-
-        public static string GetCfgToJson(IntPtr handle, ConfigType eType, bool bDefault)
-        {
-            StringBuilder builder = new StringBuilder(10240);
-            int result = CM_GetCfgToJson(handle, eType, builder, builder.Capacity, bDefault);
-            if (result != cvErrorDefine.CV_ERR_SUCCESS) throw NativeError("CM_GetCfgToJson", result);
-            return builder.ToString();
-        }
 
         [UnmanagedFunctionPointer(CallingConvention.StdCall)]
         public delegate int QHYCCDProcCallBack(int imageType, IntPtr pData, int nW, int nH, int lss, int bpp, int channels, IntPtr usrData);
