@@ -12,37 +12,6 @@ namespace cvColorVision
         [DllImport(LIBRARY_CVCAMERA, CharSet = CharSet.Auto, EntryPoint = "CM_UnregisterCallBack", CallingConvention = CallingConvention.StdCall)]
         public static extern int CM_UnregisterCallBack(IntPtr handle);
 
-        [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_GetSrcFrame", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
-        private unsafe static extern int CM_GetSrcFrame_Gen(IntPtr handle, ref uint w, ref uint h,ref uint bpp, ref uint channels, byte[] rawArray);
-
-        public static int CM_GetSrcFrame(IntPtr handle, ref uint w, ref uint h, ref uint bpp, ref uint channels, ref byte[] rawArray)
-        {
-            int infoResult = unchecked((int)CM_GetSrcFrameInfo(handle, ref w, ref h, ref bpp, ref channels));
-            if (infoResult <= 0)
-            {
-                rawArray = Array.Empty<byte>();
-                return infoResult;
-            }
-            uint nbbpMen = bpp / 8;
-            rawArray = new byte[checked((int)((ulong)w * h * nbbpMen * channels))];
-            return CM_GetSrcFrame_Gen(handle, ref w, ref h, ref bpp, ref channels, rawArray);
-        }
-
-        [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_GetSrcFrameEx", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
-        private unsafe static extern int CM_GetSrcFrameEx_Gen(IntPtr handle, ref uint w, ref uint h, ref uint bpp, ref uint channels, byte[] rawArray);
-        public static int CM_GetSrcFrameEx(IntPtr handle, ref uint w, ref uint h,  ref uint bpp, ref uint channels, ref byte[] rawArray)
-        {
-            int infoResult = unchecked((int)CM_GetSrcFrameInfo(handle, ref w, ref h, ref bpp, ref channels));
-            if (infoResult <= 0)
-            {
-                rawArray = Array.Empty<byte>();
-                return infoResult;
-            }
-            uint nbbpMen = bpp / 8;
-            rawArray = new byte[checked((int)((ulong)w * h * nbbpMen * channels))];
-            return CM_GetSrcFrameEx_Gen(handle, ref w, ref h, ref bpp, ref channels, rawArray);
-        }
-
         [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_GetSrcFrameInfo", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
         public unsafe static extern uint CM_GetSrcFrameInfo(IntPtr handle, ref uint w, ref uint h, ref uint bpp, ref uint channels);
 

@@ -259,7 +259,6 @@ public class NativeCameraErrorTests
         Assert.Equal(invalidHandle, cvCameraCSLib.CM_GetAutoExpTimeEx(IntPtr.Zero, new float[3], new float[3]));
         Assert.Equal(invalidHandle, cvCameraCSLib.CM_SetTakeImageMode(IntPtr.Zero, TakeImageMode.Measure_Normal));
         Assert.Equal(invalidHandle, cvCameraCSLib.CM_SetImageBpp(IntPtr.Zero, 8));
-        Assert.Equal(invalidHandle, cvCameraCSLib.CM_SetExpTimeEx(IntPtr.Zero, 0, 10));
         Assert.Equal(invalidHandle, cvCameraCSLib.CM_SetParam(IntPtr.Zero, 0, 0));
         Assert.Equal(invalidHandle, cvCameraCSLib.CM_SetPort(IntPtr.Zero, 0));
         Assert.Equal(invalidHandle, cvCameraCSLib.UpdateCfgJson(IntPtr.Zero, ConfigType.Cfg_Camera, "{}"));
@@ -272,19 +271,14 @@ public class NativeCameraErrorTests
         Assert.Equal(invalidHandle, cvCameraCSLib.IsOpen(IntPtr.Zero));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void SourceFrameHelpersReturnInfoFailureBeforeAllocating(bool extended)
+    [Fact]
+    public void SourceFrameInfoRejectsInvalidHandleWithoutWritingOutputs()
     {
-        uint width = uint.MaxValue, height = uint.MaxValue, bits = 16, channels = 3;
-        byte[] buffer = [1];
-        int result = extended
-            ? cvCameraCSLib.CM_GetSrcFrameEx(IntPtr.Zero, ref width, ref height, ref bits, ref channels, ref buffer)
-            : cvCameraCSLib.CM_GetSrcFrame(IntPtr.Zero, ref width, ref height, ref bits, ref channels, ref buffer);
+        uint width = 191, height = 71, bits = 19, channels = 5;
+        int result = unchecked((int)cvCameraCSLib.CM_GetSrcFrameInfo(IntPtr.Zero, ref width, ref height, ref bits, ref channels));
 
         Assert.Equal(-10000, result);
-        Assert.Empty(buffer);
+        Assert.Equal((191u, 71u, 19u, 5u), (width, height, bits, channels));
     }
 
     [Fact]

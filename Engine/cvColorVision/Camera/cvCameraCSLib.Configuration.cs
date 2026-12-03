@@ -30,8 +30,6 @@ namespace cvColorVision
         [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_UpdateCfgJson", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
         public unsafe static extern int UpdateCfgJson(IntPtr handle, ConfigType eType, string jsonCfg);
 
-        [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_GetAutoExpTime",CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
-        public unsafe static extern int CM_GetAutoExpTime(IntPtr handle, float[] exp, float[] Saturat);
         // CV results are ordered by X/Y/Z, independently of filter-wheel traversal order.
         [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_GetAutoExpTimeEx", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
         public static extern int CM_GetAutoExpTimeEx(IntPtr handle, float[] exp, float[] saturation);
