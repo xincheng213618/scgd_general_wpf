@@ -27,21 +27,28 @@ final class OperationsProfileMonitorProbe {
                         : Result.reachable(OperationsWatchHistory.STATE_DIRECT_MONITOR_UNAVAILABLE,
                                 "", OperationsMonitorEvidenceRevision.Evidence.EMPTY);
             case RELAY_FRESH:
-                JSONObject snapshot = connection.relayResponse.optJSONObject("host")
-                        .optJSONObject("snapshot");
-                JSONObject monitor = snapshot.optJSONObject("monitor");
-                return monitor == null
-                        ? Result.reachable(OperationsWatchHistory.STATE_REMOTE_ONLINE,
-                                "", OperationsMonitorEvidenceRevision.Evidence.EMPTY)
-                        : monitorResult(monitor, OperationsWatchHistory.STATE_REMOTE_ONLINE);
             case RELAY_STALE:
-                return Result.reachable(OperationsWatchHistory.STATE_REMOTE_WAITING,
-                        "", OperationsMonitorEvidenceRevision.Evidence.EMPTY);
+                return relayResult(connection.relayResponse,
+                        connection.channel == OperationsConnectionProbe.Channel.RELAY_FRESH);
             case REVOKED:
                 return Result.revoked();
             default:
                 return Result.offline();
         }
+    }
+
+    static Result relayResult(JSONObject response, boolean hostFresh) {
+        if (!hostFresh) {
+            return Result.reachable(OperationsWatchHistory.STATE_REMOTE_WAITING,
+                    "", OperationsMonitorEvidenceRevision.Evidence.EMPTY);
+        }
+        JSONObject host = response.optJSONObject("host");
+        JSONObject snapshot = host == null ? null : host.optJSONObject("snapshot");
+        JSONObject monitor = snapshot == null ? null : snapshot.optJSONObject("monitor");
+        return monitor == null
+                ? Result.reachable(OperationsWatchHistory.STATE_REMOTE_MONITOR_UNAVAILABLE,
+                        "", OperationsMonitorEvidenceRevision.Evidence.EMPTY)
+                : monitorResult(monitor, OperationsWatchHistory.STATE_REMOTE_ONLINE);
     }
 
     private static JSONObject readDirect(
@@ -77,10 +84,11 @@ final class OperationsProfileMonitorProbe {
 
     private static Result monitorResult(JSONObject monitor, String normalState) {
         String attentionKey = OperationsMonitorClassifier.attentionKey(monitor);
-        return Result.reachable(
+        return new Result(true, false,
                 OperationsMonitorClassifier.watchState(monitor, normalState),
                 attentionKey,
-                OperationsMonitorClassifier.evidence(monitor, attentionKey));
+                OperationsMonitorClassifier.evidence(monitor, attentionKey),
+                OperationsMonitorClassifier.status(monitor));
     }
 
     static final class Result {
@@ -89,25 +97,28 @@ final class OperationsProfileMonitorProbe {
         final String state;
         final String attentionKey;
         final OperationsMonitorEvidenceRevision.Evidence evidence;
+        final String monitorStatus;
 
         private Result(
                 boolean reachable,
                 boolean revoked,
                 String state,
                 String attentionKey,
-                OperationsMonitorEvidenceRevision.Evidence evidence) {
+                OperationsMonitorEvidenceRevision.Evidence evidence,
+                String monitorStatus) {
             this.reachable = reachable;
             this.revoked = revoked;
             this.state = state;
             this.attentionKey = attentionKey;
             this.evidence = evidence;
+            this.monitorStatus = monitorStatus;
         }
 
         static Result reachable(
                 String state,
                 String attentionKey,
                 OperationsMonitorEvidenceRevision.Evidence evidence) {
-            return new Result(true, false, state, attentionKey, evidence);
+            return new Result(true, false, state, attentionKey, evidence, "");
         }
 
         static Result offline() {
@@ -116,7 +127,7 @@ final class OperationsProfileMonitorProbe {
                     false,
                     OperationsWatchHistory.STATE_OFFLINE,
                     "",
-                    OperationsMonitorEvidenceRevision.Evidence.EMPTY);
+                    OperationsMonitorEvidenceRevision.Evidence.EMPTY, "");
         }
 
         static Result revoked() {
@@ -125,7 +136,7 @@ final class OperationsProfileMonitorProbe {
                     true,
                     OperationsWatchHistory.STATE_REVOKED,
                     "",
-                    OperationsMonitorEvidenceRevision.Evidence.EMPTY);
+                    OperationsMonitorEvidenceRevision.Evidence.EMPTY, "");
         }
     }
 }

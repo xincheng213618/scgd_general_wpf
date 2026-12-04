@@ -501,7 +501,7 @@ final class AppPreferences {
                 return false;
             }
             recordOperationsProfileWatchState(hostId, result.state, nowMilliseconds);
-            if (!OperationsWatchHistory.STATE_DIRECT_MONITOR_UNAVAILABLE.equals(result.state)) {
+            if (!OperationsWatchHistory.isMonitorUnavailable(result.state)) {
                 saveOperationsWatchEvidence(hostId, result.attentionKey, result.evidence);
             }
             return true;

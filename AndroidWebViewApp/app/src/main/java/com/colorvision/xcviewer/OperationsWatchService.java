@@ -400,7 +400,7 @@ public final class OperationsWatchService extends Service {
                     break;
                 case RELAY_FRESH:
                 case RELAY_STALE:
-                    completeRemoteCheck(profile, relayCheck(result.relayResponse,
+                    completeRemoteCheck(profile, OperationsProfileMonitorProbe.relayResult(result.relayResponse,
                             result.channel == OperationsConnectionProbe.Channel.RELAY_FRESH));
                     break;
                 case REVOKED:
@@ -411,25 +411,6 @@ public final class OperationsWatchService extends Service {
                     break;
             }
         });
-    }
-
-    private RelayCheck relayCheck(JSONObject response, boolean hostFresh) {
-        JSONObject host = response.optJSONObject("host");
-        JSONObject snapshot = host == null ? null : host.optJSONObject("snapshot");
-        JSONObject monitor = snapshot == null ? null : snapshot.optJSONObject("monitor");
-        if (!hostFresh || monitor == null) {
-            return new RelayCheck(
-                    hostFresh,
-                    "",
-                    "",
-                    OperationsMonitorEvidenceRevision.Evidence.EMPTY);
-        }
-        String attentionKey = OperationsMonitorClassifier.attentionKey(monitor);
-        return new RelayCheck(
-                true,
-                OperationsMonitorClassifier.status(monitor),
-                attentionKey,
-                OperationsMonitorClassifier.evidence(monitor, attentionKey));
     }
 
     private void runSecondaryProfileCheck(String activeHostId, String deviceId) {
@@ -492,7 +473,7 @@ public final class OperationsWatchService extends Service {
 
         secondaryFailures.remove(hostId);
         preferences.recordOperationsProfileWatchState(hostId, result.state, nowMilliseconds);
-        if (OperationsWatchHistory.STATE_DIRECT_MONITOR_UNAVAILABLE.equals(result.state)) {
+        if (OperationsWatchHistory.isMonitorUnavailable(result.state)) {
             Log.i(LOG_TAG, "operations_watch_secondary_summary_unavailable");
             return;
         }
@@ -591,24 +572,6 @@ public final class OperationsWatchService extends Service {
         }
     }
 
-    private static final class RelayCheck {
-        final boolean hostFresh;
-        final String status;
-        final String attentionKey;
-        final OperationsMonitorEvidenceRevision.Evidence evidence;
-
-        RelayCheck(
-                boolean hostFresh,
-                String status,
-                String attentionKey,
-                OperationsMonitorEvidenceRevision.Evidence evidence) {
-            this.hostFresh = hostFresh;
-            this.status = status;
-            this.attentionKey = attentionKey;
-            this.evidence = evidence;
-        }
-    }
-
     private OperationsApiClient getClient(OperationsProfileRegistry.Profile profile, String deviceId)
             throws Exception {
         String profileKey = profile.hostId + "\n" + profile.pairingRevision + "\n" + deviceId;
@@ -691,7 +654,7 @@ public final class OperationsWatchService extends Service {
         scheduleNext(OperationsWatchPolicy.HEALTHY_CHECK_MILLISECONDS);
     }
 
-    private void completeRemoteCheck(OperationsProfileRegistry.Profile profile, RelayCheck check) {
+    private void completeRemoteCheck(OperationsProfileRegistry.Profile profile, OperationsProfileMonitorProbe.Result check) {
         if (!monitoring) {
             return;
         }
@@ -701,29 +664,29 @@ public final class OperationsWatchService extends Service {
         consecutiveFailures = 0;
         firstFailureAtElapsedMilliseconds = 0L;
         offlineConfirmed = false;
-        String attentionKey = check.hostFresh ? check.attentionKey : "";
-        OperationsMonitorEvidenceRevision.Evidence evidence = check.hostFresh
-                ? check.evidence : OperationsMonitorEvidenceRevision.Evidence.EMPTY;
-        String relayState = !attentionKey.isEmpty()
-                ? OperationsWatchHistory.attentionState(attentionKey)
-                : check.hostFresh
-                        ? OperationsWatchHistory.STATE_REMOTE_ONLINE
-                        : OperationsWatchHistory.STATE_REMOTE_WAITING;
         String hostId = profile.hostId;
         long nowMilliseconds = System.currentTimeMillis();
+        preferences.recordOperationsProfileWatchState(hostId, check.state, nowMilliseconds);
+        boolean hostFresh = !OperationsWatchHistory.STATE_REMOTE_WAITING.equals(check.state);
+        String status = !hostFresh
+                ? "固定中继可达 · 等待电脑更新"
+                : check.monitorStatus.isEmpty()
+                        ? OperationsWatchHistory.label(check.state)
+                        : "固定中继 · " + check.monitorStatus;
+        updateNotification((reconnected && hostFresh ? "连接已恢复 · " : "")
+                + status + " · 刚刚检查", true);
+        if (OperationsWatchHistory.isMonitorUnavailable(check.state)) {
+            Log.i(LOG_TAG, "operations_watch_remote_summary_unavailable");
+            scheduleNext(OperationsWatchPolicy.HEALTHY_CHECK_MILLISECONDS);
+            return;
+        }
+
+        String attentionKey = check.attentionKey;
+        OperationsMonitorEvidenceRevision.Evidence evidence = check.evidence;
         String previousAttentionKey = OperationsWatchHistory.previousAttentionKey(
                 profile.watchHistory, nowMilliseconds);
         OperationsMonitorEvidenceRevision.Evidence previousEvidence =
                 preferences.getOperationsWatchEvidence(hostId, previousAttentionKey);
-        preferences.recordOperationsProfileWatchState(
-                hostId, relayState, nowMilliseconds);
-        String status = check.hostFresh
-                ? check.status.isEmpty()
-                        ? "固定中继可达 · 已收到近期电脑签名"
-                        : "固定中继 · " + check.status
-                : "固定中继可达 · 等待电脑更新";
-        updateNotification((reconnected && check.hostFresh ? "连接已恢复 · " : "")
-                + status + " · 刚刚检查", true);
         boolean newEvidence = OperationsWatchPolicy.isEvidenceUpdate(
                 attentionKey, previousAttentionKey, evidence, previousEvidence);
         if (OperationsWatchPolicy.shouldPostAttention(
@@ -737,7 +700,7 @@ public final class OperationsWatchService extends Service {
             clearAttentionNotification(hostId);
         }
         preferences.saveOperationsWatchEvidence(hostId, attentionKey, evidence);
-        Log.i(LOG_TAG, check.hostFresh
+        Log.i(LOG_TAG, hostFresh
                 ? "operations_watch_remote_online"
                 : "operations_watch_remote_waiting");
         scheduleNext(OperationsWatchPolicy.HEALTHY_CHECK_MILLISECONDS);

@@ -130,7 +130,7 @@ final class OperationsFleetOverview {
             return new ProfileState(CATEGORY_UNAVAILABLE, state, 60,
                     ACTION_OPEN, "检查首要电脑");
         }
-        if (OperationsWatchHistory.STATE_DIRECT_MONITOR_UNAVAILABLE.equals(state)) {
+        if (OperationsWatchHistory.isMonitorUnavailable(state)) {
             return new ProfileState(CATEGORY_SUMMARY_UNAVAILABLE, state, 0, ACTION_NONE, "");
         }
         if (OperationsWatchHistory.STATE_ONLINE.equals(state)

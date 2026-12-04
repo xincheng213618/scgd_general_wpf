@@ -37,7 +37,7 @@ final class OperationsProfileOverview {
         if (OperationsWatchHistory.STATE_ONLINE.equals(state)) {
             return "现场在线";
         }
-        if (OperationsWatchHistory.STATE_DIRECT_MONITOR_UNAVAILABLE.equals(state)) {
+        if (OperationsWatchHistory.isMonitorUnavailable(state)) {
             return OperationsWatchHistory.label(state);
         }
         if (OperationsWatchHistory.STATE_REMOTE_ONLINE.equals(state)) {

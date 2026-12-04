@@ -34,7 +34,7 @@ final class OperationsTargetCoordinator {
 
     IntentRequest accept(Intent intent) {
         if (intent == null) {
-            return new IntentRequest(false, false);
+            return new IntentRequest(false, false, false);
         }
         String requestedHost = intent.getStringExtra(EXTRA_SELECT_HOST_ID);
         String destination = requestedDestination(intent.getStringExtra(EXTRA_OPEN_DESTINATION));
@@ -44,8 +44,14 @@ final class OperationsTargetCoordinator {
         intent.removeExtra(EXTRA_SELECT_HOST_ID);
         intent.removeExtra(EXTRA_ATTENTION_FOCUS);
         intent.removeExtra(EXTRA_RETURN_TO_SETTINGS);
-        boolean targetChanged = OperationsRelayPolicy.isSafeIdentifier(requestedHost)
-                && preferences.selectOperationsTarget(requestedHost, null) == AppPreferences.TargetSelection.CHANGED;
+        AppPreferences.TargetSelection selection = requestedHost == null
+                ? AppPreferences.TargetSelection.UNCHANGED
+                : preferences.selectOperationsTarget(requestedHost, null);
+        if (selection == AppPreferences.TargetSelection.UNAVAILABLE) {
+            message("这台电脑的配对资料不可用", Toast.LENGTH_LONG);
+            return new IntentRequest(false, false, true);
+        }
+        boolean targetChanged = selection == AppPreferences.TargetSelection.CHANGED;
         String previousFocus = attentionFocus;
         if (!destination.isEmpty()) {
             connection.requestDestination(destination);
@@ -55,7 +61,7 @@ final class OperationsTargetCoordinator {
             navigator.setConnectionsParent(returnToSettings && OperationsDestinationState.CONNECTIONS.equals(destination)
                     ? OperationsDestinationState.SETTINGS : OperationsDestinationState.OVERVIEW);
         }
-        return new IntentRequest(targetChanged, !previousFocus.equals(attentionFocus));
+        return new IntentRequest(targetChanged, !previousFocus.equals(attentionFocus), false);
     }
 
     private static String requestedDestination(String requested) {
@@ -75,6 +81,9 @@ final class OperationsTargetCoordinator {
     }
 
     void openRuntimeRequest(IntentRequest request) {
+        if (request.targetUnavailable) {
+            return;
+        }
         String destination = connection.requestedDestination();
         if (OperationsDestinationState.PAIRING.equals(destination)) {
             connection.requestDestination("");
@@ -324,9 +333,12 @@ final class OperationsTargetCoordinator {
         final boolean targetChanged;
         final boolean focusChanged;
 
-        IntentRequest(boolean targetChanged, boolean focusChanged) {
+        final boolean targetUnavailable;
+
+        IntentRequest(boolean targetChanged, boolean focusChanged, boolean targetUnavailable) {
             this.targetChanged = targetChanged;
             this.focusChanged = focusChanged;
+            this.targetUnavailable = targetUnavailable;
         }
     }
 }
