@@ -1,0 +1,119 @@
+<Window x:Class="ThreeAxisControl.LoginWindow" x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="三轴运动控制台" Icon="Assets/AxisControl.ico" Width="438" SizeToContent="Height"
+        ResizeMode="NoResize" WindowStartupLocation="CenterScreen" UseLayoutRounding="True"
+        Background="#0C1522" Foreground="#ECF3FA" FontFamily="Microsoft YaHei UI, Segoe UI" FontSize="14">
+    <Window.Resources>
+        <SolidColorBrush x:Key="Muted" Color="#A9BDD1" />
+        <SolidColorBrush x:Key="Focus" Color="#75C7F7" />
+        <SolidColorBrush x:Key="Error" Color="#FF9DA3" />
+
+        <Style TargetType="Label">
+            <Setter Property="Foreground" Value="{StaticResource Muted}" />
+            <Setter Property="Padding" Value="0,0,0,5" />
+        </Style>
+        <Style x:Key="LoginField" TargetType="Control">
+            <Setter Property="Background" Value="#0D1928" />
+            <Setter Property="BorderBrush" Value="#39516B" />
+            <Setter Property="Foreground" Value="#ECF3FA" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="10,5" />
+            <Setter Property="MinHeight" Value="38" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Control">
+                        <Border x:Name="Frame" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}" CornerRadius="5">
+                            <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                <Setter TargetName="Frame" Property="BorderBrush" Value="{StaticResource Focus}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Frame" Property="Opacity" Value="0.65" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="TextBox" BasedOn="{StaticResource LoginField}">
+            <Setter Property="CaretBrush" Value="#ECF3FA" />
+            <Setter Property="SelectionBrush" Value="#367AA9" />
+        </Style>
+        <Style TargetType="PasswordBox" BasedOn="{StaticResource LoginField}">
+            <Setter Property="CaretBrush" Value="#ECF3FA" />
+            <Setter Property="SelectionBrush" Value="#367AA9" />
+        </Style>
+        <Style TargetType="Button">
+            <Setter Property="Foreground" Value="#ECF3FA" />
+            <Setter Property="Background" Value="#23364D" />
+            <Setter Property="BorderBrush" Value="#3D5874" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="16,8" />
+            <Setter Property="MinHeight" Value="38" />
+            <Setter Property="MinWidth" Value="76" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Face" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="5" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Face" Property="BorderBrush" Value="{StaticResource Focus}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Face" Property="BorderBrush" Value="{StaticResource Focus}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Face" Property="Opacity" Value="0.78" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Face" Property="Opacity" Value="0.6" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Border Margin="22" Padding="24" Background="#142134" BorderBrush="#2C4056" BorderThickness="1" CornerRadius="10">
+        <StackPanel KeyboardNavigation.TabNavigation="Cycle">
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,21">
+                <Image Source="Assets/AxisControl.ico" Width="40" Height="40" Margin="0,0,12,0" />
+                <TextBlock FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center"
+                           Text="三轴运动控制台" />
+            </StackPanel>
+
+            <TextBlock x:Name="FormTitle" Text="操作员登录" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,14" />
+
+            <StackPanel x:Name="Fields">
+                <Label x:Name="UserNameLabel" Content="账号" Target="{Binding ElementName=UserNameField}" />
+                <TextBox x:Name="UserNameField" Margin="0,0,0,13" AutomationProperties.LabeledBy="{Binding ElementName=UserNameLabel}" />
+                <Label x:Name="PasswordLabel" Content="密码" Target="{Binding ElementName=PasswordField}" />
+                <PasswordBox x:Name="PasswordField" AutomationProperties.LabeledBy="{Binding ElementName=PasswordLabel}" />
+
+                <StackPanel x:Name="Confirmation" Margin="0,5,0,0" Visibility="Collapsed">
+                    <TextBlock Text="密码为 12 至 256 个字符" Foreground="{StaticResource Muted}" Margin="0,0,0,11" />
+                    <Label x:Name="ConfirmLabel" Content="确认密码" Target="{Binding ElementName=ConfirmField}" />
+                    <PasswordBox x:Name="ConfirmField" AutomationProperties.LabeledBy="{Binding ElementName=ConfirmLabel}" />
+                </StackPanel>
+            </StackPanel>
+
+            <TextBlock x:Name="Feedback" MinHeight="39" Margin="0,8,0,0" TextWrapping="Wrap"
+                       AutomationProperties.LiveSetting="Polite" />
+            <StackPanel x:Name="Actions" Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="退出" IsCancel="True" Margin="0,0,8,0" />
+                <Button x:Name="Submit" Content="登录" IsDefault="True" Background="#176A9D" BorderBrush="#4C98C4"
+                        MinWidth="104" Click="OnSubmit" />
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

@@ -1,6 +1,8 @@
 using System;
 using System.Diagnostics;
+using System.IO;
 using System.Runtime.InteropServices;
+using System.Security;
 using System.Threading;
 using System.Windows;
 using System.Windows.Interop;
@@ -9,6 +11,7 @@ namespace ThreeAxisControl
 {
     internal static class Program
     {
+        private const string ProductName = "三轴运动控制台";
         private const string InstanceId = "ColorVision.ThreeAxisControl.F017C2F7-BF7F-4A76-8C5A-DA92B08E12C0";
         private const int StartupWaitMilliseconds = 4000;
         private const int WmNcDestroy = 0x0082;
@@ -25,14 +28,62 @@ namespace ThreeAxisControl
 
                 try
                 {
-                    var application = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
-                    var window = new MainWindow();
-                    window.SourceInitialized += (_, __) => MarkWindow(window, activationMessage);
-                    application.Run(window);
+                    string dataDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ThreeAxisControl");
+                    RunApplication(activationMessage, dataDirectory);
                 }
                 finally
                 {
                     mutex.ReleaseMutex();
+                }
+            }
+        }
+
+        private static void RunApplication(uint activationMessage, string dataDirectory)
+        {
+            using (var log = new RunLog(Path.Combine(dataDirectory, "Logs")))
+            {
+                log.Write($"程序启动 · {typeof(Program).Assembly.GetName().Version.ToString(3)}");
+                var application = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                try
+                {
+                    var account = new LocalOperatorAccount(dataDirectory);
+                    bool setupRequired;
+                    try
+                    {
+                        setupRequired = account.SetupRequired();
+                    }
+                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException
+                        || ex is InvalidDataException || ex is SecurityException)
+                    {
+                        log.Write("启动登录失败 · 本机账号文件不可用");
+                        MessageBox.Show("无法读取本机账号。请检查 Windows 用户目录的访问权限和账号文件。", ProductName,
+                            MessageBoxButton.OK, MessageBoxImage.Error);
+                        return;
+                    }
+
+                    var login = new LoginWindow(account, log, setupRequired);
+                    login.SourceInitialized += (_, __) => MarkWindow(login, activationMessage);
+                    if (login.ShowDialog() != true)
+                        return;
+
+                    var settings = new SettingsStore(Path.Combine(dataDirectory, "settings.xml"));
+                    var window = new MainWindow(settings, log, account);
+                    window.SourceInitialized += (_, __) => MarkWindow(window, activationMessage);
+                    application.MainWindow = window;
+                    application.ShutdownMode = ShutdownMode.OnMainWindowClose;
+                    application.Run(window);
+                }
+                catch (Exception ex)
+                {
+                    log.Write($"程序异常 · {ex.GetType().Name}");
+                    throw;
+                }
+                finally
+                {
+                    if (!application.Dispatcher.HasShutdownStarted)
+                        application.Shutdown();
+
+                    log.Write("程序退出");
                 }
             }
         }

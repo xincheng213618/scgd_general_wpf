@@ -10,10 +10,9 @@ namespace ThreeAxisControl
         private static readonly XmlSerializer Serializer = new XmlSerializer(typeof(ControlSettings));
         private readonly string path;
 
-        public SettingsStore(string path = null)
+        public SettingsStore(string path)
         {
-            this.path = Path.GetFullPath(path ?? Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ThreeAxisControl", "settings.xml"));
+            this.path = Path.GetFullPath(path);
         }
 
         public ControlSettings Load()
@@ -74,6 +73,11 @@ namespace ThreeAxisControl
         public string XStep { get; set; }
         public string YStep { get; set; }
         public string ZStep { get; set; }
+        // Calibration follows the axis names in the UI. Legacy XY motion fields use controller channel names.
+        public string UiXMicrometersPerPulse { get; set; }
+        public string UiYMicrometersPerPulse { get; set; }
+        public string UiZMicrometersPerPulse { get; set; }
+        public bool UseMicrometers { get; set; }
         public string XSpeed { get; set; }
         public string YSpeed { get; set; }
         public string ZSpeed { get; set; }
