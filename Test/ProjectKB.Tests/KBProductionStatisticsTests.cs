@@ -501,6 +501,95 @@ public class KBProductionStatisticsTests
         }
     }
 
+    [Theory]
+    [InlineData("SN_01", "SNA01", "KB_X", "KBAX")]
+    [InlineData("SN%02", "SN-long-02", "KB%Y", "KB-long-Y")]
+    [InlineData(@"SN\03", "SN03", @"KB\Z", "KBZ")]
+    [InlineData(@"SN\_%04", "SN_-04", @"KB\_%P", "KB_-P")]
+    [InlineData("SN'05", "SN05", "KB'Q", "KBQ")]
+    [InlineData("SN06", "SN07", "KBR", "KBS")]
+    public void ProductionFiltersUseLiteralContainsAcrossReportsAndPages(
+        string sn, string otherSn, string model, string otherModel)
+    {
+        string databasePath = Path.Combine(Path.GetTempPath(), $"ProjectKB-LiteralFilters-{Guid.NewGuid():N}.db");
+        DateTime day = new(2026, 8, 5);
+        string matchingSn = $"LEFT-{sn}-RIGHT";
+        string matchingModel = $"LEFT-{model}-RIGHT";
+        try
+        {
+            var store = new KBProductionDataStore(databasePath);
+            store.InitializeSchema();
+            int overnightSessionId;
+            int currentSessionId;
+            using (var db = new SqlSugarClient(new ConnectionConfig
+            {
+                ConnectionString = $"Data Source={databasePath}",
+                DbType = DbType.Sqlite,
+                IsAutoCloseConnection = true,
+                InitKeyType = InitKeyType.Attribute
+            }))
+            {
+                overnightSessionId = db.Insertable(new KBProductionSession
+                {
+                    Model = matchingModel, StartTime = day.AddHours(-1), EndTime = day.AddMinutes(10), TargetProduction = 900
+                }).ExecuteReturnIdentity();
+                currentSessionId = db.Insertable(new KBProductionSession
+                {
+                    Model = matchingModel, StartTime = day.AddMinutes(10), TargetProduction = 120
+                }).ExecuteReturnIdentity();
+                int otherSessionId = db.Insertable(new KBProductionSession
+                {
+                    Model = otherModel, StartTime = day.AddMinutes(20), TargetProduction = 500
+                }).ExecuteReturnIdentity();
+                db.Insertable(new[]
+                {
+                    CreateResult(0, overnightSessionId, day.AddMinutes(5), FlowStatus.Completed, true, 100, matchingSn, matchingModel),
+                    CreateResult(0, currentSessionId, day.AddMinutes(15), FlowStatus.Completed, true, 100, matchingSn, matchingModel),
+                    CreateResult(0, otherSessionId, day.AddMinutes(25), FlowStatus.Completed, true, 100, otherSn, otherModel)
+                }).ExecuteCommand();
+            }
+
+            KBProductionQuery Query(string? modelFilter, string? snFilter, int pageNumber = 1) => new()
+            {
+                From = day,
+                ToExclusive = day.AddDays(1),
+                Model = modelFilter,
+                SN = snFilter,
+                PageNumber = pageNumber,
+                PageSize = 1
+            };
+            string modelFilter = $" {model.ToLowerInvariant()} ";
+            string snFilter = $" {sn.ToLowerInvariant()} ";
+            DateTime now = day.AddHours(1);
+
+            Assert.Equal(new[] { matchingSn }, new KBProductionSuggestions(store.QuerySerialNumbers()).Filter(snFilter, 10));
+            Assert.Equal(new[] { matchingModel }, new KBProductionSuggestions(store.QueryModels()).Filter(modelFilter, 10));
+            Assert.Equal(2, store.QueryRecordCount(Query(modelFilter, null)));
+            Assert.Equal(2, store.QueryRecordCount(Query(null, snFilter)));
+            Assert.Equal(matchingSn, Assert.Single(store.QueryRecords(Query(modelFilter, snFilter))).SN);
+            Assert.Equal(120, store.QueryStatistics(Query(modelFilter, snFilter), now).TargetProduction);
+
+            KBProductionStatisticsPage page = store.QueryStatisticsPage(Query(modelFilter, snFilter, pageNumber: 20), now);
+            Assert.Equal(2, page.TotalRecordCount);
+            Assert.Equal(2, page.PageNumber);
+            KBProductionRecordRow record = Assert.Single(page.Records);
+            Assert.Equal(matchingSn, record.SN);
+            Assert.Equal(day.AddMinutes(5), record.CreateTime);
+            Assert.Equal(2, page.Statistics.ProductionCount);
+            Assert.Equal(120, page.Statistics.TargetProduction);
+            Assert.Equal(120, Assert.Single(page.Statistics.DailyRows).TargetProduction);
+            Assert.Collection(page.Statistics.SessionRows,
+                session => Assert.Equal(currentSessionId, session.SessionId),
+                session => Assert.Equal(overnightSessionId, session.SessionId));
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(databasePath))
+                File.Delete(databasePath);
+        }
+    }
+
     [Fact]
     public void ReportKeepsOvernightRunsInTheOriginalSessionWithoutCountingItsTargetAgain()
     {

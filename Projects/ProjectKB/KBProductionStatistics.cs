@@ -715,10 +715,10 @@ namespace ProjectKB
                 })
                 .ToList();
 
-            string? model = query.Model?.Trim();
-            ISugarQueryable<KBProductionSession> SessionQuery() => string.IsNullOrEmpty(model)
+            string? modelPattern = CreateLiteralContainsPattern(query.Model);
+            ISugarQueryable<KBProductionSession> SessionQuery() => modelPattern is null
                 ? db.Queryable<KBProductionSession>()
-                : db.Queryable<KBProductionSession>().Where(item => item.Model.Contains(model));
+                : db.Queryable<KBProductionSession>().Where(ModelFilterSql, new { Model = modelPattern });
 
             List<KBProductionSession> sessions = SessionQuery()
                 .Where(item => item.StartTime >= query.From && item.StartTime < query.ToExclusive).ToList();
@@ -786,22 +786,18 @@ namespace ProjectKB
                 && session.TargetProduction == Math.Max(0, summary.TargetProduction);
         }
 
+        private const string ModelFilterSql = "\"Model\" LIKE @Model ESCAPE '\\'";
+
         private static ISugarQueryable<KBItemMaster> ApplyResultFilters(
             ISugarQueryable<KBItemMaster> resultQuery,
             KBProductionQuery query)
         {
             if (query.PeriodMode != KBProductionPeriodMode.All || query.From != DateTime.MinValue || query.ToExclusive != DateTime.MaxValue)
                 resultQuery = resultQuery.Where(item => item.CreateTime >= query.From && item.CreateTime < query.ToExclusive);
-            if (!string.IsNullOrWhiteSpace(query.Model))
-            {
-                string model = query.Model.Trim();
-                resultQuery = resultQuery.Where(item => item.Model.Contains(model));
-            }
-            if (!string.IsNullOrWhiteSpace(query.SN))
-            {
-                string sn = query.SN.Trim();
-                resultQuery = resultQuery.Where(item => item.SN.Contains(sn));
-            }
+            if (CreateLiteralContainsPattern(query.Model) is string modelPattern)
+                resultQuery = resultQuery.Where(ModelFilterSql, new { Model = modelPattern });
+            if (CreateLiteralContainsPattern(query.SN) is string snPattern)
+                resultQuery = resultQuery.Where("\"SN\" LIKE @SN ESCAPE '\\'", new { SN = snPattern });
             if (query.Result.HasValue)
             {
                 bool result = query.Result.Value;
@@ -811,6 +807,17 @@ namespace ProjectKB
                     && item.FlowStatus != FlowStatus.Canceled);
             }
             return resultQuery;
+        }
+
+        private static string? CreateLiteralContainsPattern(string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+                return null;
+
+            string literal = value.Trim().Replace("\\", "\\\\", StringComparison.Ordinal)
+                .Replace("%", "\\%", StringComparison.Ordinal)
+                .Replace("_", "\\_", StringComparison.Ordinal);
+            return "%" + literal + "%";
         }
 
         private static void ValidateQuery(KBProductionQuery query)
