@@ -28,8 +28,20 @@ internal class ColorVisionServiceHostService : ServiceBase
             static () => new ServiceHostPipeServer(new ServiceHostCommandHandler()),
             ApplicationUpdateScanProtectionService.Default,
             startupIntegrityMonitor: ApplicationStartupIntegrityMonitor.Default,
-            systemIntegrationUpdate: CvRawSystemIntegration.Apply)
+            systemIntegrationUpdate: UpdateSystemIntegrations)
     {
+    }
+
+    private static void UpdateSystemIntegrations()
+    {
+        try
+        {
+            RetiredCalibrationFileAssociation.Remove();
+        }
+        finally
+        {
+            CvRawSystemIntegration.Apply();
+        }
     }
 
     internal ColorVisionServiceHostService(

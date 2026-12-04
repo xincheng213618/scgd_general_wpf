@@ -9,7 +9,6 @@
 #define IDI_ICON5                       111
 #define IDI_ICON6                       112
 #define IDI_ICON7                       113
-#define IDI_ICON8                       114
 
 // Next default values for new objects
 // 

@@ -434,6 +434,8 @@ internal sealed class ServiceHostCommandHandler
                 timeoutSeconds * 1000);
 
             bool success = result.ExitCode == 0;
+            if (success && taskId.Equals("register-file-associations", StringComparison.OrdinalIgnoreCase))
+                RetiredCalibrationFileAssociation.Remove();
             ServiceHostLog.Write($"Maintenance task {taskId} completed. ExitCode={result.ExitCode}");
             return ServiceHostResponse.FromObject(request.RequestId, success, success ? "maintenance task completed" : $"maintenance task failed: {result.ExitCode}", new
             {
