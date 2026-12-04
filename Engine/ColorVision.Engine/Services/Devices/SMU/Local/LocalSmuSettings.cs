@@ -21,6 +21,10 @@ public enum SmuTrigger { [Description("立即执行")] Immediate, [Description("
 // These settings belong to the local backend. Legacy IsSourceV payloads keep their original meaning.
 public sealed class LocalSmuSettings
 {
+    // 2604B's ordinary ranges. The higher-current pulse region is not part of the application limits.
+    private static readonly double[] Keithley2604BVoltageRanges = [0.1, 1, 6, 40];
+    private static readonly double[] Keithley2604BCurrentRanges = [1e-7, 1e-6, 1e-5, 1e-4, 0.001, 0.01, 0.1, 1, 3];
+
     [Category("输出与测量"), DisplayName("通道")]
     public SMUChannelType Channel { get; set; }
     [Category("输出与测量"), DisplayName("电压源"), Description("开启：源值 V、保护限值 mA；关闭：源值 mA、保护限值 V。")]
@@ -81,7 +85,7 @@ public sealed class LocalSmuSettings
     public double Delay { get; set; } = 1;
     [Category("量程与采样"), DisplayName("滤波")]
     public SmuFilter Filter { get; set; }
-    [Category("量程与采样"), DisplayName("滤波次数")]
+    [Category("量程与采样"), DisplayName("滤波次数"), Description("填写 1～100 的整数。关闭滤波时可填 1。")]
     public int FilterCount { get; set; } = 1;
     [Category("量程与采样"), DisplayName("自动调零")]
     public SmuAutoZero AutoZero { get; set; } = SmuAutoZero.Once;
@@ -115,26 +119,106 @@ public sealed class LocalSmuSettings
         if (!Enum.IsDefined(Channel) || !Enum.IsDefined(Operation) || !Enum.IsDefined(Measurement) || !Enum.IsDefined(Sweep)
             || !Enum.IsDefined(Waveform) || !Enum.IsDefined(OhmsMode) || !Enum.IsDefined(OffMode) || !Enum.IsDefined(Filter) || !Enum.IsDefined(AutoZero) || !Enum.IsDefined(Trigger))
             throw new ArgumentException("源表模式无效。");
-        double[] finite = [SourceValue, Limit, Start, Stop, Bias, PulseWidth, PulsePeriod, PulseMeasureDelay, SourceRange, MeasureRange, Nplc, Delay, OhmsRange, Timeout];
-        if (finite.Any(value => !double.IsFinite(value))) throw new ArgumentException("源表参数必须为有限数值。");
-        if (Nplc is < 0.001 or > 10 || Delay < 0 || SourceRange < 0 || MeasureRange < 0 || OhmsRange < 0 || FilterCount is < 1 or > 100 || Timeout is < 1 or > 3600)
-            throw new ArgumentException("请检查积分时间、延时、量程、滤波次数和超时范围。");
+        ValidateNumber(nameof(SourceValue), SourceValue);
+        ValidateNumber(nameof(Limit), Limit);
+        ValidateNumber(nameof(Start), Start);
+        ValidateNumber(nameof(Stop), Stop);
+        ValidateNumber(nameof(Bias), Bias);
+        ValidateNumber(nameof(PulseWidth), PulseWidth);
+        ValidateNumber(nameof(PulsePeriod), PulsePeriod);
+        ValidateNumber(nameof(PulseMeasureDelay), PulseMeasureDelay);
+        ValidateNumber(nameof(SourceRange), SourceRange, 0);
+        ValidateNumber(nameof(MeasureRange), MeasureRange, 0);
+        ValidateNumber(nameof(Nplc), Nplc, 0.001, 10);
+        ValidateNumber(nameof(Delay), Delay, 0);
+        ValidateNumber(nameof(OhmsRange), OhmsRange, 0);
+        ValidateNumber(nameof(FilterCount), FilterCount, 1, 100);
+        ValidateNumber(nameof(Timeout), Timeout, 1, 3600);
         if (Points is < 1 or > 100000) throw new ArgumentException("点数必须在 1 到 100000 之间。");
         if (TriggerLine is < 1 or > 14) throw new ArgumentException("触发输入线必须在 1～14 之间。");
-        if (Waveform == SmuWaveform.Pulse && (PulseWidth <= 0 || PulsePeriod <= PulseWidth || PulseMeasureDelay < 0
-            || Operation != SmuOperation.SourceOnly && (type == cvColorVision.Pss_Type.Keithley_2600 ? PulseMeasureDelay : 0) + 2 * Nplc / 50 * 1000 >= PulseWidth))
-            throw new ArgumentException("脉冲周期必须大于脉宽，采样延时与 V/I 积分窗口必须位于脉冲内。");
+        if (Waveform == SmuWaveform.Pulse) ValidatePulseTiming(type);
         if (Operation == SmuOperation.MeasureOnly && (Sweep != SmuSweep.Fixed || Waveform != SmuWaveform.DC || Measurement == SmuMeasurement.Resistance))
             throw new ArgumentException("仅测量使用固定直流的电压表/电流表接法；电阻测量需要激励源。");
         double[] sources = SourceValues(), limits = Limits(sources.Length);
-        if (Waveform == SmuWaveform.Pulse && ((sources.Length - 1) * PulsePeriod + PulseWidth) / 1000 >= Timeout)
-            throw new ArgumentException("脉冲组的最短执行时间超过整次超时，请减少点数、周期或增加超时。");
+        if (Waveform == SmuWaveform.Pulse)
+        {
+            double minimumSeconds = ((sources.Length - 1) * PulsePeriod + PulseWidth) / 1000;
+            if (minimumSeconds >= Timeout)
+                throw new ArgumentException(EngineLocalization.Format($"整次操作超时（{Timeout:G9} s）必须大于脉冲组最短执行时间（{minimumSeconds:G9} s）。请减少点数或周期，或增加超时。"));
+        }
         if (sources.Length is < 1 or > 100000 || limits.Length != sources.Length || sources.Any(value => !double.IsFinite(value)))
             throw new ArgumentException("列表数量必须有效，逐点保护限值数量必须与列表相同。");
         foreach (var pair in sources.Zip(limits))
             new LocalSmuParameters { Channel = Channel, IsSourceV = IsSourceV, MeasureValue = pair.First, LimitValue = pair.Second }
                 .Validate(type, false, checkLimits);
         new LocalSmuParameters { Channel = Channel, IsSourceV = IsSourceV, MeasureValue = Bias, LimitValue = Limit }.Validate(type, false, checkLimits);
+    }
+
+    private static void ValidateNumber(string propertyName, double value, double min = double.NegativeInfinity, double max = double.PositiveInfinity)
+    {
+        if (double.IsFinite(value) && value >= min && value <= max) return;
+
+        string field = EngineLocalization.Get(TypeDescriptor.GetProperties(typeof(LocalSmuSettings))[propertyName]?.DisplayName ?? propertyName);
+        if (!double.IsFinite(value)) throw new ArgumentException(EngineLocalization.Format($"{field} 必须是有限数值。"));
+        if (double.IsPositiveInfinity(max)) throw new ArgumentException(EngineLocalization.Format($"{field} 必须大于或等于 {min}。"));
+        throw new ArgumentException(EngineLocalization.Format($"{field} 必须在 {min} 至 {max} 范围内。"));
+    }
+
+    private void ValidatePulseTiming(cvColorVision.Pss_Type type)
+    {
+        if (PulseWidth <= 0) throw new ArgumentException(EngineLocalization.Get("脉宽必须大于 0 ms。"));
+        if (PulsePeriod <= PulseWidth)
+            throw new ArgumentException(EngineLocalization.Format($"周期（{PulsePeriod:G9} ms）必须大于脉宽（{PulseWidth:G9} ms）。"));
+        ValidateNumber(nameof(PulseMeasureDelay), PulseMeasureDelay, 0);
+        if (Operation == SmuOperation.SourceOnly) return;
+
+        double integrationMs = 2 * Nplc / 50 * 1000;
+        if (type == cvColorVision.Pss_Type.Keithley_2600)
+        {
+            double minimumWidth = PulseMeasureDelay + integrationMs;
+            if (PulseWidth <= minimumWidth)
+                throw new ArgumentException(EngineLocalization.Format($"脉宽（{PulseWidth:G9} ms）必须大于 2600 采样延时（{PulseMeasureDelay:G9} ms）与 V/I 积分窗口（{integrationMs:G9} ms）之和（{minimumWidth:G9} ms）。"));
+        }
+        else if (PulseWidth <= integrationMs)
+            throw new ArgumentException(EngineLocalization.Format($"脉宽（{PulseWidth:G9} ms）必须大于 V/I 积分窗口（{integrationMs:G9} ms）。"));
+    }
+
+    internal string? GetPulseControlError()
+    {
+        if (SourceRange <= 0)
+            return EngineLocalization.Format($"脉冲的源量程（{(IsSourceV ? "V" : "A")}）必须大于 0，请填写固定量程。");
+        if (MeasureRange <= 0)
+            return EngineLocalization.Format($"脉冲的测量量程（{(IsSourceV ? "A" : "V")}）必须大于 0，请填写固定量程。");
+        if (Filter != SmuFilter.Off) return EngineLocalization.Get("脉冲的滤波必须设为“关闭”。");
+        if (AutoZero != SmuAutoZero.Off) return EngineLocalization.Get("脉冲的自动调零必须设为“关闭”。");
+        if (HighCapacitance) return EngineLocalization.Get("脉冲的高电容模式必须关闭。");
+        return null;
+    }
+
+    internal void ApplyKeithley2604BPulseSettings()
+    {
+        ValidateNumber(nameof(Points), Points, 1, 100000);
+        ValidateNumber(nameof(Bias), Bias);
+        ValidateNumber(nameof(Limit), Limit);
+        double[] values = SourceValues();
+        if (Limit == 0 || values.Length is < 1 or > 100000 || values.Any(value => !double.IsFinite(value)))
+            throw new ArgumentException(EngineLocalization.Get("请先设置有效的源值、扫描列表和保护限值。"));
+
+        double peak = Math.Max(Math.Abs(Bias), values.Max(value => Math.Abs(value)));
+        double protection = Math.Abs(Limit);
+        double voltage = IsSourceV ? peak : protection;
+        double current = (IsSourceV ? protection : peak) / 1000;
+        double voltageRange = Keithley2604BVoltageRanges.FirstOrDefault(range => range >= voltage);
+        double currentRange = Keithley2604BCurrentRanges.FirstOrDefault(range => range >= current);
+        if (voltageRange == 0 || currentRange == 0 || (voltageRange == 40 && currentRange > 1))
+            throw new ArgumentException(EngineLocalization.Get("当前源值、基线和保护限值无法匹配 2604B 的固定量程组合。"));
+
+        SourceRange = IsSourceV ? voltageRange : currentRange;
+        MeasureRange = IsSourceV ? currentRange : voltageRange;
+        Filter = SmuFilter.Off;
+        AutoZero = SmuAutoZero.Off;
+        HighCapacitance = false;
+        if (FilterCount is < 1 or > 100) FilterCount = 1;
     }
 
     internal void ValidateFamily(int family)
@@ -157,8 +241,7 @@ public sealed class LocalSmuSettings
         if (family == 2 && (Operation != SmuOperation.SourceOnly || PulseWidth > 5 || PulsePeriod - PulseWidth < 1.1))
             throw new ArgumentException("2430 专用脉冲当前仅支持输出：脉宽 0.15～5 ms、关闭时间至少 1.1 ms；不提供并发 V/I 测量。");
         if (family == 3) throw new NotSupportedException("原始 2600 不支持当前 A/B 定时器协议，请使用受支持的 A/B 仪器。");
-        if (SourceRange <= 0 || MeasureRange <= 0 || Filter != SmuFilter.Off || AutoZero != SmuAutoZero.Off || HighCapacitance)
-            throw new ArgumentException("脉冲要求固定源/测量量程，并关闭滤波、自动调零和高电容模式。");
+        if (GetPulseControlError() is { } error) throw new ArgumentException(error);
         if (family < 3 && (Bias != 0 || OffMode != SmuOffMode.Normal || PulseWidth < (family == 2 ? 0.15 : 2)))
             throw new ArgumentException("2400/2430 脉冲要求零基线和 Normal 关闭状态；最小目标脉宽分别为 2 ms / 0.15 ms。");
         if (family == 1 && Operation != SmuOperation.SourceMeasure) throw new ArgumentException("2400 间接脉冲需要输出并测量。");
@@ -187,5 +270,8 @@ internal struct SmuNativeSettings
 
 internal sealed record LocalSmuDetails(LocalSmuSettings Settings, double[] SourceValues, double?[] Resistance, int[] Status, string TimingMode)
 {
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+    public double[]? RelativeTimestampsSeconds { get; init; }
+
     internal static double? ResistanceFromVI(double v, double milliAmps) => milliAmps == 0 || !double.IsFinite(v / milliAmps * 1000) ? null : v / milliAmps * 1000;
 }

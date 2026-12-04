@@ -97,6 +97,10 @@ namespace ColorVision.Engine.Services.Devices.SMU.Views
             {
                 var details = JsonConvert.DeserializeObject<Local.LocalSmuDetails>(LocalDetails);
                 localSettings = details?.Settings;
+                if (details?.RelativeTimestampsSeconds is { } times && times.Length == SMUDatas.Count)
+                    for (int index = 0; index < times.Length; index++)
+                        if (double.IsFinite(times[index]) && times[index] is >= 0 and < 1e36)
+                            SMUDatas[index].RelativeTimestampMilliseconds = times[index] * 1000;
                 if (details?.Settings?.Measurement != Local.SmuMeasurement.Resistance || details.Resistance == null) return;
                 for (int index = 0; index < Math.Min(SMUDatas.Count, details.Resistance.Length); index++)
                 { SMUDatas[index].HasNativeResistance = true; SMUDatas[index].NativeResistance = details.Resistance[index]; }

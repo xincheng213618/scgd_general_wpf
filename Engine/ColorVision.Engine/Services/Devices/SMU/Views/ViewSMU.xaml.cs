@@ -355,15 +355,20 @@ namespace ColorVision.Engine.Services.Devices.SMU.Views
         internal static void ExportToCsv(ViewResultSMU[] results, string fileName)
         {
             using var writer = new StreamWriter(fileName, false, new UTF8Encoding(true));
-            writer.WriteLine("记录ID,时间,批次ID,类型,通道,源模式,源值或起点,扫描终点,保护限值,用时(ms),点序号,电压(V),电流(mA),电阻(Ω),功率(W)");
+            bool includeTimestamps = results.Any(result => result.SMUDatas.Any(point => point.RelativeTimestampMilliseconds.HasValue));
+            const string header = "记录ID,时间,批次ID,类型,通道,源模式,源值或起点,扫描终点,保护限值,用时(ms),点序号,电压(V),电流(mA),电阻(Ω),功率(W)";
+            writer.WriteLine(includeTimestamps ? header + ",采样相对时间(ms)" : header);
             foreach (var result in results)
                 foreach (var point in result.SMUDatas)
-                    writer.WriteLine(string.Join(",", result.Id, result.CreateTime?.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
+                {
+                    string row = string.Join(",", result.Id, result.CreateTime?.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
                         result.BatchID, result.ResultKind, result.ChannelType, result.SourceMode,
                         result.LimitStart.ToString("G9", CultureInfo.InvariantCulture), result.Type == "Scan" ? result.LimitEnd.ToString("G9", CultureInfo.InvariantCulture) : string.Empty,
                         result.ProtectionLimit?.ToString("G9", CultureInfo.InvariantCulture), result.TotalTime, point.Index,
                         point.Voltage.ToString("G17", CultureInfo.InvariantCulture), point.Current.ToString("G17", CultureInfo.InvariantCulture),
-                        point.Resistance?.ToString("G17", CultureInfo.InvariantCulture), point.Power.ToString("G17", CultureInfo.InvariantCulture)));
+                        point.Resistance?.ToString("G17", CultureInfo.InvariantCulture), point.Power.ToString("G17", CultureInfo.InvariantCulture));
+                    writer.WriteLine(includeTimestamps ? row + "," + point.RelativeTimestampMilliseconds?.ToString("G17", CultureInfo.InvariantCulture) : row);
+                }
         }
 
         private void Search_Click(object sender, RoutedEventArgs e)
