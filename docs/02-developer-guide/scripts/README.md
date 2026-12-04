@@ -30,7 +30,7 @@ related: ["delivery.index","delivery.testing","delivery.backend","delivery.updat
 | 刷新两份共享文件表 | `py Scripts\generate_shared_files.py` | 从当前 Release x64 宿主输出一次扫描，同时更新仓库与 Plugin Kit 镜像 |
 | 校验共享文件表 | `py Scripts\generate_shared_files.py --check` | 只比较 `shared_files` 集合，忽略时间戳、顺序和重复项 |
 
-`release.bat` 调用 `build.py` 上传主包，再调用 `build_update.py` 打包并把本次实际产物交给 `verify_release.py` 验收。正式发布统一执行 `release.bat`。`build_update.py` 直接执行会进入打包和上传流程，包括传入 `--help` 时。
+`release.bat` 通过 `build.py` 统一构建、打包和发布，从 `build_update.py` 取得本版全量 ZIP 和增量包，并把产物交给 `verify_release.py` 验收。正式发布统一执行 `release.bat`。`build_update.py` 直接执行会进入打包和上传流程，包括传入 `--help` 时。
 
 ## 正式发布
 
@@ -48,7 +48,7 @@ Scripts\release.bat
 
 快速发布省略单独测试、预构建、知识检索或 impact 分析、深度 diff 或历史审查、重复远端与下载校验。仅在补齐缺失的版本日志时读取对应历史。脚本失败时只检查失败阶段，按证据做一次修正并重跑一次。扩大排查范围由用户决定。
 
-只有显式要求「完整发布」才在快速验收之外增加独立测试、深入的改动范围审查、完整制品下载和哈希校验，以及远端分支与标签同步。创建提交或标签、推送均按用户明确要求执行。发布后如需提交并推送，将 `Directory.Build.props` 和根 `CHANGELOG.md` 一起提交，先同步再推送，随后核对远端分支。公开日志只记录用户可感知变化。
+只有显式要求「完整发布」才在快速验收之外增加独立测试、深入的改动范围审查、完整制品下载和哈希校验，以及远端分支与标签同步。完整发布或需要手动留存产物时，使用 `Scripts\release.bat --keep-local-artifacts` 跳过发布后的本地清理。创建提交或标签、推送均按用户明确要求执行。发布后如需提交并推送，将 `Directory.Build.props` 和根 `CHANGELOG.md` 一起提交，先同步再推送，随后核对远端分支。公开日志只记录用户可感知变化。
 
 主程序、ServiceHost 和 OperationsWatchdog 共用根目录 `Directory.Build.props` 的 `VersionPrefix`。增量包携带完整的 `ServiceHost/` 和 `OperationsWatchdog/`，支持 ZIP 部署后的首次安装，以及下一次增量更新对旧安装的修复。
 
@@ -66,9 +66,13 @@ OpenCV 原生运行库遵循普通内容差分：与所选历史基准内容相�
 
 主程序发布不携带输出根目录的 `CHANGELOG.md`：`build_update.py` 在全量 ZIP 和增量 CVX 中排除该路径，`generate_shared_files.py` 也忽略该文件，避免旧输出副本重新进入共享清单。运行时 `Config/` 和旧版窗口尺寸诊断可能留下的根目录 `window-resize-diagnostics.mode`、`window-resize-traces/` 属于本机产物，不进入主程序全量 ZIP、增量 CVX 或插件共享清单。外部 `ColorVision.aip` 不应包含这些文件；仓库根目录的变更日志原稿继续由 `build.py` 独立上传，插件自己的日志照常随插件包交付。这些规则不清理历史包或已有安装目录。
 
-发布按顺序上传主包、`CHANGELOG.md` 和版本化宿主共享清单，再更新 `LATEST_RELEASE`。主包或其元数据上传失败会阻止版本号更新。随后从桌面 `History` 选择旧版基线。找到基线时生成并上传增量包。找不到时，脚本自动把本版全量 ZIP 留在 `History`，供后续同主次版本的发布作为差分基线。基线 ZIP 解压到系统临时目录，打包结束后自动清理。
+发布从桌面 `History` 选择旧版基线，生成本地全量 ZIP 和适用的增量包。基线 ZIP 解压到系统临时目录，打包结束后自动清理。
 
-两种情况都要生成本版全量 ZIP，并验收安装包 Authenticode 签名、远端 latest/changelog、安装包 Range 下载大小和 Git 状态。生成增量包时还要验收该包的远端下载大小。后端 HTTP 接口是唯一发布通道，脚本全部阶段返回零才算发布成功。 [检查更新](../deployment/auto-update.md#检查复用与元数据新鲜度)
+脚本先校验安装包 Authenticode 签名，然后上传安装包和适用的增量包，通过各自的正式下载接口验证 Range 响应和文件大小。包下载验证、`CHANGELOG.md` 和版本化宿主共享清单均通过后才更新 `LATEST_RELEASE`。发布完成后并行验收远端 latest/changelog、实际包下载及 Git 状态。后端 HTTP 接口是唯一发布通道，脚本全部阶段返回零才算发布成功。 [检查更新](../deployment/auto-update.md#检查复用与元数据新鲜度)
+
+快速验收成功后，脚本删除本次发布的本地安装包，以及 `History/update` 目录直属且版本号不高于本次发布的 `ColorVision-Update-[版本].cvx`。对 `History` 直属且版本号不高于本次发布的 `ColorVision-[版本].zip`，每个三段版本系列保留版本号最低的一份作为累计差分基线，即使该系列首版曾使用上一系列的基线生成增量包。发布或验收失败时跳过清理，清理遇到问题时打印警告并维持已发布成功的结果。
+
+服务端增量包清理保留版本号最高的增量包、当前已发布版本范围内最新的两个增量包，以及各版本系列的 `.1` 增量包。新包上传后，已获取旧更新计划的客户端仍可下载上一版增量包。
 
 提交 `LATEST_RELEASE` 前还必须上传该宿主版本的 PluginKit 共享文件清单，目的路径为 `Tool/PluginKit/shared-files/<宿主版本>/net10.0-windows-x64.json`。清单失败会阻止更新版本标记。文件复用现有公开 `/download/Tool/...` 下载通道，不需要启动新服务；客户端按精确目标版本获取并缓存，见 [PluginKit SDK 打包器](../plugin-development/sdk-packaging.md#远端版本化共享清单)。这不是每次重建 `cvplugin.exe`：共享清单随宿主发布，打包器逻辑可以独立升级。
 
@@ -88,7 +92,9 @@ OpenCV 原生运行库遵循普通内容差分：与所选历史基准内容相�
 | 仓库内项目包 | `Scripts\package_project.bat ProjectARVRPro` |
 | 外部编译产物 | `py Scripts\package_cvxp.py --src-dir C:\path\to\MyPlugin\bin\x64\Release\net10.0-windows` |
 
-插件和项目包默认上传，并在上传尝试结束后删除本地 `.cvxp`，包括上传或 `LATEST_RELEASE` 提交失败的路径；失败后应修复原因并重新执行 wrapper，不能把本地包是否残留当成成功依据。构建和上传前会先校验 `manifest.json` 的插件 ID、DLL 路径和文件大小；需要在 CI 或发布前单独检查时使用 `--validate-only`。校验通过后，打包再读取 `Scripts/shared_files.json`，剔除宿主已共享文件和 `.pdb`，生成 `.cvxp`。仓库内 `Plugins/`、`Projects/` 的默认打包路径会将该集合与当前 Release x64 宿主输出比较；发生双向漂移时自动从当前宿主输出刷新仓库与 Plugin Kit 两份清单，再继续打包。外部 `--src-dir` 和显式 `--shared-files` 仍保留离线兼容行为，不改写调用者提供的清单。
+插件、项目包和外部编译包提交 `LATEST_RELEASE` 后，会匿名读回公开版本探针和更新元数据。脚本核对最新版本和对应条目，并在服务端提供哈希时比较本地 CVXP 的 SHA-256。读回不一致或暂时失败会有限重试，最终验证失败时以非零状态退出。流程结束时仍按原规则删除本地 `.cvxp`，包括上传、提交或读回验证失败。
+
+构建和上传前会先校验 `manifest.json` 的插件 ID、DLL 路径和文件大小。需要先单独检查时使用 `--validate-only`。打包读取 `Scripts/shared_files.json`，剔除宿主已共享文件和 `.pdb`，生成 `.cvxp`。仓库内 `Plugins/`、`Projects/` 的默认打包路径会将该集合与当前 Release x64 宿主输出比较。发生双向漂移时自动从当前宿主输出刷新仓库与 Plugin Kit 两份清单，再继续打包。外部 `--src-dir` 和显式 `--shared-files` 保留调用者提供的清单。
 
 带有效清单的 `.cvxp` 是完整插件目录包，不是相对旧版本的差异包。客户端安装前会为现有 `Plugins/<manifest.id>/` 创建校验备份，然后精确替换整个目录；发布脚本不得省略仍由插件运行时需要、但本次源码未变化的私有文件。宿主共享文件仍按 `shared_files.json` 排除。`Scripts/shared_files.json` 与 `SDK/ColorVision.PluginKit/scripts/shared_files.json` 是同一份派生集合的两个消费镜像，不要手工编辑。生成器和仓库内正式打包器都会在集合变化时同步两份文件；集合未变化时不会仅因 `generated_at` 重写。共享集合在所有层级排除本机调试产生的 `*.runtimeconfig.dev.json`，保留正式 `*.runtimeconfig.json`，避免可选开发产物造成干净 CI 构建的清单漂移。CI 可继续用 `--check` 做只读漂移检查。主程序的全量/增量发布不以插件静态清单漂移作为门禁；它按本次运行目录、全量 ZIP 和安装器交集现场生成并上传版本化宿主清单。
 

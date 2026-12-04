@@ -1,8 +1,10 @@
+import hashlib
 import json
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 from Scripts.package_cvxp import (
     REPO_ROOT,
@@ -13,6 +15,7 @@ from Scripts.package_cvxp import (
     resolve_primary_dll_path,
     synchronize_manifest_version,
     validate_plugin_manifest,
+    verify_plugin_publication,
 )
 
 
@@ -174,6 +177,88 @@ class PackageCvxManifestValidationTests(unittest.TestCase):
 
     def _write_manifest(self, manifest: dict) -> None:
         self.manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+
+class PackagePublicationVerificationTests(unittest.TestCase):
+    version = "1.4.18.1"
+    origin = "http://fixture.example"
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory(prefix="package-readback-tests-")
+        self.addCleanup(temporary.cleanup)
+        self.package = Path(temporary.name) / "Fixture.cvxp"
+        self.package.write_bytes(b"local package bytes")
+        self.sha256 = hashlib.sha256(b"local package bytes").hexdigest()
+        self.session = mock.Mock()
+        context = mock.MagicMock()
+        context.__enter__.return_value = self.session
+        session_factory = mock.patch("Scripts.package_cvxp.create_http_session", return_value=context)
+        self.addCleanup(session_factory.stop)
+        session_factory.start()
+        delays = mock.patch("Scripts.package_cvxp.time.sleep")
+        self.addCleanup(delays.stop)
+        self.sleep = delays.start()
+
+    @staticmethod
+    def _response(status=200, *, text="", payload=None):
+        response = mock.Mock(status_code=status, text=text)
+        response.json.return_value = payload
+        return response
+
+    def _metadata(self, current, archived=()):
+        return self._response(payload={"latestVersion": self.version, "versions": current, "archivedVersions": list(archived)})
+
+    def test_verifies_both_public_views_without_authentication(self):
+        self.session.get.side_effect = [
+            self._response(text=self.version + "\r\n"),
+            self._metadata([{"version": self.version, "fileHash": self.sha256}]),
+        ]
+        verify_plugin_publication(self.package, "Fixture", self.version, self.origin)
+        requests = self.session.get.call_args_list
+        self.assertEqual([call.args[0] for call in requests], [
+            f"{self.origin}/api/plugins/Fixture/latest-version",
+            f"{self.origin}/api/plugins/Fixture?view=update",
+        ])
+        for call in requests:
+            self.assertNotIn("auth", call.kwargs)
+            self.assertEqual(call.kwargs["headers"]["Cache-Control"], "no-cache")
+            self.assertFalse(call.kwargs["allow_redirects"])
+        self.sleep.assert_not_called()
+
+    def test_retries_stale_readback_and_accepts_matching_history_version(self):
+        latest = self._response(text=self.version)
+        stale = self._metadata([], [{"version": self.version, "fileHash": "0" * 64}])
+        ready = self._metadata([], [{"version": self.version, "fileHash": self.sha256}])
+        self.session.get.side_effect = [self._response(text="1.4.18.0"), latest, stale, latest, ready]
+        verify_plugin_publication(self.package, "Fixture", self.version, self.origin)
+        self.assertEqual(self.sleep.call_args_list, [mock.call(1), mock.call(2)])
+
+    def test_never_accepts_an_old_hash_for_a_hash_capable_server(self):
+        latest = self._response(text=self.version)
+        stale = self._metadata(
+            [{"version": self.version, "fileHash": None, "hashPending": True}],
+            [{"version": self.version, "fileHash": self.sha256}],
+        )
+        self.session.get.side_effect = [latest, stale] * 3
+        with self.assertRaisesRegex(RuntimeError, "SHA-256 is pending or differs"):
+            verify_plugin_publication(self.package, "Fixture", self.version, self.origin)
+        self.assertEqual(self.session.get.call_count, 6)
+
+    def test_legacy_version_metadata_without_hash_fields_still_checks_version(self):
+        self.session.get.side_effect = [
+            self._response(text=self.version),
+            self._metadata([{"version": self.version}]),
+        ]
+        with mock.patch("builtins.print") as output:
+            verify_plugin_publication(self.package, "Fixture", self.version, self.origin)
+        self.assertIn("does not report package hashes", output.call_args.args[0])
+
+    def test_terminal_http_error_does_not_retry_or_expose_response_body(self):
+        self.session.get.return_value = self._response(403, text="private synthetic response body")
+        with self.assertRaisesRegex(RuntimeError, r"^Plugin latest-version returned HTTP 403\.$"):
+            verify_plugin_publication(self.package, "Fixture", self.version, self.origin)
+        self.session.get.assert_called_once()
+        self.sleep.assert_not_called()
 
 
 if __name__ == "__main__":

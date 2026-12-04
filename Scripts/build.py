@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import subprocess
+import zipfile
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Callable
@@ -32,7 +33,8 @@ try:
     )
     from .generate_shared_files import build_release_manifest
     from .native_runtime_integrity import ensure_native_runtime_integrity
-    from .build_update import get_all_files, get_file_version
+    from .build_update import FULL_RELEASE_ZIP_RE, build_update_packages, get_all_files, get_file_version
+    from .desktop_delivery_paths import RETIRED_SPECTRUM_TOOL_PATHS
     from .installer_shared_files import collect_installer_shared_files
     from .optional_camera_runtimes import OptionalCameraRuntime, load_optional_camera_runtimes, optional_camera_runtime_output_paths
     from .build_basic_templates import validate_runtime as validate_basic_template_runtime
@@ -40,6 +42,7 @@ try:
         REQUIRED_OPERATIONS_WATCHDOG_RUNTIME_PATHS,
         validate_operations_watchdog_runtime,
     )
+    from .verify_release import ReleaseVerificationError, read_version, verify_release, verify_remote_size, verify_signature
 except ImportError:
     from backend_client import (
         DEFAULT_CONNECT_TIMEOUT,
@@ -62,7 +65,8 @@ except ImportError:
     )
     from generate_shared_files import build_release_manifest
     from native_runtime_integrity import ensure_native_runtime_integrity
-    from build_update import get_all_files, get_file_version
+    from build_update import FULL_RELEASE_ZIP_RE, build_update_packages, get_all_files, get_file_version
+    from desktop_delivery_paths import RETIRED_SPECTRUM_TOOL_PATHS
     from installer_shared_files import collect_installer_shared_files
     from optional_camera_runtimes import OptionalCameraRuntime, load_optional_camera_runtimes, optional_camera_runtime_output_paths
     from build_basic_templates import validate_runtime as validate_basic_template_runtime
@@ -70,11 +74,16 @@ except ImportError:
         REQUIRED_OPERATIONS_WATCHDOG_RUNTIME_PATHS,
         validate_operations_watchdog_runtime,
     )
+    from verify_release import ReleaseVerificationError, read_version, verify_release, verify_remote_size, verify_signature
 from tqdm import tqdm
 
 VERSION_RE = re.compile(r"(\d+\.\d+\.\d+\.\d+)")
 INSTALLER_EXTENSIONS = {".exe", ".msi", ".zip", ".rar"}
 DEFAULT_PROJECT_NAME = "ColorVision"
+INCREMENTAL_RELEASE_PACKAGE_RE = re.compile(
+    r"ColorVision-Update-\[(\d+)\.(\d+)\.(\d+)\.(\d+)\]\.cvx",
+    re.IGNORECASE,
+)
 
 CVRAW_SYSTEM_INTEGRATION_ASSETS = (
     ("ColorVision.CvRawPropertyHandler.dll", "ColorVision.SystemIntegrations.CvRaw.Handler"),
@@ -223,6 +232,14 @@ def validate_installer_runtime_dlls(
     included_optional_runtimes = sorted(installer_sources & optional_camera_paths)
     if included_optional_runtimes:
         report("Advanced Installer includes on-demand camera DLLs: " + ", ".join(included_optional_runtimes))
+        return False
+
+    included_spectrum_tool_paths = sorted(
+        path for path in RETIRED_SPECTRUM_TOOL_PATHS
+        if installer_contains_relative_path(installer_source_paths, path)
+    )
+    if included_spectrum_tool_paths:
+        report("Advanced Installer includes the on-demand spectrometer driver tool: " + ", ".join(included_spectrum_tool_paths))
         return False
 
     native_runtime_path = runtime_path / "runtimes" / "win-x64" / "native"
@@ -469,6 +486,7 @@ def publish_primary_release(
     runtime_directory: Path,
     aip_path: Path,
     camera_runtimes: tuple[OptionalCameraRuntime, ...] = (),
+    incremental_zip: Path | None = None,
     upload_func: Callable[[str | Path, RemoteUploadSettings], bool] = upload_file,
     upload_content_func: Callable[[str | bytes, str, RemoteUploadSettings], bool] = backend_upload_content,
 ) -> bool:
@@ -508,6 +526,23 @@ def publish_primary_release(
     print(f"Uploading primary release package: {latest_file.name}")
     if not upload_func(latest_file, remote_settings):
         print("Primary release package upload failed; CHANGELOG.md and LATEST_RELEASE will not be updated.")
+        return False
+
+    if incremental_zip is not None:
+        print(f"Uploading incremental release package: {incremental_zip.name}")
+        if not upload_func(incremental_zip, replace(remote_settings, folder_name="ColorVision/Update")):
+            print("Incremental release package upload failed; CHANGELOG.md and LATEST_RELEASE will not be updated.")
+            return False
+
+    try:
+        base_url = remote_settings.base_url.rstrip("/")
+        size = verify_remote_size(base_url, f"/api/app/releases/{latest_version}/download", latest_file)
+        print(f"[pre-publish] installer download: {size}")
+        if incremental_zip is not None:
+            size = verify_remote_size(base_url, f"/api/app/updates/{latest_version}/download", incremental_zip)
+            print(f"[pre-publish] update download: {size}")
+    except (OSError, ReleaseVerificationError) as exc:
+        print(f"Release downloads failed verification; LATEST_RELEASE will not be updated: {exc}")
         return False
 
     print(f"Uploading release changelog: {changelog_src.name}")
@@ -562,6 +597,49 @@ def build_projects(base_path: Path) -> dict[str, ProjectConfig]:
     }
 
 
+def list_release_files(
+    directory: Path, filename_pattern: re.Pattern[str], published_version: tuple[int, ...]
+) -> list[tuple[tuple[int, ...], Path]]:
+    files = []
+    try:
+        for path in directory.iterdir():
+            match = filename_pattern.fullmatch(path.name)
+            if match is None or not path.is_file():
+                continue
+            version = tuple(map(int, match.groups()))
+            if version <= published_version:
+                files.append((version, path))
+    except FileNotFoundError:
+        return []
+    except OSError as exc:
+        print(f"[cleanup] Warning: could not list {directory}: {exc}")
+        return []
+    return files
+
+
+def cleanup_local_release_artifacts(installer: Path, full_zip: Path, version: str) -> None:
+    published_version = version_tuple(version)
+    history = full_zip.parent
+    baselines = set()
+    removable_files = [installer]
+    # Incremental releases select the earliest archive of the matching series.
+    for archive_version, path in sorted(list_release_files(history, FULL_RELEASE_ZIP_RE, published_version)):
+        series = archive_version[:3]
+        if series in baselines:
+            removable_files.append(path)
+        else:
+            baselines.add(series)
+
+    updates = history / "update"
+    removable_files.extend(path for _, path in list_release_files(updates, INCREMENTAL_RELEASE_PACKAGE_RE, published_version))
+    for path in removable_files:
+        try:
+            path.unlink(missing_ok=True)
+            print(f"[cleanup] Removed {path}")
+        except OSError as exc:
+            print(f"[cleanup] Warning: could not remove {path}: {exc}")
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Build and publish the ColorVision installer")
     parser.add_argument("--project", default=DEFAULT_PROJECT_NAME, help="Project name to build")
@@ -573,6 +651,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--connect-timeout", type=int, default=DEFAULT_CONNECT_TIMEOUT, help="HTTP connect timeout in seconds")
     parser.add_argument("--read-timeout", type=int, default=DEFAULT_READ_TIMEOUT, help="HTTP read timeout in seconds")
     parser.add_argument("--upload-retries", type=int, default=DEFAULT_UPLOAD_RETRIES, help="Number of remote upload attempts")
+    parser.add_argument("--keep-local-artifacts", action="store_true", help="Preserve local release artifacts after verification")
     return parser.parse_args()
 
 
@@ -656,9 +735,14 @@ def main() -> int:
         return 1
 
     try:
+        expected_version = read_version(base_path)
+        if latest_version != expected_version:
+            raise ReleaseVerificationError(f"Packaged version {latest_version} does not match VersionPrefix {expected_version}")
+        print(f"[pre-publish] installer signature: {verify_signature(latest_file)}")
         camera_runtimes = load_optional_camera_runtimes()
-    except (OSError, ValueError) as exc:
-        print(f"Optional camera runtime manifest failed: {exc}")
+        full_zip, incremental_zip = build_update_packages(latest_version)
+    except (OSError, ValueError, ElementTree.ParseError, ReleaseVerificationError, subprocess.SubprocessError, zipfile.BadZipFile) as exc:
+        print(f"Release preparation failed: {exc}")
         return 1
 
     if not publish_primary_release(
@@ -669,9 +753,13 @@ def main() -> int:
         runtime_directory=runtime_executable.parent,
         aip_path=project.aip_path,
         camera_runtimes=camera_runtimes,
+        incremental_zip=incremental_zip,
     ):
         return 1
-    return 0
+    result = verify_release(latest_version, full_zip, incremental_zip, base_url=remote_settings.base_url)
+    if result == 0 and not args.keep_local_artifacts:
+        cleanup_local_release_artifacts(latest_file, full_zip, latest_version)
+    return result
 
 
 if __name__ == "__main__":

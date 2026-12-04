@@ -178,7 +178,9 @@ def read_git_status(repo_root: Path) -> str:
     return f"{branch}; changes={max(len(lines) - 1, 0)}"
 
 
-def verify_release(version: str, full_zip: Path, incremental_zip: Path | None) -> int:
+def verify_release(
+    version: str, full_zip: Path, incremental_zip: Path | None, *, base_url: str | None = None
+) -> int:
     repo_root = Path(__file__).resolve().parent.parent
     try:
         expected_version = read_version(repo_root)
@@ -192,7 +194,7 @@ def verify_release(version: str, full_zip: Path, incremental_zip: Path | None) -
         if missing:
             raise ReleaseVerificationError("Missing release artifact(s): " + ", ".join(missing))
 
-        base_url = resolve_upload_base_url()
+        base_url = base_url.rstrip("/") if base_url else resolve_upload_base_url()
         encoded_version = quote(version, safe=".")
         checks = {
             "installer signature": lambda: verify_signature(installer),

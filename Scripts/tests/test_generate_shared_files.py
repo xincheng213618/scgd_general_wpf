@@ -78,6 +78,15 @@ class SharedFilesGeneratorTests(unittest.TestCase):
 
         self.assertEqual(["runtimes/win-x64/native/qhyccd.dll"], collect_shared_files(self.root_dir))
 
+    def test_stale_spectrometer_driver_tool_is_not_a_host_shared_file(self) -> None:
+        tools = self.root_dir / "Tools" / "Spectrum"
+        tools.mkdir(parents=True)
+        (tools / "zadig-2.4.exe").write_bytes(b"legacy tool")
+        (tools / "zadig-NOTICE.txt").write_bytes(b"legacy notice")
+        (tools / "other.exe").write_bytes(b"other tool")
+
+        self.assertEqual(["Tools/Spectrum/other.exe"], collect_shared_files(self.root_dir))
+
     def test_compare_reports_both_drift_directions(self) -> None:
         manifest_only, runtime_only = compare_shared_file_sets(
             ["Host.dll", "new/Runtime.dll"],

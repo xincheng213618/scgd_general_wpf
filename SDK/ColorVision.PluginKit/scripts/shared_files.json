@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generated_at": "2026-11-30T00:26:47.228527+00:00",
+  "generated_at": "2026-12-02T23:20:55.377569+00:00",
   "shared_files": [
     "Anthropic.dll",
     "Assets/Help/algorithm-help.css",
@@ -272,8 +272,6 @@
     "Tasks/RegisterThumbnail.ps1",
     "Tasks/UnregisterThumbnail.ps1",
     "ThirdPartyNotices/Colour-Science.txt",
-    "Tools/Spectrum/zadig-2.4.exe",
-    "Tools/Spectrum/zadig-NOTICE.txt",
     "UglyToad.PdfPig.Core.dll",
     "UglyToad.PdfPig.DocumentLayoutAnalysis.dll",
     "UglyToad.PdfPig.Fonts.dll",
