@@ -181,16 +181,32 @@
         </Setter>
     </Style>
 
-    <Style x:Key="ButtonProperty.OnDeviceRow" TargetType="{x:Type Button}" BasedOn="{StaticResource ButtonProperty}">
-        <Setter Property="Opacity" Value="0"/>
+    <Style x:Key="CV.DeviceControl.HeaderAction" TargetType="{x:Type primitives:ButtonBase}" BasedOn="{StaticResource CV.Button.WorkspaceIcon}">
+        <Setter Property="IsHitTestVisible" Value="False"/>
+        <Setter Property="ContentTemplate">
+            <Setter.Value>
+                <DataTemplate>
+                    <TextBlock Text="{Binding}" Style="{StaticResource CV.Text.WorkspaceIcon}" FontSize="13" />
+                </DataTemplate>
+            </Setter.Value>
+        </Setter>
         <Style.Triggers>
             <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
-                <Setter Property="Opacity" Value="1"/>
+                <Setter Property="IsHitTestVisible" Value="True"/>
             </DataTrigger>
             <DataTrigger Binding="{Binding IsKeyboardFocusWithin, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
-                <Setter Property="Opacity" Value="1"/>
+                <Setter Property="IsHitTestVisible" Value="True"/>
             </DataTrigger>
+            <Trigger Property="IsHitTestVisible" Value="False">
+                <Setter Property="Opacity" Value="0"/>
+            </Trigger>
         </Style.Triggers>
+    </Style>
+
+    <Style x:Key="ButtonProperty.OnDeviceRow" TargetType="{x:Type Button}" BasedOn="{StaticResource CV.DeviceControl.HeaderAction}">
+        <Setter Property="Content" Value="&#xE946;"/>
+        <Setter Property="ToolTip" Value="{display:DisplayText Key='操作'}"/>
+        <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}}"/>
     </Style>
 
     <Style x:Key="ToggleButtonDefault" TargetType="{x:Type ToggleButton}">

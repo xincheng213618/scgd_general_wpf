@@ -44,7 +44,8 @@ namespace ColorVision.UI
             userControl.Focusable = true;
             userControl.PreviewMouseDown += (s, e) =>
             {
-                DisPlayManager.GetInstance().SelectControl(disPlayControl);
+                if (e.ChangedButton != MouseButton.Left || !DisplayPinButton.IsPinInput(e.OriginalSource as DependencyObject))
+                    DisPlayManager.GetInstance().SelectControl(disPlayControl);
             };
             userControl.MouseDown += (s, e) =>
             {

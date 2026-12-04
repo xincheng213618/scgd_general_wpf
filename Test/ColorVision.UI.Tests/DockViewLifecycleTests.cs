@@ -41,8 +41,12 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -73,6 +77,206 @@ public sealed class DockViewLifecycleTests
                 Assert.DoesNotContain(items, meta => meta.Type == type);
                 Assert.IsType(type, manager.CreateAlgorithm(type, device));
             }
+        });
+    }
+
+    [Fact]
+    public void PinningACameraReordersItsGroupAndKeepsItsHeaderActionsAligned()
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            using var scope = new Scope();
+            using var device = new DeviceCamera(Resource("pin-camera"));
+            var camera = Assert.IsType<DisplayCamera>(device.GetDisplayControl());
+            var first = new TestDisplayControl("first-in-group", "First");
+            var other = new TestDisplayControl("other-group", "Other group");
+            var displays = new DisPlayManager();
+            var group = new DisPlayGroupConfig { Name = "Devices" };
+            displays.Groups.Add(group);
+            var config = DisPlayManagerConfig.Instance;
+            config.ControlGroups[first.PersistenceKey] = group.Id;
+            config.ControlGroups[camera.PersistenceKey] = group.Id;
+            config.StoreIndex[first.PersistenceKey] = 0;
+            config.StoreIndex[camera.PersistenceKey] = 1;
+
+            using var source = new HwndSource(new HwndSourceParameters("Device card header test", 320, 600));
+            var host = new StackPanel();
+            source.RootVisual = host;
+            displays.Init(new Window(), host);
+            displays.ReplaceControls([other, first, camera]);
+            displays.SelectControl(first);
+            displays.SetControlExpanded(camera, false);
+            var groupPanel = Assert.IsType<StackPanel>(camera.Parent);
+            var otherPanel = other.Parent;
+            var header = Assert.IsType<DisplayControlHeader>(camera.FindName("DisplayHeaderRow"));
+            var headerPanel = Assert.IsType<DockPanel>(header.Child);
+            var actions = Assert.Single(headerPanel.Children.OfType<DisplayControlHeaderActions>());
+            var info = Assert.IsType<Button>(actions.Content);
+
+            host.UpdateLayout();
+            var pin = Assert.IsType<DisplayPinButton>(actions.Template.FindName("PinButton", actions));
+            Assert.Same(device.PropertyCommand, info.Command);
+
+            void AssertHeaderLayout(bool pinned)
+            {
+                host.UpdateLayout();
+                Point pinCenter = pin.TranslatePoint(new Point(pin.ActualWidth / 2, pin.ActualHeight / 2), header);
+                Point infoCenter = info.TranslatePoint(new Point(info.ActualWidth / 2, info.ActualHeight / 2), header);
+                Assert.Equal(new Size(24, 24), pin.RenderSize);
+                Assert.Equal(pin.RenderSize, info.RenderSize);
+                Assert.Equal(infoCenter.Y, pinCenter.Y, precision: 8);
+                Assert.Equal(pinned ? 24 : -24, pinCenter.X - infoCenter.X, precision: 8);
+            }
+
+            AssertHeaderLayout(pinned: false);
+            Assert.Equal(headerPanel.ActualHeight, header.ActualHeight);
+            Assert.Equal(1, camera.Margin.Bottom);
+            Assert.False(pin.IsHitTestVisible);
+            Assert.False(info.IsHitTestVisible);
+            Assert.Equal(0, pin.Opacity);
+            Assert.Equal(0, info.Opacity);
+
+            displays.SetPinned(camera, true);
+            Assert.Same(camera, groupPanel.Children[0]);
+            Assert.Same(first, groupPanel.Children[1]);
+            Assert.Same(otherPanel, other.Parent);
+            Assert.Same(first, displays.SelectedControl);
+            Assert.False(displays.IsControlExpanded(camera));
+            Assert.True(pin.IsChecked);
+            Assert.True(pin.IsHitTestVisible);
+            Assert.Equal(1, pin.Opacity);
+            Assert.Equal(1, config.StoreIndex[camera.PersistenceKey]);
+            AssertHeaderLayout(pinned: true);
+
+            displays.SetPinned(camera, false);
+            Assert.Same(camera, groupPanel.Children[1]);
+            Assert.False(pin.IsChecked);
+            Assert.False(pin.IsHitTestVisible);
+            AssertHeaderLayout(pinned: false);
+        });
+    }
+
+    [Fact]
+    public void TogglingDeviceTitleKeepsItsHitAreaAndAlignsExpandedControls()
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            using var scope = new Scope();
+            using var device = new DeviceCamera(Resource("header-spacing"));
+            var camera = Assert.IsType<DisplayCamera>(device.GetDisplayControl());
+            using var source = new HwndSource(new HwndSourceParameters("Device header spacing", 320, 600));
+            source.RootVisual = camera;
+            var header = Assert.IsType<DisplayControlHeader>(camera.FindName("DisplayHeaderRow"));
+            var title = Assert.IsType<ToggleButton>(camera.FindName("DisplayHeaderToggle"));
+            var body = Assert.IsType<Border>(camera.FindName("DisPlayBorder"));
+            var actions = Assert.IsAssignableFrom<FrameworkElement>(camera.FindName("Actions"));
+            var toggle = Assert.IsAssignableFrom<IToggleProvider>(
+                new ToggleButtonAutomationPeer(title).GetPattern(PatternInterface.Toggle));
+            camera.UpdateLayout();
+            var caption = Assert.IsType<ContentPresenter>(ViewHelper.FindVisualChild<ContentPresenter>(title));
+            var chevron = Assert.IsAssignableFrom<FrameworkElement>(title.Template.FindName("Chevron", title));
+
+            double Top(FrameworkElement element) => element.TranslatePoint(new Point(), camera).Y;
+            Rect TitleBounds() => new(title.TranslatePoint(new Point(), camera), title.RenderSize);
+            var hitArea = TitleBounds();
+            double captionTop = Top(caption);
+            double chevronTop = Top(chevron);
+
+            void AssertExpandedControls()
+            {
+                Assert.True(title.IsChecked);
+                Assert.Equal(Visibility.Visible, body.Visibility);
+                Assert.Equal(Top(header) + header.ActualHeight, Top(body), precision: 8);
+                Assert.Equal(body.BorderThickness.Top + 4, Top(actions) - Top(body), precision: 8);
+            }
+
+            void AssertTitlePosition()
+            {
+                Assert.Equal(captionTop, Top(caption), precision: 8);
+                Assert.Equal(chevronTop, Top(chevron), precision: 8);
+                Assert.Equal(hitArea, TitleBounds());
+                double middle = hitArea.Left + hitArea.Width / 2;
+                foreach (double y in new[] { hitArea.Top + 1, hitArea.Bottom - 1 })
+                {
+                    var hit = Assert.IsAssignableFrom<DependencyObject>(camera.InputHitTest(new Point(middle, y)));
+                    Assert.True(hit == title || title.IsAncestorOf(hit));
+                }
+            }
+
+            AssertExpandedControls();
+            AssertTitlePosition();
+
+            toggle.Toggle();
+            camera.UpdateLayout();
+            Assert.False(title.IsChecked);
+            Assert.Equal(Visibility.Collapsed, body.Visibility);
+            AssertTitlePosition();
+
+            toggle.Toggle();
+            camera.UpdateLayout();
+            AssertExpandedControls();
+            AssertTitlePosition();
+        });
+    }
+
+    [Fact]
+    public void MovingDeviceCardsReordersOnlyTheEligibleSlotsAndSelfDropIsHandled()
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            using var scope = new Scope();
+            var displays = new DisPlayManager();
+            var config = DisPlayManagerConfig.Instance;
+            var group = new DisPlayGroupConfig { Name = "Other devices" };
+            displays.Groups.Add(group);
+            var a = new TestDisplayControl("move-a", "A");
+            var b = new TestDisplayControl("move-b", "B");
+            var c = new TestDisplayControl("move-c", "C");
+            var d = new TestDisplayControl("move-d", "D");
+            var other = new TestDisplayControl("move-other", "Other");
+            config.ControlGroups[other.PersistenceKey] = group.Id;
+            var host = new StackPanel();
+            var cards = new[] { a, b, c, d };
+            displays.Init(new Window { Content = host }, host);
+            displays.ReplaceControls([a, b, c, d, other]);
+
+            void AssertBaseOrder(params TestDisplayControl[] order) =>
+                Assert.Equal(order, cards.OrderBy(card => config.StoreIndex[card.PersistenceKey]));
+
+            displays.SetPinned(b, true);
+            displays.SetPinned(d, true);
+            Assert.Equal<IDisPlayControl>([b, d, a, c, other], displays.IDisPlayControls);
+            AssertBaseOrder(a, b, c, d);
+
+            displays.MoveControl(d, -1);
+            Assert.Equal<IDisPlayControl>([d, b, a, c, other], displays.IDisPlayControls);
+            var deviceGroupPanel = Assert.IsType<StackPanel>(d.Parent);
+            Assert.Equal<TestDisplayControl>([d, b, a, c], deviceGroupPanel.Children.OfType<TestDisplayControl>());
+            AssertBaseOrder(a, d, c, b);
+
+            displays.MoveControl(b, 1);
+            displays.MoveControl(a, -1);
+            displays.MoveControl(other, -1);
+            AssertBaseOrder(a, d, c, b);
+
+            var data = new DataObject("ColorVision.UI.DisPlayControl", a.PersistenceKey);
+            var groupsBeforeDrop = config.ControlGroups.OrderBy(entry => entry.Key).ToArray();
+            ConstructorInfo dropConstructor = Assert.Single(typeof(DragEventArgs).GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic));
+            var drop = (DragEventArgs)dropConstructor.Invoke([data, DragDropKeyStates.None, DragDropEffects.Move, a, new Point()]);
+            drop.RoutedEvent = DragDrop.DropEvent;
+            a.RaiseEvent(drop);
+            Assert.True(drop.Handled);
+            Assert.Equal(groupsBeforeDrop, config.ControlGroups.OrderBy(entry => entry.Key));
+            AssertBaseOrder(a, d, c, b);
+
+            displays.SetPinned(b, false);
+            displays.SetPinned(d, false);
+            AssertBaseOrder(a, d, c, b);
+            displays.SetControlVisible(d, false);
+            displays.MoveControl(c, -1);
+            AssertBaseOrder(c, d, a, b);
+            displays.MoveControl(d, 1);
+            AssertBaseOrder(c, a, d, b);
         });
     }
 

@@ -118,6 +118,7 @@ namespace ColorVision.Engine.Services
                     if (device.GetDisplayControl() is IDisPlayControl disPlayControl)
                     {
                         _copilotDisplayDevices[disPlayControl] = device;
+                        DisplayControlNameEditor.Attach(disPlayControl, () => device.Name, device.ShowRenameDeviceDialog);
                         displayControls.Add(disPlayControl);
                     }
                 }
@@ -156,6 +157,7 @@ namespace ColorVision.Engine.Services
                             if (displayControl is IDisPlayControl disPlayControl)
                             {
                                 _copilotDisplayDevices[disPlayControl] = device;
+                                DisplayControlNameEditor.Attach(disPlayControl, () => device.Name, device.ShowRenameDeviceDialog);
                                 displayControls.Add(disPlayControl);
                             }
                         }

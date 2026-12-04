@@ -4,7 +4,7 @@ using System.Windows.Media;
 
 namespace ColorVision.UI;
 
-/// <summary>A separate header action; never covers the device settings/status action.</summary>
+/// <summary>Pins a device card within its group.</summary>
 public partial class DisplayPinButton : ToggleButton
 {
     public DisplayPinButton() => InitializeComponent();
@@ -23,7 +23,7 @@ public partial class DisplayPinButton : ToggleButton
     private void Pin_Loaded(object sender, RoutedEventArgs e)
     {
         if (Owner is { } owner)
-            IsChecked = DisPlayManager.IsPinned(owner);
+            SetCurrentValue(IsCheckedProperty, DisPlayManager.IsPinned(owner));
     }
 
     private void Pin_Click(object sender, RoutedEventArgs e)

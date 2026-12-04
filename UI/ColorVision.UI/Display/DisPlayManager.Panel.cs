@@ -43,6 +43,31 @@ namespace ColorVision.UI
             }
         }
 
+        private void UpdatePinnedCard(IDisPlayControl control)
+        {
+            if (StackPanel == null || control is not UserControl card || !IsControlVisible(control))
+                return;
+
+            if (card.Parent is not StackPanel panel)
+            {
+                RebuildPanel();
+                return;
+            }
+
+            ViewHelper.FindVisualChild<DisplayPinButton>(card)?.SetCurrentValue(ToggleButton.IsCheckedProperty, IsPinned(control));
+
+            int currentIndex = panel.Children.IndexOf(card);
+            int targetIndex = GetControlsInGroup(GetGroupKey(control)).OfType<UserControl>().ToList().IndexOf(card);
+            if (currentIndex == targetIndex)
+                return;
+
+            var focusedElement = card.IsKeyboardFocusWithin ? Keyboard.FocusedElement : null;
+            panel.Children.RemoveAt(currentIndex);
+            panel.Children.Insert(targetIndex, card);
+            if (focusedElement != null && !ReferenceEquals(Keyboard.FocusedElement, focusedElement))
+                Keyboard.Focus(focusedElement);
+        }
+
         private void DetachDisplayControlsFromParents()
         {
             foreach (var userControl in IDisPlayControls.OfType<UserControl>())
@@ -210,7 +235,7 @@ namespace ColorVision.UI
             userControl.ContextMenuOpening += DisplayControl_ContextMenuOpening;
             userControl.Drop -= DisplayControl_Drop;
             userControl.Drop += DisplayControl_Drop;
-            userControl.Margin = new Thickness(userControl.Margin.Left, 0, userControl.Margin.Right, 2);
+            userControl.Margin = new Thickness(userControl.Margin.Left, 0, userControl.Margin.Right, 1);
             panel.Children.Add(userControl);
         }
 

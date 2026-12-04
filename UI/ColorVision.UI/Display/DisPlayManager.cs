@@ -455,14 +455,23 @@ namespace ColorVision.UI
                 return;
 
             string groupId = GetGroupKey(control);
+            bool pinned = IsPinned(control);
+            bool includeHidden = !IsControlVisible(control);
             List<IDisPlayControl> controls = GetControlsInGroup(groupId, applyPins: false, includeHidden: true);
-            int oldIndex = controls.IndexOf(control);
-            int newIndex = Math.Clamp(oldIndex + offset, 0, controls.Count - 1);
-            if (oldIndex < 0 || oldIndex == newIndex)
+            List<int> positions = Enumerable.Range(0, controls.Count)
+                .Where(i => IsPinned(controls[i]) == pinned && (includeHidden || IsControlVisible(controls[i])))
+                .ToList();
+            int oldIndex = positions.FindIndex(i => ReferenceEquals(controls[i], control));
+            if (oldIndex < 0)
+                return;
+            int newIndex = (int)Math.Clamp((long)oldIndex + offset, 0, positions.Count - 1);
+            if (oldIndex == newIndex)
                 return;
 
-            controls.RemoveAt(oldIndex);
-            controls.Insert(newIndex, control);
+            int step = Math.Sign(newIndex - oldIndex);
+            for (int i = oldIndex; i != newIndex; i += step)
+                controls[positions[i]] = controls[positions[i + step]];
+            controls[positions[newIndex]] = control;
             UpdateGroupIndexes(controls);
             ArrangeCollectionByConfig();
             RebuildPanel();
@@ -516,7 +525,7 @@ namespace ColorVision.UI
                 return;
 
             ArrangeCollectionByConfig();
-            RebuildPanel();
+            UpdatePinnedCard(control);
             ScheduleConfigSave();
         }
 

@@ -29,7 +29,10 @@ namespace ColorVision.Engine.Services.Devices.SMU
             InitializeComponent();
             this.ApplyCaption();
             DataContext = this;
-            AddFields(DeviceFields, EditConfig, nameof(ConfigSMU.Name), nameof(ConfigSMU.SN), nameof(ConfigSMU.DevType), nameof(ConfigSMU.IsAutoStart));
+            AddFields(NameFields, EditConfig, nameof(ConfigSMU.Name));
+            AddFields(LicenseFields, EditConfig, nameof(ConfigSMU.SN));
+            AddFields(DeviceTypeFields, EditConfig, nameof(ConfigSMU.DevType));
+            AddFields(AutoConnectFields, EditConfig, nameof(ConfigSMU.IsAutoStart));
             AddFields(LocalFields, Draft.DisplayConfig, nameof(DisplaySMUConfig.UseLocalSmu));
             AddFields(SerialFields, Draft, nameof(SmuConfigurationDraft.SerialPortName));
             AddFields(BaudRateFields, Draft.DisplayConfig, nameof(DisplaySMUConfig.LocalBaudRate));

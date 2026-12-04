@@ -28,7 +28,8 @@ public partial class EditSensor : Window
         InitializeComponent();
         this.ApplyCaption();
         DataContext = this;
-        AddFields(DeviceFields, EditConfig, nameof(ConfigSensor.Name), nameof(ConfigSensor.IsAutoOpen));
+        AddFields(DeviceFields, EditConfig, nameof(ConfigSensor.Name));
+        AddFields(AutoConnectFields, EditConfig, nameof(ConfigSensor.IsAutoOpen));
         AddFields(LocalFields, Draft.DisplayConfig, nameof(DisplaySensorConfig.UseLocalSensor));
         AddFields(LocalConnectionFields, Draft.DisplayConfig, nameof(DisplaySensorConfig.ConnectTimeout));
         AddFields(SerialOptionsFields, Draft.DisplayConfig, nameof(DisplaySensorConfig.DataBits), nameof(DisplaySensorConfig.Parity), nameof(DisplaySensorConfig.StopBits));

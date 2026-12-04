@@ -251,11 +251,15 @@ public sealed class SmuConfigurationDraftTests
                     dictionaries.Add(dictionary);
                     Application.Current.Resources.MergedDictionaries.Add(dictionary);
                 }
-                var config = new ConfigSMU { DevType = Pss_Type.Keithley_2400, DevName = "COM7" };
+                var config = new ConfigSMU { DevType = Pss_Type.Keithley_2400, DevName = "COM7", SN = "saved-sn", IsAutoStart = true };
                 var display = new DisplaySMUConfig { UseLocalSmu = true };
                 window = new EditSMU(config, display);
                 window.ShowActivated = false; window.ShowInTaskbar = false; window.Left = -10000; window.Top = -10000;
                 window.Show(); window.UpdateLayout();
+                var licenseFields = Assert.IsType<StackPanel>(window.FindName("LicenseFields"));
+                var autoConnectFields = Assert.IsType<StackPanel>(window.FindName("AutoConnectFields"));
+                Assert.Equal(Visibility.Collapsed, licenseFields.Visibility);
+                Assert.Equal(Visibility.Collapsed, autoConnectFields.Visibility);
                 var section = Assert.IsType<StackPanel>(window.FindName("NplcFields"));
                 var field = Assert.IsType<DockPanel>(Assert.Single(section.Children.Cast<UIElement>()));
                 Assert.Equal(Visibility.Visible, section.Visibility);
@@ -266,9 +270,15 @@ public sealed class SmuConfigurationDraftTests
                 Assert.Equal(0.2, window.EditConfig.Nplc);
                 Assert.Equal(0.01, config.Nplc);
                 window.Draft.DisplayConfig.UseLocalSmu = false;
+                Assert.Equal(Visibility.Visible, licenseFields.Visibility);
+                Assert.Equal(Visibility.Visible, autoConnectFields.Visibility);
                 BindingOperations.GetBindingExpression(section, UIElement.VisibilityProperty)!.UpdateTarget();
                 Assert.Equal(Visibility.Collapsed, section.Visibility);
                 window.Draft.DisplayConfig.UseLocalSmu = true;
+                Assert.Equal(Visibility.Collapsed, licenseFields.Visibility);
+                Assert.Equal(Visibility.Collapsed, autoConnectFields.Visibility);
+                Assert.Equal("saved-sn", window.EditConfig.SN);
+                Assert.True(window.EditConfig.IsAutoStart);
                 BindingOperations.GetBindingExpression(section, UIElement.VisibilityProperty)!.UpdateTarget();
                 window.EditConfig.DevType = Pss_Type.Precise_S100;
                 BindingOperations.GetBindingExpression(field, UIElement.VisibilityProperty)!.UpdateTarget();

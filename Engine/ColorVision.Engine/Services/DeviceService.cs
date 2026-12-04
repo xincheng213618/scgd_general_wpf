@@ -11,6 +11,7 @@ using ColorVision.UI.Authorizations;
 using ColorVision.UI.Extension;
 using log4net;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using SqlSugar;
 using System;
 using System.Collections.Generic;
@@ -322,6 +323,81 @@ namespace ColorVision.Engine.Services
         internal bool CanConfigure => ServiceAuthorization.Can("device.configure", SysResourceModel);
 
         internal void DemandConfigurationAccess() => ServiceAuthorization.Demand("device.configure", SysResourceModel);
+
+        internal bool ShowRenameDeviceDialog(Window owner)
+        {
+            if (!CanConfigure) return false;
+            var target = CaptureConfigurationTarget();
+            if (!TryAdmitConfigurationEdit(target, owner)) return false;
+
+            string originalName = Name;
+            var draft = new BaseConfig { Name = originalName };
+            var window = new PropertyEditorWindow(draft)
+            {
+                Title = Properties.Resources.MenuRename,
+                Owner = owner,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            };
+            bool accepted = false;
+            window.Submitting += (_, args) =>
+            {
+                try
+                {
+                    if (!string.Equals(draft.Name, originalName, StringComparison.Ordinal)) RenameDevice(draft.Name, target);
+                    accepted = true;
+                }
+                catch (AccessDeniedException)
+                {
+                    args.Cancel = true;
+                    args.ErrorMessage = EngineLocalization.Get("当前权限不足，无法保存设备配置。");
+                }
+                catch (Exception error) when (error is ArgumentException or DeviceConfigurationSaveException)
+                {
+                    args.Cancel = true;
+                    args.ErrorMessage = error.Message;
+                }
+            };
+            window.ShowDialog();
+            return accepted;
+        }
+
+        internal void RenameDevice(string name, DeviceConfigurationTarget target)
+        {
+            DemandConfigurationAccess();
+            RequireConfigurationTarget(target);
+            if (string.IsNullOrWhiteSpace(name))
+                throw new ArgumentException(string.Format(Properties.Resources.FieldCannotBeBlank, Properties.Resources.DeviceName));
+            name = name.Trim();
+            if (string.Equals(Name, name, StringComparison.Ordinal)) return;
+
+            var resource = new ServiceResourceTarget(SysResourceModel, target.Endpoint, target.LocalResources);
+            SysResourceModel? saved;
+            try
+            {
+                saved = resource.UpdateConfiguration(row =>
+                {
+                    var storedConfig = string.IsNullOrWhiteSpace(row.Value) ? new JObject()
+                        : JsonConvert.DeserializeObject<JObject>(row.Value, new JsonSerializerSettings { DateParseHandling = DateParseHandling.None }) ?? new JObject();
+                    var storedName = storedConfig.Property(nameof(BaseConfig.Name), StringComparison.OrdinalIgnoreCase);
+                    if (storedName == null) storedConfig.Add(nameof(BaseConfig.Name), name);
+                    else storedName.Value = name;
+                    row.Name = name;
+                    row.Value = storedConfig.ToString(Formatting.None);
+                }, () => target.IsCurrent(this));
+            }
+            catch (Exception error)
+            {
+                ConfigurationLog.Warn("Device name could not be saved.", error);
+                throw new DeviceConfigurationSaveException(EngineLocalization.Get("设备配置写入失败，详情请查看日志。"), error);
+            }
+            if (saved == null) throw new DeviceConfigurationSaveException(EngineLocalization.Get("设备配置已失效或记录已被修改，请重新选择设备后重试。"));
+            if (!target.IsCurrent(this)) return;
+
+            SysResourceModel.Name = saved.Name;
+            SysResourceModel.Value = saved.Value;
+            if (ConfigurationIdentity is BaseConfig config) config.Name = name;
+            OnPropertyChanged(nameof(Name));
+        }
 
         internal DeviceConfigurationTarget ProtectConfigurationEditor(PropertyEditorWindow window)
         {

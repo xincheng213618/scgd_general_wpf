@@ -146,7 +146,7 @@
     <Style x:Key="CV.DeviceControl.Header" TargetType="{x:Type Border}">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Margin" Value="4,0" />
-        <Setter Property="Padding" Value="1" />
+        <Setter Property="Padding" Value="1,0" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
     </Style>
 
@@ -156,5 +156,10 @@
         <Setter Property="BorderThickness" Value="1"/>
         <Setter Property="Margin" Value="4,1"/>
         <Setter Property="CornerRadius" Value="5"/>
+    </Style>
+
+    <Style x:Key="CV.DeviceControl.Body" TargetType="{x:Type Border}" BasedOn="{StaticResource BorderModuleArea}">
+        <Setter Property="Margin" Value="4,0,4,3" />
+        <Setter Property="Padding" Value="5,4,5,5" />
     </Style>
 </ResourceDictionary>

@@ -213,12 +213,19 @@
                         <DataGrid.Columns>
                             <DataGridTemplateColumn Width="*" MinWidth="136" Header="{x:Static properties:Resources.DisplayControlName}" HeaderStyle="{StaticResource TextColumnHeader}">
                                 <DataGridTemplateColumn.CellTemplate><DataTemplate>
-                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}">
-                                        <TextBlock.Style><Style TargetType="TextBlock">
-                                            <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}" />
-                                            <Style.Triggers><DataTrigger Binding="{Binding IsVisible}" Value="False"><Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" /></DataTrigger></Style.Triggers>
-                                        </Style></TextBlock.Style>
-                                    </TextBlock>
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Style="{StaticResource RowAction}" Margin="4,0,0,0"
+                                                Visibility="{Binding CanEditName, Converter={StaticResource bool2VisibilityConverter}}"
+                                                Click="EditControlName_Click" ToolTip="{x:Static properties:Resources.Edit}">
+                                            <TextBlock Text="&#xE70F;" Style="{StaticResource Icon}" />
+                                        </Button>
+                                        <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}">
+                                            <TextBlock.Style><Style TargetType="TextBlock">
+                                                <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}" />
+                                                <Style.Triggers><DataTrigger Binding="{Binding IsVisible}" Value="False"><Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" /></DataTrigger></Style.Triggers>
+                                            </Style></TextBlock.Style>
+                                        </TextBlock>
+                                    </DockPanel>
                                 </DataTemplate></DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
                             <DataGridTemplateColumn Width="138" Header="{x:Static properties:Resources.DisplayControlGroup}" HeaderStyle="{StaticResource TextColumnHeader}">

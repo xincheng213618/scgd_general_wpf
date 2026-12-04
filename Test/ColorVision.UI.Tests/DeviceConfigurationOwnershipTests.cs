@@ -201,6 +201,100 @@ public sealed class DeviceConfigurationOwnershipTests
     });
 
     [Fact]
+    public void RenamingDeviceChangesOnlyTheStoredAndLiveNamesWithoutRestarting() => AsAdministrator(() =>
+    {
+        using var fixture = new Fixture();
+        using var device = fixture.CreateDevice();
+        DeviceConfigurationTarget target = device.CaptureConfigurationTarget();
+        device.Config.SN = "in-memory SN";
+        var latest = JObject.Parse("""
+            {"Name":"original name","Code":"offline-config-owner","SN":"latest stored SN","FutureSetting":{"Port":5,"Values":[1,null,3]}}
+            """);
+        fixture.WriteConfiguration(latest.ToString(Formatting.None));
+        var liveChanges = new List<string?>();
+        device.PropertyChanged += (_, args) => liveChanges.Add(args.PropertyName);
+
+        device.RenameDevice("new device name", target);
+
+        SysResourceModel saved = fixture.ReadRow("original");
+        Assert.Equal((OriginalCode, "new device name", "original-remark"), (saved.Code, saved.Name, saved.Remark));
+        latest[nameof(DeviceServiceConfig.Name)] = "new device name";
+        Assert.True(JToken.DeepEquals(latest, JObject.Parse(saved.Value!)));
+        Assert.Equal((OriginalCode, saved.Name), (device.Code, device.Name));
+        Assert.Equal((OriginalCode, saved.Name, "in-memory SN"), (device.Config.Code, device.Config.Name, device.Config.SN));
+        Assert.Contains(nameof(DeviceService.Name), liveChanges);
+        Assert.Equal("replacement name", fixture.ReadRow("replacement").Name);
+        Assert.Equal(0, fixture.ReplacementOpens);
+        Assert.Empty(fixture.Restarts);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RenamingDeviceRequiresCurrentPermissionAndConfigurationTarget(bool retireTarget) => AsAdministrator(() =>
+    {
+        using var fixture = new Fixture();
+        using var device = fixture.CreateDevice();
+        DeviceConfigurationTarget target = device.CaptureConfigurationTarget();
+        if (retireTarget)
+        {
+            fixture.RetireOriginal();
+            device.ResultDatabaseEndpoint = fixture.Replacement;
+            Assert.ThrowsAny<InvalidOperationException>(() => device.RenameDevice("rejected name", target));
+        }
+        else
+        {
+            Authorization.Instance.PermissionMode = PermissionMode.User;
+            Assert.Throws<AccessDeniedException>(() => device.RenameDevice("rejected name", target));
+        }
+
+        Assert.Equal(("original name", "original name"), (device.Name, device.Config.Name));
+        SysResourceModel saved = fixture.ReadRow("original"), replacement = fixture.ReadRow("replacement");
+        Assert.Equal((OriginalCode, "original name", "{}"), (saved.Code, saved.Name, saved.Value));
+        Assert.Equal((OriginalCode, "replacement name", "{}"), (replacement.Code, replacement.Name, replacement.Value));
+        Assert.Equal(0, fixture.OriginalOpens);
+        Assert.Equal(0, fixture.ReplacementOpens);
+        Assert.Empty(fixture.Restarts);
+    });
+
+    [Fact]
+    public void RenamingLocalDeviceUsesItsCapturedStoreAfterTheGlobalStoreChanges() => AsAdministrator(() =>
+    {
+        using var fixture = new Fixture();
+        var original = new SysResourceDao(new LocalTemplateStore(fixture.PathFor("local-original")), () => false);
+        var replacement = new SysResourceDao(new LocalTemplateStore(fixture.PathFor("local-replacement")), () => false);
+        SysResourceModel first = Resource("original"), other = Resource("replacement");
+        original.Save(first);
+        replacement.Save(other);
+        Assert.True(first.Id <= -2);
+        Assert.Equal(first.Id, other.Id);
+        SysResourceDao previous = SysResourceDao.Instance;
+        try
+        {
+            SysResourceDao.Instance = original;
+            using var device = new DeviceService<OfflineConfiguration>(first) { RestartRequest = fixture.RecordRestart };
+            DeviceConfigurationTarget target = device.CaptureConfigurationTarget();
+            SysResourceDao.Instance = replacement;
+            var latest = original.GetById(first.Id)!;
+            latest.Value = """{"SN":"latest local SN","DriverData":{"Mode":2}}""";
+            original.Save(latest);
+
+            device.RenameDevice("local renamed device", target);
+
+            SysResourceModel saved = original.GetById(first.Id)!;
+            Assert.Equal((OriginalCode, "local renamed device"), (saved.Code, saved.Name));
+            var expected = JObject.Parse(latest.Value!);
+            expected[nameof(DeviceServiceConfig.Name)] = saved.Name;
+            Assert.True(JToken.DeepEquals(expected, JObject.Parse(saved.Value!)));
+            Assert.Equal((saved.Name, saved.Name), (device.Name, device.Config.Name));
+            SysResourceModel untouched = replacement.GetById(other.Id)!;
+            Assert.Equal((OriginalCode, "replacement name", "{}"), (untouched.Code, untouched.Name, untouched.Value));
+            Assert.Empty(fixture.Restarts);
+        }
+        finally { SysResourceDao.Instance = previous; }
+    });
+
+    [Fact]
     public void RetiredDeviceCannotSaveOrRestartUsingACollidingResourceFromTheNewDatabase() => AsAdministrator(() =>
     {
         using var fixture = new Fixture();
@@ -363,6 +457,13 @@ public sealed class DeviceConfigurationOwnershipTests
         {
             using var db = Open(store);
             return db.Queryable<SysResourceModel>().InSingle(first.Id);
+        }
+
+        internal void WriteConfiguration(string value)
+        {
+            using var db = Open("original");
+            Assert.Equal(1, db.Updateable<SysResourceModel>().SetColumns(row => row.Value == value)
+                .Where(row => row.Id == first.Id).ExecuteCommand());
         }
 
         private SysResourceModel Seed(string store)

@@ -119,7 +119,7 @@ public sealed class LocalCfwPortTests
         var native = new FakeTransport();
         await using var session = new LocalCfwPortSession(native);
         var nd = new LocalSpectrumNd(directSession: session);
-        var config = new NDConfig { IsNDPort = true, IsBingNDDevice = false, SzComName = Connection().PortName, BaudRate = 19200 };
+        var config = new NDConfig { IsNDPort = true, IsBingNDDevice = false, SzComName = Connection().PortName, BaudRate = 19200, LocalNDPortCount = 6 };
         try
         {
             await Task.Run(() =>

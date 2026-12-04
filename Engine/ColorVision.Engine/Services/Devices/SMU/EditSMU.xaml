@@ -32,7 +32,10 @@
                 <Border Style="{StaticResource CardStyle}">
                     <StackPanel>
                         <TextBlock Text="{i18n:EngineLang Key='设备与连接'}" Style="{StaticResource SectionTitleStyle}"/>
-                        <StackPanel x:Name="DeviceFields"/>
+                        <StackPanel x:Name="NameFields"/>
+                        <StackPanel x:Name="LicenseFields" Visibility="{Binding Draft.DisplayConfig.UseLocalSmu, Converter={StaticResource bool2VisibilityConverter1}}"/>
+                        <StackPanel x:Name="DeviceTypeFields"/>
+                        <StackPanel x:Name="AutoConnectFields" Visibility="{Binding Draft.DisplayConfig.UseLocalSmu, Converter={StaticResource bool2VisibilityConverter1}}"/>
                         <StackPanel x:Name="LocalFields"/>
                         <DockPanel Margin="0,6,0,10">
                             <TextBlock Text="{i18n:EngineLang Key='连接方式（IsNet）'}" Width="125" Foreground="{DynamicResource GlobalTextBrush}" VerticalAlignment="Center"/>

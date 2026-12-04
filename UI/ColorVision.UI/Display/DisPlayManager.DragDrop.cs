@@ -159,6 +159,10 @@ namespace ColorVision.UI
             if (sender is not IDisPlayControl targetControl || !TryGetDraggedControlKey(e, out string draggedKey))
                 return;
 
+            e.Handled = true;
+            if (GetControlKey(targetControl) == draggedKey)
+                return;
+
             string targetGroupId = GetGroupKey(targetControl);
             var controls = GetControlsInGroup(targetGroupId).Where(a => GetControlKey(a) != draggedKey).ToList();
             int targetIndex = controls.FindIndex(a => ReferenceEquals(a, targetControl));
@@ -169,7 +173,6 @@ namespace ColorVision.UI
                 targetIndex++;
 
             MoveControlToGroup(draggedKey, targetGroupId, targetIndex);
-            e.Handled = true;
         }
 
         private void Group_Drop(object sender, DragEventArgs e)

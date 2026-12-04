@@ -34,10 +34,13 @@
                     <StackPanel DataContext="{Binding Draft.Config}">
                         <TextBlock Text="{i18n:EngineLang Key='设备与连接'}" Style="{StaticResource SectionTitleStyle}"/>
                         <StackPanel x:Name="DeviceFields"/>
-                        <DockPanel Margin="0,3">
-                            <TextBlock Text="SN" Width="125" Foreground="{DynamicResource GlobalTextBrush}" VerticalAlignment="Center"/>
-                            <hc:ComboBox x:Name="CameraPhyID" IsEditable="True" Text="{Binding SN}" DisplayMemberPath="Code" Style="{StaticResource ComboBox.Small}" hc:InfoElement.ShowClearButton="True"/>
-                        </DockPanel>
+                        <StackPanel Visibility="{Binding DataContext.Draft.DisplayConfig.UseLocalSensor, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource bool2VisibilityConverter1}}">
+                            <StackPanel x:Name="AutoConnectFields"/>
+                            <DockPanel Margin="0,3">
+                                <TextBlock Text="SN" Width="125" Foreground="{DynamicResource GlobalTextBrush}" VerticalAlignment="Center"/>
+                                <hc:ComboBox x:Name="CameraPhyID" IsEditable="True" Text="{Binding SN}" DisplayMemberPath="Code" Style="{StaticResource ComboBox.Small}" hc:InfoElement.ShowClearButton="True"/>
+                            </DockPanel>
+                        </StackPanel>
                         <DockPanel Margin="0,3">
                             <TextBlock Text="{i18n:EngineLang Key='传感器类型'}" Width="125" Foreground="{DynamicResource GlobalTextBrush}" VerticalAlignment="Center"/>
                             <hc:ComboBox x:Name="ComboBoxSensor" SelectedValuePath="Code" Style="{StaticResource ComboBox.Small}">

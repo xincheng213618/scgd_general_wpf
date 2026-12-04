@@ -132,6 +132,13 @@ public partial class DisplayControlManagerWindow : Window
 
     private void MoveControlDown_Click(object sender, RoutedEventArgs e) => MoveControl(sender, 1);
 
+    private void EditControlName_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: DisplayControlManagementItem item }
+            && DisplayControlNameEditor.Find(item.Control)?.Rename(this) == true)
+            item.RefreshState();
+    }
+
     private void MoveControl(object sender, int offset)
     {
         if (sender is not FrameworkElement { DataContext: DisplayControlManagementItem item })
@@ -149,7 +156,8 @@ public sealed class DisplayControlManagementItem : ViewModelBase
     private readonly Action<IDisPlayControl> _changed;
 
     internal IDisPlayControl Control { get; }
-    public string Name => Control.DisPlayName;
+    public string Name => DisplayControlNameEditor.Find(Control)?.GetName() ?? Control.DisPlayName;
+    public bool CanEditName => DisplayControlNameEditor.Find(Control) != null;
 
     internal void RefreshState() => OnPropertyChanged(string.Empty);
 

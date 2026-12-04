@@ -24,8 +24,9 @@
     <StackPanel>
         <displayUi:DisplayControlHeader x:Name="DisplayHeaderRow">
             <DockPanel Margin="0,0,5,0" ToolTip="{Binding DService.DeviceStatus}">
-                <Button DockPanel.Dock="Right" Style="{DynamicResource ButtonProperty.OnDeviceRow}" Command="{Binding PropertyCommand}" ToolTip="{x:Static properties:Resources.Property}" />
-                <displayUi:DisplayPinButton DockPanel.Dock="Right"/>
+                <displayUi:DisplayControlHeaderActions DockPanel.Dock="Right">
+                    <Button Style="{DynamicResource ButtonProperty.OnDeviceRow}" Command="{Binding PropertyCommand}" ToolTip="{x:Static properties:Resources.Property}" />
+                </displayUi:DisplayControlHeaderActions>
                 <ToggleButton x:Name="DisplayHeaderToggle"
                               Content="{Binding Config.Name}"
                               FontSize="15"
@@ -36,9 +37,9 @@
         </displayUi:DisplayControlHeader>
 
         <Border x:Name="DisPlayBorder"
-                Style="{DynamicResource BorderModuleArea}"
+                Style="{DynamicResource CV.DeviceControl.Body}"
                 Visibility="{Binding ElementName=DisplayHeaderToggle, Path=IsChecked, Converter={StaticResource bool2VisibilityConverter}}">
-            <StackPanel Margin="5">
+            <StackPanel>
                 <TextBlock x:Name="TextBlockUnknown" Text="{x:Static properties:Resources.UnknownStatus}" />
                 <TextBlock x:Name="TextBlockOffline" Text="{x:Static properties:Resources.offline}" />
                 <Button x:Name="ButtonUnauthorized"
