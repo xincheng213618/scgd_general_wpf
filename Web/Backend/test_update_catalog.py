@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from db_cache import CacheManager
+from services import update_catalog
 from services.app_publication import set_published_app_version
 from services.artifact_index import refresh_update_index
 from services.scheduler import ensure_default_jobs, run_job_now
@@ -97,6 +98,67 @@ class UpdateCatalogTests(unittest.TestCase):
         with patch("services.update_catalog._known_directory", side_effect=AssertionError("unexpected storage probe")):
             deferred = run_job_now(self.cache, self.storage, dict, self.cache.get_db, job_id, scheduled=True)
         self.assertIn("not due", deferred["summary"])
+
+    def test_mid_verification_directory_loss_preserves_the_entire_catalog(self):
+        for lose_storage_root in (False, True):
+            with self.subTest(lose_storage_root=lose_storage_root):
+                self.package(1)
+                self.package(2)
+                with patch("services.update_catalog.now_ts", return_value=1):
+                    self.import_catalog()
+                before = self.catalog()
+                ensure_default_jobs(self.cache)
+                offline_dir = self.storage if lose_storage_root else self.storage / "Update"
+                moved_dir = self.root / "offline"
+                inspect_file = update_catalog._inspect_file
+                missing = []
+
+                def inspect_after_disappearance(path):
+                    if not missing:
+                        path.unlink()
+                        missing.append(path.name)
+                    elif path.name not in missing:
+                        offline_dir.rename(moved_dir)
+                    return inspect_file(path)
+
+                def run(scheduled=True):
+                    return run_job_now(self.cache, self.storage, dict, self.cache.get_db,
+                                       "update_index_check", scheduled=scheduled)
+
+                with patch.object(update_catalog, "_inspect_file", side_effect=inspect_after_disappearance):
+                    failed = run()
+
+                self.assertEqual(failed["status"], "error")
+                self.assertEqual(self.cache.index_states.get("updates")["status"], "error")
+                self.assertEqual(self.catalog(), before)
+                moved_dir.rename(offline_dir)
+                self.assertIn("not due", run()["summary"])
+                self.assertEqual(self.catalog(), before)
+                self.assertIn("Verified 1 availability changes", run(scheduled=False)["summary"])
+                self.assertEqual(
+                    [row["filename"] for row in self.catalog()[0]],
+                    [row["filename"] for row in before[0] if row["filename"] not in missing],
+                )
+
+    def test_verification_retries_a_transient_leaf_miss(self):
+        package = self.package(1)
+        self.import_catalog()
+        before = self.catalog()
+        real_lstat = Path.lstat
+        seen = []
+
+        def lstat_after_transient_miss(path):
+            if path == package:
+                seen.append(path)
+                if len(seen) == 1:
+                    raise FileNotFoundError(path)
+            return real_lstat(path)
+
+        with patch.object(Path, "lstat", lstat_after_transient_miss):
+            self.assertEqual(verify_update_catalog(self.cache, self.storage), 0)
+
+        self.assertEqual(seen, [package, package])
+        self.assertEqual(self.catalog(), before)
 
     def test_authoritative_registration_prunes_only_known_unretained_versions(self):
         paths = {fix: self.package(fix) for fix in (1, 5, 6, 7, 8)}

@@ -302,6 +302,45 @@ class ReleaseCatalogTests(unittest.TestCase):
         self.assertEqual(report["status"], "success")
         self.assertIn("not due", report["summary"])
 
+    def test_verification_removes_missing_history_directory_and_other_missing_files(self):
+        current = self.create("ColorVision-1.2.3.4.exe")
+        removed = self.create("History/1.2/1.2.2/ColorVision-1.2.2.1.exe")
+        remaining = self.create("History/1.2/1.2.1/ColorVision-1.2.1.1.exe")
+        self.import_catalog()
+        removed.unlink()
+        removed.parent.rmdir()
+        current.unlink()
+
+        with patch.object(os, "scandir", side_effect=AssertionError("directory scan")):
+            self.assertEqual(verify_release_catalog(self.cache, self.storage), 2)
+        self.assertEqual(
+            [item["relative_path"] for item in get_releases_from_index(self.cache)],
+            [remaining.relative_to(self.storage).as_posix()],
+        )
+
+    def test_verification_keeps_last_availability_when_storage_is_offline_or_denied(self):
+        current = self.create("ColorVision-1.2.3.4.exe")
+        blocked = self.create("History/1.2/1.2.2/ColorVision-1.2.2.1.exe")
+        self.import_catalog()
+        prior = get_releases_from_index(self.cache)
+        current.unlink()
+        lstat = Path.lstat
+
+        def deny_history_directory(path):
+            if path == blocked.parent:
+                raise PermissionError(path)
+            return lstat(path)
+
+        with patch.object(Path, "lstat", deny_history_directory):
+            with self.assertRaises(PermissionError):
+                verify_release_catalog(self.cache, self.storage)
+        self.assertEqual(get_releases_from_index(self.cache), prior)
+
+        self.storage.rename(self.root / "offline")
+        with self.assertRaises(FileNotFoundError):
+            verify_release_catalog(self.cache, self.storage)
+        self.assertEqual(get_releases_from_index(self.cache), prior)
+
     def test_interrupted_archive_write_recovers_only_the_recorded_destination(self):
         previous = self.create("ColorVision-1.2.3.4.exe")
         self.import_catalog()
@@ -310,10 +349,15 @@ class ReleaseCatalogTests(unittest.TestCase):
             with self.assertRaisesRegex(OSError, "failed to commit move"):
                 publish_release_catalog_file(self.cache, self.storage, new.name, len(b"fixture"), keep_latest=1)
         self.assertFalse(previous.exists())
+        recovered = "History/1.2/1.2.3/ColorVision-1.2.3.4.exe"
+        archive_dir = (self.storage / recovered).parent
+        missing_dir = archive_dir.rename(self.root / "archive-offline")
         with patch.object(os, "scandir", side_effect=AssertionError("directory scan")):
+            self.assertEqual(verify_release_catalog(self.cache, self.storage), 0)
+            self.assertIn(previous.name, {record["relative_path"] for record in get_releases_from_index(self.cache)})
+            missing_dir.rename(archive_dir)
             recover_recorded_release_archives(self.cache, self.storage)
         releases = {record["version"]: record for record in get_releases_from_index(self.cache)}
-        recovered = "History/1.2/1.2.3/ColorVision-1.2.3.4.exe"
         self.assertEqual(releases["1.2.3.4"]["relative_path"], recovered)
         self.assertEqual((self.storage / recovered).read_bytes(), b"fixture")
 

@@ -77,6 +77,16 @@ def _inspect_file(path: Path) -> dict[str, Any] | None:
     }
 
 
+def _inspect_registered_file(storage: Path, path: Path) -> dict[str, Any] | None:
+    for _ in range(2):
+        try:
+            return _inspect_file(path)
+        except FileNotFoundError:
+            # An unavailable share can report a missing leaf. Confirm both parents before trusting it.
+            _known_directory(storage)
+    return None
+
+
 def scan_update_catalog(storage: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Discover top-level files for the initial import or an explicit rebuild."""
     packages: list[dict[str, Any]] = []
@@ -284,15 +294,13 @@ def verify_update_catalog(cache: CacheManager, storage: Path, *, minimum_interva
                 relative_path = item["relative_path"]
                 available = False
                 if is_direct_update_catalog_path(relative_path):
-                    try:
-                        current = _inspect_file(directory / relative_path.partition("/")[2])
-                    except FileNotFoundError:
-                        current = None
+                    current = _inspect_registered_file(storage, directory / relative_path.partition("/")[2])
                     available = current is not None and current["file_signature"] == item["file_signature"]
                 if int(not available) != item["is_deleted"]:
                     changes.append((table, relative_path, int(not available)))
 
         if changes:
+            _known_directory(storage)
             with closing(cache.get_db()) as db, db:
                 for table, relative_path, deleted in changes:
                     db.execute(f"UPDATE {table} SET is_deleted = ? WHERE relative_path = ?", (deleted, relative_path))

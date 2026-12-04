@@ -451,8 +451,8 @@ def verify_release_catalog(cache: CacheManager, storage: Path, *, minimum_interv
             path = item["relative_path"]
             if path in pending:
                 continue
-            target = _known_path(storage, path, checked)
             try:
+                target = _known_path(storage, path, checked)
                 metadata = target.lstat()
             except FileNotFoundError:
                 available = False
@@ -461,6 +461,7 @@ def verify_release_catalog(cache: CacheManager, storage: Path, *, minimum_interv
             if int(not available) != item["is_deleted"]:
                 changes.append((int(not available), path))
         if changes:
+            _ensure_storage(storage)
             with closing(cache.get_db()) as db, db:
                 db.executemany("UPDATE release_index SET is_deleted = ? WHERE relative_path = ?", changes)
                 _prune_android_integrity(db, storage)
