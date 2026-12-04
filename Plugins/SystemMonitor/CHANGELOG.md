@@ -2,6 +2,10 @@
 
 Versioned release notes for the SystemMonitor plugin.
 
+## [1.4.3.12] 2026.12.01
+
+- 在后台采集进程计数，减少刷新系统监控时的界面卡顿。
+
 ## [1.4.3.11] 2026.11.01
 
 - 适配 ColorVision 1.4.17.86，请先升级主程序。
