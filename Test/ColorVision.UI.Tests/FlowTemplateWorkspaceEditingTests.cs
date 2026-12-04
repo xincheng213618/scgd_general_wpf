@@ -1,5 +1,6 @@
 using ColorVision.Database;
 using ColorVision.Engine.FlowProcessing;
+using ColorVision.Engine.FlowProcessing.Editor;
 using ColorVision.Engine.Services.RC;
 using ColorVision.Engine.Templates;
 using ColorVision.Engine.Templates.Flow;
@@ -47,6 +48,88 @@ public sealed class FlowTemplateWorkspaceEditingTests
             Assert.All(marked, template => Assert.True(template.IsSelected));
         }, associateInitialTemplate: false, createFlowTemplate: () => new TemplateFlow(storage, () => false,
             () => throw new InvalidOperationException("This workflow test must not open MySQL.")));
+    }
+
+    [Fact]
+    public void RefreshReadsThePreviousWorkspaceSaveEvenWhenTheTemplateListIsStale()
+    {
+        WithSavedCameraFlow((fixture, storage, template) =>
+        {
+            FlowParam active = Assert.IsType<FlowParam>(fixture.Controller.ActiveFlowParam);
+            fixture.Manager.CreateFlowTemplate().Load(); // Export also reloads the list while leaving the current editor open.
+            FlowParam cached = template.Value;
+            Assert.NotSame(active, cached);
+
+            var camera = Assert.Single(fixture.Editor.Nodes.OfType<LocalCameraNode>());
+            fixture.Editor.ExecuteEditTransaction("Change exposure", () => camera.ExpTime = 20);
+            Assert.True(fixture.View.TrySave());
+            FlowParam firstSave = storage.Read(template.Id);
+            Assert.NotEqual(cached.LoadedContentHash, firstSave.LoadedContentHash);
+            Assert.Equal(firstSave.LoadedContentHash, fixture.DocumentBaseline);
+
+            // A list snapshot taken before this save can still be published after it.
+            template.Value = cached;
+            FlowTemplateExecutionSnapshot refreshed = RefreshSavedFlow(fixture);
+
+            Assert.Equal(firstSave.LoadedContentHash, refreshed.LoadedContentHash);
+            Assert.Equal(firstSave.LoadedContentHash, fixture.DocumentBaseline);
+            camera = Assert.Single(fixture.Editor.Nodes.OfType<LocalCameraNode>());
+            Assert.Equal(20f, camera.ExpTime);
+            Assert.False(fixture.Editor.IsModified);
+
+            fixture.Editor.ExecuteEditTransaction("Change exposure again", () => camera.ExpTime = 25);
+            Assert.True(fixture.View.TrySave());
+            FlowParam secondSave = Assert.Single(storage.Load());
+            Assert.Equal(active.FlowKey, secondSave.FlowKey);
+            Assert.NotEqual(firstSave.LoadedContentHash, secondSave.LoadedContentHash);
+            Assert.Equal(secondSave.LoadedContentHash, fixture.DocumentBaseline);
+        });
+    }
+
+    [Fact]
+    public void RefreshAfterConcurrentStorageEditDiscardsTheDraftOnlyWithConfirmation()
+    {
+        WithSavedCameraFlow((fixture, storage, template) =>
+        {
+            var camera = Assert.Single(fixture.Editor.Nodes.OfType<LocalCameraNode>());
+            string baseline = Assert.IsType<string>(fixture.DocumentBaseline);
+            FlowParam latest = storage.Read(template.Id);
+            using (var anotherEditor = new STNodeEditor())
+            {
+                anotherEditor.LoadCanvas(Convert.FromBase64String(latest.DataBase64));
+                Assert.Single(anotherEditor.Nodes.OfType<LocalCameraNode>()).ExpTime = 30;
+                latest.DataBase64 = Convert.ToBase64String(anotherEditor.GetCanvasData());
+            }
+            storage.Save(latest);
+
+            fixture.Editor.ExecuteEditTransaction("Change the draft exposure", () => camera.ExpTime = 35);
+            FlowParam staleDraft = storage.Read(template.Id);
+            staleDraft.DataBase64 = Convert.ToBase64String(fixture.Editor.GetCanvasData());
+            var conflict = Assert.Throws<FlowTemplateConcurrencyException>(() =>
+                storage.Save(staleDraft, new FlowTemplateSaveCondition(baseline)));
+            Assert.Equal(latest.LoadedContentHash, conflict.ActualHash);
+            Assert.Equal(latest.LoadedContentHash, storage.Read(template.Id).LoadedContentHash);
+
+            Assert.Equal(baseline, RefreshSavedFlow(fixture).LoadedContentHash);
+            Assert.Equal(baseline, fixture.DocumentBaseline);
+            Assert.Same(camera, Assert.Single(fixture.Editor.Nodes.OfType<LocalCameraNode>()));
+            Assert.Equal(35f, camera.ExpTime);
+            Assert.True(fixture.Editor.IsModified);
+
+            fixture.Confirm = () => true;
+            Assert.Equal(latest.LoadedContentHash, RefreshSavedFlow(fixture).LoadedContentHash);
+            Assert.Equal(latest.LoadedContentHash, fixture.DocumentBaseline);
+            camera = Assert.Single(fixture.Editor.Nodes.OfType<LocalCameraNode>());
+            Assert.Equal(30f, camera.ExpTime);
+            Assert.False(fixture.Editor.IsModified);
+            Assert.Equal(2, fixture.ConfirmCalls);
+
+            fixture.Editor.ExecuteEditTransaction("Change exposure after reloading", () => camera.ExpTime = 40);
+            Assert.True(fixture.View.TrySave());
+            FlowParam saved = storage.Read(template.Id);
+            Assert.NotEqual(latest.LoadedContentHash, saved.LoadedContentHash);
+            Assert.Equal(saved.LoadedContentHash, fixture.DocumentBaseline);
+        });
     }
 
     [Theory]
@@ -761,6 +844,34 @@ public sealed class FlowTemplateWorkspaceEditingTests
             FlowEngineConfig.Instance.LastSelectFlow = damaged.Id;
             FlowEngineConfig.Instance.TemplateFlowParamsIndex = 0;
         });
+    }
+
+    private static void WithSavedCameraFlow(Action<WorkspaceFixture, LocalFlowTemplateStorage, TemplateModel<FlowParam>> test)
+    {
+        string path = Path.Combine(Path.GetTempPath(), "ColorVision-workspace-refresh-tests", Guid.NewGuid().ToString("N"), "local.db");
+        var storage = new LocalFlowTemplateStorage(new LocalTemplateStore(path));
+        WithFixture(fixture =>
+        {
+            TemplateFlow templateFlow = fixture.Manager.CreateFlowTemplate();
+            templateFlow.Load();
+            Assert.True(templateFlow.ApplyCreatePreset("flow-camera-capture"));
+            templateFlow.Create("Camera_Capture1");
+            TemplateModel<FlowParam> template = Assert.Single(TemplateFlow.Params);
+            var selection = fixture.View.SelectFlowTemplateAsync(template, replacementMode: FlowWorkspaceReplacementMode.AlreadyConfirmed);
+            PumpUntil(selection);
+            Assert.NotNull(selection.Result.Snapshot);
+            Assert.True(FlowValidator.TryValidate(fixture.Editor, out string validationError, out _), validationError);
+            test(fixture, storage, template);
+        }, associateInitialTemplate: false, createFlowTemplate: () => new TemplateFlow(storage, () => false,
+            () => throw new InvalidOperationException("This workflow test must not open MySQL.")));
+    }
+
+    private static FlowTemplateExecutionSnapshot RefreshSavedFlow(WorkspaceFixture fixture)
+    {
+        fixture.View.Refresh();
+        var refreshed = fixture.Controller.WaitForExecutionSnapshotAsync();
+        PumpUntil(refreshed);
+        return Assert.IsType<FlowTemplateExecutionSnapshot>(refreshed.Result.Snapshot);
     }
 
     private static void WithFixture(Action<WorkspaceFixture> test, bool associateInitialTemplate = true,

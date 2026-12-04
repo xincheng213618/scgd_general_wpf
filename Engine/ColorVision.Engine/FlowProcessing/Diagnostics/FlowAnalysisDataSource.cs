@@ -279,7 +279,9 @@ internal sealed class FlowAnalysisDataSource
 
         List<FlowNodeMessage> messages = GetHistoryMessagesByNodeId(record.NodeId, selectedRecords.Select(item => item.BatchId), readClient);
         messages.AddRange(session.Messages.Where(item => item.NodeId == record.NodeId));
-        messages.RemoveAll(item => scopedPairs.Contains(RunPair(item.BatchId, item.SerialNumber))
+        // A blank serial on a linked message is resolved against the admitted execution below.
+        messages.RemoveAll(item => (!string.IsNullOrWhiteSpace(item.SerialNumber) || !item.NodeRecordId.HasValue)
+            && scopedPairs.Contains(RunPair(item.BatchId, item.SerialNumber))
             && (item.NodeRecordId is not int id || !ownedRecordIds.Contains(id)));
         return FlowNodeComparisonHistory.FromSelectedRecords(record.NodeId, selectedRecords, messages);
     }

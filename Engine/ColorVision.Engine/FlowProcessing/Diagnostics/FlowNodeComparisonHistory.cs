@@ -30,8 +30,12 @@ internal sealed record FlowNodeComparisonHistory(
         IEnumerable<FlowNodeMessage> messages)
     {
         var selectedKeys = selectedRecords.Select(record => RunPair(record.BatchId, record.SerialNumber)).ToHashSet();
+        var selectedExecutions = selectedRecords.Where(record => record.Id > 0)
+            .Select(record => (record.BatchId, record.Id)).ToHashSet();
         var selectedMessages = messages.Where(message => message.NodeId == nodeId
-                && selectedKeys.Contains(RunPair(message.BatchId, message.SerialNumber)))
+                && (string.IsNullOrWhiteSpace(message.SerialNumber) && message.NodeRecordId is int recordId
+                    ? selectedExecutions.Contains((message.BatchId, recordId))
+                    : selectedKeys.Contains(RunPair(message.BatchId, message.SerialNumber))))
             .DistinctBy(message => (message.Id, message.BatchId, message.SerialNumber, message.MsgId, message.SendTime))
             .ToArray();
         return new(selectedRecords, selectedMessages, true);

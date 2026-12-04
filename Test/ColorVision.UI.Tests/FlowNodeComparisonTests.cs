@@ -60,6 +60,37 @@ public sealed class FlowNodeComparisonTests : IDisposable
     }
 
     [Fact]
+    public void HistoryKeepsBlankSerialOnlyForAnExactlyLinkedExecution()
+    {
+        string path = Path.Combine(_directory, "blank-linked-serial.db");
+        const string node = "fov";
+        FlowRunRecord currentRun;
+        FlowNodeRecord current, previous;
+        FlowNodeMessage currentMessage, previousMessage;
+        using (SqlSugarClient db = CreateDatabase(path))
+        {
+            currentRun = AddRun(db, 31, "current", "flow-a");
+            (current, currentMessage) = AddNode(db, 31, "current", node, "current");
+            AddRun(db, 32, "previous", "flow-a");
+            (previous, previousMessage) = AddNode(db, 32, "previous", node, "previous");
+            AddRun(db, 32, "foreign", "flow-b");
+            var (_, foreignMessage) = AddNode(db, 32, "foreign", node, "foreign");
+            db.Updateable<FlowNodeMessage>().SetColumns(row => row.SerialNumber == " \t")
+                .Where(row => row.Id == previousMessage.Id || row.Id == foreignMessage.Id).ExecuteCommand();
+            db.Insertable(new FlowNodeMessage { BatchId = 32, NodeId = node, SendTime = _time, SerialNumber = "" }).ExecuteCommand();
+            db.Insertable(new FlowNodeMessage { BatchId = 31, NodeId = node, SendTime = _time, SerialNumber = "", NodeRecordId = previous.Id }).ExecuteCommand();
+            db.Insertable(new FlowNodeMessage { BatchId = 32, NodeId = node, SendTime = _time, SerialNumber = "foreign", NodeRecordId = previous.Id }).ExecuteCommand();
+        }
+
+        var source = new FlowAnalysisDataSource(path);
+        FlowNodeComparisonHistory history = source.GetNodeComparisonHistory(Session(source, current, currentMessage, currentRun), current);
+
+        Assert.True(history.HasFlowIdentity);
+        Assert.Equal(new[] { currentMessage.Id, previousMessage.Id }, history.Messages.Select(message => message.Id).Order());
+        Assert.Equal(previousMessage.Id, Assert.Single(history.BuildRows(), row => row.Record.Id == previous.Id).Message?.Id);
+    }
+
+    [Fact]
     public void HistoryRequiresAttemptOwnershipWhenFlowsReuseBothBatchAndSerial()
     {
         string path = Path.Combine(_directory, "shared-run-pair.db");

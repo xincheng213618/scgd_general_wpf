@@ -145,32 +145,61 @@ namespace ColorVision.Engine.Templates.Flow
             IReadOnlyList<UnavailableLocalFlowTemplate> Unavailable,
             TemplateDatabase? Database);
 
+        internal static FlowParam? ReadLatestSavedFlow(FlowParam current)
+        {
+            if (LocalFlowTemplateStorage.IsLocalId(current.Id) && current.LocalStorage is { } local)
+            {
+                FlowParam? saved = local.Find(current.Id);
+                if (saved == null || !MatchesFlowKey(current, saved)) return null;
+                TryAttachCatalogRevision(saved);
+                return saved;
+            }
+
+            if (current.Id <= 0 || current.Database is not { } database) return current;
+
+            using var db = database.Open();
+            ModMasterModel? master = QueryMySqlFlows(db).First(item => item.Id == current.Id);
+            FlowParam? latest = master == null ? null : ReadMySqlFlow(db, master, database);
+            if (!database.IsCurrent) throw TemplateDatabase.Unavailable();
+            // Template-manager reconciliation owns ID changes after a sort. A
+            // focused read cannot safely adopt a different row as a save target.
+            if (latest == null || !MatchesFlowKey(current, latest)) return null;
+            TryAttachCatalogRevision(latest);
+            return latest;
+        }
+
+        private static bool MatchesFlowKey(FlowParam current, FlowParam candidate)
+            => string.Equals(current.FlowKey, candidate.FlowKey, StringComparison.Ordinal);
+
         private static IReadOnlyList<FlowParam> LoadMySql(TemplateDatabase database)
         {
-            using var Db = database.Open();
-            List<ModMasterModel> flows = Db.Queryable<ModMasterModel>().Where(x => x.Pid == 11).Where(x => x.TenantId == 0).Where(x => x.IsDelete == false).OrderBy(x => x.Id).ToList();
-            var values = new List<FlowParam>();
-            foreach (var dbModel in flows)
-            {
-                var details = Db.Queryable<ModDetailModel>().Where(x => x.Pid == dbModel.Id)
-                    .Select(it => new ModDetailModel
-                    {
-                        SysPid = it.SysPid,
-                        Pid = it.Pid,
-                        ValueA = it.ValueA,
-                        ValueB = it.ValueB,
-                        IsEnable = it.IsEnable,
-                        IsDelete = it.IsDelete,
-                        Value = SqlFunc.Subqueryable<SysResourceModel>()
-                            .Where(r => r.Id == SqlFunc.ToInt32(it.ValueA))
-                            .Select(r => r.Value)
-                    })
-                    .ToList();
-                var param = new FlowParam(dbModel, details) { Database = database };
-                AssignRuntimeIdentity(Db, param, details);
-                values.Add(param);
-            }
-            return values;
+            using var db = database.Open();
+            return QueryMySqlFlows(db).OrderBy(item => item.Id).ToList()
+                .Select(item => ReadMySqlFlow(db, item, database)).ToList();
+        }
+
+        private static ISugarQueryable<ModMasterModel> QueryMySqlFlows(SqlSugarClient db)
+            => db.Queryable<ModMasterModel>().Where(item => item.Pid == 11 && item.TenantId == 0 && !item.IsDelete);
+
+        private static FlowParam ReadMySqlFlow(SqlSugarClient db, ModMasterModel master, TemplateDatabase database)
+        {
+            var details = db.Queryable<ModDetailModel>().Where(item => item.Pid == master.Id)
+                .Select(it => new ModDetailModel
+                {
+                    SysPid = it.SysPid,
+                    Pid = it.Pid,
+                    ValueA = it.ValueA,
+                    ValueB = it.ValueB,
+                    IsEnable = it.IsEnable,
+                    IsDelete = it.IsDelete,
+                    Value = SqlFunc.Subqueryable<SysResourceModel>()
+                        .Where(resource => resource.Id == SqlFunc.ToInt32(it.ValueA))
+                        .Select(resource => resource.Value)
+                })
+                .ToList();
+            var flow = new FlowParam(master, details) { Database = database };
+            AssignRuntimeIdentity(db, flow, details);
+            return flow;
         }
 
         public override void Delete(int index) => DeleteTemplates(GetMarkedTemplatesOrCurrent(index));
