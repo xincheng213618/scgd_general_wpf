@@ -1,6 +1,8 @@
 using ColorVision.Common.ThirdPartyApps;
+using ColorVision.Engine.Diagnostics.HostBenchmark;
 using ColorVision.UI.Authorizations;
 using ColorVision.UI.Desktop.MenuItemManager;
+using ColorVision.UI.Desktop.ThirdPartyApps;
 using ColorVision.UI.Menus;
 using ColorVision.UI.Menus.Base.Edit;
 using ColorVision.UI.Menus.Base.File;
@@ -72,7 +74,7 @@ namespace ColorVision.UI.Tests
         }
 
         [Fact]
-        public void ServiceManagerEntriesAreAvailableToGuests()
+        public void ServiceManagerHelpMenuIsAvailableToGuests()
         {
             Authorization previousAuthorization = Authorization.Instance;
             try
@@ -85,16 +87,31 @@ namespace ColorVision.UI.Tests
                 Assert.Equal("ServiceManager", menu.GuidId);
                 Assert.Equal(0, menu.Order);
                 Assert.True(menu.Command!.CanExecute(null));
-
-                var app = Assert.Single(new WindowsServicePlugin.ServiceManager.ServiceManagerAppProvider().GetThirdPartyApps());
-                Assert.Equal(PermissionMode.Guest, app.RequiredPermission);
-                Assert.True(app.IsAuthorized);
-                Assert.True(app.DoubleClickCommand.CanExecute(null));
             }
             finally
             {
                 Authorization.Instance = previousAuthorization;
             }
+        }
+
+        [Fact]
+        public void NetworkConnectionsIsTheOnlyBuiltInSystemTool()
+        {
+            var app = Assert.Single(new SystemAppProvider().GetThirdPartyApps());
+
+            Assert.Equal(ThirdPartyAppCategory.System, app.Category);
+            Assert.Equal("control.exe", app.LaunchPath);
+            Assert.Equal("ncpa.cpl", app.LaunchArguments);
+        }
+
+        [Fact]
+        public void BenchmarkIsAnInternalToolAvailableToGuests()
+        {
+            var app = Assert.Single(new HostBenchmarkAppProvider().GetThirdPartyApps());
+
+            Assert.Equal(ThirdPartyAppCategory.Internal, app.Category);
+            Assert.True(app.IsAuthorizedFor(PermissionMode.Guest));
+            Assert.NotNull(app.LaunchAction);
         }
 
         [Fact]
