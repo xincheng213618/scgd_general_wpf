@@ -4,7 +4,7 @@ import type { ColumnsType } from 'antd/es/table'
 import { useCallback, useEffect, useState } from 'react'
 import { getBrowse } from '../services/site'
 import type { BrowseDirectoryPayload, StorageItem } from '../types/site'
-import { downloadPath, humanSize, shortDate } from '../utils/format'
+import { browsePath, downloadPath, humanSize, shortDate } from '../utils/format'
 
 export function FilesPage() {
   const { message } = App.useApp()
@@ -72,7 +72,7 @@ export function FilesPage() {
       title: '操作',
       width: 140,
       render: (_, record) => (
-        <Button href={record.is_dir ? `/browse/${record.relative_path}` : downloadPath(record.relative_path)}>
+        <Button href={record.is_dir ? browsePath(record.relative_path) : downloadPath(record.relative_path)}>
           {record.is_dir ? '前台打开' : '下载'}
         </Button>
       ),

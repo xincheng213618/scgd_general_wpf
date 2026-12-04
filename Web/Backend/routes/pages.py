@@ -11,7 +11,7 @@ import hashlib
 import sqlite3
 from contextlib import closing
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 from flask import Blueprint, abort, current_app, jsonify, redirect, request
 from werkzeug.exceptions import Forbidden
@@ -350,7 +350,7 @@ def api_site_browse(subpath: str = ""):
             "is_file": True,
             "name": target.name,
             "subpath": normalized,
-            "download_url": f"/download/{normalized}",
+            "download_url": f"/download/{quote(normalized, safe='/')}",
         })
 
     limit = _parse_int("limit", default=200, minimum=1, maximum=1000)

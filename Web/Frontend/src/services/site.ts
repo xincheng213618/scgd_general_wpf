@@ -23,6 +23,7 @@ import {
   WEB_CLIENT_HEADER_NAME,
   WEB_CLIENT_HEADER_VALUE,
 } from './request.ts'
+import { encodeStoragePath } from '../utils/format.ts'
 
 function queryString(params: Record<string, string | number | undefined>) {
   const search = new URLSearchParams()
@@ -106,7 +107,7 @@ export function getBrowse(
   params: { limit?: number; offset?: number; q?: string; type?: string } = {},
   signal?: AbortSignal,
 ) {
-  const path = subpath ? `/${subpath.split('/').map(encodeURIComponent).join('/')}` : ''
+  const path = subpath ? `/${encodeStoragePath(subpath)}` : ''
   return getJson<BrowsePayload>(`/api/site/browse${path}${queryString(params)}`, signal)
 }
 

@@ -5,6 +5,7 @@ import stat
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
+from urllib.parse import quote
 
 
 def storage_relative(storage: Path, path: Path) -> str:
@@ -121,7 +122,7 @@ def build_breadcrumbs(subpath: str, *, root_label: str = "Home") -> list[tuple[s
     parts = [p for p in subpath.split("/") if p]
     breadcrumbs = [(root_label, "/browse")]
     for index, part in enumerate(parts):
-        breadcrumbs.append((part, "/browse/" + "/".join(parts[: index + 1])))
+        breadcrumbs.append((part, "/browse/" + quote("/".join(parts[: index + 1]), safe="/")))
     return breadcrumbs
 
 

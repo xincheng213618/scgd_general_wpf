@@ -23,8 +23,27 @@ export function shortDate(value?: string) {
   return normalized.replace('T', ' ').slice(0, 16)
 }
 
+export function encodeStoragePath(relativePath: string) {
+  return relativePath.split('/').map(encodeURIComponent).join('/')
+}
+
+export function browsePath(relativePath = '') {
+  return relativePath ? `/browse/${encodeStoragePath(relativePath)}` : '/browse'
+}
+
+export function storagePathFromBrowseLocation(pathname: string) {
+  // Router splats interpret a literal %2F in a filename as a path separator.
+  return pathname.slice('/browse'.length).replace(/^\/+/, '').split('/').map((segment) => {
+    try {
+      return decodeURIComponent(segment)
+    } catch {
+      return segment
+    }
+  }).join('/')
+}
+
 export function downloadPath(relativePath?: string) {
-  return relativePath ? `/download/${relativePath}` : '#'
+  return relativePath ? `/download/${encodeStoragePath(relativePath)}` : '#'
 }
 
 export function exactInstallerDownloadPath(relativePath?: string, reportedVersion?: string) {

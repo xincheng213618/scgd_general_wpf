@@ -12,7 +12,7 @@ import { Link } from 'react-router-dom'
 import { PublicResourceStatus } from '../components/PublicResourceStatus'
 import { useAsyncResource } from '../hooks/useAsyncResource'
 import { getTools } from '../services/site'
-import { downloadPath, humanSize, shortDate } from '../utils/format'
+import { browsePath, downloadPath, humanSize, shortDate } from '../utils/format'
 import { publicResourceError } from '../utils/publicResourceError'
 import './ToolsPage.css'
 
@@ -213,7 +213,7 @@ export function ToolsPage() {
               </thead>
               <tbody>
                 {visibleItems.map((item) => {
-                  const browseUrl = `/browse/${item.relative_path}`
+                  const browseUrl = browsePath(item.relative_path)
                   return (
                     <tr key={item.relative_path}>
                       <td>

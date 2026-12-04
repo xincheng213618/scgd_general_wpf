@@ -13,8 +13,8 @@ from db_cache import CacheManager
 from routes import pages
 from services.app_download_replicas import AppDownloadReplica, find_app_download_replica, register_app_download_replica
 from services.artifact_delivery import ArtifactDeliveryService
-from services.artifact_index import refresh_release_index, refresh_update_index
-from storage_paths import is_safe_version
+from services.artifact_index import refresh_release_index, refresh_tool_index, refresh_update_index
+from storage_paths import is_safe_version, normalize_relative_path, resolve_storage_file, storage_target
 
 
 class AppDownloadRouteTests(unittest.TestCase):
@@ -56,6 +56,43 @@ class AppDownloadRouteTests(unittest.TestCase):
         context.start()
         self.addCleanup(context.stop)
         self.client = self.app.test_client()
+
+    def test_public_storage_path_roundtrip_for_hash_space_and_literal_percent_escape(self):
+        relative_paths = (
+            ("Tool/C# SDK.zip", "Tool/C%23%20SDK.zip"),
+            ("Tool/C# 100%/SDK %2F.zip", "Tool/C%23%20100%25/SDK%20%252F.zip"),
+        )
+        for relative_path, _ in relative_paths:
+            target = self.storage / relative_path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(self.payload)
+        self.assertFalse(refresh_tool_index(self.cache, self.storage)["errors"])
+        tools = self.client.get("/api/site/tools")
+        self.assertEqual(tools.status_code, 200)
+        self.assertIn(relative_paths[0][0], {item["relative_path"] for item in tools.get_json()["items"]})
+
+        with (
+            patch.object(pages._ctx, "normalize_relative_path", normalize_relative_path, create=True),
+            patch.object(pages._ctx, "storage_target", lambda path: storage_target(self.storage, path), create=True),
+            patch.object(pages._ctx, "services", SimpleNamespace(
+                resolve_storage_file=lambda path: resolve_storage_file(self.storage, path),
+            ), create=True),
+            patch.object(pages, "_has_admin_storage_auth", return_value=False),
+        ):
+            directory_url = "/api/site/browse/Tool/C%23%20100%25"
+            directory = self.client.get(directory_url)
+            self.assertEqual(directory.status_code, 200)
+            self.assertEqual(directory.get_json()["breadcrumbs"][-1], ["C# 100%", "/browse/Tool/C%23%20100%25"])
+            self.assertEqual(directory.get_json()["items"][0]["relative_path"], relative_paths[1][0])
+            for relative_path, encoded_path in relative_paths:
+                with self.subTest(relative_path=relative_path):
+                    detail = self.client.get(f"/api/site/browse/{encoded_path}")
+                    self.assertEqual(detail.status_code, 200)
+                    self.assertEqual(detail.get_json()["subpath"], relative_path)
+                    self.assertEqual(detail.get_json()["download_url"], f"/download/{encoded_path}")
+                    with self.client.get(detail.get_json()["download_url"]) as download:
+                        self.assertEqual(download.status_code, 200)
+                        self.assertEqual(download.get_data(), self.payload)
 
     def test_exact_downloads_serve_verified_replicas_without_resolving_the_originals(self):
         for endpoint, logical_path in self.downloads:

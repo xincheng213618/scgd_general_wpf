@@ -6,7 +6,7 @@ import { PublicResourceStatus } from '../components/PublicResourceStatus'
 import { useAsyncResource } from '../hooks/useAsyncResource'
 import { getUpdates } from '../services/site'
 import type { StorageItem, UpdatePackage } from '../types/site'
-import { downloadPath, humanSize, shortDate } from '../utils/format'
+import { browsePath, downloadPath, humanSize, shortDate } from '../utils/format'
 import { publicResourceError } from '../utils/publicResourceError'
 
 const updateColumns: ColumnsType<UpdatePackage> = [
@@ -41,7 +41,7 @@ const otherColumns: ColumnsType<StorageItem> = [
     title: '操作',
     width: 120,
     render: (_, record) => (
-      <Button href={record.is_dir ? `/browse/${record.relative_path}` : downloadPath(record.relative_path)}>
+      <Button href={record.is_dir ? browsePath(record.relative_path) : downloadPath(record.relative_path)}>
         {record.is_dir ? '打开' : '下载'}
       </Button>
     ),
