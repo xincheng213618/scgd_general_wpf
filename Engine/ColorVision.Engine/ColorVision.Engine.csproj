@@ -31,7 +31,6 @@
 		<PackageReference Include="SharpSevenZip.StrongName" Version="2.0.130" GeneratePathProperty="true" />
 		<PackageReference Include="SqlSugarCore" Version="5.1.4.221" />
 		<PackageReference Include="System.IO.Ports" Version="10.0.15" />
-		<PackageReference Include="System.Management" Version="10.0.15" />
 		<PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.15" />
 	</ItemGroup>
 
@@ -91,7 +90,6 @@
 		<Resource Include="Assets\Image\ColorVision.png" />
 		<Resource Include="Assets\Image\ColorVision1.ico" />
 		<Resource Include="Assets\Image\connect.png" />
-		<Resource Include="Assets\Image\BenchmarkOptics.png" />
 		<Resource Include="Assets\png\PowerToy.png" />
 	</ItemGroup>
 

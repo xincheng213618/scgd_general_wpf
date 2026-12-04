@@ -3833,4 +3833,110 @@ Workspace: {2}</value>
   <data name="测试 MCP 连接" xml:space="preserve"><value>Test MCP connection</value></data>
   <data name="刷新外部 MCP" xml:space="preserve"><value>Refresh external MCP</value></data>
   <data name="测试模型连接" xml:space="preserve"><value>Test model connection</value></data>
+  <data name="基准测试" xml:space="preserve"><value>Benchmark</value></data>
+  <data name="读取基准测试历史失败" xml:space="preserve"><value>Could not read benchmark history</value></data>
+  <data name="正在测试 CPU 和内存…" xml:space="preserve"><value>Testing CPU and memory…</value></data>
+  <data name="正在保存测试结果…" xml:space="preserve"><value>Saving benchmark results…</value></data>
+  <data name="基准测试失败" xml:space="preserve"><value>Benchmark failed</value></data>
+  <data name="无法打开测试结果。{0}" xml:space="preserve"><value>Could not open the result. {0}</value></data>
+  <data name="已切换导出参考记录。" xml:space="preserve"><value>The export reference has changed.</value></data>
+  <data name="设置导出参考失败" xml:space="preserve"><value>Could not set the export reference</value></data>
+  <data name="导出基准测试结果" xml:space="preserve"><value>Export benchmark results</value></data>
+  <data name="结果已导出到 {0}" xml:space="preserve"><value>Results exported to {0}</value></data>
+  <data name="导出测试结果失败" xml:space="preserve"><value>Could not export benchmark results</value></data>
+  <data name="测试已取消。" xml:space="preserve"><value>The benchmark was canceled.</value></data>
+  <data name="历史成绩" xml:space="preserve"><value>Previous results</value></data>
+  <data name="历史成绩（{0}）" xml:space="preserve"><value>Previous results ({0})</value></data>
+  <data name="正在保存…" xml:space="preserve"><value>Saving…</value></data>
+  <data name="正在测试…" xml:space="preserve"><value>Running…</value></data>
+  <data name="开始测试" xml:space="preserve"><value>Start benchmark</value></data>
+  <data name="正在取消测试…" xml:space="preserve"><value>Canceling benchmark…</value></data>
+  <data name="应用启动 {0:yyyy-MM-dd HH:mm:ss}&#xA;Windows 启动 {1:yyyy-MM-dd HH:mm:ss}（约）" xml:space="preserve"><value>App started {0:yyyy-MM-dd HH:mm:ss}&#xA;Windows started {1:yyyy-MM-dd HH:mm:ss} (approx.)</value></data>
+  <data name="{0:N1} 分" xml:space="preserve"><value>{0:N1} pts</value></data>
+  <data name="已分享" xml:space="preserve"><value>Shared</value></data>
+  <data name="分享待重试" xml:space="preserve"><value>Share pending retry</value></data>
+  <data name="未分享" xml:space="preserve"><value>Not shared</value></data>
+  <data name="{0}  ·  导出参考" xml:space="preserve"><value>{0} · Export reference</value></data>
+  <data name="运行测试" xml:space="preserve"><value>Run benchmark</value></data>
+  <data name="图像处理基准" xml:space="preserve"><value>Image processing benchmark</value></data>
+  <data name="测量 CPU 与内存处理全幅图像的速度" xml:space="preserve"><value>Measure CPU and memory performance on full-frame images</value></data>
+  <data name="基准测试正在运行" xml:space="preserve"><value>Benchmark running</value></data>
+  <data name="打开最近一次成绩" xml:space="preserve"><value>Open latest result</value></data>
+  <data name="最近一次成绩" xml:space="preserve"><value>Latest result</value></data>
+  <data name="完成测试后，成绩会出现在这里。" xml:space="preserve"><value>Results appear here after the benchmark finishes.</value></data>
+  <data name="测试历史" xml:space="preserve"><value>Benchmark history</value></data>
+  <data name="查看成绩" xml:space="preserve"><value>View result</value></data>
+  <data name="设为导出参考" xml:space="preserve"><value>Set as export reference</value></data>
+  <data name="导出 JSON" xml:space="preserve"><value>Export JSON</value></data>
+  <data name="正在读取测试历史…" xml:space="preserve"><value>Reading benchmark history…</value></data>
+  <data name="导出文件不能覆盖基准测试历史。" xml:space="preserve"><value>The export file cannot overwrite benchmark history.</value></data>
+  <data name="基准测试历史的数据格式无效或版本不兼容。" xml:space="preserve"><value>The benchmark history has an invalid format or an incompatible version.</value></data>
+  <data name="找不到所选的基准测试记录。" xml:space="preserve"><value>The selected benchmark record was not found.</value></data>
+  <data name="读取基准测试历史超时。" xml:space="preserve"><value>Reading benchmark history timed out.</value></data>
+  <data name="服务器返回的公开对照数据无效。" xml:space="preserve"><value>The server returned invalid public comparison data.</value></data>
+  <data name="服务器返回的成绩信息无效。" xml:space="preserve"><value>The server returned invalid results.</value></data>
+  <data name="暂时无法连接性能榜服务，请稍后重试。" xml:space="preserve"><value>The leaderboard service is unavailable. Try again later.</value></data>
+  <data name="连接性能榜服务器超时，请稍后重试。" xml:space="preserve"><value>The leaderboard server timed out. Try again later.</value></data>
+  <data name="性能榜服务器返回了无效数据。" xml:space="preserve"><value>The leaderboard server returned invalid data.</value></data>
+  <data name="当前没有可用的性能榜地址。" xml:space="preserve"><value>No leaderboard address is available.</value></data>
+  <data name="无法加密提交密钥。" xml:space="preserve"><value>Could not encrypt the submission key.</value></data>
+  <data name="无法读取原有分享身份。历史成绩仍保存在本机。" xml:space="preserve"><value>Could not read the existing sharing identity. Previous results are still saved on this computer.</value></data>
+  <data name="性能榜分享设置正在使用，请稍后重试。" xml:space="preserve"><value>The leaderboard sharing settings are in use. Try again later.</value></data>
+  <data name="无法读取或保存本机的性能榜分享设置。" xml:space="preserve"><value>Could not read or save the local leaderboard sharing settings.</value></data>
+  <data name="服务器拒绝了分享身份或当前请求。" xml:space="preserve"><value>The server rejected the sharing identity or the request.</value></data>
+  <data name="服务器不接受该测试结果，请确认客户端和服务版本。" xml:space="preserve"><value>The server did not accept this result. Verify the client and server versions.</value></data>
+  <data name="服务器发现分享身份或记录冲突。" xml:space="preserve"><value>The server found a conflict in the sharing identity or record.</value></data>
+  <data name="服务器未提供公开对照接口。" xml:space="preserve"><value>The server does not provide a public comparison endpoint.</value></data>
+  <data name="服务器未提供性能榜分享接口。" xml:space="preserve"><value>The server does not provide a leaderboard sharing endpoint.</value></data>
+  <data name="提交过于频繁，请稍后重试。" xml:space="preserve"><value>Too many submissions. Try again later.</value></data>
+  <data name="性能榜服务器返回 HTTP {0}。" xml:space="preserve"><value>The leaderboard server returned HTTP {0}.</value></data>
+  <data name="可用物理内存不足 1 GiB，无法可靠完成全幅图像基准测试。" xml:space="preserve"><value>At least 1 GiB of available physical memory is required to run the full-frame benchmark reliably.</value></data>
+  <data name="基准项目 {0} 返回了无效计时。" xml:space="preserve"><value>Benchmark task {0} returned an invalid duration.</value></data>
+  <data name="成绩已公开分享。" xml:space="preserve"><value>The result was shared publicly.</value></data>
+  <data name="成绩已保存在本机，可以重试分享。" xml:space="preserve"><value>The result was saved on this computer. You can retry sharing it.</value></data>
+  <data name="测试 {0:yyyy-MM-dd HH:mm:ss}   ·   应用启动 {1:HH:mm:ss}   ·   Windows 启动 {2:MM-dd HH:mm:ss}（约）" xml:space="preserve"><value>Benchmark {0:yyyy-MM-dd HH:mm:ss} · App started {1:HH:mm:ss} · Windows started {2:MM-dd HH:mm:ss} (approx.)</value></data>
+  <data name="中位数 {0:N2} ms" xml:space="preserve"><value>Median {0:N2} ms</value></data>
+  <data name="CPU · {0} 个逻辑处理器" xml:space="preserve"><value>CPU · {0} logical processors</value></data>
+  <data name="内存  {0:N1} GiB" xml:space="preserve"><value>Memory {0:N1} GiB</value></data>
+  <data name="这条历史记录无法按当前标准计分" xml:space="preserve"><value>This previous result cannot be scored using the current benchmark standard.</value></data>
+  <data name="比标准参考高 {0:N1}%" xml:space="preserve"><value>{0:N1}% above the standard reference</value></data>
+  <data name="比标准参考低 {0:N1}%" xml:space="preserve"><value>{0:N1}% below the standard reference</value></data>
+  <data name="与标准参考持平" xml:space="preserve"><value>Matches the standard reference</value></data>
+  <data name="标准参考" xml:space="preserve"><value>Standard reference</value></data>
+  <data name="示例" xml:space="preserve"><value>Example</value></data>
+  <data name="持平" xml:space="preserve"><value>Unchanged</value></data>
+  <data name="{0:+0.0;-0.0} 分" xml:space="preserve"><value>{0:+0.0;-0.0} pts</value></data>
+  <data name="正在读取公开成绩…" xml:space="preserve"><value>Reading public results…</value></data>
+  <data name="榜单采用了不同的基准版本。" xml:space="preserve"><value>The leaderboard uses a different benchmark version.</value></data>
+  <data name="等待其他电脑分享。带有「示例」标记的条目仅用于演示。" xml:space="preserve"><value>Waiting for other computers to share results. Entries labeled Example are for demonstration.</value></data>
+  <data name="公开成绩 · {0:HH:mm:ss} 更新，有两次成绩时显示分差" xml:space="preserve"><value>Public results · Updated at {0:HH:mm:ss}. The score change appears when two results are available.</value></data>
+  <data name="暂时无法读取公开成绩。" xml:space="preserve"><value>Public results are temporarily unavailable.</value></data>
+  <data name="暂时无法刷新，正在显示上次读取的成绩。" xml:space="preserve"><value>Could not refresh. Showing the last retrieved results.</value></data>
+  <data name="正在重新连接分享服务…" xml:space="preserve"><value>Reconnecting to the sharing service…</value></data>
+  <data name="正在分享…" xml:space="preserve"><value>Sharing…</value></data>
+  <data name="成绩已提交，公开对比暂不可用。" xml:space="preserve"><value>The result was submitted. Public comparison is temporarily unavailable.</value></data>
+  <data name="成绩已保存在本机。{0}" xml:space="preserve"><value>The result was saved on this computer. {0}</value></data>
+  <data name="已分享，本机暂时无法记录分享状态。" xml:space="preserve"><value>The result was shared, but the sharing status could not be saved on this computer.</value></data>
+  <data name="分享暂未成功，成绩已保存在本机。" xml:space="preserve"><value>Sharing did not complete. The result was saved on this computer.</value></data>
+  <data name="已分享，正在打开网页对比。" xml:space="preserve"><value>The result was shared. Opening the comparison page.</value></data>
+  <data name="已分享。可重试打开对比网页。" xml:space="preserve"><value>The result was shared. You can try opening the comparison page again.</value></data>
+  <data name="测试详情 ▴" xml:space="preserve"><value>Benchmark details ▴</value></data>
+  <data name="测试详情 ▾" xml:space="preserve"><value>Benchmark details ▾</value></data>
+  <data name="打开对比网页" xml:space="preserve"><value>Open comparison page</value></data>
+  <data name="分享成绩" xml:space="preserve"><value>Share result</value></data>
+  <data name="重试打开网页" xml:space="preserve"><value>Retry opening page</value></data>
+  <data name="正在重试…" xml:space="preserve"><value>Retrying…</value></data>
+  <data name="重试分享" xml:space="preserve"><value>Retry sharing</value></data>
+  <data name="整帧内存复制" xml:space="preserve"><value>Full-frame memory copy</value></data>
+  <data name="16 位红蓝通道交换" xml:space="preserve"><value>16-bit red/blue channel swap</value></data>
+  <data name="BayerRG16 转换（合成输入）" xml:space="preserve"><value>BayerRG16 conversion (synthetic input)</value></data>
+  <data name="全幅像素计算" xml:space="preserve"><value>Full-frame pixel computation</value></data>
+  <data name="基准测试成绩" xml:space="preserve"><value>Benchmark result</value></data>
+  <data name="基准测试得分" xml:space="preserve"><value>Benchmark score</value></data>
+  <data name="分" xml:space="preserve"><value>pts</value></data>
+  <data name="分享后公开硬件配置和得分" xml:space="preserve"><value>Sharing makes the hardware configuration and score public</value></data>
+  <data name="和其他电脑对比" xml:space="preserve"><value>Compare with other computers</value></data>
+  <data name="显卡" xml:space="preserve"><value>Graphics</value></data>
+  <data name="内存 {0:N1} GiB" xml:space="preserve"><value>Memory {0:N1} GiB</value></data>
+  <data name="本机" xml:space="preserve"><value>This computer</value></data>
 </root>

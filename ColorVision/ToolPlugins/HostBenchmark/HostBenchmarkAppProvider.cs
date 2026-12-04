@@ -2,7 +2,7 @@ using ColorVision.Common.ThirdPartyApps;
 using System.Collections.Generic;
 using System.Windows;
 
-namespace ColorVision.Engine.Diagnostics.HostBenchmark;
+namespace ColorVision.ToolPlugins.HostBenchmark;
 
 public sealed class HostBenchmarkAppProvider : IThirdPartyAppProvider
 {
@@ -12,7 +12,7 @@ public sealed class HostBenchmarkAppProvider : IThirdPartyAppProvider
     {
         yield return new ThirdPartyAppInfo
         {
-            Name = EngineLocalization.Get("基准测试"),
+            Name = DisplayText.Get("基准测试"),
             Group = "ColorVision",
             Category = ThirdPartyAppCategory.Internal,
             Order = 3,

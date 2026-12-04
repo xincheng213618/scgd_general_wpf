@@ -8,7 +8,7 @@ using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace ColorVision.Engine.Diagnostics.HostBenchmark;
+namespace ColorVision.ToolPlugins.HostBenchmark;
 
 internal sealed record HostBenchmarkMetric(string Id, double MedianMilliseconds, double P95Milliseconds, double[] SamplesMilliseconds);
 internal sealed record HostBenchmarkPublicShare(double OverallScore, string ScoringVersion);
@@ -65,7 +65,7 @@ internal static class HostBenchmarkRunner
         long memoryBefore = PerformanceInfo.GetPhysicalAvailableMemoryInMiB();
         // The two full-size buffers use about 700 MiB. Avoid a sample dominated by paging.
         if (memoryBefore is >= 0 and < 1024)
-            throw new InvalidOperationException(EngineLocalization.Get("可用物理内存不足 1 GiB，无法可靠完成全幅图像基准测试。"));
+            throw new InvalidOperationException(DisplayText.Get("可用物理内存不足 1 GiB，无法可靠完成全幅图像基准测试。"));
 
         HostBenchmarkMetric[] metrics = Measure(cancellationToken);
         long memoryAfter = PerformanceInfo.GetPhysicalAvailableMemoryInMiB();
@@ -111,7 +111,7 @@ internal static class HostBenchmarkRunner
     private static HostBenchmarkMetric Summarize(string id, double[] samples)
     {
         if (samples.Any(value => !double.IsFinite(value) || value <= 0))
-            throw new InvalidOperationException(EngineLocalization.Format($"基准项目 {id} 返回了无效计时。"));
+            throw new InvalidOperationException(DisplayText.Format($"基准项目 {id} 返回了无效计时。"));
 
         double[] sorted = (double[])samples.Clone();
         Array.Sort(sorted);

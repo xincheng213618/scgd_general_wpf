@@ -14,7 +14,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace ColorVision.Engine.Diagnostics.HostBenchmark;
+namespace ColorVision.ToolPlugins.HostBenchmark;
 
 internal sealed record HostBenchmarkShareProfile(Guid DeviceId, string ServerUrl, string DeviceName, byte[]? ProtectedApiKey);
 
@@ -81,7 +81,7 @@ internal sealed class HostBenchmarkSharing
             || string.IsNullOrWhiteSpace(snapshot.ReferenceName) || !IsValidScore(snapshot.ReferenceScore)
             || snapshot.References is null || snapshot.References.Any(item => !IsValidReference(item))
             || snapshot.ExampleReferences?.Any(item => !IsValidReference(item)) == true)
-            throw new HostBenchmarkShareException(EngineLocalization.Get("服务器返回的公开对照数据无效。"));
+            throw new HostBenchmarkShareException(DisplayText.Get("服务器返回的公开对照数据无效。"));
         return snapshot;
     }
 
@@ -122,7 +122,7 @@ internal sealed class HostBenchmarkSharing
         request.Content = JsonContent.Create(payload, options: JsonOptions);
         var result = await SendAsync<HostBenchmarkShareResult>(request, cancellationToken).ConfigureAwait(false);
         if (result is null || result.RunId != run.Id || !IsValidScore(result.OverallScore) || string.IsNullOrWhiteSpace(result.ScoringVersion))
-            throw new HostBenchmarkShareException(EngineLocalization.Get("服务器返回的成绩信息无效。"));
+            throw new HostBenchmarkShareException(DisplayText.Get("服务器返回的成绩信息无效。"));
         return result;
     }
 
@@ -137,15 +137,15 @@ internal sealed class HostBenchmarkSharing
         }
         catch (HttpRequestException)
         {
-            throw new HostBenchmarkShareException(EngineLocalization.Get("暂时无法连接性能榜服务，请稍后重试。"));
+            throw new HostBenchmarkShareException(DisplayText.Get("暂时无法连接性能榜服务，请稍后重试。"));
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new HostBenchmarkShareException(EngineLocalization.Get("连接性能榜服务器超时，请稍后重试。"));
+            throw new HostBenchmarkShareException(DisplayText.Get("连接性能榜服务器超时，请稍后重试。"));
         }
         catch (JsonException)
         {
-            throw new HostBenchmarkShareException(EngineLocalization.Get("性能榜服务器返回了无效数据。"));
+            throw new HostBenchmarkShareException(DisplayText.Get("性能榜服务器返回了无效数据。"));
         }
     }
 
@@ -159,7 +159,7 @@ internal sealed class HostBenchmarkSharing
     private static Uri GetServer(string serverUrl)
     {
         if (!TryGetServer(serverUrl, out Uri? server))
-            throw new HostBenchmarkShareException(EngineLocalization.Get("当前没有可用的性能榜地址。"));
+            throw new HostBenchmarkShareException(DisplayText.Get("当前没有可用的性能榜地址。"));
         return server;
     }
 
@@ -189,7 +189,7 @@ internal sealed class HostBenchmarkSharing
     {
         byte[] plaintext = Encoding.UTF8.GetBytes(apiKey);
         try { return ProtectedData.Protect(plaintext, KeyEntropy(server), DataProtectionScope.CurrentUser); }
-        catch (CryptographicException) { throw new HostBenchmarkShareException(EngineLocalization.Get("无法加密提交密钥。")); }
+        catch (CryptographicException) { throw new HostBenchmarkShareException(DisplayText.Get("无法加密提交密钥。")); }
         finally { CryptographicOperations.ZeroMemory(plaintext); }
     }
 
@@ -272,7 +272,7 @@ internal sealed class HostBenchmarkSharing
     private static HostBenchmarkShareProfile? FindProfile(ShareSettings settings, string serverUrl) =>
         settings.Profiles.FirstOrDefault(item => item.ServerUrl == serverUrl);
 
-    private static HostBenchmarkShareException InvalidIdentity() => new(EngineLocalization.Get("无法读取原有分享身份。历史成绩仍保存在本机。"));
+    private static HostBenchmarkShareException InvalidIdentity() => new(DisplayText.Get("无法读取原有分享身份。历史成绩仍保存在本机。"));
 
     private void WriteSettings(ShareSettings settings, HostBenchmarkShareProfile profile)
     {
@@ -298,14 +298,14 @@ internal sealed class HostBenchmarkSharing
         using var mutex = new Mutex(false, "Local\\ColorVision.HostBenchmark.Share." + Convert.ToHexString(hash));
         try
         {
-            if (!mutex.WaitOne(TimeSpan.FromSeconds(4))) throw new HostBenchmarkShareException(EngineLocalization.Get("性能榜分享设置正在使用，请稍后重试。"));
+            if (!mutex.WaitOne(TimeSpan.FromSeconds(4))) throw new HostBenchmarkShareException(DisplayText.Get("性能榜分享设置正在使用，请稍后重试。"));
         }
         catch (AbandonedMutexException) { }
 
         try { return operation(); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            throw new HostBenchmarkShareException(EngineLocalization.Get("无法读取或保存本机的性能榜分享设置。"));
+            throw new HostBenchmarkShareException(DisplayText.Get("无法读取或保存本机的性能榜分享设置。"));
         }
         finally { mutex.ReleaseMutex(); }
     }
@@ -323,12 +323,12 @@ internal sealed class HostBenchmarkSharing
 
     private static string StatusMessage(HttpStatusCode status, HttpMethod method) => status switch
     {
-        HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => EngineLocalization.Get("服务器拒绝了分享身份或当前请求。"),
-        HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity => EngineLocalization.Get("服务器不接受该测试结果，请确认客户端和服务版本。"),
-        HttpStatusCode.Conflict => EngineLocalization.Get("服务器发现分享身份或记录冲突。"),
-        HttpStatusCode.NotFound => method == HttpMethod.Get ? EngineLocalization.Get("服务器未提供公开对照接口。") : EngineLocalization.Get("服务器未提供性能榜分享接口。"),
-        HttpStatusCode.TooManyRequests => EngineLocalization.Get("提交过于频繁，请稍后重试。"),
-        _ => EngineLocalization.Format($"性能榜服务器返回 HTTP {(int)status}。")
+        HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => DisplayText.Get("服务器拒绝了分享身份或当前请求。"),
+        HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity => DisplayText.Get("服务器不接受该测试结果，请确认客户端和服务版本。"),
+        HttpStatusCode.Conflict => DisplayText.Get("服务器发现分享身份或记录冲突。"),
+        HttpStatusCode.NotFound => method == HttpMethod.Get ? DisplayText.Get("服务器未提供公开对照接口。") : DisplayText.Get("服务器未提供性能榜分享接口。"),
+        HttpStatusCode.TooManyRequests => DisplayText.Get("提交过于频繁，请稍后重试。"),
+        _ => DisplayText.Format($"性能榜服务器返回 HTTP {(int)status}。")
     };
 
     private sealed record ShareSettings(int SchemaVersion, string ActiveServerUrl, HostBenchmarkShareProfile[] Profiles);

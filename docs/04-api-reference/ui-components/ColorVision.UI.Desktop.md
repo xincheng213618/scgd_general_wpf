@@ -4,7 +4,7 @@ knowledge_type: "reference"
 status: "current"
 summary: "桌面辅助壳层而非产品主入口：定位设置、市场下载、第三方工具、反馈和特权崩溃诊断。"
 aliases: ["设置窗口和插件市场在哪里","ColorVision.UI.Desktop","SettingWindow","MarketplacePackageDownloadService","下载管理器","断点续传","Aria2cDownloadManager","SSCOM","sscom51.ini","SSCOM 调试预设","多条字符串发送"]
-code_paths: ["UI/ColorVision.UI.Desktop/ColorVision.UI.Desktop.csproj","UI/ColorVision.UI.Desktop/App.xaml","UI/ColorVision.UI.Desktop/App.xaml.cs","UI/ColorVision.UI.Desktop/MainWindow.xaml","UI/ColorVision.UI.Desktop/MainWindow.xaml.cs","UI/ColorVision.UI.Desktop/Settings/SettingWindow.xaml.cs","UI/ColorVision.UI.Desktop/Marketplace","UI/ColorVision.UI.Desktop/Download","UI/ColorVision.UI.Desktop/Wizards","UI/ColorVision.UI.Desktop/ThirdPartyApps","UI/ColorVision.UI.Desktop/Diagnostics","UI/ColorVision.UI.Desktop/Feedback","Engine/ColorVision.Engine/Mysql/CameraCaptureTimingFeedbackCollector.cs","UI/ColorVision.UI.Desktop/README.md","ColorVision/ToolPlugins/ThirdPartyApps/SscomLauncher.cs","ColorVision/ToolPlugins/ThirdPartyApps/SscomPresetWindow.xaml.cs","ColorVision/ToolPlugins/ThirdPartyApps/SscomPresetIni.cs","ColorVision/ToolPlugins/ThirdPartyApps/SscomSensorPresets.cs","ColorVision/ToolPlugins/ThirdPartyApps/SscomArvrPresets.cs"]
+code_paths: ["UI/ColorVision.UI.Desktop/ColorVision.UI.Desktop.csproj","UI/ColorVision.UI.Desktop/App.xaml","UI/ColorVision.UI.Desktop/App.xaml.cs","UI/ColorVision.UI.Desktop/MainWindow.xaml","UI/ColorVision.UI.Desktop/MainWindow.xaml.cs","UI/ColorVision.UI.Desktop/Settings/SettingWindow.xaml.cs","UI/ColorVision.UI.Desktop/Marketplace","UI/ColorVision.UI.Desktop/Download","UI/ColorVision.UI.Desktop/Wizards","UI/ColorVision.UI.Desktop/ThirdPartyApps","UI/ColorVision.UI.Desktop/Diagnostics","UI/ColorVision.UI.Desktop/Feedback","Engine/ColorVision.Engine/Mysql/CameraCaptureTimingFeedbackCollector.cs","UI/ColorVision.UI.Desktop/README.md","ColorVision/ToolPlugins/ThirdPartyApps/SscomLauncher.cs","ColorVision/ToolPlugins/ThirdPartyApps/SscomPresetWindow.xaml.cs","ColorVision/ToolPlugins/ThirdPartyApps/SscomPresetIni.cs","ColorVision/ToolPlugins/ThirdPartyApps/SscomSensorPresets.cs","ColorVision/ToolPlugins/ThirdPartyApps/SscomArvrPresets.cs","ColorVision/ToolPlugins/HostBenchmark"]
 related: ["ui.index","ui.framework","ui.settings","ui.wizards","ui.menus","ui.configuration","ui.database","plugins.getting-started","platform.runtime"]
 ---
 
@@ -43,7 +43,7 @@ related: ["ui.index","ui.framework","ui.settings","ui.wizards","ui.menus","ui.co
 
 “应用与工具”支持搜索、分类筛选、添加自定义应用和快捷脚本。双击启动，右键显示可用操作。列表和启动命令均检查应用角色。
 
-在“应用与工具 → 内部工具”双击“基准测试”打开本机性能测试窗口。再次打开会激活已有窗口，并还原最小化状态。
+主程序在 `ColorVision/ToolPlugins/HostBenchmark/` 提供本机性能测试。在“应用与工具 → 内部工具”双击“基准测试”打开测试窗口。再次打开会激活已有窗口，并还原最小化状态。
 
 “常用工具”中的 SSCOM 从 `%APPDATA%\ColorVision\Tools\SSCOM\sscom5.13.1.exe` 启动，使用同一目录保存 `sscom51.ini` 等设置。启动时先以安装目录 `Assets\Tool` 的 EXE 核对 `%APPDATA%\ColorVision\PackageCache\Tools\SSCOM` 的备份，再使用备份补齐或修复运行目录的 EXE。随备份保存的 SHA-256 可在安装目录缺少该 EXE 时校验备份。安装源和可校验的备份均不可用时，启动会提示修复安装。校验和修复只涉及 EXE 与备份摘要，运行目录已有的设置文件保留。
 

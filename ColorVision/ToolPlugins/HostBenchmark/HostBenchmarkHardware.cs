@@ -7,7 +7,7 @@ using System.Management;
 using System.Runtime.InteropServices;
 using System.Threading;
 
-namespace ColorVision.Engine.Diagnostics.HostBenchmark;
+namespace ColorVision.ToolPlugins.HostBenchmark;
 
 internal sealed record HostBenchmarkHardware(string? CpuModel, string[] GpuModels, long? TotalMemoryMiB)
 {

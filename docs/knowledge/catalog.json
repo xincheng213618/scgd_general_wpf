@@ -9555,7 +9555,8 @@
         "ColorVision/ToolPlugins/ThirdPartyApps/SscomPresetWindow.xaml.cs",
         "ColorVision/ToolPlugins/ThirdPartyApps/SscomPresetIni.cs",
         "ColorVision/ToolPlugins/ThirdPartyApps/SscomSensorPresets.cs",
-        "ColorVision/ToolPlugins/ThirdPartyApps/SscomArvrPresets.cs"
+        "ColorVision/ToolPlugins/ThirdPartyApps/SscomArvrPresets.cs",
+        "ColorVision/ToolPlugins/HostBenchmark"
       ],
       "related": [
         "ui.index",

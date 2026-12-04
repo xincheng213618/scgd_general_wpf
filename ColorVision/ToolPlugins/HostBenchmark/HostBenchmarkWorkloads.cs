@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace ColorVision.Engine.Diagnostics.HostBenchmark;
+namespace ColorVision.ToolPlugins.HostBenchmark;
 
 internal sealed record HostBenchmarkWorkload(string Id, Action Execute);
 

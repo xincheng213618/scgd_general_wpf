@@ -6,7 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 
-namespace ColorVision.Engine.Diagnostics.HostBenchmark;
+namespace ColorVision.ToolPlugins.HostBenchmark;
 
 internal sealed record HostBenchmarkHistory(Guid? ReferenceId, HostBenchmarkRun[] Runs)
 {
@@ -79,7 +79,7 @@ internal sealed class HostBenchmarkStore
     {
         string target = Path.GetFullPath(path);
         if (string.Equals(target, historyPath, StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException(EngineLocalization.Get("导出文件不能覆盖基准测试历史。"), nameof(path));
+            throw new ArgumentException(DisplayText.Get("导出文件不能覆盖基准测试历史。"), nameof(path));
 
         HostBenchmarkHistory history = Load();
         HostBenchmarkRun run = FindRun(history, id);
@@ -98,13 +98,13 @@ internal sealed class HostBenchmarkStore
         HostBenchmarkHistory? history = JsonSerializer.Deserialize<HostBenchmarkHistory>(stream, JsonOptions);
         if (history is null || history.SchemaVersion != 1 || history.Runs is null
             || history.Runs.Any(run => run is null || run.Metrics is null || run.Metrics.Any(metric => metric is null)))
-            throw new InvalidDataException(EngineLocalization.Get("基准测试历史的数据格式无效或版本不兼容。"));
+            throw new InvalidDataException(DisplayText.Get("基准测试历史的数据格式无效或版本不兼容。"));
 
         return history;
     }
 
     private static HostBenchmarkRun FindRun(HostBenchmarkHistory history, Guid id)
-        => history.Runs.FirstOrDefault(item => item.Id == id) ?? throw new ArgumentException(EngineLocalization.Get("找不到所选的基准测试记录。"), nameof(id));
+        => history.Runs.FirstOrDefault(item => item.Id == id) ?? throw new ArgumentException(DisplayText.Get("找不到所选的基准测试记录。"), nameof(id));
 
     private static void WriteJson<T>(string target, T data)
     {
@@ -128,7 +128,7 @@ internal sealed class HostBenchmarkStore
         try
         {
             if (!mutex.WaitOne(TimeSpan.FromSeconds(5)))
-                throw new IOException(EngineLocalization.Get("读取基准测试历史超时。"));
+                throw new IOException(DisplayText.Get("读取基准测试历史超时。"));
         }
         catch (AbandonedMutexException)
         {

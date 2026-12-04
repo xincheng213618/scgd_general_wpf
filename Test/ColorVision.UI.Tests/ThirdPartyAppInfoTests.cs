@@ -1,5 +1,5 @@
 using ColorVision.Common.ThirdPartyApps;
-using ColorVision.Engine.Diagnostics.HostBenchmark;
+using ColorVision.ToolPlugins.HostBenchmark;
 using ColorVision.UI.Authorizations;
 using ColorVision.UI.Desktop.MenuItemManager;
 using ColorVision.UI.Desktop.ThirdPartyApps;

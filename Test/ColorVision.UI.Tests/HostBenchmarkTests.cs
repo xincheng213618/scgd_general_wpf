@@ -1,4 +1,4 @@
-using ColorVision.Engine.Diagnostics.HostBenchmark;
+using ColorVision.ToolPlugins.HostBenchmark;
 using ColorVision.UI.Marketplace;
 using System.IO;
 using System.Text.Json;
