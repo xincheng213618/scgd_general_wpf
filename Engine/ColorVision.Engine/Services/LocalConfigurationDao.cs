@@ -115,12 +115,15 @@ namespace ColorVision.Engine.Services
         }
 
         protected int TryInsertLocalChild(int parentId, T child, Func<T, bool> matchesParent, Func<T, bool> conflicts,
-            Func<bool> isCurrent)
+            Func<bool> isCurrent, IReadOnlyList<int>? requiredIds = null,
+            Func<int, (string Kind, string Name, string Payload)>? relatedDocument = null)
         {
             if (!IsLocalId(parentId)) return 0;
             int id = LocalStore.TryInsertChild(kind, checked(-1 - parentId), typeof(T).Name, 1,
                 JsonConvert.SerializeObject(child, JsonSettings), document => matchesParent(Decode(document)),
-                document => conflicts(Decode(document)), isCurrent);
+                document => conflicts(Decode(document)), isCurrent,
+                requiredIds?.Select(id => checked(-1 - id)).ToArray(),
+                relatedDocument == null ? null : id => relatedDocument(checked(-1 - id)));
             return id == 0 ? 0 : checked(-id - 1);
         }
 

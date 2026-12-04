@@ -221,7 +221,7 @@
     <value>Administrator _Service Configuration</value>
   </data>
   <data name="MenuSensor" xml:space="preserve">
-    <value>Sensor Template (_H)</value>
+    <value>Sensor Template</value>
   </data>
   <data name="MenuRename" xml:space="preserve">
     <value>Rena_me</value>
@@ -234,7 +234,7 @@
 
 
   <data name="MenuFlow" xml:space="preserve">
-    <value>Flow (_L)</value>
+    <value>Flow</value>
   </data>
   <data name="MenuEdit" xml:space="preserve">
     <value>_Edit</value>
@@ -496,9 +496,6 @@
   </data>
   <data name="UploadCalibrationFiles" xml:space="preserve">
     <value>Upload calibration files</value>
-  </data>
-  <data name="RestorePointCreatedSuccessfully" xml:space="preserve">
-    <value>Restore point created successfully</value>
   </data>
   <data name="ChangeNDPort" xml:space="preserve">
     <value>Set ND position</value>
@@ -937,12 +934,6 @@
   </data>
   <data name="DownLicOnline" xml:space="preserve">
     <value>Download License Online</value>
-  </data>
-  <data name="CreateRestorePoint" xml:space="preserve">
-    <value>Create restore point</value>
-  </data>
-  <data name="LoadRestorePoint" xml:space="preserve">
-    <value>Load restore point</value>
   </data>
 
   <data name="DefaultCanvas" xml:space="preserve">
@@ -1610,9 +1601,6 @@
     <value>Enable Front Panel</value>
   </data>
 
-  <data name="OpenDeviceManager" xml:space="preserve">
-    <value>Device Manager</value>
-  </data>
   <data name="LicenseManager" xml:space="preserve">
     <value>License Manager</value>
   </data>
@@ -1633,9 +1621,6 @@
   </data>
   <data name="LicenseExportedSuccessfully" xml:space="preserve">
     <value>License exported successfully</value>
-  </data>
-  <data name="FailedToOpenDeviceManager" xml:space="preserve">
-    <value>Failed to open Device Manager</value>
   </data>
   <data name="CopyLicenseFailed" xml:space="preserve">
     <value>Failed to copy license</value>
@@ -1839,12 +1824,6 @@
   <data name="AddPhysicalCameraSuccess" xml:space="preserve">
     <value>Physical camera added successfully</value>
   </data>
-  <data name="CreateRestoreFileFailed" xml:space="preserve">
-    <value>Failed to create restore file: {0}</value>
-  </data>
-  <data name="RestoreSucceeded" xml:space="preserve">
-    <value>Restore succeeded</value>
-  </data>
   <data name="LicenseStatusUnlicensed" xml:space="preserve">
     <value>No license</value>
   </data>
@@ -1908,11 +1887,8 @@
   <data name="UpdateSuccess" xml:space="preserve">
     <value>Updated successfully</value>
   </data>
-  <data name="ClearDatabaseItems" xml:space="preserve">
-    <value>Clear database related items?</value>
-  </data>
   <data name="CalibrationFileFilter" xml:space="preserve">
-    <value>Calibration files (*.zip, *.cvcal)|*.zip;*.cvcal</value>
+    <value>Calibration packages (*.zip)|*.zip</value>
   </data>
   <data name="ExtractingFilePleaseWait" xml:space="preserve">
     <value>Extracting file, please wait...</value>
@@ -1931,18 +1907,6 @@
   </data>
   <data name="CannotCreateCameraWithoutCode" xml:space="preserve">
     <value>Cannot create camera without Code</value>
-  </data>
-  <data name="FileCopyServiceRestartHint" xml:space="preserve">
-    <value>You need to manually restart the service and copy the original folder to the new folder, otherwise it won't take effect. If you haven't copied the files, please reset the calibration files</value>
-  </data>
-  <data name="AutoCopyFolderConfirm" xml:space="preserve">
-    <value>Auto copy folder {0} to {1}</value>
-  </data>
-  <data name="FolderCopySucceeded" xml:space="preserve">
-    <value>Folder copy succeeded!</value>
-  </data>
-  <data name="FolderCopyFailed" xml:space="preserve">
-    <value>Folder copy failed: {0}</value>
   </data>
   <data name="FoundCamerasCount" xml:space="preserve">
     <value>Found {0} camera(s)</value>
@@ -2068,9 +2032,6 @@
     <value>OK</value>
   </data>
 
-  <data name="ButtonOpenConfigFile" xml:space="preserve">
-    <value>Open config folder</value>
-  </data>
 
 
 
@@ -2424,7 +2385,7 @@ Please check serial port settings.</value>
     <value>SectionParamLimits</value>
   </data>
   <data name="SelectCalibrationFileFilter" xml:space="preserve">
-    <value>Calibration File (*.cvcal;*.bin;*.json;*.txt;*.dat)|*.cvcal;*.bin;*.json;*.txt;*.dat|All Files (*.*)|*.*</value>
+    <value>Calibration files (*.bin;*.json;*.txt;*.dat)|*.bin;*.json;*.txt;*.dat|All files (*.*)|*.*</value>
   </data>
 
   <data name="SelectCameraType" xml:space="preserve">
@@ -2725,12 +2686,6 @@ Please close camera or other programs using this serial port, or check device co
 
 
 
-  <data name="Engine_Msg_ConfigFileFormatError" xml:space="preserve">
-    <value>Config file format error: {0}</value>
-  </data>
-  <data name="Engine_Msg_FileProcessError" xml:space="preserve">
-    <value>Error processing file: {0}</value>
-  </data>
   <data name="Engine_Msg_ConfirmDeleteAllRecords" xml:space="preserve">
     <value>Are you sure you want to delete all records in the database? This action cannot be undone.</value>
   </data>
@@ -2778,6 +2733,9 @@ Please close camera or other programs using this serial port, or check device co
   </data>
   <data name="Engine_Msg_CalculateCie" xml:space="preserve">
     <value>Calculate CIE</value>
+  </data>
+  <data name="Engine_Msg_CorrectCieCalibration" xml:space="preserve">
+    <value>Correct CIE Calibration</value>
   </data>
   <data name="Engine_Msg_ResultOnlyYNoColorCoords" xml:space="preserve">
     <value>Current result only has Y, no color coordinates, cannot display on CIE chart.</value>
@@ -2851,6 +2809,27 @@ Please close camera or other programs using this serial port, or check device co
     <value>Sample Shape</value>
   </data>
 
+  <data name="Engine_PG_InputNormalization" xml:space="preserve">
+    <value>Input Normalization</value>
+  </data>
+  <data name="Engine_PG_GainXDesc" xml:space="preserve">
+    <value>Gain for the first input channel. It corresponds to the first matrix column in the original ColorMulti channel order.</value>
+  </data>
+  <data name="Engine_PG_GainYDesc" xml:space="preserve">
+    <value>Gain for the second input channel. It corresponds to the second matrix column in the original ColorMulti channel order.</value>
+  </data>
+  <data name="Engine_PG_GainZDesc" xml:space="preserve">
+    <value>Gain for the third input channel. It corresponds to the third matrix column in the original ColorMulti channel order.</value>
+  </data>
+  <data name="Engine_PG_TexpXDesc" xml:space="preserve">
+    <value>Exposure for the first input channel. Enter 0 to use the exposure recorded in the file.</value>
+  </data>
+  <data name="Engine_PG_TexpYDesc" xml:space="preserve">
+    <value>Exposure for the second input channel. Enter 0 to use the exposure recorded in the file.</value>
+  </data>
+  <data name="Engine_PG_TexpZDesc" xml:space="preserve">
+    <value>Exposure for the third input channel. Enter 0 to use the exposure recorded in the file.</value>
+  </data>
   <data name="Engine_PG_MatrixXRow" xml:space="preserve">
     <value>Matrix X Row</value>
   </data>
@@ -4291,9 +4270,16 @@ Please close camera or other programs using this serial port, or check device co
   <data name="SpectrumDriverTool" xml:space="preserve"><value>Spectrometer driver tool</value></data>
   <data name="SpectrumDriverToolHint" xml:space="preserve"><value>Open Zadig to configure the GCS spectrometer libusb-win32 driver</value></data>
   <data name="SpectrumDriverToolWarning" xml:space="preserve"><value>Select only GCS Spectrameter and confirm that the target driver is libusb-win32.&#xA;&#xA;Do not select a keyboard, mouse, receiver, camera, or USB hub. Continue opening the driver tool?</value></data>
-  <data name="SpectrumDriverToolMissing" xml:space="preserve"><value>The spectrometer driver tool was not found:&#xA;{0}&#xA;&#xA;Reinstall or repair ColorVision.</value></data>
-  <data name="SpectrumDriverToolInvalid" xml:space="preserve"><value>The spectrometer driver tool failed integrity verification. Reinstall or repair ColorVision.</value></data>
-  <data name="SpectrumDriverToolOpenFailed" xml:space="preserve"><value>Unable to open the spectrometer driver tool: {0}</value></data>
+  <data name="SpectrumDriverToolMissing" xml:space="preserve"><value>No verified driver tool is available locally.</value></data>
+  <data name="SpectrumDriverToolInvalid" xml:space="preserve"><value>Driver tool verification failed. Download the tool again.</value></data>
+  <data name="SpectrumDriverToolOpenFailed" xml:space="preserve"><value>Driver tool operation failed: {0}</value></data>
+  <data name="SpectrumDriverToolCached" xml:space="preserve"><value>A verified copy of the driver tool is available locally.</value></data>
+  <data name="SpectrumDriverToolInstructions" xml:space="preserve"><value>Zadig is downloaded when first needed. In Zadig, choose Options → List All Devices and manually configure the libusb-win32 driver for GCS Spectrameter.</value></data>
+  <data name="SpectrumDriverToolRecheck" xml:space="preserve"><value>Check again</value></data>
+  <data name="SpectrumDriverToolDownloadOpen" xml:space="preserve"><value>Download and open</value></data>
+  <data name="SpectrumDriverToolReleasePage" xml:space="preserve"><value>View official release</value></data>
+  <data name="SpectrumDriverToolDownloading" xml:space="preserve"><value>Downloading Zadig. See Download Manager for progress.</value></data>
+  <data name="SpectrumDriverToolDownloadFailed" xml:space="preserve"><value>Zadig download failed. See Download Manager for details.</value></data>
   <data name="CalibrationGroup" xml:space="preserve"><value>Calibration groups</value></data>
   <data name="ApplyCalibrationGroup" xml:space="preserve"><value>Apply active group</value></data>
   <data name="SpectrumCalibrationGroupHint" xml:space="preserve"><value>Wavelength, magnitude and ND mapping</value></data>
@@ -4326,7 +4312,6 @@ Please close camera or other programs using this serial port, or check device co
   <data name="SpectrumNdDevice" xml:space="preserve"><value>Filter wheel device</value></data>
   <data name="SpectrumNdReset" xml:space="preserve"><value>Allow ND reset</value></data>
   <data name="SpectrumNdRates" xml:space="preserve"><value>ND attenuation ratios</value></data>
-  <data name="SpectrumNdGroups" xml:space="preserve"><value>ND calibration group names</value></data>
   <data name="SpectrumSp100Enabled" xml:space="preserve"><value>Enable dark current compensation</value></data>
   <data name="SpectrumSp100Start" xml:space="preserve"><value>Start pixel</value></data>
   <data name="SpectrumSp100End" xml:space="preserve"><value>End pixel</value></data>
@@ -4387,12 +4372,11 @@ Please close camera or other programs using this serial port, or check device co
   <data name="不支持的结果关联列：{0}" xml:space="preserve"><value>Unsupported result relation column: {0}</value></data>
   <data name="WindowServiceTitle" xml:space="preserve"><value>Device configuration</value></data>
   <data name="PhyCameraConfigurationSection" xml:space="preserve"><value>Camera configuration</value></data>
-  <data name="PhyCameraConfigurationHint" xml:space="preserve"><value>Camera parameters, configuration files and filter wheel</value></data>
+  <data name="PhyCameraConfigurationHint" xml:space="preserve"><value>Camera parameters and filter wheel</value></data>
   <data name="PhyCameraCalibrationSection" xml:space="preserve"><value>Calibration</value></data>
   <data name="PhyCameraCalibrationHint" xml:space="preserve"><value>Calibration files, groups and templates</value></data>
-  <data name="PhyCameraRecoverySection" xml:space="preserve"><value>Backup and restore</value></data>
-  <data name="PhyCameraRecoveryHint" xml:space="preserve"><value>Save a restore point or load an existing one</value></data>
-  <data name="PhyCameraResetHint" xml:space="preserve"><value>Reset clears this camera’s calibration resources and templates</value></data>
+  <data name="PhyCameraResetHint" xml:space="preserve"><value>Reset clears this camera’s calibration groups, resource records, and templates</value></data>
+  <data name="ResetCameraCalibration" xml:space="preserve"><value>Reset calibration</value></data>
   <data name="POI模板(ReMapping)" xml:space="preserve"><value>POI Template (ReMapping)</value></data>
   <data name="POI模板名称" xml:space="preserve"><value>POI template name</value></data>
   <data name="亚像素模板" xml:space="preserve"><value>Subpixel Template</value></data>
@@ -4821,6 +4805,9 @@ Only license records will be removed. Device settings, exported files and record
   <data name="参与当前校正" xml:space="preserve">
     <value>Include in Current Calibration</value>
   </data>
+  <data name="反选" xml:space="preserve">
+    <value>Invert Selection</value>
+  </data>
   <data name="参数" xml:space="preserve">
     <value>Arguments</value>
   </data>
@@ -4931,9 +4918,6 @@ Only license records will be removed. Device settings, exported files and record
   </data>
   <data name="手工数值…" xml:space="preserve">
     <value>Manual Values…</value>
-  </data>
-  <data name="打开配置文件夹" xml:space="preserve">
-    <value>Open Configuration Folder</value>
   </data>
   <data name="文件较大时可能需要一些时间，请勿关闭窗口" xml:space="preserve">
     <value>Large files may take some time. Keep the window open.</value>
@@ -6015,10 +5999,10 @@ Active cache operations will finish first. Disk files will be kept, and the cach
   <data name="HikTest_Cpu" xml:space="preserve"><value>Calling thread CPU ms</value></data>
   <data name="HikTest_Width" xml:space="preserve"><value>Width</value></data>
   <data name="HikTest_Height" xml:space="preserve"><value>Height</value></data>
-  <data name="HikTest_Footnote" xml:space="preserve"><value>16-bit capture: Mono16 for monochrome, Bayer16 to RGB48 for color; reusable output buffer. No calibration, flip, automatic image files or database writes. Capture raw files separately. First frame is separate; statistics exclude opening, setup, export and UI. Match dimensions, actual exposure, ADC depth and color interpolation before comparing. Faster does not imply equivalent measurements.</value></data>
+  <data name="HikTest_Footnote" xml:space="preserve"><value>Output is Mono16 or RGB48. Color capture prefers Bayer16 and can use the matching unpacked Bayer12 format. The output buffer is reused. No calibration, flip, automatic image files or database writes. Capture raw files separately. The first frame is reported separately. Statistics exclude opening, setup, export and UI. Match dimensions, actual exposure, ADC depth and color interpolation before comparing.</value></data>
   <data name="HikTest_InvalidSettings" xml:space="preserve"><value>Enter a camera serial, positive exposure up to 60000 ms and non-negative gain.</value></data>
   <data name="HikTest_NotFound" xml:space="preserve"><value>Camera serial not found. Refresh and select a device.</value></data>
-  <data name="HikTest_Bayer16Required" xml:space="preserve"><value>The camera does not support Mono16, or the matching Bayer16 format cannot be determined. Check the pixel format in MVS, then close the camera.</value></data>
+  <data name="HikTest_Bayer16Required" xml:space="preserve"><value>The required Bayer16 or unpacked Bayer12 format could not be determined. Check the pixel format in MVS, then close the camera.</value></data>
   <data name="HikTest_Cancelled" xml:space="preserve"><value>Test stopped; camera closed.</value></data>
   <data name="HikTest_SdkRequired" xml:space="preserve"><value>Install the Hikrobot x64 MVS runtime and the matching camera or frame-grabber driver, then restart the application.</value></data>
   <data name="HikTest_Running" xml:space="preserve"><value>Working with camera…</value></data>
@@ -6031,7 +6015,7 @@ Active cache operations will finish first. Disk files will be kept, and the cach
   <data name="HikTest_Capture" xml:space="preserve"><value>Capture one</value></data>
   <data name="HikTest_Connected" xml:space="preserve"><value>Camera connected; waiting for manual capture.</value></data>
   <data name="HikTest_SaveRaw" xml:space="preserve"><value>Capture and save raw</value></data>
-  <data name="HikTest_SaveRawTip" xml:space="preserve"><value>Trigger an extra frame and save raw Mono16 or pre-interpolation Bayer16 data and parameters as ZIP; previous frames are not retained. Export time is excluded from capture statistics.</value></data>
+  <data name="HikTest_SaveRawTip" xml:space="preserve"><value>Trigger an extra frame and save the camera's raw data and parameters as a ZIP. Export time is excluded from capture statistics.</value></data>
   <data name="原始帧已保存：{0}" xml:space="preserve"><value>Raw frame saved: {0}</value></data>
   <data name="Camera_UseHikMvs" xml:space="preserve"><value>Use new Hikrobot capture</value></data>
   <data name="Camera_UseHikMvsHint" xml:space="preserve"><value>Enabled by default: MVS; disabled: legacy SCGDCamLayer. Applies to HK_USB and HK_CARD BV/LV/LVTOBV. Set before the next open; changing this preference does not close or switch the current connection.</value></data>
@@ -6114,6 +6098,10 @@ Active cache operations will finish first. Disk files will be kept, and the cach
   <data name="CameraPanel_MotorAperture" xml:space="preserve"><value>Iris</value></data>
   <data name="CameraPanel_MotorSetAperture" xml:space="preserve"><value>Set</value></data>
   <data name="CameraPanel_MotorHome" xml:space="preserve"><value>Home</value></data>
+  <data name="CameraPanel_MotorDisablePower" xml:space="preserve"><value>Disable motor (manual focus)</value></data>
+  <data name="CameraPanel_MotorDisablePowerHint" xml:space="preserve"><value>Disable the motor to adjust focus by hand.</value></data>
+  <data name="CameraPanel_MotorEnablePower" xml:space="preserve"><value>Enable motor (software control)</value></data>
+  <data name="CameraPanel_MotorEnablePowerHint" xml:space="preserve"><value>Enable the motor to control it in software. Select Autofocus to start autofocus.</value></data>
   <data name="CameraPanel_MotorReadPosition" xml:space="preserve"><value>Read</value></data>
   <data name="CameraPanel_MotorPosition" xml:space="preserve"><value>Position</value></data>
   <data name="CameraPanel_VidTarget" xml:space="preserve"><value>Target VID (mm)</value></data>
@@ -6537,6 +6525,48 @@ Continue investigating with the original error below.</value></data>
   <data name="本地模式" xml:space="preserve"><value>Local Mode</value></data>
   <data name="本地源表 · {0}" xml:space="preserve"><value>Local SMU · {0}</value></data>
   <data name="本地源表参数已保存。" xml:space="preserve"><value>Local SMU parameters have been saved.</value></data>
+  <data name="本地源表参数保存失败：{0}" xml:space="preserve"><value>Could not save local SMU parameters: {0}</value></data>
+  <data name="执行脉冲" xml:space="preserve"><value>Run Pulse</value></data>
+  <data name="执行直流" xml:space="preserve"><value>Run DC</value></data>
+  <data name="采样相对时间 (ms)" xml:space="preserve"><value>Relative Sample Time (ms)</value></data>
+  <data name="填入推荐量程与采样" xml:space="preserve"><value>Fill Recommended Ranges and Sampling</value></data>
+  <data name="按当前源值、基线和保护限值填入固定量程及兼容的采样设置。" xml:space="preserve"><value>Fill fixed ranges and compatible sampling settings from the source levels, baseline, and protection limit.</value></data>
+  <data name="已填入 2604B 固定量程和兼容采样设置，请确认后执行。" xml:space="preserve"><value>Filled fixed ranges and compatible sampling settings for the 2604B. Review them before running.</value></data>
+  <data name="当前源值、基线和保护限值无法匹配 2604B 的固定量程组合。" xml:space="preserve"><value>The current source levels, baseline, and protection limit do not fit a supported 2604B range combination.</value></data>
+  <data name="请先设置有效的源值、扫描列表和保护限值。" xml:space="preserve"><value>Set valid source levels, scan values, and a protection limit first.</value></data>
+  <data name="源值 ({0})" xml:space="preserve"><value>Source Level ({0})</value></data>
+  <data name="峰值 ({0})" xml:space="preserve"><value>Peak Level ({0})</value></data>
+  <data name="脉冲次数" xml:space="preserve"><value>Pulse Count</value></data>
+  <data name="扫描点数" xml:space="preserve"><value>Sweep Points</value></data>
+  <data name="保护限值 ({0})" xml:space="preserve"><value>Protection Limit ({0})</value></data>
+  <data name="基线 ({0})" xml:space="preserve"><value>Baseline ({0})</value></data>
+  <data name="固定源量程 ({0})" xml:space="preserve"><value>Fixed Source Range ({0})</value></data>
+  <data name="固定测量量程 ({0})" xml:space="preserve"><value>Fixed Measurement Range ({0})</value></data>
+  <data name="设定波形" xml:space="preserve"><value>Programmed Waveform</value></data>
+  <data name="设定示意 · 非实测" xml:space="preserve"><value>Programmed values · not measured</value></data>
+  <data name="显示前两个脉冲" xml:space="preserve"><value>First two pulses shown</value></data>
+  <data name="显示首个设定值" xml:space="preserve"><value>First setpoint shown</value></data>
+  <data name="峰值" xml:space="preserve"><value>Peak</value></data>
+  <data name="基线" xml:space="preserve"><value>Baseline</value></data>
+  <data name="采样起点" xml:space="preserve"><value>Sample Start</value></data>
+  <data name="通信日志" xml:space="preserve"><value>Communication Log</value></data>
+  <data name="复制日志" xml:space="preserve"><value>Copy Log</value></data>
+  <data name="已复制通信日志。" xml:space="preserve"><value>Communication log copied.</value></data>
+  <data name="复制日志失败：{0}" xml:space="preserve"><value>Could not copy the log: {0}</value></data>
+  <data name="本地源表操作失败：{0}" xml:space="preserve"><value>Local SMU operation failed: {0}</value></data>
+  <data name="{0} 输入无效，请输入数值。" xml:space="preserve"><value>Enter a valid number for {0}.</value></data>
+  <data name="{0} 必须大于或等于 {1}。" xml:space="preserve"><value>{0} must be at least {1}.</value></data>
+  <data name="脉宽必须大于 0 ms。" xml:space="preserve"><value>Pulse width must be greater than 0 ms.</value></data>
+  <data name="周期（{0:G9} ms）必须大于脉宽（{1:G9} ms）。" xml:space="preserve"><value>Period ({0:G9} ms) must exceed pulse width ({1:G9} ms).</value></data>
+  <data name="脉宽（{0:G9} ms）必须大于 2600 采样延时（{1:G9} ms）与 V/I 积分窗口（{2:G9} ms）之和（{3:G9} ms）。" xml:space="preserve"><value>Pulse width ({0:G9} ms) must exceed the total ({3:G9} ms) of the 2600 sample delay ({1:G9} ms) and the V/I integration window ({2:G9} ms).</value></data>
+  <data name="脉宽（{0:G9} ms）必须大于 V/I 积分窗口（{1:G9} ms）。" xml:space="preserve"><value>Pulse width ({0:G9} ms) must exceed the V/I integration window ({1:G9} ms).</value></data>
+  <data name="整次操作超时（{0:G9} s）必须大于脉冲组最短执行时间（{1:G9} s）。请减少点数或周期，或增加超时。" xml:space="preserve"><value>Operation timeout ({0:G9} s) must exceed the minimum pulse-train duration ({1:G9} s). Reduce the point count or period, or increase the timeout.</value></data>
+  <data name="脉冲的源量程（{0}）必须大于 0，请填写固定量程。" xml:space="preserve"><value>Enter a fixed source range above 0 ({0}) for pulse operation.</value></data>
+  <data name="脉冲的测量量程（{0}）必须大于 0，请填写固定量程。" xml:space="preserve"><value>Enter a fixed measurement range above 0 ({0}) for pulse operation.</value></data>
+  <data name="脉冲的滤波必须设为“关闭”。" xml:space="preserve"><value>Turn filtering off for pulse operation.</value></data>
+  <data name="脉冲的自动调零必须设为“关闭”。" xml:space="preserve"><value>Turn autozero off for pulse operation.</value></data>
+  <data name="脉冲的高电容模式必须关闭。" xml:space="preserve"><value>Turn high-capacitance mode off for pulse operation.</value></data>
+  <data name="填写 1～100 的整数。关闭滤波时可填 1。" xml:space="preserve"><value>Enter an integer from 1 to 100. Use 1 when filtering is off.</value></data>
   <data name="本地通信调试" xml:space="preserve"><value>Local Communication Diagnostics</value></data>
   <data name="本机存在" xml:space="preserve"><value>Available Locally</value></data>
   <data name="本次扫描少于两个点，直接显示读数。" xml:space="preserve"><value>This scan has fewer than two points. Readings are shown directly.</value></data>
@@ -7273,6 +7303,7 @@ Continue investigating with the original error below.</value></data>
   <data name="CreateDeviceLicenseUnavailable" xml:space="preserve">
     <value>The selected license is no longer available. Reopen the Create Device window.</value>
   </data>
+  <data name="CalibrationZipRequired" xml:space="preserve"><value>Select a .zip calibration package.</value></data>
   <data name="MySQL 连接尚未验证。" xml:space="preserve"><value>The MySQL connection has not been verified.</value></data>
   <data name="备份与清理必须使用同一个 MySQL 数据库。" xml:space="preserve"><value>Backup and cleanup must use the same MySQL database.</value></data>
   <data name="MySQL 连接尚未验证，请连接数据库并刷新统计。" xml:space="preserve"><value>The MySQL connection has not been verified. Connect to the database and refresh the statistics.</value></data>
@@ -7302,6 +7333,8 @@ Continue investigating with the original error below.</value></data>
   <data name="设备服务已释放，命令结果待确认。" xml:space="preserve"><value>The device service was disposed. The command result is unconfirmed.</value></data>
   <data name="设备已创建，但本机显示配置保存失败：{0}" xml:space="preserve"><value>The device was created, but local display settings could not be saved: {0}</value></data>
   <data name="关联的物理相机已变更，请重新选择设备。" xml:space="preserve"><value>The linked physical camera has changed. Select the device again.</value></data>
+  <data name="电机命令结果待确认，服务未返回状态码（Code）。" xml:space="preserve"><value>The motor command result is unconfirmed because the service returned no status code (Code).</value></data>
+  <data name="获取电机位置失败，服务未返回有效的位置值（nPosition）。" xml:space="preserve"><value>Could not read the motor position. The service returned no valid position value (nPosition).</value></data>
   <data name="找不到校正模板：{0}" xml:space="preserve"><value>Calibration template not found: {0}</value></data>
   <data name="填写运行 PG 连接的电脑上的串口名，例如 COM7。" xml:space="preserve"><value>Enter the serial port name on the computer that connects to the PG, such as COM7.</value></data>
   <data name="本地模式填写本机串口；服务模式填写服务电脑串口。例如 COM7。" xml:space="preserve"><value>Use the local serial port in local mode and the service computer's serial port in service mode, such as COM7.</value></data>
@@ -7458,18 +7491,34 @@ Continue investigating with the original error below.</value></data>
   <data name="未检测到随附 npm" xml:space="preserve"><value>Bundled npm not detected</value></data>
   <data name="官网未提供可识别的 SHA256 校验信息，已阻止安装。请使用官方安装页。" xml:space="preserve"><value>Installation was blocked because no recognizable SHA256 checksum was available. Use the official installation page.</value></data>
   <data name="官网校验清单中没有所选安装包，已阻止安装。" xml:space="preserve"><value>Installation was blocked because the selected package is absent from the official checksum list.</value></data>
+  <data name="本地校正组只能引用本地资源。" xml:space="preserve"><value>Local calibration groups can only reference local resources.</value></data>
+  <data name="无法保存校正组 {0} 或其资源关联。" xml:space="preserve"><value>Could not save calibration group {0} or its resource links.</value></data>
+  <data name="服务器校正组需要已连接的 MySQL 和服务器资源。" xml:space="preserve"><value>Server calibration groups require a MySQL connection and server resources.</value></data>
+  <data name="无法保存校正组 {0}。" xml:space="preserve"><value>Could not save calibration group {0}.</value></data>
+  <data name="无法保存校正组 {0} 的资源关联。" xml:space="preserve"><value>Could not save the resource links for calibration group {0}.</value></data>
   <data name="本地资源组只能引用存在的本地资源。" xml:space="preserve"><value>A local resource group can only reference existing local resources.</value></data>
   <data name="MySQL 未连接，不能修改服务器资源组。" xml:space="preserve"><value>Connect to MySQL to modify server resource groups.</value></data>
   <data name="无法确定导出目录。" xml:space="preserve"><value>Could not determine the export folder.</value></data>
+  <data name="找不到校正文件（{0}）：{1}" xml:space="preserve"><value>Calibration file not found ({0}): {1}</value></data>
   <data name="压缩包包含不安全的路径: {0}" xml:space="preserve"><value>The archive contains an unsafe path: {0}</value></data>
   <data name="未知校正类型。" xml:space="preserve"><value>Unknown calibration type.</value></data>
   <data name="找不到生成的校正文件。" xml:space="preserve"><value>The generated calibration file could not be found.</value></data>
+  <data name="无法解析校正文件路径（{0}，{1}，资源 {2}）：{3}" xml:space="preserve"><value>Could not resolve the calibration file path ({0}, {1}, resource {2}): {3}</value></data>
+  <data name="服务器相机校正导入需要连接 MySQL。" xml:space="preserve"><value>Connect to MySQL to import server camera calibration.</value></data>
+  <data name="校正组清单为空。" xml:space="preserve"><value>The calibration group manifest is empty.</value></data>
+  <data name="校正组清单缺少资源列表。" xml:space="preserve"><value>The calibration group manifest is missing its resource list.</value></data>
+  <data name="校正组 {0} 的资源 {1} 导入失败或无法确定。" xml:space="preserve"><value>Resource {1} in calibration group {0} could not be resolved or imported.</value></data>
+  <data name="部分校正资源或组导入失败，请查看失败项后重试。" xml:space="preserve"><value>Some calibration resources or groups could not be imported. Review the failed items and try again.</value></data>
   <data name="光谱数据文件不存在：{0}" xml:space="preserve"><value>Spectral data file not found: {0}</value></data>
   <data name="本地光谱流程不支持 {0}。" xml:space="preserve"><value>Local spectrum workflows do not support {0}.</value></data>
   <data name="光谱仪与流程批次所属的结果库不一致，请重新启动流程。" xml:space="preserve"><value>The spectrometer and the flow batch use different result databases. Restart the flow.</value></data>
   <data name="流程已停止，丢弃本地光谱结果。" xml:space="preserve"><value>The flow stopped. The local spectrum result was discarded.</value></data>
   <data name="本地光谱仪未返回结果。" xml:space="preserve"><value>The local spectrometer returned no result.</value></data>
-  <data name="本地电机回零" xml:space="preserve"><value>Home local motor</value></data>
+  <data name="本地电机已解除使能，请先恢复使能再执行电机操作。" xml:space="preserve"><value>The local motor is disabled. Enable it before operating the motor.</value></data>
+  <data name="此电机类型不支持切换使能。" xml:space="preserve"><value>This motor type does not support switching the enable state.</value></data>
+  <data name="使能本地电机" xml:space="preserve"><value>Enable local motor</value></data>
+  <data name="解除本地电机使能" xml:space="preserve"><value>Disable local motor</value></data>
+  <data name="本地电机回零" xml:space="preserve"><value>Home local motor</value></data><data name="LocalMotor_HomingTimedOut" xml:space="preserve"><value>Motor homing timed out. No completion signal was received within {0} ms ({1}).</value></data><data name="LocalMotor_HomingFailed" xml:space="preserve"><value>Motor homing failed. See the motor log ({0}).</value></data><data name="LocalMotor_HomingDriveFault" xml:space="preserve"><value>Motor homing failed. The drive reported error 0x{0:X4} (status word 0x{1:X4}).</value></data><data name="LocalMotor_HomingDriveFaultCodeUnavailable" xml:space="preserve"><value>Motor homing failed. The drive reported a fault (status word 0x{0:X4}), and its error code could not be read.</value></data>
   <data name="匹配配置" xml:space="preserve"><value>Matching settings</value></data>
   <data name="参考图与参数保存在节点内，随流程保存；可单独导入或导出 .cvtm。" xml:space="preserve"><value>The reference image and settings are stored in the node and saved with the flow. They can also be imported or exported as a .cvtm file.</value></data>
   <data name="搜索区域" xml:space="preserve"><value>Search region</value></data>
@@ -7679,4 +7728,9 @@ Continue investigating with the original error below.</value></data>
   <data name="相机镜头有效像素范围对应的标定角度，默认 74.2，范围 0 到 180 度。" xml:space="preserve"><value>Calibration angle for the lens's effective pixel range. The default is 74.2 degrees, with a range of 0 to 180 degrees.</value></data>
   <data name="默认四角模式保持原有计算；轮廓模式支持曲边、圆形、椭圆等完整填充轮廓，独立读图测量中心水平、垂直及斜向跨度，使用相同的相机角度参数。" xml:space="preserve"><value>The default four-corner mode keeps the existing calculation. Contour mode reads the image directly and supports filled contours with curved edges, including circles and ellipses. It measures horizontal, vertical, and diagonal center spans using the same camera angle settings.</value></data>
   <data name="四角自动定位所需的最低可信度，范围 0 到 1。" xml:space="preserve"><value>Minimum confidence for automatic four-corner localization, from 0 to 1.</value></data>
+  <data name="CameraParameter_Minimum" xml:space="preserve"><value>Min</value></data>
+  <data name="CameraParameter_Maximum" xml:space="preserve"><value>Max</value></data>
+  <data name="CameraParameter_GainRangeError" xml:space="preserve"><value>Gain must satisfy 0 ≤ minimum ≤ default ≤ maximum, with all values finite.</value></data>
+  <data name="CameraParameter_ExposureRangeError" xml:space="preserve"><value>Exposure must satisfy 0 &lt; minimum ≤ default ≤ maximum, with all values finite.</value></data>
+  <data name="CameraParameter_ValueOutOfRange" xml:space="preserve"><value>Enter a value between {0} and {1}.</value></data>
 </root>

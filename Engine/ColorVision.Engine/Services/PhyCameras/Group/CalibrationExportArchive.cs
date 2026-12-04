@@ -28,7 +28,7 @@ namespace ColorVision.Engine.Services.PhyCameras.Group
             CalibrationExportPlan plan,
             IProgress<CalibrationExportProgress>? progress = null)
         {
-            ArgumentException.ThrowIfNullOrWhiteSpace(destinationPath);
+            ValidatePackagePath(destinationPath);
             ArgumentNullException.ThrowIfNull(plan);
 
             string fullDestinationPath = Path.GetFullPath(destinationPath);
@@ -46,13 +46,21 @@ namespace ColorVision.Engine.Services.PhyCameras.Group
                     Dictionary<string, StreamWithAttributes> entries = new(StringComparer.OrdinalIgnoreCase);
                     foreach (CalibrationExportFile file in plan.Files)
                     {
-                        FileStream stream = new(
-                            file.SourcePath,
-                            FileMode.Open,
-                            FileAccess.Read,
-                            FileShare.Read,
-                            1024 * 1024,
-                            FileOptions.SequentialScan);
+                        FileStream stream;
+                        try
+                        {
+                            stream = new FileStream(
+                                file.SourcePath,
+                                FileMode.Open,
+                                FileAccess.Read,
+                                FileShare.Read,
+                                1024 * 1024,
+                                FileOptions.SequentialScan);
+                        }
+                        catch (IOException ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+                        {
+                            throw new FileNotFoundException(EngineLocalization.Format($"找不到校正文件（{file.EntryPath}）：{file.SourcePath}"), file.SourcePath, ex);
+                        }
                         ownedStreams.Add(stream);
                         entries.Add(NormalizeEntryPath(file.EntryPath), new StreamWithAttributes(stream));
                     }
@@ -115,7 +123,7 @@ namespace ColorVision.Engine.Services.PhyCameras.Group
             string destinationDirectory,
             IProgress<CalibrationExportProgress>? progress = null)
         {
-            ArgumentException.ThrowIfNullOrWhiteSpace(archivePath);
+            ValidatePackagePath(archivePath);
             ArgumentException.ThrowIfNullOrWhiteSpace(destinationDirectory);
 
             string fullDestinationDirectory = Path.GetFullPath(destinationDirectory);
@@ -137,6 +145,13 @@ namespace ColorVision.Engine.Services.PhyCameras.Group
             progress?.Report(new CalibrationExportProgress(0, string.Empty));
             extractor.ExtractArchive(fullDestinationDirectory);
             progress?.Report(new CalibrationExportProgress(100, currentEntry));
+        }
+
+        private static void ValidatePackagePath(string path)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(path);
+            if (!string.Equals(Path.GetExtension(path), ".zip", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException(Properties.Resources.CalibrationZipRequired);
         }
 
         private static void ValidateZipEntries(string archivePath, string destinationDirectory)

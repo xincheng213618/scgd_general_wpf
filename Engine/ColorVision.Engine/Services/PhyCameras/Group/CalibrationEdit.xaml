@@ -250,19 +250,19 @@
                                 </StackPanel>
                                 <StackPanel Grid.Column="3" Margin="0,0,8,0">
                                     <TextBlock Text="ND" FontSize="11" Margin="0,0,0,3" Foreground="{DynamicResource UpdateDialog.TextSecondary}" />
-                                    <TextBox Height="28" Padding="6,3" Text="{Binding Config.ND, UpdateSourceTrigger=PropertyChanged}" />
+                                    <TextBox x:Name="NdTextBox" Height="28" Padding="6,3" Text="{Binding Config.ND, UpdateSourceTrigger=LostFocus}" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="4" Margin="0,0,8,0">
                                     <TextBlock Text="{display:EngineLang Key='光圈'}" FontSize="11" Margin="0,0,0,3" Foreground="{DynamicResource UpdateDialog.TextSecondary}" />
-                                    <TextBox Height="28" Padding="6,3" Text="{Binding Config.Aperture, UpdateSourceTrigger=PropertyChanged}" />
+                                    <TextBox x:Name="ApertureTextBox" Height="28" Padding="6,3" Text="{Binding Config.Aperture, UpdateSourceTrigger=LostFocus}" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="5" Margin="0,0,8,0">
                                     <TextBlock Text="{display:EngineLang Key='焦距 (mm)'}" FontSize="11" Margin="0,0,0,3" Foreground="{DynamicResource UpdateDialog.TextSecondary}" />
-                                    <TextBox Height="28" Padding="6,3" Text="{Binding Config.FocalLength, UpdateSourceTrigger=PropertyChanged}" />
+                                    <TextBox x:Name="FocalLengthTextBox" Height="28" Padding="6,3" Text="{Binding Config.FocalLength, UpdateSourceTrigger=LostFocus}" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="6" Margin="0,0,0,0">
                                     <TextBlock Text="{display:EngineLang Key='对焦距离 (m)'}" FontSize="11" Margin="0,0,0,3" Foreground="{DynamicResource UpdateDialog.TextSecondary}" />
-                                    <TextBox Height="28" Padding="6,3" Text="{Binding Config.FocusDistance, UpdateSourceTrigger=PropertyChanged}" />
+                                    <TextBox x:Name="FocusDistanceTextBox" Height="28" Padding="6,3" Text="{Binding Config.FocusDistance, UpdateSourceTrigger=LostFocus}" />
                                 </StackPanel>
                             </Grid>
                         </Border>

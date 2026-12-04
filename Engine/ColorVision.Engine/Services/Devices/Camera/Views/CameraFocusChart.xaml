@@ -7,6 +7,9 @@
                 Content="{engine:EngineLang CameraFocusChart_Show}"/>
         <Border x:Name="ChartPanel" Visibility="Collapsed" Padding="8" CornerRadius="6"
                 Background="{DynamicResource GlobalBackground}" BorderBrush="{DynamicResource GlobalBorderBrush}" BorderThickness="1">
+            <Border.RenderTransform>
+                <TranslateTransform x:Name="ChartOffset"/>
+            </Border.RenderTransform>
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
@@ -18,9 +21,17 @@
                     <Button x:Name="HideChartButton" DockPanel.Dock="Right" Content="×" Width="24" Height="24" Padding="0" Click="CloseChart_Click"
                             ToolTip="{engine:EngineLang CameraFocusChart_Hide}"
                             AutomationProperties.Name="{engine:EngineLang CameraFocusChart_Hide}"/>
-                    <TextBlock x:Name="ChartTitle" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
-                               Foreground="{DynamicResource GlobalTextBrush}"/>
+                    <Grid ToolTip="{Binding Text, ElementName=ChartTitle}">
+                        <TextBlock x:Name="ChartTitle" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource GlobalTextBrush}"/>
+                        <Thumb x:Name="ChartDragHandle" Visibility="Collapsed" Cursor="SizeAll" Focusable="False" DragDelta="ChartDragHandle_DragDelta">
+                            <Thumb.Template>
+                                <ControlTemplate TargetType="Thumb">
+                                    <Border Background="Transparent"/>
+                                </ControlTemplate>
+                            </Thumb.Template>
+                        </Thumb>
+                    </Grid>
                 </DockPanel>
                 <ContentControl x:Name="PlotHost" Grid.Row="1" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
                 <TextBlock x:Name="ChartReadout" Grid.Row="2" Margin="0,4,0,0" TextWrapping="Wrap"

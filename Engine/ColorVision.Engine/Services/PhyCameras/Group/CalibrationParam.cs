@@ -185,7 +185,7 @@ namespace ColorVision.Engine.Services.PhyCameras.Group
                 CalibrationControl = new CalibrationControl(device);
             }
             Name = $"camera,calibration,{device.Code}";
-            TemplateDicId = 2;
+            TemplateDicId = CalibrationParam.TemplateDictionaryId;
             Title = ColorVision.Engine.Properties.Resources.CaliberationParamSet;
             Device = device;
             IsUserControl = true;
@@ -227,6 +227,8 @@ namespace ColorVision.Engine.Services.PhyCameras.Group
 
     public class CalibrationParam : ParamModBase
     {
+        internal const int TemplateDictionaryId = 2;
+
         public static void LoadResourceParams<T>(ObservableCollection<TemplateModel<T>> ResourceParams, int resourceId) where T : ParamModBase, new()
         {
             if (SysResourceDao.IsLocalId(resourceId) || WorkstationConfiguration.ConnectedEndpoint is not { } endpoint)
@@ -234,7 +236,7 @@ namespace ColorVision.Engine.Services.PhyCameras.Group
             var existingParams = ResourceParams.ToDictionary(rp => rp.Id, rp => rp);
             using var Db = endpoint.CreateDbClient();
 
-            List<ModMasterModel> smus = Db.Queryable<ModMasterModel>().Where(x=>x.Pid ==2).Where(x => x.ResourceId == resourceId).Where(x=>x.TenantId == 0).Where(x => x.IsDelete == false).ToList();
+            List<ModMasterModel> smus = Db.Queryable<ModMasterModel>().Where(x => x.Pid == TemplateDictionaryId).Where(x => x.ResourceId == resourceId).Where(x => x.TenantId == 0).Where(x => x.IsDelete == false).ToList();
             foreach (var dbModel in smus)
             {
 

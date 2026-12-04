@@ -52,7 +52,10 @@ namespace ColorVision.Engine.Services.PhyCameras
             }
 
             ComboxCameraMode.ItemsSource = cameraModes
-                .Select(item => new KeyValuePair<CameraMode, string>(item, item.ToDescription()));
+                .Where(mode => mode != CameraMode.LVTOBV_MODE || mode == EditConfig.CameraMode)
+                .Select(item => new KeyValuePair<CameraMode, string>(item, item.ToDescription()))
+                .ToArray();
+            ComboxCameraMode.SetCurrentValue(ComboBox.SelectedValueProperty, EditConfig.CameraMode);
 
             ComboxCameraImageBpp.ItemsSource = Enum.GetValues<ImageBpp>()
                 .Select(item => new KeyValuePair<ImageBpp, string>(item, item.ToDescription()));
@@ -88,9 +91,8 @@ namespace ColorVision.Engine.Services.PhyCameras
             AddGeneratedField(CfwConfigPanel, EditConfig.CFW, nameof(CFWPORT.NDRate), Properties.Resources.FilterWheel_Rate, nameof(CFWPORT.IsUseCFW));
             AddGeneratedField(CfwConfigPanel, EditConfig.CFW, nameof(CFWPORT.NDCaliNameGroups), Properties.Resources.FilterWheel_CalibrationGroups, nameof(CFWPORT.IsUseCFW));
 
-            AddGeneratedPanel(CameraCfgPanel, EditConfig.CameraCfg);
-            AddGeneratedPanel(FileServerPanel, EditConfig.FileServerCfg);
-            AddGeneratedPanel(MotorConfigPanel, EditConfig.MotorConfig);
+            AddGeneratedPanel(CameraCfgPanel, EditConfig.CameraCfg, showCategoryHeader: false);
+            AddGeneratedPanel(MotorConfigPanel, EditConfig.MotorConfig, showCategoryHeader: false);
             AddGeneratedPanel(CameraParameterLimitPanel, EditConfig.CameraParameterLimit);
         }
 
@@ -98,7 +100,6 @@ namespace ColorVision.Engine.Services.PhyCameras
         {
             CfwConfigPanel.Children.Clear();
             CameraCfgPanel.Children.Clear();
-            FileServerPanel.Children.Clear();
             MotorConfigPanel.Children.Clear();
             CameraParameterLimitPanel.Children.Clear();
             InitializeGeneratedFields();
@@ -142,9 +143,9 @@ namespace ColorVision.Engine.Services.PhyCameras
             }
         }
 
-        private void AddGeneratedPanel(Panel panel, object config)
+        private void AddGeneratedPanel(Panel panel, object config, bool showCategoryHeader = true)
         {
-            var editor = PropertyEditorHelper.GenPropertyEditorControl(config);
+            var editor = PropertyEditorHelper.GenPropertyEditorControl(config, showCategoryHeader: showCategoryHeader);
             NormalizeGeneratedEditor(editor);
             if (editor.Children.Count > 0)
             {
@@ -188,11 +189,6 @@ namespace ColorVision.Engine.Services.PhyCameras
 
         private static void NormalizeGeneratedText(DependencyObject element)
         {
-            if (element is FrameworkElement frameworkElement)
-            {
-                frameworkElement.VerticalAlignment = VerticalAlignment.Top;
-            }
-
             if (element is Control control)
             {
                 control.FontWeight = FontWeights.Normal;
@@ -210,6 +206,38 @@ namespace ColorVision.Engine.Services.PhyCameras
                     NormalizeGeneratedText(dependencyObject);
                 }
             }
+        }
+
+        internal bool TryValidateCameraParameters(out string message)
+        {
+            if (HasInvalidTextInput(CameraCfgPanel) || HasInvalidTextInput(CameraParameterLimitPanel))
+            {
+                message = EngineLocalization.Get("请检查相机参数中标出的输入值。");
+                SelectCameraParameters();
+                return false;
+            }
+
+            if (EditConfig.CameraParameterLimit.TryValidate(out message))
+                return true;
+
+            SelectCameraParameters();
+            return false;
+        }
+
+        private static bool HasInvalidTextInput(DependencyObject element)
+        {
+            if (element is UIElement { Visibility: Visibility.Collapsed })
+                return false;
+
+            if (element is TextBox textBox)
+            {
+                if (textBox.IsKeyboardFocused)
+                    textBox.GetBindingExpression(TextBox.TextProperty)?.UpdateSource();
+
+                return Validation.GetHasError(textBox);
+            }
+
+            return LogicalTreeHelper.GetChildren(element).OfType<DependencyObject>().Any(HasInvalidTextInput);
         }
 
         private void ComboxCameraMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -255,13 +283,30 @@ namespace ColorVision.Engine.Services.PhyCameras
 
         public void OpenPropertyEditor(Window owner)
         {
+            var originalCameraCfg = EditConfig.CameraCfg;
             var propertyEditorWindow = new PropertyEditorWindow(EditConfig, PropertyEditorEditMode.Transactional)
             {
                 Owner = owner,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner
             };
+            propertyEditorWindow.Submitting += (s, e) =>
+            {
+                var draft = (ConfigPhyCamera)propertyEditorWindow.EditConfig;
+                if (!draft.CameraParameterLimit.TryValidate(out string message))
+                {
+                    e.ErrorMessage = message;
+                    e.Cancel = true;
+                }
+            };
             propertyEditorWindow.Submitted += (s, e) =>
             {
+                // Submitting replaces CameraCfg with a copy of its browsable properties.
+                var cameraCfg = EditConfig.CameraCfg;
+                cameraCfg.Ob = originalCameraCfg.Ob;
+                cameraCfg.ObR = originalCameraCfg.ObR;
+                cameraCfg.ObT = originalCameraCfg.ObT;
+                cameraCfg.ObB = originalCameraCfg.ObB;
+
                 _isInitializing = true;
                 EditConfig.CFW.EnsureChannelCfgsForEdit();
                 InitializeComboSources();

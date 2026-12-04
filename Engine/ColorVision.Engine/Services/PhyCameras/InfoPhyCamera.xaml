@@ -178,12 +178,9 @@
                             <TextBlock Text="{x:Static properties:Resources.PhyCameraConfigurationSection}" Style="{StaticResource ConsoleSectionTitleStyle}"
                                        ToolTip="{x:Static properties:Resources.PhyCameraConfigurationHint}"/>
                         </StackPanel>
-                        <UniformGrid x:Name="CameraConfigurationActions" Columns="3" SizeChanged="ActionGrid_SizeChanged">
+                        <UniformGrid Columns="2">
                             <Button Style="{StaticResource CameraCommandButtonStyle}" Command="{Binding EditCommand}">
                                 <TextBlock Text="{x:Static properties:Resources.ModifyConfiguration}" Style="{StaticResource CommandButtonTextStyle}"/>
-                            </Button>
-                            <Button Style="{StaticResource CameraCommandButtonStyle}" Command="{Binding OpenSettingDirectoryCommand}">
-                                <TextBlock Text="{x:Static properties:Resources.ButtonOpenConfigFile}" Style="{StaticResource CommandButtonTextStyle}"/>
                             </Button>
                             <Button Style="{StaticResource CameraCommandButtonStyle}" Command="{Binding FilterWheelEditCommand}">
                                 <TextBlock Text="{x:Static properties:Resources.EditFilterWheelConfig}" Style="{StaticResource CommandButtonTextStyle}"/>
@@ -191,7 +188,7 @@
                         </UniformGrid>
                     </StackPanel>
                 </Border>
-                <Border Style="{StaticResource ActionSectionCardStyle}">
+                <Border Style="{StaticResource ActionSectionCardStyle}" Margin="0">
                     <StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                             <TextBlock Text="&#xE9E9;" Style="{StaticResource ActionSectionIconStyle}"/>
@@ -212,23 +209,6 @@
                                 <TextBlock Text="{x:Static properties:Resources.ButtonCalibrationEdit}" Style="{StaticResource CommandButtonTextStyle}"/>
                             </Button>
                         </UniformGrid>
-                    </StackPanel>
-                </Border>
-                <Border Style="{StaticResource ActionSectionCardStyle}" Margin="0">
-                    <StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                            <TextBlock Text="&#xE81C;" Style="{StaticResource ActionSectionIconStyle}"/>
-                            <TextBlock Text="{x:Static properties:Resources.PhyCameraRecoverySection}" Style="{StaticResource ConsoleSectionTitleStyle}"
-                                       ToolTip="{x:Static properties:Resources.PhyCameraRecoveryHint}"/>
-                        </StackPanel>
-                        <UniformGrid Columns="4" SizeChanged="ActionGrid_SizeChanged">
-                            <Button Style="{StaticResource CameraCommandButtonStyle}" Command="{Binding CreatResotreCommand}">
-                                <TextBlock Text="{x:Static properties:Resources.CreateRestorePoint}" Style="{StaticResource CommandButtonTextStyle}"/>
-                            </Button>
-                            <Button Style="{StaticResource CameraCommandButtonStyle}" Command="{Binding LoadResotreCommand}">
-                                <TextBlock Text="{x:Static properties:Resources.LoadRestorePoint}" Style="{StaticResource CommandButtonTextStyle}"/>
-                            </Button>
-                        </UniformGrid>
                         <Border Height="1" Background="{DynamicResource ButtonBorderBrush}" Margin="0,6,8,10"/>
                         <Grid Margin="0,0,8,0">
                             <Grid.ColumnDefinitions>
@@ -238,7 +218,7 @@
                             <TextBlock Text="{x:Static properties:Resources.PhyCameraResetHint}" FontSize="11" Opacity="0.65"
                                        TextWrapping="Wrap" Margin="0,0,16,6" VerticalAlignment="Center"/>
                             <Button Grid.Column="1" Style="{StaticResource CameraResetButtonStyle}" Command="{Binding ResetCommand}">
-                                <TextBlock Text="{x:Static properties:Resources.Reset}" Style="{StaticResource CommandButtonTextStyle}"/>
+                                <TextBlock Text="{display:EngineLang Key=ResetCameraCalibration}" Style="{StaticResource CommandButtonTextStyle}"/>
                             </Button>
                         </Grid>
                     </StackPanel>

@@ -3,6 +3,8 @@ using ColorVision.Engine.Properties;
 using ColorVision.Engine.Services.Devices.Camera.Configs;
 using ColorVision.Engine.Utilities;
 using cvColorVision;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using System;
 using System.ComponentModel;
 
@@ -40,9 +42,11 @@ namespace ColorVision.Engine.Services.PhyCameras.Configs
         public MotorConfig MotorConfig { get; set; } = new MotorConfig();
         public PhyCameraCfg CameraCfg { get; set; } = new PhyCameraCfg();
         public CFWPORT CFW { get; set; } = new CFWPORT();
+        [Browsable(false)]
         public FileSeviceConfig FileServerCfg { get => _FileServerCfg; set { _FileServerCfg = value; OnPropertyChanged(); } } 
         private FileSeviceConfig _FileServerCfg = new FileSeviceConfig();
 
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
         public CameraParameterLimit CameraParameterLimit { get; set; } = new CameraParameterLimit();
 
         public FilterWheelConfig FilterWheelConfig { get; set; } = new FilterWheelConfig();
@@ -88,7 +92,10 @@ namespace ColorVision.Engine.Services.PhyCameras.Configs
 
             target.Channel = Channel;
             target.CFW.CopyFrom(CFW);
-            target.MotorConfig.CopyFrom(MotorConfig);
+            // Apply persisted settings without replacing runtime position or WPF subscribers.
+            var serializer = JsonSerializer.CreateDefault();
+            using var motorSettings = JObject.FromObject(MotorConfig, serializer).CreateReader();
+            serializer.Populate(motorSettings, target.MotorConfig);
 
             if (includeCameraId)
             {
@@ -104,44 +111,26 @@ namespace ColorVision.Engine.Services.PhyCameras.Configs
             target.CameraModel = CameraModel;
             target.TakeImageMode = TakeImageMode;
             target.ImageBpp = ImageBpp;
-            target.ExpTimeMax = CameraParameterLimit.ExpMax;
-            target.ExpTimeMin = CameraParameterLimit.ExpMin;
+            ApplyParameterLimitsTo(target);
         }
 
-    }
-
-    [LocalizedDisplayName(nameof(Resources.SectionParamLimits))]
-    public class CameraParameterLimit : ViewModelBase
-    {
-        [LocalizedDisplayName(nameof(Resources.DefaultGain))]
-        public float GainDefault { get => _GainDefault; set { _GainDefault = value; OnPropertyChanged(); } }
-        private float _GainDefault = 10;
-        [LocalizedDisplayName(nameof(Resources.MinGain))]
-        public float GainMin { get => _GainMin; set { _GainMin = value; OnPropertyChanged(); } }
-        private float _GainMin;
-        [LocalizedDisplayName(nameof(Resources.MaxGain))]
-        public float GainMax { get => _GainMax; set { _GainMax = value; OnPropertyChanged(); } }
-        private float _GainMax = 100;
-
-        [LocalizedDisplayName(nameof(Resources.DefaultExpTime))]
-        public float ExpDefalut { get => _ExpDefalut; set { _ExpDefalut = value; OnPropertyChanged(); } }
-        private float _ExpDefalut = 100;
-
-        [LocalizedDisplayName(nameof(Resources.MinExpTime))]
-        public float ExpMin { get => _ExpMin; set { _ExpMin = value; OnPropertyChanged(); } }
-        private float _ExpMin = 1;
-        [LocalizedDisplayName(nameof(Resources.MaxExpTime))]
-        public float ExpMax { get => _ExpMax; set { _ExpMax = value; OnPropertyChanged(); } }
-        private float _ExpMax = 60000;
-
+        internal void ApplyParameterLimitsTo(ConfigCamera target)
+        {
+            var exposure = CameraParameterLimit.GetEffectiveExposure();
+            target.ExpTimeMax = exposure.Maximum;
+            target.ExpTimeMin = exposure.Minimum;
+            target.GainRange = CameraParameterLimit.GetEffectiveGain().Clone();
+        }
     }
 
     [LocalizedDisplayName(nameof(Resources.SectionFileService))]
     public class FileSeviceConfig :ViewModelBase
     {
+        internal const string DefaultFileBasePath = @"D:\CVTest";
+
         [LocalizedDisplayName(nameof(Resources.DataSavePath)), PropertyEditorType(typeof(TextSelectFolderPropertiesEditor))]
         public string FileBasePath { get => _FileBasePath; set { _FileBasePath = value; OnPropertyChanged(); } }
-        private string _FileBasePath = "D:\\CVTest";
+        private string _FileBasePath = DefaultFileBasePath;
         /// <summary>
         /// 端口地址
         /// </summary>

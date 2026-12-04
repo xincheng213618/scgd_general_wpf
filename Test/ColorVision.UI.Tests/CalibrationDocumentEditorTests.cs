@@ -7,7 +7,9 @@ using ColorVision.Engine.Services.Types;
 using ColorVision.UI.Authorizations;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using System.Globalization;
 using System.IO;
+using System.Reflection;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
@@ -81,6 +83,223 @@ public sealed class CalibrationDocumentEditorTests : IDisposable
                 SysResourceDao.Instance = previousDao;
                 foreach (var resource in resources) CalibrationResource.CalibrationResources.Remove(resource);
             }
+        }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TemplateDefaultsAndInvertRespectConfiguredRowsAndSavedSelection(bool hasColorAlternatives) => WithTheme(() =>
+    {
+        using var devices = new CurrentCameraDefaultsScope();
+        var camera = devices.Camera.PhyCamera!;
+        var group = Assert.Single(camera.VisualChildren.OfType<GroupResource>());
+        var saved = Assert.Single(camera.CalibrationParams).Value;
+        saved.Normal.DefectPoint.FilePath = "saved-defect-map";
+        saved.Normal.DefectPoint.IsSelected = true;
+        saved.Normal.DSNU.FilePath = "saved-dsnu";
+        saved.Color.LumFourColor.FilePath = "saved-four-color";
+        saved.Color.LumFourColor.IsSelected = true;
+
+        var types = new List<ServiceTypes> { ServiceTypes.DefectPoint, ServiceTypes.DSNU, ServiceTypes.DarkNoise, ServiceTypes.LumFourColor };
+        if (hasColorAlternatives)
+            types.Add(ServiceTypes.LumOneColor);
+
+        var resources = new List<CalibrationResource>();
+        try
+        {
+            foreach (var type in types)
+            {
+                var resource = new CalibrationResource(new SysResourceModel { Name = type.ToString(), Type = (int)type });
+                resources.Add(resource);
+                group.VisualChildren.Add(resource);
+            }
+
+            var editor = new CalibrationControl(camera, saved);
+            var groupPicker = Assert.IsAssignableFrom<ComboBox>(editor.FindName("ComboBoxList"));
+            var header = Assert.IsAssignableFrom<FrameworkElement>(editor.FindName("ImagingCalibrationHeader"));
+            var selectAll = Assert.IsAssignableFrom<CheckBox>(editor.FindName("SelectAllCheckBox"));
+            var invert = Assert.IsType<Button>(editor.FindName("InvertSelectionButton"));
+            Assert.True(header.IsAncestorOf(selectAll));
+            Assert.True(header.IsAncestorOf(invert));
+            LoadTemplate(saved);
+            AssertSavedSelection();
+
+            var fresh = new CalibrationParam();
+            fresh.Normal.LineArity.IsSelected = true;
+            LoadTemplate(fresh);
+            Assert.Equal(group.Name, fresh.CalibrationMode);
+            Assert.Equal(new[] { "DefectPoint", "DSNU", "DarkNoise" }, SelectedNormalRows());
+            Assert.True(selectAll.IsChecked);
+            editor.Measure(new Size(760, 640));
+            editor.Arrange(new Rect(0, 0, 760, 640));
+            AssertRowDividers("NormalCalibrationItems", 3);
+            AssertRowDividers("ColorCalibrationItems", hasColorAlternatives ? 2 : 1);
+            Assert.False(fresh.Normal.LineArity.IsSelected);
+            Assert.False(fresh.Color.LumFourColor.IsSelected);
+            Assert.False(fresh.Color.LumOneColor.IsSelected);
+
+            fresh.Normal.DSNU.IsSelected = false;
+            Assert.Null(selectAll.IsChecked);
+            Assert.True(invert.IsEnabled);
+            invert.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(new[] { "DSNU" }, SelectedNormalRows());
+            Assert.Null(selectAll.IsChecked);
+            Assert.False(fresh.Normal.LineArity.IsSelected);
+            Assert.False(fresh.Color.LumFourColor.IsSelected);
+            Assert.False(fresh.Color.LumOneColor.IsSelected);
+
+            fresh.Color.LumFourColor.IsSelected = true;
+            invert.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(new[] { "DarkNoise", "DefectPoint" }, SelectedNormalRows());
+            Assert.Null(selectAll.IsChecked);
+            Assert.True(fresh.Color.LumFourColor.IsSelected);
+
+            Assert.True(selectAll.IsEnabled);
+            ClickMasterCheckBox();
+            Assert.Equal(new[] { "DefectPoint", "DSNU", "DarkNoise" }, SelectedNormalRows());
+            Assert.True(selectAll.IsChecked);
+            Assert.False(fresh.Normal.LineArity.IsSelected);
+            Assert.True(fresh.Color.LumFourColor.IsSelected);
+            Assert.False(fresh.Color.LumOneColor.IsSelected);
+
+            ClickMasterCheckBox();
+            Assert.Empty(SelectedNormalRows());
+            Assert.False(selectAll.IsChecked);
+            Assert.True(fresh.Color.LumFourColor.IsSelected);
+
+            fresh.Color.LumFourColor.IsSelected = false;
+            ClickMasterCheckBox();
+            Assert.Equal(new[] { "DefectPoint", "DSNU", "DarkNoise" }, SelectedNormalRows());
+            Assert.True(selectAll.IsChecked);
+            Assert.False(fresh.Color.LumFourColor.IsSelected);
+            Assert.False(fresh.Color.LumOneColor.IsSelected);
+
+            LoadTemplate(saved);
+            AssertSavedSelection();
+
+            void LoadTemplate(CalibrationParam template)
+            {
+                editor.Initializedsss(template);
+                Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.DataBind);
+                Assert.Same(group, groupPicker.SelectedItem);
+            }
+
+            string[] SelectedNormalRows() => editor.NormalRows.Where(row => row.Calibration.IsSelected).Select(row => row.SlotKey).ToArray();
+
+            void AssertRowDividers(string listName, int expectedCount)
+            {
+                var items = Assert.IsType<ItemsControl>(editor.FindName(listName));
+                var rowBorders = FindVisuals<Border>(items).Where(border => border.Name == "CalibrationRowBorder").ToArray();
+                Assert.Equal(expectedCount, rowBorders.Length);
+                Assert.Equal(0, rowBorders[0].BorderThickness.Top);
+                Assert.All(rowBorders.Skip(1), border => Assert.True(border.BorderThickness.Top > 0));
+                Assert.All(rowBorders, border => Assert.Equal(0, border.BorderThickness.Bottom));
+            }
+
+            // Use the control's click path so the WPF toggle runs before the routed event.
+            void ClickMasterCheckBox() => typeof(CheckBox).GetMethod("OnClick", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(selectAll, null);
+
+            void AssertSavedSelection()
+            {
+                Assert.Equal(new[] { "DefectPoint" }, SelectedNormalRows());
+                Assert.Null(selectAll.IsChecked);
+                Assert.Equal("saved-defect-map", saved.Normal.DefectPoint.FilePath);
+                Assert.Equal("saved-dsnu", saved.Normal.DSNU.FilePath);
+                Assert.True(saved.Color.LumFourColor.IsSelected);
+            }
+        }
+        finally
+        {
+            foreach (var resource in resources) CalibrationResource.CalibrationResources.Remove(resource);
+        }
+    });
+
+    [Theory]
+    [InlineData(false, 0, "10gain_ND0_F3.6", 3.6)]
+    [InlineData(true, 3.5999999046325684, "10gain_ND0_F3.6", 3.6)]
+    [InlineData(true, 3.599, "10gain_ND0_F3.6", 3.599)]
+    [InlineData(true, 3.5999999046325684, "10gain_ND0_F4", 3.5999999046325684)]
+    public void GroupReadsDotDecimalApertureAndRepairsOnlyMatchingFloatNoise(bool initialized, double stored, string name, double expected)
+        => WpfTestHost.Invoke(() =>
+        {
+            var previousCulture = CultureInfo.CurrentCulture;
+            var resource = new CalibrationResource(new SysResourceModel
+            {
+                Name = name, Value = name + ".dat", Type = (int)ServiceTypes.Uniformity
+            });
+            try
+            {
+                CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
+                var group = new GroupResource(new SysResourceModel
+                {
+                    Name = "decimal-group",
+                    Value = JsonConvert.SerializeObject(new ConfigGroup { IsInit = initialized, Aperture = stored })
+                });
+                group.VisualChildren.Add(resource);
+                group.SetCalibrationResource();
+                Assert.Equal(expected, group.Config.Aperture);
+            }
+            finally
+            {
+                CultureInfo.CurrentCulture = previousCulture;
+                CalibrationResource.CalibrationResources.Remove(resource);
+            }
+        });
+
+    [Fact]
+    public void CalibrationEditorAcceptsDecimalEditsAndSavesPendingTextOnClose() => WithTheme(() =>
+    {
+        using var devices = new CurrentCameraDefaultsScope();
+        using var directory = new TemporaryDirectory();
+        var previousDao = SysResourceDao.Instance;
+        var dao = new SysResourceDao(new LocalTemplateStore(Path.Combine(directory.Path, "resources.db")), () => false);
+        SysResourceDao.Instance = dao;
+        CalibrationEdit? editor = null;
+        try
+        {
+            var camera = devices.Camera.PhyCamera!;
+            camera.SysResourceModel = new SysResourceModel { Name = "decimal-test", Code = "decimal-test", Type = (int)ServiceTypes.PhyCamera };
+            Assert.Equal(1, dao.Save(camera.SysResourceModel));
+            var group = Assert.Single(camera.VisualChildren.OfType<GroupResource>());
+            group.SysResourceModel.Pid = camera.Id;
+            group.SysResourceModel.Type = (int)ServiceTypes.Group;
+            group.Config = new ConfigGroup { IsInit = true, Aperture = 3.6 };
+            group.SysResourceModel.Value = JsonConvert.SerializeObject(group.Config);
+            Assert.Equal(1, dao.Save(group.SysResourceModel));
+
+            editor = new CalibrationEdit(camera);
+            Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.DataBind);
+            var aperture = Assert.IsType<TextBox>(editor.FindName("ApertureTextBox"));
+            var nd = Assert.IsType<TextBox>(editor.FindName("NdTextBox"));
+            var focalLength = Assert.IsType<TextBox>(editor.FindName("FocalLengthTextBox"));
+            var focusDistance = Assert.IsType<TextBox>(editor.FindName("FocusDistanceTextBox"));
+            Assert.Equal("3.6", aperture.Text);
+
+            aperture.SetCurrentValue(TextBox.TextProperty, "4");
+            aperture.SetCurrentValue(TextBox.TextProperty, "4.");
+            Assert.Equal("4.", aperture.Text);
+            aperture.SetCurrentValue(TextBox.TextProperty, "4.25");
+            Assert.Equal(3.6, group.Config.Aperture);
+            aperture.RaiseEvent(new RoutedEventArgs(UIElement.LostFocusEvent));
+            Assert.Equal(4.25, group.Config.Aperture);
+
+            nd.SetCurrentValue(TextBox.TextProperty, "0.5");
+            focalLength.SetCurrentValue(TextBox.TextProperty, "95.75");
+            focusDistance.SetCurrentValue(TextBox.TextProperty, "2.35");
+            editor.Close();
+            editor = null;
+
+            var saved = new GroupResource(Assert.IsType<SysResourceModel>(dao.GetById(group.Id))).Config;
+            Assert.Equal(4.25, saved.Aperture);
+            Assert.Equal(0.5, saved.ND);
+            Assert.Equal(95.75, saved.FocalLength);
+            Assert.Equal(2.35, saved.FocusDistance);
+        }
+        finally
+        {
+            try { editor?.Close(); }
+            finally { SysResourceDao.Instance = previousDao; }
         }
     });
 

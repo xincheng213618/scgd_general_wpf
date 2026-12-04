@@ -6,7 +6,6 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:hc="https://handyorg.github.io/handycontrol"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             xmlns:phy="clr-namespace:ColorVision.Engine.Services.PhyCameras"
              mc:Ignorable="d"
              d:DesignHeight="640" d:DesignWidth="760"
              Background="{DynamicResource UpdateDialog.Background}"
@@ -44,7 +43,17 @@
             <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
         <DataTemplate x:Key="CalibrationRowTemplate">
-            <Border BorderBrush="{DynamicResource UpdateDialog.WeakBorder}" BorderThickness="0,0,0,1" Padding="0,5">
+            <Border x:Name="CalibrationRowBorder" BorderBrush="{DynamicResource UpdateDialog.WeakBorder}" Padding="0,5">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="BorderThickness" Value="0,1,0,0" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding HasLeadingSeparator}" Value="False">
+                                <Setter Property="BorderThickness" Value="0" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="68" />
@@ -105,14 +114,10 @@
         <StackPanel Margin="12">
             <Border Style="{StaticResource SectionCardStyle}">
                 <StackPanel>
-                    <WrapPanel x:Name="uploadbutton" d:DataContext="{d:DesignInstance phy:PhyCamera}">
+                    <WrapPanel>
                         <TextBlock Text="{display:EngineLang Key='模板校正配置'}" FontSize="18" FontWeight="SemiBold" Margin="0,0,12,0" />
-                        <Button Style="{StaticResource UpdateDialogTextButtonStyle}" Margin="0,0,6,0"
-                                Command="{Binding UploadCalibrationCommand}" Content="{display:EngineLang Key='上传校正组'}" />
-                        <Button Style="{StaticResource UpdateDialogTextButtonStyle}" Margin="0,0,6,0"
-                                Click="OpenCalibrationManager_Click" Content="{display:EngineLang Key='校正组管理'}" />
                         <Button Style="{StaticResource UpdateDialogTextButtonStyle}"
-                                Command="{Binding OpenSettingDirectoryCommand}" Content="{display:EngineLang Key='打开配置文件夹'}" />
+                                Click="OpenCalibrationManager_Click" Content="{display:EngineLang Key='校正组管理'}" />
                     </WrapPanel>
                     <hc:ComboBox x:Name="ComboBoxList" Height="30" Margin="0,8,0,0" DisplayMemberPath="Name"
                                  ItemContainerStyle="{StaticResource CalibrationChoiceStyle}"
@@ -153,7 +158,17 @@
 
             <Border Style="{StaticResource SectionCardStyle}">
                 <StackPanel>
-                    <TextBlock Text="{display:EngineLang Key='成像校正'}" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,5" />
+                    <DockPanel x:Name="ImagingCalibrationHeader" Margin="0,0,0,5">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button x:Name="InvertSelectionButton" Style="{StaticResource UpdateDialogTextButtonStyle}"
+                                    IsEnabled="False" Click="InvertSelection_Click" Content="{display:EngineLang Key='反选'}" />
+                            <CheckBox x:Name="SelectAllCheckBox" Margin="10,0,0,0" VerticalAlignment="Center" IsEnabled="False"
+                                      Checked="ToggleImagingSelection" Unchecked="ToggleImagingSelection"
+                                      AutomationProperties.Name="{display:EngineLang Key='ButtonSelectAll'}"
+                                      ToolTip="{display:EngineLang Key='ButtonSelectAll'}" />
+                        </StackPanel>
+                        <TextBlock Text="{display:EngineLang Key='成像校正'}" FontSize="16" FontWeight="SemiBold" />
+                    </DockPanel>
                     <ItemsControl x:Name="NormalCalibrationItems" ItemsSource="{Binding NormalRows, ElementName=RootControl}"
                                   ItemTemplate="{StaticResource CalibrationRowTemplate}" />
                 </StackPanel>
@@ -162,9 +177,7 @@
             <Border Style="{StaticResource SectionCardStyle}" Margin="0">
                 <StackPanel>
                     <TextBlock Text="{display:EngineLang Key='色度校正'}" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,5" />
-                    <ItemsControl ItemsSource="{Binding PrimaryColorRows, ElementName=RootControl}"
-                                  ItemTemplate="{StaticResource CalibrationRowTemplate}" />
-                    <ItemsControl ItemsSource="{Binding SecondaryColorRows, ElementName=RootControl}"
+                    <ItemsControl x:Name="ColorCalibrationItems" ItemsSource="{Binding ColorRows, ElementName=RootControl}"
                                   ItemTemplate="{StaticResource CalibrationRowTemplate}" />
                 </StackPanel>
             </Border>

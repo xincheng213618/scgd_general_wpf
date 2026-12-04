@@ -113,6 +113,8 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
         private void CaptureSettings_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
         {
+            if (sender is Configs.ConfigCamera && e.PropertyName == nameof(Configs.ConfigCamera.Name)) return;
+
             if (sender is DisplayCameraConfig displayConfig
                 && e.PropertyName is null or "" or nameof(DisplayCameraConfig.LocalVideoRoi) or nameof(DisplayCameraConfig.LocalVideoTransform))
                 _localRealtimePipeline.SetPreviewGeometry(displayConfig.LocalVideoRoi, displayConfig.LocalVideoTransform);

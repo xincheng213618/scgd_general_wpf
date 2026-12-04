@@ -1,3 +1,4 @@
+using System.Windows;
 using System.Windows.Controls;
 
 namespace ColorVision.Engine.Services.Devices.Camera.Controls
@@ -7,7 +8,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Controls
     {
         public CameraCaptureControl() => InitializeComponent();
 
-        internal void SetFocusOperationState(bool operating, bool busy, Button? activeFocus, bool canStop, bool stopping)
+        internal void SetFocusOperationState(bool operating, bool busy, Button? activeFocus, bool canStop, bool stopping, bool? motorPowerEnabled = null)
         {
             IsEnabled = !operating || activeFocus != null;
             ExposurePanel.IsEnabled = !operating;
@@ -17,8 +18,22 @@ namespace ColorVision.Engine.Services.Devices.Camera.Controls
             MotorMovementPanel.IsEnabled = !busy;
             EditFocusButton.IsEnabled = !busy;
             ComboxAutoFocus.IsEnabled = !busy;
-            AutoFocusButton.IsEnabled = !busy || ReferenceEquals(activeFocus, AutoFocusButton) && canStop;
-            FineFocusButton.IsEnabled = !busy || ReferenceEquals(activeFocus, FineFocusButton) && canStop;
+            MotorPowerButton.Visibility = motorPowerEnabled.HasValue ? Visibility.Visible : Visibility.Collapsed;
+            MotorPowerButton.IsEnabled = !busy;
+            if (motorPowerEnabled is bool powered)
+            {
+                MotorPowerButton.Content = EngineLocalization.Get(powered ? "CameraPanel_MotorDisablePower" : "CameraPanel_MotorEnablePower");
+                MotorPowerButton.ToolTip = EngineLocalization.Get(powered ? "CameraPanel_MotorDisablePowerHint" : "CameraPanel_MotorEnablePowerHint");
+            }
+            bool motionEnabled = motorPowerEnabled != false;
+            MoveButton.IsEnabled = motionEnabled;
+            MoveToVidButton.IsEnabled = motionEnabled;
+            JogLeftButton.IsEnabled = motionEnabled;
+            JogRightButton.IsEnabled = motionEnabled;
+            ApertureButton.IsEnabled = motionEnabled;
+            HomeButton.IsEnabled = motionEnabled;
+            AutoFocusButton.IsEnabled = motionEnabled && !busy || ReferenceEquals(activeFocus, AutoFocusButton) && canStop;
+            FineFocusButton.IsEnabled = motionEnabled && !busy || ReferenceEquals(activeFocus, FineFocusButton) && canStop;
             if (activeFocus == null) return;
             activeFocus.Content = EngineLocalization.Get(stopping ? "CameraPanel_AutoFocusStopping" : "CameraPanel_StopAutoFocus");
             activeFocus.ToolTip = EngineLocalization.Get("CameraPanel_StopAutoFocusHint");

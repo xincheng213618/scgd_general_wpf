@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Globalization;
+using System.Linq;
 
 namespace ColorVision.Database
 {
@@ -168,7 +169,9 @@ namespace ColorVision.Database
 
         /// <summary>Inserts a document under an existing parent and checks competing documents in the same transaction.</summary>
         public int TryInsertChild(string kind, int parentId, string name, int schemaVersion, string payload,
-            Func<LocalTemplateDocument, bool> matchesParent, Func<LocalTemplateDocument, bool> conflicts, Func<bool> isCurrent)
+            Func<LocalTemplateDocument, bool> matchesParent, Func<LocalTemplateDocument, bool> conflicts, Func<bool> isCurrent,
+            IReadOnlyList<int>? requiredDocumentIds = null,
+            Func<int, (string Kind, string Name, string Payload)>? relatedDocument = null)
         {
             if (!isCurrent()) return 0;
             using var connection = Open();
@@ -177,9 +180,15 @@ namespace ColorVision.Database
             if (parent == null || !matchesParent(parent)) return 0;
             foreach (var document in List(connection, kind, transaction))
                 if (document.Id != parentId && conflicts(document)) return 0;
+            if (requiredDocumentIds?.Any(id => Find(connection, kind, id, transaction) == null) == true) return 0;
             if (!isCurrent()) return 0;
 
             int id = Save(connection, transaction, kind, null, name, schemaVersion, payload);
+            if (relatedDocument != null)
+            {
+                var related = relatedDocument(id);
+                Save(connection, transaction, related.Kind, null, related.Name, schemaVersion, related.Payload);
+            }
             if (!isCurrent()) return 0;
             transaction.Commit();
             return id;

@@ -322,6 +322,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
         private MsgRecord? _panelOperation;
         private CancellationTokenSource? _panelAutoFocusCancellation;
         private Button? _panelAutoFocusButton;
+        private bool _resumeLocalVideoAfterAutoFocus;
         private Configs.ConfigCamera? _panelConfig;
         private DVRectangleText? _localVideoRoiVisual;
         private bool _isSyncingLocalVideoRoi;
@@ -398,6 +399,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             Capture.ApertureButton.Click += Move1_Click;
             Capture.HomeButton.Click += GoHome_Click;
             Capture.ReadPositionButton.Click += GetPosition_Click;
+            Capture.MotorPowerButton.Click += MotorPower_Click;
             Preview.DefaultRegionButton.Click += LocalVideoRoiDefault_Click;
             Preview.FullFrameButton.Click += LocalVideoRoiFull_Click;
 
@@ -1006,6 +1008,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(RefreshPanelState); return; }
             bool previewing = DisplayCameraConfig.IsLocalVideoOpen;
             bool panelOperating = _isOpeningLocalVideo || _panelOperation != null;
+            bool readingPosition = _panelOperation?.MsgSend?.EventName == "GetPosition";
             CameraPanelState state = CameraPanelState.Create(Device.CameraBackend, previewing, panelOperating);
             static Visibility Visible(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
             if (_templateOptionsAreLocal != Device.RoutesLocally) RefreshAutoExpTimeTemplateOptions();
@@ -1031,17 +1034,19 @@ namespace ColorVision.Engine.Services.Devices.Camera
             Actions.ButtonOffline.Visibility = Visible(showProblem && status == DeviceStatusType.OffLine);
             Capture.Visibility = Visible(state.ShowParameters);
             bool stoppingFocus = _panelAutoFocusCancellation?.IsCancellationRequested == true;
-            Capture.SetFocusOperationState(panelOperating, state.Busy, _panelAutoFocusButton,
-                _panelOperation?.IsSend == true && !stoppingFocus, stoppingFocus);
+            bool? motorPowerEnabled = Device.CameraBackend.LocalOwned ? Device.LocalCameraSession.MotorPowerEnabled : null;
+            Capture.SetFocusOperationState(panelOperating && !readingPosition, state.Busy, _panelAutoFocusButton,
+                _panelOperation?.IsSend == true && !stoppingFocus, stoppingFocus, motorPowerEnabled);
             Capture.ReadFilterButton.IsEnabled = !state.Busy;
             Capture.ChangeFilterButton.IsEnabled = !state.Busy;
             Capture.AutoExposureButton.IsEnabled = state.CanCapture;
             Capture.AutoExposureButton.Visibility = Visible(_autoExpTimeTemplateOptions.Count > 0);
             Capture.AutoExposureButton.ToolTip = Device.RoutesLocally ? null : EngineLocalization.Get("独立自曝沿用相机当前增益；拍前自曝使用本次取图增益");
             Capture.CaptureOnlyPanel.Visibility = Visible(!previewing && !Device.CameraBackend.VideoOwned);
+            Capture.MotorControls.Visibility = Visible(!Device.CameraBackend.VideoOwned);
             Capture.FineFocusButton.Visibility = Visible(Device.RoutesLocally);
             var motor = Device.PhyCamera?.Config.MotorConfig ?? Device.Config.MotorConfig;
-            Capture.VidTargetPanel.Visibility = Visible(Device.CameraBackend.LocalOwned && !previewing && !Device.CameraBackend.VideoOwned
+            Capture.VidTargetPanel.Visibility = Visible(Device.CameraBackend.LocalOwned
                 && motor.IsUseMotor && motor.VID?.IsUseVID == true);
             Capture.AveragePanel.Visibility = Visible(!previewing && !Device.CameraBackend.VideoOwned);
             bool calibrationGain = DisplayCameraConfig.IsGainControlledByCalibrationGroup;
@@ -1073,18 +1078,22 @@ namespace ColorVision.Engine.Services.Devices.Camera
         {
             if (state is not (MsgRecordState.Success or MsgRecordState.Fail or MsgRecordState.Timeout)) return;
             if (sender is MsgRecord record) record.MsgRecordStateChanged -= PanelOperation_StateChanged;
-            Dispatcher.BeginInvoke(() =>
+            Dispatcher.BeginInvoke(async () =>
             {
                 if (!ReferenceEquals(_panelOperation, sender)) return;
                 bool canceledByUser = state == MsgRecordState.Fail && _panelAutoFocusCancellation?.IsCancellationRequested == true
                     && sender is MsgRecord canceled && canceled.MsgReturn.Code == DeviceCamera.LocalAutoFocusCanceledCode;
+                bool resumePreview = _resumeLocalVideoAfterAutoFocus && !_sharedVideoActive && Device.CameraBackend.LocalOwned;
                 if (_panelAutoFocusButton is { } focusButton) Capture.ResetFocusButton(focusButton);
                 _panelAutoFocusButton = null;
                 _panelAutoFocusCancellation = null;
+                _resumeLocalVideoAfterAutoFocus = false;
                 _panelOperation = null;
-                RefreshPanelState();
+                if (!IsDisposed && resumePreview && !_isOpeningLocalVideo && !Device.CameraBackend.IsCommandRunning)
+                    await StartLocalVideoPreviewAsync(restoreSharedPreview: true);
+                else RefreshPanelState();
                 if (!IsDisposed && !canceledByUser && state == MsgRecordState.Fail && sender is MsgRecord failed
-                    && failed.MsgSend.EventName is "Move" or "MoveDiaphragm" or "GoHome" or "GetPosition" or "AutoFocus")
+                    && failed.MsgSend.EventName is "Move" or "MoveDiaphragm" or "GoHome" or "GetPosition" or "AutoFocus" or "SetMotorPower")
                     MessageBox.Show(Application.Current.GetActiveWindow(), failed.MsgReturn.Message, "ColorVision");
             });
         }
@@ -1412,8 +1421,10 @@ namespace ColorVision.Engine.Services.Devices.Camera
             if (Device.CameraBackend.OpensLocally)
             {
                 var cancellation = new CancellationTokenSource();
+                bool resumePreview = _sharedVideoActive && DisplayCameraConfig.IsLocalVideoOpen;
                 try { msgRecord = Device.AutoFocusLocally(param, cancellation.Token, fineOnly); }
                 catch { cancellation.Dispose(); throw; }
+                _resumeLocalVideoAfterAutoFocus = resumePreview;
                 _panelAutoFocusCancellation = cancellation;
                 _panelAutoFocusButton = button;
                 msgRecord.MsgRecordStateChanged += DisposeCancellation;
@@ -1533,8 +1544,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
         private void MoveToVid_Click(object sender, RoutedEventArgs e)
         {
-            if (IsDisposed || !Device.CameraBackend.LocalOwned || _panelOperation != null || _isOpeningLocalVideo
-                || DisplayCameraConfig.IsLocalVideoOpen || Device.CameraBackend.VideoOwned) return;
+            if (IsDisposed || !Device.CameraBackend.LocalOwned || _panelOperation != null || _isOpeningLocalVideo) return;
             if (!double.TryParse(Capture.VidTargetBox.Text, out double targetMm) || !double.IsFinite(targetMm))
             {
                 MessageBox.Show(Application.Current.GetActiveWindow(), EngineLocalization.Get("CameraPanel_VidMoveInvalid"), "ColorVision");
@@ -1557,9 +1567,15 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
         private void GetPosition_Click(object sender, RoutedEventArgs e)
         {
-            MsgRecord record = DService.GetPosition();
-            TrackPanelOperation(record);
-            ServicesHelper.SendCommand(sender, record);
+            if (_panelOperation != null || _isOpeningLocalVideo) return;
+            TrackPanelOperation(DService.GetPosition());
+        }
+
+        private void MotorPower_Click(object sender, RoutedEventArgs e)
+        {
+            if (IsDisposed || _panelOperation != null || _isOpeningLocalVideo || !Device.CameraBackend.LocalOwned
+                || Device.LocalCameraSession.MotorPowerEnabled is not bool enabled) return;
+            TrackPanelOperation(Device.SetLocalMotorPower(!enabled));
         }
 
         private void Move1_Click(object sender, RoutedEventArgs e)
@@ -1991,16 +2007,16 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
         private async void Video1_Click(object sender, RoutedEventArgs e)
         {
-            if (IsDisposed || _isOpeningLocalVideo || sender is not Button button) return;
+            if (IsDisposed || _isOpeningLocalVideo) return;
             if (CanQueueLocalClose && (_panelOperation != null || Device.CameraBackend.IsCommandRunning))
             {
                 HandyControl.Controls.Growl.Info(EngineLocalization.Get("CameraPanel_PreviewWhileBusy"));
                 return;
             }
             if (_panelOperation != null) return;
-            TimedButtonOperationRegistry operations = EnsureTimedButtonOperations();
             if (Device.DisplayConfig.IsLocalVideoOpen)
             {
+                TimedButtonOperationRegistry operations = EnsureTimedButtonOperations();
                 _isOpeningLocalVideo = true;
                 RefreshPanelState();
                 TimedButtonOperationScope? localVideoCloseScope = operations.Begin(Actions.LocalVideoButton, runningText: EngineLocalization.Get("CameraPanel_StopPreview"));
@@ -2032,6 +2048,12 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 return;
             }
 
+            await StartLocalVideoPreviewAsync();
+        }
+
+        private async Task StartLocalVideoPreviewAsync(bool restoreSharedPreview = false)
+        {
+            TimedButtonOperationRegistry operations = EnsureTimedButtonOperations();
             _isOpeningLocalVideo = true;
             RefreshPanelState();
             TimedButtonOperationScope? localVideoScope = operations.Begin(Actions.LocalVideoButton);
@@ -2040,13 +2062,14 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
             try
             {
-                (bool isSuccess, string errorMessage) = await Task.Run(OpenLocalVideoInternal);
+                (bool isSuccess, string errorMessage) = await Task.Run(() => OpenLocalVideoInternal(restoreSharedPreview));
                 if (IsDisposed) return;
                 if (!isSuccess)
                 {
                     if (!string.IsNullOrWhiteSpace(errorMessage))
                     {
-                        MessageBox.Show(Application.Current.GetActiveWindow(), errorMessage, "ColorVision");
+                        if (restoreSharedPreview) SetLocalVideoStatus("CameraPanel_PreviewRecoveryFailed");
+                        else MessageBox.Show(Application.Current.GetActiveWindow(), errorMessage, "ColorVision");
                     }
                     return;
                 }
@@ -2054,7 +2077,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 void StartPreview()
                 {
                     SetLocalVideoStatus(null);
-                    button.Content = EngineLocalization.Get("CameraPanel_StopPreview");
+                    Actions.LocalVideoButton.Content = EngineLocalization.Get("CameraPanel_StopPreview");
                     StartRealtimeView(Device.View, preserveDisplayedFrameCount: false);
                     SetLocalVideoPoiTemplateSupported(true);
                     if (_sharedLocalVideo) _localVideoWatchdog.Start(Environment.TickCount64);
@@ -2077,7 +2100,11 @@ namespace ColorVision.Engine.Services.Devices.Camera
             catch (Exception ex)
             {
                 logger.Error("启动本地视频失败", ex);
-                if (!IsDisposed) MessageBox.Show(Application.Current.GetActiveWindow(), ex.Message, "ColorVision");
+                if (!IsDisposed)
+                {
+                    if (restoreSharedPreview) SetLocalVideoStatus("CameraPanel_PreviewRecoveryFailed");
+                    else MessageBox.Show(Application.Current.GetActiveWindow(), ex.Message, "ColorVision");
+                }
             }
             finally
             {
@@ -2091,11 +2118,12 @@ namespace ColorVision.Engine.Services.Devices.Camera
             }
         }
 
-        private (bool isSuccess, string errorMessage) OpenLocalVideoInternal()
+        private (bool isSuccess, string errorMessage) OpenLocalVideoInternal(bool restoreSharedPreview)
         {
             lock (_localVideoHandleSync)
             {
                 if (IsDisposed) return (false, string.Empty);
+                if (restoreSharedPreview) return OpenSharedLocalVideo(reuseOpenSessionOnly: true);
                 if (Device.CameraBackend.OpensLocally) return OpenSharedLocalVideo();
                 _sharedLocalVideo = false;
                 try
@@ -2117,7 +2145,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             }
         }
 
-        private (bool isSuccess, string errorMessage) OpenSharedLocalVideo()
+        private (bool isSuccess, string errorMessage) OpenSharedLocalVideo(bool reuseOpenSessionOnly = false)
         {
             bool commandStarted = false;
             try
@@ -2128,7 +2156,9 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 var session = Device.LocalCameraSession;
                 lock (session.SyncRoot)
                 {
-                    int result = session.IsOpen ? session.SwitchMode(TakeImageMode.Live, 8) : session.Open(Device.Config.CameraID, TakeImageMode.Live, 8);
+                    bool isOpen = session.IsOpen;
+                    if (reuseOpenSessionOnly && (!isOpen || session.HasRegisteredPreview)) return (false, string.Empty);
+                    int result = isOpen ? session.SwitchMode(TakeImageMode.Live, 8) : session.Open(Device.Config.CameraID, TakeImageMode.Live, 8);
                     if (result != cvErrorDefine.CV_ERR_SUCCESS) throw LocalCameraCaptureService.CreateNativeException("进入本地视频模式失败", result);
                     session.UseOpened(handle =>
                     {

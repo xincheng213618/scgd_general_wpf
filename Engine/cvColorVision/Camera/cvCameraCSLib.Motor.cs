@@ -15,6 +15,9 @@ public partial class cvCameraCSLib
     public static extern int CM_ShutDown(IntPtr handle);
 
     [DllImport(LIBRARY_CVCAMERA, CallingConvention = CallingConvention.StdCall)]
+    public static extern int CM_EnablePower(IntPtr handle, [MarshalAs(UnmanagedType.Bool)] bool enabled);
+
+    [DllImport(LIBRARY_CVCAMERA, CallingConvention = CallingConvention.StdCall)]
     public static extern int CM_SetRunSpeed(IntPtr handle, int speed, int acceleration, int deceleration);
 
     [DllImport(LIBRARY_CVCAMERA, CallingConvention = CallingConvention.StdCall)]
@@ -31,6 +34,9 @@ public partial class cvCameraCSLib
 
     [DllImport(LIBRARY_CVCAMERA, CallingConvention = CallingConvention.StdCall)]
     public static extern int CM_GoHomeEx(IntPtr handle, int way, uint timeout);
+
+    [DllImport(LIBRARY_CVCAMERA, CallingConvention = CallingConvention.StdCall)]
+    public static extern int CM_GoHomeDetailed(IntPtr handle, int way, uint timeout, out ushort statusWord, out int driveErrorCode);
 
     [DllImport(LIBRARY_CVCAMERA, CallingConvention = CallingConvention.StdCall)]
     public static extern int CM_MoveDiaphragm(IntPtr handle, float position, uint timeout);

@@ -12,8 +12,10 @@ using System.IO;
 using System.Runtime.ExceptionServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
@@ -54,6 +56,20 @@ public sealed class CameraViewLifecycleTests
             Assert.Equal(original, start.Content);
             Assert.True(start.IsEnabled);
             Assert.True(other.IsEnabled);
+            Assert.Equal(Visibility.Collapsed, capture.MotorPowerButton.Visibility);
+
+            capture.SetFocusOperationState(operating: false, busy: false, null, canStop: false, stopping: false, motorPowerEnabled: false);
+            Assert.Equal(Visibility.Visible, capture.MotorPowerButton.Visibility);
+            Assert.Equal(EngineLocalization.Get("CameraPanel_MotorEnablePower"), capture.MotorPowerButton.Content);
+            Assert.True(capture.ReadPositionButton.IsEnabled);
+            Assert.False(capture.MoveButton.IsEnabled);
+            Assert.False(start.IsEnabled);
+
+            capture.SetFocusOperationState(operating: false, busy: false, null, canStop: false, stopping: false, motorPowerEnabled: true);
+            Assert.Equal(EngineLocalization.Get("CameraPanel_MotorDisablePower"), capture.MotorPowerButton.Content);
+            Assert.True(capture.MotorPowerButton.IsEnabled);
+            Assert.True(capture.MoveButton.IsEnabled);
+            Assert.True(start.IsEnabled);
         }
         finally
         {
@@ -132,6 +148,61 @@ public sealed class CameraViewLifecycleTests
         Assert.Equal(Visibility.Visible, host.Visibility);
         Assert.Equal(initialMetrics, readout.Text);
         chart.EndVideo();
+    });
+
+    [Fact]
+    public void VideoFocusChartDragsWithinPreviewAndKeepsItsPositionWhenReopened() => StaTest.Run(() =>
+    {
+        var preview = new Grid { ClipToBounds = true };
+        var chart = new CameraFocusChart { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top };
+        preview.Children.Add(chart);
+        using var source = new HwndSource(new HwndSourceParameters("Video focus chart", 640, 480));
+        source.RootVisual = preview;
+        var panel = (Border)chart.FindName("ChartPanel");
+        var handle = (Thumb)chart.FindName("ChartDragHandle");
+        var hide = (Button)chart.FindName("HideChartButton");
+        var show = (Button)chart.FindName("ShowChartButton");
+
+        chart.BeginVideo(calculateFocus: true);
+        ArrangePreview(640, 480);
+        Assert.Equal(new Point(640 - chart.ActualWidth, 0), PanelLocation());
+        Assert.Equal(Visibility.Visible, handle.Visibility);
+
+        handle.RaiseEvent(new DragDeltaEventArgs(-1000, 1000));
+        Assert.Equal(new Point(0, 480 - chart.ActualHeight), PanelLocation());
+        Point titlePoint = handle.TranslatePoint(new Point(4, 4), preview);
+        var titleHit = Assert.IsAssignableFrom<DependencyObject>(preview.InputHitTest(titlePoint));
+        Assert.True(handle == titleHit || handle.IsAncestorOf(titleHit));
+
+        ArrangePreview(560, 320);
+        Assert.Equal(new Point(0, 320 - chart.ActualHeight), PanelLocation());
+        chart.UpdateVideoCrossGuideStatus("PASS");
+        ArrangePreview(560, 320);
+        Point position = new(0, 320 - chart.ActualHeight);
+        Assert.Equal(position, PanelLocation());
+
+        hide.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        ArrangePreview(560, 320);
+        Assert.Equal(Visibility.Visible, show.Visibility);
+        show.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        ArrangePreview(560, 320);
+        Assert.Equal(position, PanelLocation());
+
+        chart.EndVideo();
+        chart.BeginAutoFocus();
+        ArrangePreview(560, 320);
+        Assert.Equal(Visibility.Collapsed, handle.Visibility);
+        Assert.Equal(new Point(560 - chart.ActualWidth, 0), PanelLocation());
+
+        Point PanelLocation() => panel.TranslatePoint(new Point(), preview);
+
+        void ArrangePreview(double width, double height)
+        {
+            chart.MaxWidth = width;
+            chart.MaxHeight = height;
+            preview.Measure(new Size(width, height));
+            preview.Arrange(new Rect(0, 0, width, height));
+        }
     });
 
     [Fact]

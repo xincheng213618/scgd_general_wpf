@@ -8,6 +8,7 @@ using ColorVision.Database;
 using ColorVision.Engine.Media;
 using ColorVision.Engine.Services.Devices.Camera;
 using ColorVision.Engine.Services.Devices.Camera.Local;
+using ColorVision.Engine.Services.PhyCameras;
 using ColorVision.Engine.Services.PhyCameras.Group;
 using ColorVision.Engine.Templates.Jsons.KB;
 using ColorVision.Engine.Services;
@@ -1783,12 +1784,11 @@ namespace ColorVision.Engine.Templates.POI
             if (camera.PhyCamera is not { } phyCamera) return null;
             CalibrationSlotDefinition slot = CalibrationSlotDefinitions.ByKey[nameof(GroupResource.Luminance)];
             var resource = camera.GetCalibrationTemplateResource(templateModel.Value, slot);
-            string? relativePath = resource?.SysResourceModel.Value;
+            string? storedPath = resource?.SysResourceModel.Value;
             // Older keyboard templates can refer to a resource present only in the database.
-            if (resource == null) relativePath = SysResourceDao.Instance.GetById(templateModel.Value.Color.Luminance.Id)?.Value;
-            if (string.IsNullOrWhiteSpace(relativePath)) return null;
-            string path = Path.Combine(phyCamera.Config.FileServerCfg.FileBasePath, phyCamera.Code, "cfg", relativePath);
-            return new(slot.Key, CalibrationType.Luminance, templateModel.Value.Color.Luminance.FilePath, relativePath, path);
+            if (resource == null) storedPath = SysResourceDao.Instance.GetById(templateModel.Value.Color.Luminance.Id)?.Value;
+            if (storedPath == null || !CalibrationFilePaths.TryResolve(phyCamera, storedPath, out string path)) return null;
+            return new(slot.Key, CalibrationType.Luminance, templateModel.Value.Color.Luminance.FilePath, storedPath, path);
         }
 
         private float[] GetKeyboardCalibrationExposure()

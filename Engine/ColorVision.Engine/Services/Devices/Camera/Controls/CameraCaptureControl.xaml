@@ -14,24 +14,24 @@
             <StackPanel x:Name="SingleExposure">
                 <DockPanel Margin="0,0,0,2">
                     <TextBlock MinWidth="50" Margin="0,0,5,0" HorizontalAlignment="Center" VerticalAlignment="Center" Text="{x:Static properties:Resources.Exposure}"/>
-                    <TextBox Width="62" DockPanel.Dock="Right" Text="{Binding DisplayConfig.ExpTime, StringFormat=F2}"/>
+                    <TextBox Width="62" DockPanel.Dock="Right" Text="{local:CameraAcquisitionInput ExpTime}"/>
                     <hc:PreviewSlider IsSnapToTickEnabled="True" LargeChange="0.01" Maximum="{Binding Config.ExpTimeMaxLog}" Minimum="{Binding Config.ExpTimeMinLog}" SmallChange="0.001" TickFrequency="0.001" Value="{Binding DisplayConfig.ExpTimeLog}"/>
                 </DockPanel>
             </StackPanel>
             <StackPanel x:Name="RgbExposure">
                 <DockPanel Margin="0,0,0,2">
                     <TextBlock MinWidth="60" Margin="0,0,5,0" HorizontalAlignment="Center" VerticalAlignment="Center" Text="{x:Static properties:Resources.ExposureR}"/>
-                    <TextBox Width="62" DockPanel.Dock="Right" Text="{Binding DisplayConfig.ExpTimeR, StringFormat=F2}"/>
+                    <TextBox Width="62" DockPanel.Dock="Right" Text="{local:CameraAcquisitionInput ExpTimeR}"/>
                     <hc:PreviewSlider IsSnapToTickEnabled="True" LargeChange="0.01" Maximum="{Binding Config.ExpTimeMaxLog}" Minimum="{Binding Config.ExpTimeMinLog}" SmallChange="0.001" TickFrequency="0.001" Value="{Binding DisplayConfig.ExpTimeRLog}"/>
                 </DockPanel>
                 <DockPanel Margin="0,0,0,2">
                     <TextBlock MinWidth="60" Margin="0,0,5,0" HorizontalAlignment="Center" VerticalAlignment="Center" Text="{x:Static properties:Resources.ExposureG}"/>
-                    <TextBox Width="62" DockPanel.Dock="Right" Text="{Binding DisplayConfig.ExpTimeG, StringFormat=F2}"/>
+                    <TextBox Width="62" DockPanel.Dock="Right" Text="{local:CameraAcquisitionInput ExpTimeG}"/>
                     <hc:PreviewSlider IsSnapToTickEnabled="True" LargeChange="0.01" Maximum="{Binding Config.ExpTimeMaxLog}" Minimum="{Binding Config.ExpTimeMinLog}" SmallChange="0.001" TickFrequency="0.001" Value="{Binding DisplayConfig.ExpTimeGLog}"/>
                 </DockPanel>
                 <DockPanel Margin="0,0,0,2">
                     <TextBlock MinWidth="60" Margin="0,0,5,0" HorizontalAlignment="Center" VerticalAlignment="Center" Text="{x:Static properties:Resources.ExposureB}"/>
-                    <TextBox Width="62" DockPanel.Dock="Right" Text="{Binding DisplayConfig.ExpTimeB, StringFormat=F2}"/>
+                    <TextBox Width="62" DockPanel.Dock="Right" Text="{local:CameraAcquisitionInput ExpTimeB}"/>
                     <hc:PreviewSlider IsSnapToTickEnabled="True" LargeChange="0.001" Maximum="{Binding Config.ExpTimeMaxLog}" Minimum="{Binding Config.ExpTimeMinLog}" SmallChange="0.001" TickFrequency="0.001" Value="{Binding DisplayConfig.ExpTimeBLog}"/>
                 </DockPanel>
             </StackPanel>
@@ -39,7 +39,7 @@
         <DockPanel x:Name="AcquisitionParameters" Margin="0,0,0,2">
             <DockPanel x:Name="GainPanel" DockPanel.Dock="Left" Margin="0,0,5,0" ToolTipService.ShowOnDisabled="True">
                 <TextBlock Text="{x:Static properties:Resources.Gain}" Margin="0,0,3,0"/>
-                <TextBox Width="46" Text="{Binding DisplayConfig.Gain, StringFormat=F2}"/>
+                <TextBox Width="46" Text="{local:CameraAcquisitionInput Gain}"/>
             </DockPanel>
             <DockPanel x:Name="AveragePanel" DockPanel.Dock="Left" Margin="0,0,5,0">
                 <TextBlock Text="{engine:EngineLang CameraPanel_Averages}" Margin="0,0,3,0"/>
@@ -113,7 +113,7 @@
                     </DockPanel>
                 </StackPanel>
             </StackPanel>
-            <StackPanel>
+            <StackPanel x:Name="MotorControls">
                 <StackPanel x:Name="MotorPanel" Visibility="{Binding Config.MotorConfig.IsUseMotor, Converter={StaticResource bool2VisibilityConverter}}">
                     <StackPanel Margin="0,5,0,0">
                         <DockPanel>
@@ -198,6 +198,8 @@
                                          AutomationProperties.Name="{x:Static properties:Resources.CurrentPosition}"/>
                             </DockPanel>
                         </StackPanel>
+                        <Button x:Name="MotorPowerButton" Visibility="Collapsed" Margin="0,3,0,0"
+                                Padding="5,1" HorizontalAlignment="Right"/>
                     </StackPanel>
                 </StackPanel>
             </StackPanel>

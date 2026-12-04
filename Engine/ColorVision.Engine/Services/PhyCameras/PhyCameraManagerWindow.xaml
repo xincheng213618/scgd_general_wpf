@@ -133,7 +133,6 @@
                 </Button>
                 <Button Style="{StaticResource ManagerToolbarButtonStyle}" Content="{x:Static properties:Resources.LicenseImport}" Command="{Binding ImportCommand}"/>
                 <Button Style="{StaticResource ManagerToolbarButtonStyle}" Content="{x:Static properties:Resources.LicenseManager}" Command="{Binding OpenLicenseManagerCommand}"/>
-                <Button Style="{StaticResource ManagerToolbarButtonStyle}" Content="{x:Static properties:Resources.OpenDeviceManager}" Command="{Binding OpenDeviceManagerCommand}"/>
                 <Button x:Name="MvsLogButton" Style="{StaticResource ManagerToolbarButtonStyle}" Content="{x:Static properties:Resources.PhyCamera_MvsLog}"
                         Command="{Binding OpenMVSLogViewerCommand}" Visibility="Collapsed"/>
             </WrapPanel>

@@ -41,7 +41,6 @@ namespace ColorVision.Engine.Services.PhyCameras
         public RelayCommand SearchCameraCommand { get; set; }
 
         public RelayCommand ImportCommand { get; set; }
-        public RelayCommand OpenDeviceManagerCommand { get; set; }
         public RelayCommand OpenLicenseManagerCommand { get; set; }
 
         public PhyCameraManager()
@@ -50,7 +49,6 @@ namespace ColorVision.Engine.Services.PhyCameras
             SearchCameraCommand = new RelayCommand(a => SearchCameraIds());
             ImportCommand = new RelayCommand(a => Import());
 
-            OpenDeviceManagerCommand = new RelayCommand(a => OpenDeviceManager());
             OpenLicenseManagerCommand = new RelayCommand(a => OpenLicenseManager());
 
             MySqlControl.GetInstance().MySqlConnectChanged += (_, _) =>
@@ -120,23 +118,6 @@ namespace ColorVision.Engine.Services.PhyCameras
             }
         }
 
-        public void OpenDeviceManager()
-        {
-            try
-            {
-                var startInfo = new System.Diagnostics.ProcessStartInfo
-                {
-                    FileName = "devmgmt.msc",
-                    UseShellExecute = true
-                };
-                System.Diagnostics.Process.Start(startInfo);
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(Application.Current.GetActiveWindow(), $"{Properties.Resources.FailedToOpenDeviceManager}: {ex.Message}", Properties.Resources.PhysicalCameraManager);
-            }
-        }
-
         public void OpenLicenseManager()
         {
             new LicenseManagerWindow() { Owner = Application.Current.GetActiveWindow(), WindowStartupLocation = WindowStartupLocation.CenterOwner }.ShowDialog();
@@ -173,13 +154,14 @@ namespace ColorVision.Engine.Services.PhyCameras
             {
                 foreach (CalibrationResource calibrationResource in EnumerateLumFourColorResources(phyCamera))
                 {
-                    if (!TryResolveCalibrationFilePath(phyCamera, calibrationResource, out string filePath)
-                        || !seenPaths.Add(filePath))
+                    string storedPath = calibrationResource.SysResourceModel.Value ?? string.Empty;
+                    if (!CalibrationFilePaths.TryResolve(phyCamera, storedPath, out string filePath)
+                        || !File.Exists(filePath) || !seenPaths.Add(filePath))
                     {
                         continue;
                     }
 
-                    string relativePath = calibrationResource.SysResourceModel.Value ?? Path.GetFileName(filePath);
+                    string relativePath = Path.IsPathFullyQualified(storedPath) ? Path.GetFileName(filePath) : storedPath;
                     result.Add(new LumFourColorCalibrationFileItem(phyCamera.Code, relativePath, filePath));
                 }
             }
@@ -198,15 +180,15 @@ namespace ColorVision.Engine.Services.PhyCameras
             foreach (GroupResource groupResource in EnumerateGroupResources(phyCamera))
             {
                 groupResource.SetCalibrationResource();
-                if (groupResource.LumFourColor?.IsValid ?? false)
+                if (groupResource.LumFourColor is { } fourColor)
                 {
-                    yield return groupResource.LumFourColor;
+                    yield return fourColor;
                 }
             }
 
             foreach (CalibrationResource resource in phyCamera.VisualChildren
                 .OfType<CalibrationResource>()
-                .Where(resource => resource.SysResourceModel.Type == (int)ServiceTypes.LumFourColor && resource.IsValid))
+                .Where(resource => resource.SysResourceModel.Type == (int)ServiceTypes.LumFourColor))
             {
                 yield return resource;
             }
@@ -236,25 +218,6 @@ namespace ColorVision.Engine.Services.PhyCameras
                     yield return nestedGroup;
                 }
             }
-        }
-
-        private static bool TryResolveCalibrationFilePath(PhyCamera phyCamera, CalibrationResource calibrationResource, out string filePath)
-        {
-            filePath = string.Empty;
-
-            if (!Directory.Exists(phyCamera.Config.FileServerCfg.FileBasePath))
-            {
-                return false;
-            }
-
-            string? relativePath = calibrationResource.SysResourceModel.Value;
-            if (string.IsNullOrWhiteSpace(relativePath))
-            {
-                return false;
-            }
-
-            filePath = Path.Combine(phyCamera.Config.FileServerCfg.FileBasePath, phyCamera.Code, "cfg", relativePath);
-            return File.Exists(filePath);
         }
 
         private bool _isSearchingCameras;

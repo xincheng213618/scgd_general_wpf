@@ -1,6 +1,7 @@
 ﻿using ColorVision.Common.MVVM;
 using ColorVision.Engine.Services.Types;
 using cvColorVision;
+using Newtonsoft.Json;
 using System.Collections.Generic;
 
 namespace ColorVision.Engine.Services.PhyCameras.Group
@@ -8,6 +9,9 @@ namespace ColorVision.Engine.Services.PhyCameras.Group
     public class ZipCalibrationGroup : ViewModelBase
     {
         public List<ZipCalibrationItem> List { get; set; } = new List<ZipCalibrationItem>();
+
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public ConfigGroup? Config { get; set; }
 
         public double Gain { get => _Gain; set { _Gain = value; OnPropertyChanged(); } }
         private double _Gain;

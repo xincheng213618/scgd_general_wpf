@@ -12,6 +12,7 @@ using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.Devices.Camera.Views;
 using ColorVision.Engine.Services.PhyCameras;
 using ColorVision.Engine.Services.PhyCameras.Calibration;
+using ColorVision.Engine.Services.PhyCameras.Configs;
 using ColorVision.Engine.Services.PhyCameras.Group;
 using ColorVision.Engine.Services.RC;
 using ColorVision.ImageEditor.Settings;
@@ -76,6 +77,13 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
         public DeviceCamera(SysResourceModel sysResourceModel) : base(sysResourceModel)
         {
+            var physicalCamera = PhyCameraManager.GetInstance().GetPhyCamera(Config.CameraCode);
+            if (physicalCamera != null)
+            {
+                var initialDisplay = new DisplayCameraConfig();
+                ApplyPhysicalCameraDefaults(initialDisplay, physicalCamera.Config.CameraParameterLimit);
+                DisplayConfigManager.Instance.TryInitializeDisplayConfig(Config.Code, initialDisplay);
+            }
             CameraBackend = new CameraBackendState(DisplayConfig.UseLocalCamera);
             LocalCameraSession = new LocalCameraSession(this);
             LocalCalibrationCacheManager = new LocalCalibrationCacheManager(Config.Code);
@@ -110,7 +118,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             EditPhyCameraConfigCommand = new RelayCommand(_ => PhyCamera?.EditCommand.Execute(null),
                 _ => PhyCamera?.CanConfigure == true);
 
-            PhyCamera = PhyCameraManager.GetInstance().GetPhyCamera(Config.CameraCode);
+            PhyCamera = physicalCamera;
 
             EditRealtimeCameraConfigCommand = new RelayCommand(_ => EditRealtimeCameraConfig());
             UserCalibrationCommand = new RelayCommand(_ => LumFourColorCalibrationWorkflowWindow.ShowWindow(camera: this));
@@ -209,12 +217,18 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
             e.ApplyTo(Config, includeCameraId: true);
 
-            DisplayConfig.Gain = e.CameraParameterLimit.GainDefault;
-            DisplayConfig.ExpTime = e.CameraParameterLimit.ExpDefalut;
-            DisplayConfig.ExpTimeR = e.CameraParameterLimit.ExpDefalut;
-            DisplayConfig.ExpTimeG = e.CameraParameterLimit.ExpDefalut;
-            DisplayConfig.ExpTimeB = e.CameraParameterLimit.ExpDefalut;
+            ApplyPhysicalCameraDefaults(DisplayConfig, e.CameraParameterLimit);
             Save();
+        }
+
+        private static void ApplyPhysicalCameraDefaults(DisplayCameraConfig display, CameraParameterLimit limits)
+        {
+            display.Gain = limits.GetEffectiveGain().Default;
+            double exposure = limits.GetEffectiveExposure().Default;
+            display.ExpTime = exposure;
+            display.ExpTimeR = exposure;
+            display.ExpTimeG = exposure;
+            display.ExpTimeB = exposure;
         }
 
         private void AttachPhyCamera(PhyCamera? phyCamera)
@@ -243,7 +257,9 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 _subscribedPhyCamera.Config.PropertyChanged += PhysicalCameraIdentityChanged;
                 _subscribedPhyCamera.DeviceCamera = this;
                 Config.CameraID = _subscribedPhyCamera.Config.CameraID?.Trim() ?? string.Empty;
+                _subscribedPhyCamera.Config.ApplyParameterLimitsTo(Config);
             }
+            else Config.GainRange = CameraParameterLimit.CreateDefaultGain();
         }
 
         [RequiresPermission(PermissionMode.Administrator)]
@@ -447,21 +463,11 @@ namespace ColorVision.Engine.Services.Devices.Camera
         {
             fullPath = string.Empty;
             relativePath = string.Empty;
-
-            var camera = PhyCamera;
-            string? basePath = camera?.Config.FileServerCfg.FileBasePath;
-            if (camera == null || string.IsNullOrWhiteSpace(basePath) || (checkFile && !Directory.Exists(basePath)))
-            {
+            string storedPath = resource.SysResourceModel.Value ?? string.Empty;
+            if (PhyCamera is not { } camera || !CalibrationFilePaths.TryResolve(camera, storedPath, out fullPath))
                 return false;
-            }
 
-            relativePath = resource.SysResourceModel.Value ?? string.Empty;
-            if (string.IsNullOrWhiteSpace(relativePath))
-            {
-                return false;
-            }
-
-            fullPath = Path.Combine(basePath, camera.Code, "cfg", relativePath);
+            relativePath = storedPath;
             return !checkFile || File.Exists(fullPath);
         }
 
@@ -472,6 +478,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
         public override void Dispose()
         {
             if (Interlocked.Exchange(ref _disposeState, 1) != 0) return;
+            CancelMotorMovePreview();
 
             if (DisplayCameraControlLazy.IsValueCreated)
             {

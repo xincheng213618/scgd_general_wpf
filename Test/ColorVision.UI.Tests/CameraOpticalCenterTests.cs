@@ -105,7 +105,7 @@ public sealed class CameraOpticalCenterTests
     }
 
     [Fact]
-    public void OpticalCenterFieldsUseStandardEditorAndBindDirectlyToPhysicalCamera()
+    public void OpticalCenterEditsBothCoordinatesInOneRowAndBindsPreviewToPhysicalCamera()
     {
         WpfTestHost.Invoke(() =>
         {
@@ -119,14 +119,23 @@ public sealed class CameraOpticalCenterTests
                     Application.Current.Resources.MergedDictionaries.Add(dictionary);
                 }
                 var config = new PhyCameraCfg { OpticalCenterX = 123.25, OpticalCenterY = 456.5 };
-                var panel = PropertyEditorHelper.GenProperties(config, nameof(PhyCameraCfg.OpticalCenterX));
-                var field = Assert.Single(panel.Children.OfType<TextBox>());
-                field.SetCurrentValue(TextBox.TextProperty, "789.125");
-                field.GetBindingExpression(TextBox.TextProperty)!.UpdateSource();
-                Assert.Equal(789.125, config.OpticalCenterX);
-                field.SetCurrentValue(TextBox.TextProperty, string.Empty);
-                field.GetBindingExpression(TextBox.TextProperty)!.UpdateSource();
+                var session = PropertyEditSession.Create(config, PropertyEditorEditMode.Transactional);
+                var panel = PropertyEditorHelper.GenProperties(session.EditableObject, nameof(PhyCameraCfg.OpticalCenterCoordinates));
+                var coordinates = Assert.Single(panel.Children.OfType<Grid>());
+                var fields = coordinates.Children.OfType<DockPanel>()
+                    .Select(column => Assert.Single(column.Children.OfType<TextBox>())).ToArray();
+                Assert.Equal(2, fields.Length);
+                Assert.Equal("123.25", fields[0].Text);
+                Assert.Equal("456.5", fields[1].Text);
+                fields[0].SetCurrentValue(TextBox.TextProperty, string.Empty);
+                fields[1].SetCurrentValue(TextBox.TextProperty, "789.125");
+                foreach (var field in fields)
+                    field.GetBindingExpression(TextBox.TextProperty)!.UpdateSource();
+                Assert.Equal(123.25, config.OpticalCenterX);
+                Assert.Equal(456.5, config.OpticalCenterY);
+                session.Commit();
                 Assert.Null(config.OpticalCenterX);
+                Assert.Equal(789.125, config.OpticalCenterY);
                 Assert.Null(config.GetOpticalCenter());
 
                 using var scope = new PhysicalCameraScope(new());

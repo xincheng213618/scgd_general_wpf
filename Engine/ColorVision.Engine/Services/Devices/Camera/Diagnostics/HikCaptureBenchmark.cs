@@ -1,5 +1,6 @@
 extern alias HikMvsSdk;
 using MyCamera = HikMvsSdk::MvCamCtrl.NET.MyCamera;
+using PixelType = HikMvsSdk::MvCamCtrl.NET.MyCamera.MvGvspPixelType;
 using cvColorVision;
 using System;
 using System.Collections.Concurrent;
@@ -30,15 +31,28 @@ internal sealed record HikCaptureSample(int Run, int Index, double SetupMs, doub
     public string OutputFormat => Channels == 1 ? "Mono16" : "RGB48";
 }
 
-internal sealed record HikTestFrameFormat(MyCamera.MvGvspPixelType Source, uint Channels)
+internal sealed record HikTestFrameFormat(PixelType Source, uint Channels, PixelType? ExpandedBayerFormat = null)
 {
     public string OutputFormat => Channels == 1 ? "Mono16" : "RGB48";
-    public string RawFileName => Channels == 1 ? "frame.mono16.raw" : "frame.bayer16.raw";
+    public int SourceBits => ExpandedBayerFormat.HasValue ? 12 : 16;
+    public string RawFileName => Channels == 1 ? "frame.mono16.raw" : $"frame.bayer{SourceBits}.raw";
+    public string BayerPattern => (ExpandedBayerFormat ?? Source) switch
+    {
+        PixelType.PixelType_Gvsp_BayerRG16 => "RGGB",
+        PixelType.PixelType_Gvsp_BayerGR16 => "GRBG",
+        PixelType.PixelType_Gvsp_BayerGB16 => "GBRG",
+        PixelType.PixelType_Gvsp_BayerBG16 => "BGGR",
+        _ => "None"
+    };
 }
 
 // Used only in the --hik-capture-test process. No DeviceCamera, database, cache or flow state is involved.
 internal static class HikCaptureBenchmark
 {
+    private const string AdcBitDepth = "ADCBitDepth";
+    private const string Adc16Symbol = "ADCBitDepth_16";
+    // The bundled managed SDK omits this constant from the native MVS error header.
+    private const int NodeNotFound = unchecked((int)0x80000109);
     private static bool sdkInitialized;
     private static readonly object enumerationLock = new();
 
@@ -161,7 +175,7 @@ internal static class HikCaptureBenchmark
             Check(camera.MV_CC_CreateDevice_NET(ref info), "CreateDevice");
         }
         bool opened = false, grabbing = false;
-        IntPtr output = IntPtr.Zero;
+        IntPtr output = IntPtr.Zero, expandedBayer = IntPtr.Zero;
         var restore = new Stack<(string Name, Action Restore)>();
         var cleanupErrors = new List<Exception>();
         Exception? captureFailure = null;
@@ -171,15 +185,19 @@ internal static class HikCaptureBenchmark
             Check(camera.MV_CC_OpenDevice_NET(), "OpenDevice");
             opened = true;
             log.Report($"{device}; open={opening.Elapsed.TotalMilliseconds:F3} ms (excluded from frame timing)");
+            MyCamera.MVCC_ENUMVALUE adc = new();
+            int adcCode = camera.MV_CC_GetEnumValue_NET(AdcBitDepth, ref adc);
+            var originalPixel = ReadEnum("PixelFormat");
             LogCameraNodes(camera, log, "Before");
 
-            MyCamera.MVCC_ENUMVALUE pixel = new();
-            Check(camera.MV_CC_GetEnumValue_NET("PixelFormat", ref pixel), "Get PixelFormat");
-            var format = SelectFormat(pixel);
+            bool color = !IsMonoFormat(originalPixel.nCurValue);
+            bool restoreAdcAndPixel = color && PrepareColorAdc16(adc, adcCode, originalPixel.nCurValue);
+            var pixel = color ? ReadEnum("PixelFormat") : originalPixel;
+            var format = SelectFormat(pixel, originalPixel.nCurValue);
             var source = format.Source;
             bool advertised = pixel.nSupportValue.Take(checked((int)pixel.nSupportedNum)).Contains((uint)source);
             log.Report($"PixelFormat: current=0x{pixel.nCurValue:X8}; selected={source}; advertised={advertised}; SDK write/readback required.");
-            SetEnum("PixelFormat", (uint)source);
+            SetEnum("PixelFormat", (uint)source, saveOriginal: !restoreAdcAndPixel);
             ConfigureSoftwareTrigger();
             SetEnum("ExposureAuto", 0);
             SetEnum("GainAuto", 0);
@@ -190,11 +208,15 @@ internal static class HikCaptureBenchmark
             if (format.Channels == 3) Check(camera.MV_CC_SetBayerCvtQuality_NET(settings.BayerQuality), "SetBayerCvtQuality");
             Check(camera.MV_CC_SetImageNodeNum_NET(2), "SetImageNodeNum");
             uint width = checked((uint)GetInt(camera, "Width")), height = checked((uint)GetInt(camera, "Height"));
+            int sourceLength = OutputLength(width, height, 1);
             int length = OutputLength(width, height, format.Channels);
             output = Marshal.AllocHGlobal(length);
+            if (format.ExpandedBayerFormat.HasValue) expandedBayer = Marshal.AllocHGlobal(sourceLength);
             string cameraSettings = LogCameraNodes(camera, log, "Capture");
-            log.Report($"Output: {source} → {format.OutputFormat}; Bayer quality={(format.Channels == 3 ? settings.BayerQuality.ToString() : "N/A")}; destination={length} bytes; reused\n"
-                + "ADC depth, ROI, black level, white balance and transport settings are read back below; no UserSetSave is used.");
+            string conversionPath = format.ExpandedBayerFormat is { } expanded ? $"{source} → {expanded} (12-bit samples left-aligned) → {format.OutputFormat}"
+                : $"{source} → {format.OutputFormat}";
+            log.Report($"Output: {conversionPath}; Bayer quality={(format.Channels == 3 ? settings.BayerQuality.ToString() : "N/A")}; destination={length} bytes; reused\n"
+                + "ADC depth, ROI, black level, white balance and transport settings are read back for this capture; no UserSetSave is used.");
             Check(camera.MV_CC_StartGrabbing_NET(), "StartGrabbing");
             grabbing = true;
             uint? lastFrame = null;
@@ -228,8 +250,8 @@ internal static class HikCaptureBenchmark
                 try
                 {
                     var frameInfo = frame.stFrameInfo;
-                    if (frameInfo.nWidth != width || frameInfo.nHeight != height || frameInfo.enPixelType != source
-                        || frameInfo.nFrameLen < checked(width * height * 2) || frameInfo.nLostPacket != 0 || frameInfo.nFrameNum == lastFrame)
+                    if (frame.pBufAddr == IntPtr.Zero || frameInfo.nWidth != width || frameInfo.nHeight != height || frameInfo.enPixelType != source
+                        || frameInfo.nFrameLen < (uint)sourceLength || frameInfo.nLostPacket != 0 || frameInfo.nFrameNum == lastFrame)
                         throw new InvalidOperationException("Incomplete, repeated or unexpected MVS frame; sample excluded.");
                     var converting = Stopwatch.StartNew();
                     if (format.Channels == 1)
@@ -242,9 +264,20 @@ internal static class HikCaptureBenchmark
                         {
                             nWidth = width, nHeight = height, enSrcPixelType = source,
                             pSrcData = frame.pBufAddr, nSrcDataLen = frameInfo.nFrameLen,
-                            enDstPixelType = MyCamera.MvGvspPixelType.PixelType_Gvsp_RGB16_Packed,
+                            enDstPixelType = PixelType.PixelType_Gvsp_RGB16_Packed,
                             pDstBuffer = output, nDstBufferSize = (uint)length
                         };
+                        if (format.ExpandedBayerFormat is { } expandedType)
+                        {
+                            if (frameInfo.nFrameLen != (uint)sourceLength)
+                                throw new InvalidOperationException("Unexpected Bayer12 payload layout; sample excluded.");
+                            int sampleCount = sourceLength / sizeof(ushort);
+                            ExpandBayer12To16(new ReadOnlySpan<ushort>((void*)frame.pBufAddr, sampleCount),
+                                new Span<ushort>((void*)expandedBayer, sampleCount));
+                            conversion.enSrcPixelType = expandedType;
+                            conversion.pSrcData = expandedBayer;
+                            conversion.nSrcDataLen = (uint)sourceLength;
+                        }
                         Check(camera.MV_CC_ConvertPixelTypeEx_NET(ref conversion), "ConvertPixelTypeEx");
                         if (conversion.nDstLen != length) throw new InvalidOperationException("Unexpected RGB48 output length.");
                     }
@@ -257,7 +290,6 @@ internal static class HikCaptureBenchmark
                         capture.Stop();
                         double exportCpu = ThreadCpuMilliseconds();
                         var exporting = Stopwatch.StartNew();
-                        long imageBytes = checked((long)width * height * 2);
                         ReadOnlySpan<byte> sdkRgb16 = format.Channels == 3 ? new ReadOnlySpan<byte>((void*)output, length) : default;
                         HikRawFrameExport.Save(request.RawExportPath, frame.pBufAddr, checked((int)frameInfo.nFrameLen), format.RawFileName, new
                         {
@@ -265,15 +297,11 @@ internal static class HikCaptureBenchmark
                             CameraSerial = device.Serial, CameraModel = device.Model, device.Transport,
                             Run = run, Index = i, FrameId = lastFrame.Value, Width = width, Height = height,
                             PixelFormat = source.ToString(), PixelFormatCode = $"0x{(uint)source:X8}",
-                            BayerPattern = source.ToString() switch
-                            {
-                                "PixelType_Gvsp_BayerRG16" => "RGGB", "PixelType_Gvsp_BayerGR16" => "GRBG",
-                                "PixelType_Gvsp_BayerGB16" => "GBRG", "PixelType_Gvsp_BayerBG16" => "BGGR",
-                                _ => "None"
-                            },
-                            StorageBits = 16, Channels = 1, ByteOrder = "little-endian", HeaderBytes = 0,
-                            ImageBytes = imageBytes, PayloadBytes = frameInfo.nFrameLen,
-                            RowStrideBytes = frameInfo.nFrameLen == imageBytes ? (long?)width * 2 : null,
+                            format.BayerPattern, format.SourceBits, StorageBits = 16, Channels = 1, ByteOrder = "little-endian", HeaderBytes = 0,
+                            SdkInputPixelFormat = (format.ExpandedBayerFormat ?? source).ToString(),
+                            SdkInputLeftShift = 16 - format.SourceBits,
+                            ImageBytes = sourceLength, PayloadBytes = frameInfo.nFrameLen,
+                            RowStrideBytes = frameInfo.nFrameLen == (uint)sourceLength ? (long?)width * 2 : null,
                             OffsetX = frameInfo.nOffsetX, OffsetY = frameInfo.nOffsetY, UnparsedChunks = frameInfo.nUnparsedChunkNum,
                             ExposureUs = actualExposure, Gain = actualGain, settings.BayerQuality,
                             SdkVersion = $"0x{MyCamera.MV_CC_GetSDKVersion_NET():X8}", CameraSettings = cameraSettings,
@@ -301,6 +329,7 @@ internal static class HikCaptureBenchmark
             if (grabbing) Cleanup("StopGrabbing", () => Check(camera.MV_CC_StopGrabbing_NET(), "StopGrabbing"));
             while (restore.TryPop(out var entry)) Cleanup(entry.Name, entry.Restore);
             if (output != IntPtr.Zero) Marshal.FreeHGlobal(output);
+            if (expandedBayer != IntPtr.Zero) Marshal.FreeHGlobal(expandedBayer);
             if (opened) Cleanup("CloseDevice", () => Check(camera.MV_CC_CloseDevice_NET(), "CloseDevice"));
             Cleanup("DestroyDevice", () => Check(camera.MV_CC_DestroyDevice_NET(), "DestroyDevice"));
         }
@@ -321,18 +350,74 @@ internal static class HikCaptureBenchmark
                 log.Report(message);
             }
         }
-        void SetEnum(string key, uint value)
+        MyCamera.MVCC_ENUMVALUE ReadEnum(string key)
         {
-            MyCamera.MVCC_ENUMVALUE old = new();
-            Check(camera.MV_CC_GetEnumValue_NET(key, ref old), $"Get {key}");
-            uint previous = old.nCurValue;
+            MyCamera.MVCC_ENUMVALUE value = new();
+            Check(camera.MV_CC_GetEnumValue_NET(key, ref value), $"Get {key}");
+            return value;
+        }
+        void SetEnum(string key, uint value, bool saveOriginal = true)
+        {
+            uint previous = ReadEnum(key).nCurValue;
             if (previous == value) return;
-            restore.Push((key, () => Check(camera.MV_CC_SetEnumValue_NET(key, previous), $"Restore {key}")));
+            if (saveOriginal) restore.Push((key, () => Check(camera.MV_CC_SetEnumValue_NET(key, previous), $"Restore {key}")));
             Check(camera.MV_CC_SetEnumValue_NET(key, value), $"Set {key}");
-            MyCamera.MVCC_ENUMVALUE actual = new();
-            Check(camera.MV_CC_GetEnumValue_NET(key, ref actual), $"Read back {key}");
-            if (actual.nCurValue != value)
-                throw new InvalidOperationException($"{key}: requested={value}, actual={actual.nCurValue}");
+            VerifyEnum(key, value);
+        }
+        void VerifyEnum(string key, uint requested)
+        {
+            uint actual = ReadEnum(key).nCurValue;
+            if (actual != requested) throw new InvalidOperationException($"{key}: requested={requested}, actual={actual}");
+        }
+        bool PrepareColorAdc16(MyCamera.MVCC_ENUMVALUE adc, int code, uint originalPixel)
+        {
+            if (IsAdcUnavailable(code))
+            {
+                log.Report($"{AdcBitDepth}: unavailable (0x{code:X8}); using the current pixel formats.");
+                return false;
+            }
+            Check(code, $"Get {AdcBitDepth}");
+            uint? target = SelectAdc16(adc, value =>
+            {
+                MyCamera.MVCC_ENUMENTRY entry = new() { nValue = value };
+                int result = camera.MV_CC_GetEnumEntrySymbolic_NET(AdcBitDepth, ref entry);
+                return (result, result == MyCamera.MV_OK ? Encoding.ASCII.GetString(entry.chSymbolic).TrimEnd('\0') : null);
+            });
+            if (target == null || target == adc.nCurValue)
+            {
+                log.Report(target == null ? $"{Adc16Symbol}: unavailable; using the current pixel formats." : $"{Adc16Symbol}: already selected.");
+                return false;
+            }
+
+            // Changing ADC can change PixelFormat before we explicitly set it.
+            restore.Push(($"{AdcBitDepth} and PixelFormat", () => RestoreColorFormat(adc.nCurValue, originalPixel)));
+            code = camera.MV_CC_SetEnumValue_NET(AdcBitDepth, target.Value);
+            if (IsAdcUnavailable(code))
+            {
+                VerifyEnum(AdcBitDepth, adc.nCurValue);
+                log.Report($"{Adc16Symbol}: write unavailable (0x{code:X8}); using the current pixel formats.");
+                return true;
+            }
+            Check(code, $"Set {AdcBitDepth}");
+            VerifyEnum(AdcBitDepth, target.Value);
+            log.Report($"{AdcBitDepth}: {Adc16Symbol} selected and verified.");
+            return true;
+        }
+        void RestoreColorFormat(uint originalAdc, uint originalPixel)
+        {
+            Exception? pixelError = null;
+            try { SetEnum("PixelFormat", originalPixel, saveOriginal: false); }
+            catch (InvalidOperationException ex) { pixelError = ex; }
+            // The prior ADC mode can also change which formats are writable.
+            try
+            {
+                SetEnum(AdcBitDepth, originalAdc, saveOriginal: false);
+                SetEnum("PixelFormat", originalPixel, saveOriginal: false);
+            }
+            catch (InvalidOperationException ex) when (pixelError != null)
+            {
+                throw new AggregateException(pixelError, ex);
+            }
         }
         void ConfigureSoftwareTrigger()
         {
@@ -444,25 +529,77 @@ internal static class HikCaptureBenchmark
         }
     }
 
-    internal static HikTestFrameFormat SelectFormat(MyCamera.MVCC_ENUMVALUE pixel)
+    internal static HikTestFrameFormat SelectFormat(MyCamera.MVCC_ENUMVALUE pixel, uint? pixelBeforeAdc = null)
     {
         if (pixel.nSupportValue == null || pixel.nSupportedNum > pixel.nSupportValue.Length)
             throw new InvalidOperationException("MVS returned invalid pixel formats.");
-        var formats = pixel.nSupportValue.Take((int)pixel.nSupportedNum).Select(v => (MyCamera.MvGvspPixelType)v).ToArray();
-        string currentFormat = ((MyCamera.MvGvspPixelType)pixel.nCurValue).ToString();
-        if (currentFormat.StartsWith("PixelType_Gvsp_Mono", StringComparison.Ordinal))
+        var formats = pixel.nSupportValue.Take((int)pixel.nSupportedNum).Select(v => (PixelType)v).ToArray();
+        var current = (PixelType)pixel.nCurValue;
+        uint initial = pixelBeforeAdc ?? pixel.nCurValue;
+        string currentFormat = current.ToString();
+        if (IsMonoFormat(initial))
         {
-            return new(MyCamera.MvGvspPixelType.PixelType_Gvsp_Mono16, 1);
+            return new(PixelType.PixelType_Gvsp_Mono16, 1);
         }
-        // Preserve a known sensor phase even if the current-depth enumeration
-        // omits the requested format. SetEnum verifies the actual SDK transition.
-        foreach (var target in new[] { MyCamera.MvGvspPixelType.PixelType_Gvsp_BayerGR16, MyCamera.MvGvspPixelType.PixelType_Gvsp_BayerRG16,
-            MyCamera.MvGvspPixelType.PixelType_Gvsp_BayerGB16, MyCamera.MvGvspPixelType.PixelType_Gvsp_BayerBG16 })
-            if (currentFormat.StartsWith(target.ToString()[..^2], StringComparison.Ordinal)) return new(target, 3);
-        var bayer16 = formats.Where(v => v.ToString().StartsWith("PixelType_Gvsp_Bayer", StringComparison.Ordinal)
-            && v.ToString().EndsWith("16", StringComparison.Ordinal)).ToArray();
-        if (bayer16.Length != 1) throw new InvalidOperationException(EngineLocalization.Get("HikTest_Bayer16Required"));
-        return new(bayer16[0], 3);
+        var bayerFormats = new (PixelType Native, PixelType Fallback)[]
+        {
+            (PixelType.PixelType_Gvsp_BayerGR16, PixelType.PixelType_Gvsp_BayerGR12),
+            (PixelType.PixelType_Gvsp_BayerRG16, PixelType.PixelType_Gvsp_BayerRG12),
+            (PixelType.PixelType_Gvsp_BayerGB16, PixelType.PixelType_Gvsp_BayerGB12),
+            (PixelType.PixelType_Gvsp_BayerBG16, PixelType.PixelType_Gvsp_BayerBG12)
+        };
+        // An ADC write can implicitly change PixelFormat. Retain a known Bayer phase if
+        // the new current format no longer identifies it, using the fresh capability list.
+        string phaseFormat = currentFormat.StartsWith("PixelType_Gvsp_Bayer", StringComparison.Ordinal)
+            ? currentFormat : ((PixelType)initial).ToString();
+        foreach (var (native, fallback) in bayerFormats)
+        {
+            if (!phaseFormat.StartsWith(native.ToString()[..^2], StringComparison.Ordinal)) continue;
+            if (current != native && !formats.Contains(native) && (current == fallback || formats.Contains(fallback)))
+                return new(fallback, 3, native);
+            // When no advertised fallback is available, let the verified SDK write decide.
+            return new(native, 3);
+        }
+        var bayer16 = bayerFormats.Where(format => formats.Contains(format.Native)).ToArray();
+        if (bayer16.Length == 1) return new(bayer16[0].Native, 3);
+        if (bayer16.Length == 0)
+        {
+            var bayer12 = bayerFormats.Where(format => formats.Contains(format.Fallback)).ToArray();
+            if (bayer12.Length == 1) return new(bayer12[0].Fallback, 3, bayer12[0].Native);
+        }
+        throw new InvalidOperationException(EngineLocalization.Get("HikTest_Bayer16Required"));
+    }
+
+    internal static uint? SelectAdc16(MyCamera.MVCC_ENUMVALUE adc, Func<uint, (int Code, string? Symbolic)> readSymbolic)
+    {
+        uint[] supported = adc.nSupportValue ?? [];
+        if (adc.nSupportedNum > supported.Length)
+            throw new InvalidOperationException("MVS returned invalid ADC bit depths.");
+        if (IsAdc16(adc.nCurValue)) return adc.nCurValue;
+        for (int i = 0; i < adc.nSupportedNum; i++)
+        {
+            uint candidate = supported[i];
+            if (candidate != adc.nCurValue && IsAdc16(candidate)) return candidate;
+        }
+        return null;
+
+        bool IsAdc16(uint value)
+        {
+            var (code, symbolic) = readSymbolic(value);
+            if (IsAdcUnavailable(code)) return false;
+            Check(code, $"Get {AdcBitDepth} symbolic entry {value}");
+            return string.Equals(symbolic, Adc16Symbol, StringComparison.Ordinal);
+        }
+    }
+
+    private static bool IsAdcUnavailable(int code) => code is MyCamera.MV_E_SUPPORT or MyCamera.MV_E_GC_ACCESS or NodeNotFound;
+
+    private static bool IsMonoFormat(uint value) => ((PixelType)value).ToString().StartsWith("PixelType_Gvsp_Mono", StringComparison.Ordinal);
+
+    internal static void ExpandBayer12To16(ReadOnlySpan<ushort> source, Span<ushort> destination)
+    {
+        if (source.Length != destination.Length) throw new ArgumentException("Bayer12 and Bayer16 buffers must have the same sample count.");
+        for (int i = 0; i < source.Length; i++) destination[i] = (ushort)((source[i] & 0x0FFF) << 4);
     }
 
     internal static int OutputLength(uint width, uint height, uint channels)

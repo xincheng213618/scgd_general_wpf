@@ -10,6 +10,7 @@ using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Threading;
 
 namespace ColorVision.Engine.Services.Devices.Camera.Views;
@@ -60,6 +61,7 @@ public partial class CameraFocusChart : UserControl
         InitializeComponent();
         redrawTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(150) };
         redrawTimer.Tick += (_, _) => { redrawTimer.Stop(); RenderChart(); };
+        SizeChanged += (_, _) => MoveVideoChart();
         Loaded += (_, _) =>
         {
             ThemeManager.Current.CurrentUIThemeChanged += ApplyTheme;
@@ -221,6 +223,8 @@ public partial class CameraFocusChart : UserControl
     internal void Reset()
     {
         mode = ChartMode.None;
+        ChartOffset.X = 0;
+        ChartOffset.Y = 0;
         focusRunning = false;
         bestFocus = null;
         focusSamples.Clear();
@@ -241,14 +245,33 @@ public partial class CameraFocusChart : UserControl
     private void ShowChart_Click(object sender, RoutedEventArgs e) => SetOpen(true);
     private void CloseChart_Click(object sender, RoutedEventArgs e) => SetOpen(false);
 
+    protected override void OnPropertyChanged(DependencyPropertyChangedEventArgs e)
+    {
+        base.OnPropertyChanged(e);
+        if (e.Property == MaxWidthProperty || e.Property == MaxHeightProperty) MoveVideoChart();
+    }
+
+    private void ChartDragHandle_DragDelta(object sender, DragDeltaEventArgs e) => MoveVideoChart(e.HorizontalChange, e.VerticalChange);
+
+    private void MoveVideoChart(double horizontalChange = 0, double verticalChange = 0)
+    {
+        if (mode != ChartMode.Video || ChartPanel.Visibility != Visibility.Visible) return;
+
+        // The chart starts at the top-right of the preview layer, whose size sets MaxWidth and MaxHeight.
+        ChartOffset.X = Math.Clamp(ChartOffset.X + horizontalChange, -Math.Max(0, MaxWidth - ActualWidth), 0);
+        ChartOffset.Y = Math.Clamp(ChartOffset.Y + verticalChange, 0, Math.Max(0, MaxHeight - ActualHeight));
+    }
+
     private static string FormatReadout(string key, params object[] values) =>
         string.Format(CultureInfo.CurrentCulture, EngineLocalization.Get(key), values);
 
     private void SetOpen(bool open)
     {
         redrawTimer.Stop();
+        if (!open) ChartDragHandle.CancelDrag();
         Width = open ? mode switch { ChartMode.Video => 320, ChartMode.Motor => 248, _ => 376 } : double.NaN;
         ChartPanel.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        ChartDragHandle.Visibility = open && mode == ChartMode.Video ? Visibility.Visible : Visibility.Collapsed;
         UpdatePanelHeight();
         ShowChartButton.Content = mode == ChartMode.Motor ? "VID" : EngineLocalization.Get("CameraFocusChart_Show");
         ShowChartButton.Visibility = !open && mode != ChartMode.None ? Visibility.Visible : Visibility.Collapsed;

@@ -1,9 +1,7 @@
-﻿using ColorVision.Common.MVVM;
-using ColorVision.Engine.Services.Devices.Camera.Configs;
+﻿using ColorVision.Engine.Services.Devices.Camera.Configs;
 using ColorVision.Engine.Services.PhyCameras;
 using ColorVision.Themes;
 using ColorVision.UI;
-using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -19,7 +17,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
     /// </summary>
     public partial class EditCamera : Window
     {
-        private JObject initialDeviceConfig = null!;
+        private (string Name, string? CameraCode, bool IsAutoOpen) initialConnectionSettings;
         private readonly CameraAcquisitionSettingsDraft acquisitionDraft;
         private readonly DeviceConfigurationTarget openingTarget;
 
@@ -55,8 +53,9 @@ namespace ColorVision.Engine.Services.Devices.Camera
             CameraPhyID.ItemTemplate = TextSNPropertiesEditor.CreateCameraSnItemTemplate();
             CameraPhyID.ItemContainerStyle = TextSNPropertiesEditor.CreateCameraSnItemContainerStyle(CameraPhyID.ItemTemplate);
 
-            EditConfig = DeviceCamera.Config.Clone();
-            initialDeviceConfig = JObject.FromObject(EditConfig);
+            ConfigCamera config = deviceCamera.Config;
+            EditConfig = new ConfigCamera { Name = config.Name, CameraCode = config.CameraCode, IsAutoOpen = config.IsAutoOpen };
+            initialConnectionSettings = (EditConfig.Name, EditConfig.CameraCode, EditConfig.IsAutoOpen);
             DataContext = DeviceCamera;
             EditContent.DataContext = EditConfig;
 
@@ -76,15 +75,18 @@ namespace ColorVision.Engine.Services.Devices.Camera
             {
                 DeviceCamera.DemandConfigurationAccess();
                 if (!DeviceCamera.TryAdmitConfigurationEdit(openingTarget, this)) return;
-                if (!JToken.DeepEquals(initialDeviceConfig, JObject.FromObject(EditConfig)))
+                var settings = (EditConfig.Name, EditConfig.CameraCode, EditConfig.IsAutoOpen);
+                if (settings != initialConnectionSettings)
                 {
-                    DeviceCamera.EnsurePhyCameraBindingCanChange(EditConfig.CameraCode);
+                    DeviceCamera.EnsurePhyCameraBindingCanChange(settings.CameraCode);
                     DeviceCamera.CommitConfiguration(() =>
                     {
-                        EditConfig.FileServerCfg = DeviceCamera.Config.FileServerCfg;
-                        EditConfig.CopyTo(DeviceCamera.Config);
+                        ConfigCamera config = DeviceCamera.Config;
+                        config.Name = settings.Name;
+                        config.CameraCode = settings.CameraCode;
+                        config.IsAutoOpen = settings.IsAutoOpen;
                     }, openingTarget);
-                    initialDeviceConfig = JObject.FromObject(EditConfig);
+                    initialConnectionSettings = settings;
                 }
                 DeviceCamera.SaveAcquisitionSettings(acquisitionDraft);
                 DialogResult = true;
@@ -102,7 +104,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
             if (EditConfig == null || sender is not ComboBox { SelectedItem: PhyCamera phyCamera }) return;
 
             EditConfig.CameraCode = phyCamera.Code;
-            phyCamera.Config.ApplyTo(EditConfig, includeCameraId: true, includeCameraType: false);
         }
     }
 }
