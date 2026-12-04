@@ -1,10 +1,8 @@
-﻿using ColorVision.Database;
-using ColorVision.Common.MVVM;
+﻿using ColorVision.Common.MVVM;
 using ColorVision.Engine.Templates;
 using ColorVision.UI;
 using ColorVision.UI.Sorts;
 using MQTTMessageLib.Sensor;
-using SqlSugar;
 using System;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
@@ -33,7 +31,7 @@ namespace ColorVision.Engine.Services.Devices.Sensor.Templates
     /// <summary>
     /// 传感器模板明细编辑窗口的交互逻辑
     /// </summary>
-    public partial class EditTemplateSensor : UserControl
+    public partial class EditTemplateSensor : UserControl, ITemplateEditorValidation
     {
         public EditTemplateSensor()
         {
@@ -90,7 +88,10 @@ namespace ColorVision.Engine.Services.Devices.Sensor.Templates
                 previous.SensorCommands.CollectionChanged -= Commands_CollectionChanged;
             Param = param;
             if (param is SensorParam sensorParam)
+            {
+                sensorParam.EnsureDefaultCommand();
                 sensorParam.SensorCommands.CollectionChanged += Commands_CollectionChanged;
+            }
             this.DataContext = Param;
             RefreshCommandSelection(null, 0);
         }
@@ -112,10 +113,8 @@ namespace ColorVision.Engine.Services.Devices.Sensor.Templates
             CommandSelector.SelectedIndex = count == 0 ? -1 : index;
             // Switching templates can retain the same selection without raising SelectionChanged.
             UpdateCommandForm();
-            CommandSelectionPanel.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
-            DeleteCommandButton.IsEnabled = count > 0;
+            CommandSelectionPanel.Visibility = count > 1 ? Visibility.Visible : Visibility.Collapsed;
             CommandForm.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
-            EmptyState.Visibility = count > 0 ? Visibility.Collapsed : Visibility.Visible;
         }
 
         private void CommandSelector_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateCommandForm();
@@ -129,18 +128,20 @@ namespace ColorVision.Engine.Services.Devices.Sensor.Templates
             CommandSelectionChanged?.Invoke(this, EventArgs.Empty);
         }
 
-        private void Button_Del_Click(object sender, RoutedEventArgs e)
+        public bool TryCommitPendingEdits()
         {
-            if (CommandForm.DataContext is SensorCommand sensorCommand)
+            if (Param is not SensorParam sensorParam) return true;
+
+            for (int index = 0; index < sensorParam.SensorCommands.Count; index++)
             {
-                if (Param.Id > 0 && sensorCommand.Model.Id > 0)
-                {
-                    using var Db = WorkstationConfiguration.RequireEndpoint().CreateDbClient();
-                    Db.Deleteable<ModDetailModel>().Where(x => x.Id == sensorCommand.Model.Id && x.Pid == Param.Id).ExecuteCommand();
-                }
-                Param.ModDetailModels.Remove(sensorCommand.Model);
+                if (sensorParam.SensorCommands[index].TryApplyEchoEdits()) continue;
+                CommandSelector.SelectedIndex = index;
+                return false;
             }
+            return true;
         }
+
+        public void AcceptSavedChanges() { }
 
         private void ConvertButton_Click(object sender, RoutedEventArgs e)
         {

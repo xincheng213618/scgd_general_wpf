@@ -140,7 +140,71 @@ namespace ColorVision.Engine.Services.Devices.Sensor.Templates
             [0x7F] = "DEL",
         };
 
-        public static string BracketTextToHex(string? text)
+        public static string BracketTextToHex(string? text) => EncodeBracketText(text, Encoding.UTF8, editable: false);
+
+        public static string ToEditableEcho(string? text, SensorCmdType type)
+        {
+            if (string.IsNullOrEmpty(text)) return string.Empty;
+            try
+            {
+                if (type == SensorCmdType.Hex)
+                {
+                    string hex = text.Replace("0x", string.Empty, StringComparison.OrdinalIgnoreCase);
+                    byte[] bytes = Convert.FromHexString(string.Concat(hex.Split(HexSeparators, StringSplitOptions.RemoveEmptyEntries)));
+                    return FormatEditableBytes(bytes);
+                }
+
+                Encoding encoding = GetStrictEncoding(type);
+                string echo = FormatEditableText(text, encoding, char.IsControl);
+                if (type == SensorCmdType.UTF7)
+                {
+                    // A control character can share a shifted UTF-7 sequence with its neighbors.
+                    byte[] bytes = encoding.GetBytes(text);
+                    if (EditableEchoToHex(echo, type) != BytesToHex(bytes))
+                        return FormatEditableText(Encoding.Latin1.GetString(bytes), Encoding.Latin1,
+                            value => value is < ' ' or > '~' || encoding.GetBytes(value.ToString()) is not [byte direct] || direct != value);
+                }
+                return echo;
+            }
+            catch (Exception ex) when (ex is ArgumentException or FormatException)
+            {
+                // Keep incomplete or malformed input visible while the user edits it.
+                return text;
+            }
+        }
+
+        public static string EditableEchoToHex(string? text, SensorCmdType type) =>
+            EncodeBracketText(text, GetStrictEncoding(type == SensorCmdType.Hex ? SensorCmdType.UTF8 : type), editable: true);
+
+        private static string FormatEditableBytes(byte[] bytes) =>
+            FormatEditableText(Encoding.Latin1.GetString(bytes), Encoding.Latin1, value => value is < ' ' or > '~');
+
+        private static string FormatEditableText(string text, Encoding encoding, Func<char, bool> needsByteToken)
+        {
+            var echo = new StringBuilder(text.Length);
+            for (int i = 0; i < text.Length; i++)
+            {
+                char value = text[i];
+                if (needsByteToken(value))
+                {
+                    foreach (byte code in encoding.GetBytes(value.ToString()))
+                    {
+                        string token = ControlByteToName.TryGetValue(code, out string? name) ? name : code.ToString("X2", CultureInfo.InvariantCulture);
+                        echo.Append('[').Append(token).Append(']');
+                    }
+                    continue;
+                }
+
+                // Double a literal opening bracket only where the parser could otherwise read a token or an escape.
+                if (value == '[' && i + 1 < text.Length &&
+                    (text[i + 1] == '[' || needsByteToken(text[i + 1]) || TryReadBracketByte(text, i, editable: true, out _, out _)))
+                    echo.Append('[');
+                echo.Append(value);
+            }
+            return echo.ToString();
+        }
+
+        private static string EncodeBracketText(string? text, Encoding encoding, bool editable)
         {
             if (string.IsNullOrEmpty(text))
             {
@@ -154,25 +218,35 @@ namespace ColorVision.Engine.Services.Devices.Sensor.Templates
             {
                 if (text[i] == '[')
                 {
-                    int end = text.IndexOf(']', i + 1);
-                    if (end > i + 1)
+                    if (editable && i + 1 < text.Length && text[i + 1] == '[')
                     {
-                        string token = text.Substring(i + 1, end - i - 1).Trim();
-                        if (TryParseBracketByte(token, out byte value))
-                        {
-                            FlushTextBuffer(textBuffer, bytes);
-                            bytes.Add(value);
-                            i = end;
-                            continue;
-                        }
+                        textBuffer.Append('[');
+                        i++;
+                        continue;
+                    }
+                    if (TryReadBracketByte(text, i, editable, out int end, out byte value))
+                    {
+                        FlushTextBuffer(textBuffer, bytes, encoding);
+                        bytes.Add(value);
+                        i = end;
+                        continue;
                     }
                 }
 
                 textBuffer.Append(text[i]);
             }
 
-            FlushTextBuffer(textBuffer, bytes);
+            FlushTextBuffer(textBuffer, bytes, encoding);
             return BytesToHex(bytes);
+        }
+
+        private static bool TryReadBracketByte(string text, int start, bool editable, out int end, out byte value)
+        {
+            ReadOnlySpan<char> remainder = text.AsSpan(start + 1);
+            int length = editable ? remainder.IndexOfAny('[', ']') : remainder.IndexOf(']');
+            end = start + 1 + length;
+            value = 0;
+            return length > 0 && remainder[length] == ']' && TryParseBracketByte(remainder[..length].ToString(), out value);
         }
 
         public static bool TryHexToBracketText(string? hexText, out string bracketText)
@@ -237,14 +311,14 @@ namespace ColorVision.Engine.Services.Devices.Sensor.Templates
             return TryParseHexText(hexText, out List<byte> bytes) ? BytesToHex(bytes) : hexText?.Trim() ?? string.Empty;
         }
 
-        private static void FlushTextBuffer(StringBuilder textBuffer, List<byte> bytes)
+        private static void FlushTextBuffer(StringBuilder textBuffer, List<byte> bytes, Encoding encoding)
         {
             if (textBuffer.Length == 0)
             {
                 return;
             }
 
-            bytes.AddRange(Encoding.UTF8.GetBytes(textBuffer.ToString()));
+            bytes.AddRange(encoding.GetBytes(textBuffer.ToString()));
             textBuffer.Clear();
         }
 

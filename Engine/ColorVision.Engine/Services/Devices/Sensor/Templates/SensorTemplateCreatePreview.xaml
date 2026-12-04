@@ -38,6 +38,15 @@
                 </Border>
             </StackPanel>
             <StackPanel x:Name="EchoPanel" Margin="0,14,0,0">
+                <StackPanel.Style>
+                    <Style TargetType="StackPanel">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsExpanded, ElementName=CommandEditorExpander}" Value="True">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </StackPanel.Style>
                 <TextBlock Text="{i18n:EngineLang Key='发送什么（可读指令）'}" FontWeight="SemiBold" Margin="0,0,0,5"/>
                 <TextBox x:Name="ReadableRequest" Style="{StaticResource ReadableCommand}" Text="{Binding RequestReadableText, Mode=OneWay}"/>
                 <TextBlock Text="{i18n:EngineLang Key='预期返回什么'}" FontWeight="SemiBold" Margin="0,10,0,5"/>
@@ -45,7 +54,7 @@
                 <TextBlock Margin="0,5,0,0" FontSize="11" Foreground="{DynamicResource CV.Text.Secondary}" Text="{i18n:EngineLang Key='[LF] = 换行， [CR] = 回车。图案文件名、大小写及结束符需与设备协议一致。'}"/>
             </StackPanel>
             <Expander x:Name="CommandEditorExpander" Header="{i18n:EngineLang Key='编辑指令与通信参数'}" Margin="0,14,0,0">
-                <local:EditTemplateSensor x:Name="CommandEditor" Height="540"/>
+                <local:EditTemplateSensor x:Name="CommandEditor" MaxHeight="420"/>
             </Expander>
         </StackPanel>
     </ScrollViewer>

@@ -477,7 +477,7 @@ namespace ColorVision.Engine.Templates
             var editors = GridProperty.Children.OfType<ITemplateEditorValidation>().ToArray();
             if (editors.Any(editor => !editor.TryCommitPendingEdits())) return false;
             try { ITemplate.Save(); }
-            catch (Exception ex) when (ITemplate is POI.TemplatePoi or Flow.TemplateFlow)
+            catch (Exception ex) when (ITemplate is POI.TemplatePoi or Flow.TemplateFlow or Services.Devices.Sensor.Templates.TemplateSensor)
             {
                 MessageBox1.Show(this, $"{ITemplate.Title}保存失败：{ex.Message}", "ColorVision", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return false;

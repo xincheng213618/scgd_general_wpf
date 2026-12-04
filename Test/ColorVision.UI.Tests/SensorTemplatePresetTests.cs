@@ -94,12 +94,12 @@ public sealed class SensorTemplatePresetTests
         var draft = SensorTemplatePresets.CreateDraft(source);
         Assert.Equal(2, draft.SensorCommands.Count);
         draft.SensorCommands[0].Request = "E";
-        draft.CreateCommand.Execute(null);
+        draft.EnsureDefaultCommand();
         Assert.Equal(2, source.SensorCommands.Count);
         Assert.Equal("A", source.SensorCommands[0].Request);
-        Assert.Equal(3, draft.ModDetailModels.Count);
+        Assert.Equal(2, draft.ModDetailModels.Count);
         var saved = TemplateSensor.BuildCreationDetails(draft, 90, [new() { Id = 42 }]);
-        Assert.Equal(3, saved.Count);
+        Assert.Equal(2, saved.Count);
         Assert.All(saved, row => { Assert.Equal(0, row.Id); Assert.Equal(90, row.Pid); Assert.Equal(42, row.SysPid); });
         Assert.Equal("metadata", saved[0].ValueB);
         Assert.Equal("C,D,Ascii,1000/0,0", saved[1].ValueA);
@@ -108,22 +108,89 @@ public sealed class SensorTemplatePresetTests
         Assert.Throws<InvalidOperationException>(() => TemplateSensor.BuildCreationDetails(draft, 90, [new() { Id = 42 }]));
     }
 
+    [Fact]
+    public void DefaultDraftHasOneBlankAsciiCommandRegardlessOfDictionaryPayloads()
+    {
+        var draft = SensorTemplatePresets.CreateDraft();
+        draft.EnsureDefaultCommand();
+        var command = Assert.Single(draft.SensorCommands);
+        Assert.Empty(command.Request);
+        Assert.Empty(command.Response);
+        Assert.Equal(SensorCmdType.Ascii, command.SensorCmdType);
+        Assert.Equal(1000, command.Timeout);
+        var row = Assert.Single(TemplateSensor.BuildCreationDetails(null, 90,
+        [
+            new() { Id = 17, Symbol = "custom", DefaultValue = "CUSTOM,OK,Ascii,500/0,0" },
+            new() { Id = 42, Symbol = "defaultcommand", DefaultValue = "\n,,Ascii,1000/0,0" }
+        ]));
+        Assert.Equal(42, row.SysPid);
+        Assert.Equal(",,Ascii,1000/0,0", row.ValueA);
+    }
+
+    [Fact]
+    public void LegacyTemplateSavesFirstConfiguredCommandAndRejectsStaleDuplicate()
+    {
+        using var db = OpenSensorTemplateDatabase();
+        var template = CreateEmptyTemplate(db, "Legacy");
+        var staleEditor = new SensorParam(template.ModMaster, []);
+        staleEditor.EnsureDefaultCommand();
+        var command = Assert.Single(template.SensorCommands);
+
+        Assert.Null(TemplateSensor.SaveTemplates(db, [template]));
+        Assert.Equal(0, db.Queryable<ModDetailModel>().Count());
+
+        command.Request = "\n";
+        Assert.NotNull(TemplateSensor.SaveTemplates(db, [template]));
+        var saved = db.Queryable<ModDetailModel>().Single();
+        Assert.Equal("\n,,Ascii,1000/0,0", saved.ValueA);
+        Assert.Equal(saved.Id, command.Model.Id);
+        Assert.Equal(saved.SysPid, command.Model.SysPid);
+        Assert.Equal(template.Id, saved.Pid);
+
+        staleEditor.SensorCommands[0].Request = "STALE";
+        Assert.Throws<InvalidOperationException>(() => TemplateSensor.SaveTemplates(db, [staleEditor]));
+        Assert.Equal(0, staleEditor.SensorCommands[0].Model.Id);
+
+        command.Request = " ";
+        Assert.Null(TemplateSensor.SaveTemplates(db, [template]));
+        var edited = db.Queryable<ModDetailModel>().Single();
+        Assert.Equal(saved.Id, edited.Id);
+        Assert.Equal(" ,,Ascii,1000/0,0", edited.ValueA);
+    }
+
+    [Fact]
+    public void LegacyTemplateSaveFailureLeavesProvisionalRowsReadyForRetry()
+    {
+        using var db = OpenSensorTemplateDatabase();
+        var first = CreateEmptyTemplate(db, "First");
+        var second = CreateEmptyTemplate(db, "Second");
+        first.SensorCommands[0].Request = "Q1";
+        second.SensorCommands[0].Request = "Q2";
+        db.Ado.ExecuteCommand("CREATE TRIGGER fail_second BEFORE INSERT ON t_scgd_mod_param_detail WHEN NEW.value_a LIKE 'Q2,%' " +
+            "BEGIN SELECT RAISE(ABORT,'simulated failure'); END");
+
+        Assert.ThrowsAny<Exception>(() => TemplateSensor.SaveTemplates(db, [first, second]));
+        Assert.Empty(db.Queryable<ModDetailModel>().ToList());
+        Assert.Empty(db.Queryable<SysDictionaryModDetaiModel>().ToList());
+        Assert.All(new[] { first, second }, template =>
+        {
+            var model = Assert.Single(template.ModDetailModels);
+            Assert.Equal(0, model.Id);
+            Assert.Equal(-1, model.Pid);
+        });
+
+        db.Ado.ExecuteCommand("DROP TRIGGER fail_second");
+        TemplateSensor.SaveTemplates(db, [first, second]);
+        Assert.Equal(2, db.Queryable<ModDetailModel>().Count());
+        Assert.All(new[] { first, second }, template => Assert.True(Assert.Single(template.ModDetailModels).Id > 0));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void SavingDraftCommitsAllCommandsOrRollsBackItsNewDefinition(bool fail)
     {
-        using var db = new SqlSugarClient(new ConnectionConfig { ConnectionString = "Data Source=:memory:", DbType = DbType.Sqlite, IsAutoCloseConnection = false });
-        // Production is MySQL; adapt only its insert-ignore syntax in this isolated transaction test.
-        db.Aop.OnExecutingChangeSql = (sql, parameters) => new KeyValuePair<string, SugarParameter[]>(sql.Replace("INSERT IGNORE", "INSERT OR IGNORE"), parameters);
-        db.CodeFirst.InitTables<ModMasterModel, ModDetailModel, SysDictionaryModModel, SysDictionaryModDetaiModel>();
-        db.Ado.ExecuteCommand("""
-            INSERT INTO t_scgd_sys_dictionary_mod_master
-                (id, code, name, pid, p_type, mod_type, cfg_json, version, create_date, is_enable, is_delete, remark, tenant_id)
-            VALUES
-                (50, 'Sensor.Default', 'Default', 0, 0, 5, '{}', '', CURRENT_TIMESTAMP, 1, 0, '', 0),
-                (1000, 'Sensor.Default', 'Legacy', 0, 0, 5, '{}', '', CURRENT_TIMESTAMP, 1, 0, '', 0)
-            """);
+        using var db = OpenSensorTemplateDatabase();
         int oldId = db.Insertable(new ModMasterModel { Pid = 50, Name = "Existing" }).ExecuteReturnIdentity();
         db.Insertable(new ModDetailModel { Pid = oldId, SysPid = 999, ValueA = "old" }).ExecuteCommand();
         var draft = SensorTemplatePresets.CreateDraft(preset: SensorTemplatePresets.Find("pg-power-on")!);
@@ -151,6 +218,31 @@ public sealed class SensorTemplatePresetTests
             Assert.All(draft.ModDetailModels, row => Assert.Equal(0, row.Id));
             Assert.Equal(999, db.Queryable<ModDetailModel>().Where(row => row.Pid == oldId).Single().SysPid);
         }
+    }
+
+    private static SqlSugarClient OpenSensorTemplateDatabase()
+    {
+        var db = new SqlSugarClient(new ConnectionConfig { ConnectionString = "Data Source=:memory:", DbType = DbType.Sqlite, IsAutoCloseConnection = false });
+        // Production is MySQL; adapt only its insert-ignore syntax for isolated tests.
+        db.Aop.OnExecutingChangeSql = (sql, parameters) => new KeyValuePair<string, SugarParameter[]>(sql.Replace("INSERT IGNORE", "INSERT OR IGNORE"), parameters);
+        db.CodeFirst.InitTables<ModMasterModel, ModDetailModel, SysDictionaryModModel, SysDictionaryModDetaiModel>();
+        db.Ado.ExecuteCommand("""
+            INSERT INTO t_scgd_sys_dictionary_mod_master
+                (id, code, name, pid, p_type, mod_type, cfg_json, version, create_date, is_enable, is_delete, remark, tenant_id)
+            VALUES
+                (50, 'Sensor.Default', 'Default', 0, 0, 5, '{}', '', CURRENT_TIMESTAMP, 1, 0, '', 0),
+                (1000, 'Sensor.Default', 'Legacy', 0, 0, 5, '{}', '', CURRENT_TIMESTAMP, 1, 0, '', 0)
+            """);
+        return db;
+    }
+
+    private static SensorParam CreateEmptyTemplate(SqlSugarClient db, string name)
+    {
+        var master = new ModMasterModel { Pid = 50, Name = name };
+        master.Id = db.Insertable(master).ExecuteReturnIdentity();
+        var template = new SensorParam(master, []);
+        template.EnsureDefaultCommand();
+        return template;
     }
 
     [Fact]
