@@ -30,7 +30,12 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
             string rawPath = canReplay ? frame.CvRawFilePath : frame.Metadata.SourceFilePath;
             if (!string.Equals(Path.GetExtension(rawPath), ".cvraw", StringComparison.OrdinalIgnoreCase)
                 || (!CVFileReadCache.GetCachedLength(rawPath).HasValue && !File.Exists(rawPath))) return;
-            FlowNodeTiming.Run("SaveColorParameters", () => snapshot.UpdateRawFile(rawPath, canReplay && snapshot.CanReplay, frame.Metadata.FlipMode));
+
+            CVImageFlipMode? savedRawFlip = null;
+            if (canReplay && frame.SavedRawFlipApplied is bool flipApplied)
+                savedRawFlip = flipApplied ? frame.Metadata.FlipMode : CVImageFlipMode.None;
+
+            FlowNodeTiming.Run("SaveColorParameters", () => snapshot.UpdateRawFile(rawPath, canReplay && snapshot.CanReplay, savedRawFlip));
         }
 
         public static LocalFlowFrame Load(string filePath, float[]? exposureOverride = null, float? gainOverride = null)

@@ -38,21 +38,20 @@ namespace ColorVision.ImageEditor
             _context = context;
         }
 
-        internal void Invalidate(ImageDocumentMutationKind mutationKind) => _document.Invalidate(mutationKind);
-
-        internal void CommitSourcePixels(ImageSource source)
+        internal void CommitSourcePixels(ImageSource source, bool hasPixelEdits)
         {
             ArgumentNullException.ThrowIfNull(source);
             _document.AssignSource(source);
-            Invalidate(ImageDocumentMutationKind.SourcePixelsChanged);
+            _document.Invalidate(ImageDocumentMutationKind.SourcePixelsChanged, hasPixelEdits);
         }
 
         // Replacement intentionally clears the previous source before validating the new format.
         // The callback projects the cleared state to the UI at the historical handoff point.
-        internal bool TryReplaceSource(ImageSource source, bool enableEditorImageServices, Action sourceCleared, ImageDocumentMutationKind mutationKind)
+        internal bool TryReplaceSource(ImageSource source, bool enableEditorImageServices, Action sourceCleared,
+            ImageDocumentMutationKind mutationKind, bool? hasPixelEdits)
         {
             ImageProcessingContext context = Context;
-            Invalidate(mutationKind);
+            _document.Invalidate(mutationKind, hasPixelEdits);
             context.DisplayEffects.ResetForSourceChange();
             _document.AssignSource(null);
             context.Presentation.Publish(null, null);
@@ -69,7 +68,7 @@ namespace ColorVision.ImageEditor
 
         internal void OnConfigurationCleared()
         {
-            if (!_suppressConfigurationMutation) Invalidate(ImageDocumentMutationKind.SourcePixelsChanged);
+            if (!_suppressConfigurationMutation) _document.Invalidate(ImageDocumentMutationKind.SourcePixelsChanged);
             Context.DisplayEffects.ResetForSourceChange();
             Context.Presentation.FunctionImage = null;
         }

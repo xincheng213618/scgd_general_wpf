@@ -19,6 +19,7 @@ public sealed class ImageDocument : IDisposable
     private DecodedImageContent? _content;
     private ImageSource? _contentDisplaySource;
     private bool _decodedChannelSourceMatchesDisplay;
+    private bool _hasPixelEdits;
     private int _disposed;
     private long _contentVersion;
     private readonly object _contentSync = new();
@@ -29,6 +30,7 @@ public sealed class ImageDocument : IDisposable
     public Guid Id { get; } = Guid.NewGuid();
     public long Revision => _frames.Revision;
     public bool IsDisposed => Volatile.Read(ref _disposed) != 0;
+    internal bool HasPixelEdits => Volatile.Read(ref _hasPixelEdits);
     public ImageSource? Source => _source;
     public DecodedImageContent? Content
     {
@@ -123,7 +125,7 @@ public sealed class ImageDocument : IDisposable
 
     public bool IsCurrent(long revision) => !IsDisposed && _frames.IsCurrent(revision);
 
-    internal void Invalidate(ImageDocumentMutationKind kind)
+    internal void Invalidate(ImageDocumentMutationKind kind, bool? hasPixelEdits = null)
     {
         // In-place producers may notify from their worker after updating pixels. The frame
         // store serializes revision retirement; host cleanup dispatches to the UI separately.
@@ -132,6 +134,9 @@ public sealed class ImageDocument : IDisposable
         long current;
         lock (_contentSync)
         {
+            if (hasPixelEdits is bool edited) Volatile.Write(ref _hasPixelEdits, edited);
+            else if (kind is ImageDocumentMutationKind.ImageSourceReplaced or ImageDocumentMutationKind.ImageCleared)
+                Volatile.Write(ref _hasPixelEdits, false);
             retirement = kind == ImageDocumentMutationKind.DisplayLayerChanged
                 ? (Release: null, Version: ContentVersion) : DetachCapability(true);
             _cachedSource = null;

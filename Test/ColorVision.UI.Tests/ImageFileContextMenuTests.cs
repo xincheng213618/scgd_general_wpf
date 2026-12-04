@@ -85,16 +85,31 @@ public sealed class ImageFileContextMenuTests
                 Assert.True(FindTool(right, "Histogram").IsEnabled);
                 MenuItem[] loaded = OpenCanvasMenu(view);
                 Assert.Contains(loaded, item => item.Command == ApplicationCommands.Open);
-                Assert.Contains(loaded, item => item.Command == ApplicationCommands.Close);
-                Assert.Contains(loaded, item => item.Command == ApplicationCommands.SaveAs);
-                Assert.Contains(loaded, item => item.Command == ApplicationCommands.Print);
+                Assert.DoesNotContain(loaded, item => item.Command == ApplicationCommands.Close
+                    || item.Command == ApplicationCommands.SaveAs || item.Command == ApplicationCommands.Print
+                    || item.Tag is MenuItemMetadata { GuidId: "OpenImageInNewWindow" or "RestoreOriginalImage" });
                 Assert.Contains(loaded, item => Equals(item.Header, Resources.Zoom));
                 Assert.DoesNotContain(loaded, item => item.Tag is MenuItemMetadata { GuidId: "SelectImageFileInFolder" });
-                Assert.Single(loaded, item => item.Tag is MenuItemMetadata { GuidId: "OpenImageInNewWindow" });
+
+                var processing = context.ProcessingContext;
+                processing.DisplayEffects.PseudoColor.IsEnabled = false;
+                var frame = new WriteableBitmap(16, 8, 96, 96, PixelFormats.Gray8, null);
+                long revision = view.ImageRevision;
+                processing.StreamPresentation.Submit(frame, Guid.NewGuid());
+                Assert.Equal(revision + 1, view.ImageRevision);
+                Assert.DoesNotContain(OpenCanvasMenu(view), item => item.Command == ApplicationCommands.Close);
+
+                view.CommitSourcePixels(view.ViewBitmapSource);
+                MenuItem[] edited = OpenCanvasMenu(view);
+                Assert.Single(edited, item => item.Command == ApplicationCommands.Close);
+                Assert.DoesNotContain(edited, item => item.Tag is MenuItemMetadata { GuidId: "RestoreOriginalImage" });
+
+                view.SetImageSource(new WriteableBitmap(8, 8, 96, 96, PixelFormats.Gray8, null));
+                Assert.DoesNotContain(OpenCanvasMenu(view), item => item.Command == ApplicationCommands.Close);
 
                 view.SetImageSource(new ResultImagePlaceholderCache().GetOrCreate(16, 8),
                     enableEditorImageServices: false, configureDefaultLayerController: false);
-                Assert.DoesNotContain(OpenCanvasMenu(view), item => item.Tag is MenuItemMetadata { GuidId: "OpenImageInNewWindow" });
+                Assert.DoesNotContain(OpenCanvasMenu(view), item => item.Command == ApplicationCommands.Close);
 
                 view.Clear();
                 AssertEmptyCanvasMenu(OpenCanvasMenu(view));
@@ -153,6 +168,12 @@ public sealed class ImageFileContextMenuTests
                         Assert.Equal(Resources.Algorithm_GroupStatistics, category.Header);
                         Assert.Equal(EditorText.Get("ROI 统计..."), Assert.Single(category.Items.OfType<MenuItem>()).Header);
                     });
+
+                var replace = Assert.Single(crop.Items.OfType<MenuItem>(),
+                    item => Equals(item.Header, EditorText.Get("裁剪并替换当前图像")));
+                replace.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                Assert.Equal(8, Assert.IsType<WriteableBitmap>(view.ViewBitmapSource).PixelWidth);
+                Assert.Contains(OpenCanvasMenu(view), item => item.Command == ApplicationCommands.Close);
             }
             finally { Application.Current.Resources.MergedDictionaries.Remove(theme); }
         });

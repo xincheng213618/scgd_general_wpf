@@ -111,6 +111,10 @@ namespace ColorVision.Engine.Media
             return EditorContext.Config.GetProperties<int>("CVRawSourceChannel") == 3;
         }
 
+        private string GetManualCieTitle() => EditorContext.Config.GetProperties<ColorCalibrationSnapshot>(RawCalibrationInformationProvider.MetadataKey) != null
+            ? ColorVision.Engine.Properties.Resources.Engine_Msg_CorrectCieCalibration
+            : ColorVision.Engine.Properties.Resources.Engine_Msg_CalculateCie;
+
         private static double ResolveDialogExposure(float[]? exposureValues, int index)
         {
             if (exposureValues != null)
@@ -196,6 +200,7 @@ namespace ColorVision.Engine.Media
             CVRawManualCieConfig config = CreateManualCieConfig(filePath, rawHeader);
             CVRawManualCieWindow propertyEditorWindow = new CVRawManualCieWindow(config)
             {
+                Title = GetManualCieTitle(),
                 Owner = Application.Current.GetActiveWindow(),
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
             };
@@ -217,8 +222,7 @@ namespace ColorVision.Engine.Media
                     CVCIEFile rawFile = CVFileUtil.OpenLocalCVFile(filePath);
                     try
                     {
-                        var result = CVRawManualCieCalculator.Calculate(rawFile, config);
-                        result.Snapshot.Save(filePath, canReplay: true);
+                        var result = CVRawManualCieCalculator.CalculateAndSave(filePath, rawFile, config);
                         return (Result: result, Raw: rawFile, Metadata: ReadCvFileViewMetadata(filePath, null));
                     }
                     catch { rawFile.Dispose(); throw; }
@@ -1039,7 +1043,7 @@ namespace ColorVision.Engine.Media
             {
                 menuItems.Add(new MenuItemMetadata()
                 {
-                    Header = ColorVision.Engine.Properties.Resources.Engine_Msg_CalculateCie,
+                    Header = GetManualCieTitle(),
                     GuidId = "CVRawCalculateCIE",
                     Order = 302,
                     Command = new RelayCommand(_ => ShowManualCieDialog())
@@ -1287,7 +1291,7 @@ namespace ColorVision.Engine.Media
                         }
                         finally { source?.Dispose(); }
                     }
-                    bool stagedLuminance = false;
+                    bool stagedFloatDisplay = false;
                     async Task<CVCIEFile> LoadLuminanceAsync()
                     {
                         usesLuminance = true;
@@ -1306,7 +1310,7 @@ namespace ColorVision.Engine.Media
                                     VerifyStagingTarget(initialTarget);
                                     return EditableBitmapCopy.CreateAsync(width, height, 96, 96, PixelFormats.Gray8, null, writer.Write, cancellationToken);
                                 }, DispatcherPriority.Normal, cancellationToken).Task.Unwrap();
-                                stagedLuminance = true;
+                                stagedFloatDisplay = true;
                             }
                             else displayBitmap = MediaHelper.RenderFloatChannel(source, width, height, plane.Bpp, cancellationToken);
                             return plane;
@@ -1358,7 +1362,20 @@ namespace ColorVision.Engine.Media
                         displaySource!.ReleaseCachedPixelStream();
                     }
                     if (displayBitmap == null && cVCIEFile.Channels == 1 && cVCIEFile.Bpp is 32 or 64)
-                        displayBitmap = MediaHelper.RenderFloatChannel(cVCIEFile, cancellationToken);
+                    {
+                        int width = cVCIEFile.Cols, height = cVCIEFile.Rows;
+                        if (displaySource?.Decoded is { } decoded && EditableBitmapCopy.ShouldCopyInBackground(width, height, PixelFormats.Gray8.BitsPerPixel))
+                        {
+                            Action<IntPtr, int> write = MediaHelper.PrepareDecodedFloatChannelWriter(decoded, cancellationToken);
+                            displayBitmap = await view.Dispatcher.InvokeAsync(() =>
+                            {
+                                VerifyStagingTarget(initialTarget);
+                                return EditableBitmapCopy.CreateAsync(width, height, 96, 96, PixelFormats.Gray8, null, write, cancellationToken);
+                            }, DispatcherPriority.Normal, cancellationToken).Task.Unwrap();
+                            stagedFloatDisplay = true;
+                        }
+                        else displayBitmap = MediaHelper.RenderFloatChannel(cVCIEFile, cancellationToken, displaySource?.Decoded);
+                    }
                     using OpenCvSharp.Mat? loadedMat = displayBitmap == null && !cachedRawReuse.HasValue && displaySource?.Decoded == null
                         ? cVCIEFile.ToMat(showErrors: false) : null;
                     OpenCvSharp.Mat? mat = displayBitmap == null ? displaySource?.Decoded ?? loadedMat : null;
@@ -1369,7 +1386,7 @@ namespace ColorVision.Engine.Media
                     await view.Dispatcher.InvokeAsync(async () =>
                     {
                         VerifyOpenTarget();
-                        WriteableBitmap? editableDisplay = displaySource?.StreamedRaw != null || stagedRaw.HasValue || stagedLuminance
+                        WriteableBitmap? editableDisplay = displaySource?.StreamedRaw != null || stagedRaw.HasValue || stagedFloatDisplay
                             || (isRaw && srgb is { IsFrozen: false }) ? displayBitmap : null;
                         (ImageSource? Source, long Revision, long ContentVersion)? stagingTarget =
                             editableDisplay != null || cachedRawReuse.HasValue || (isRaw && srgb != null) ? initialTarget : null;

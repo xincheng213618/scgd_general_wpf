@@ -88,7 +88,7 @@ namespace ColorVision.ImageEditor.Draw
                     return;
                 }
 
-                _imageContext.SetImageSource(new WriteableBitmap(cropped));
+                _imageContext.SetEditedImageSource(new WriteableBitmap(cropped));
                 _drawCanvas.Clear();
             };
             crop.Items.Add(cropReplace);

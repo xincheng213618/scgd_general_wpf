@@ -81,7 +81,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
         internal void Save(string filePath, bool canReplay)
             => CVFileMetadata.SetProperties(filePath, CreateProperties(canReplay));
 
-        internal ColorCalibrationSnapshot? UpdateRawFile(string path, bool canReplay, CVImageFlipMode? resultFlip = null)
+        internal ColorCalibrationSnapshot? UpdateRawFile(string path, bool canReplay, CVImageFlipMode? savedRawFlip = null)
         {
             ColorCalibrationSnapshot? previous = null;
             CVFileMetadata.UpdateProperties(path, (layout, properties) =>
@@ -90,9 +90,10 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                     throw new InvalidDataException("目标 RAW 的位深、通道或尺寸与本次校正不匹配。");
                 // WPF frames use packed BGR. A metadata-only update follows the target payload's current encoding.
                 previous = ReadOptionalRaw(path, properties, layout);
-                CVImageFlipMode storedFlip = previous?.AppliedRawFlip ?? CVImageFlipMode.None;
+                CVImageFlipMode storedFlip = savedRawFlip ?? previous?.AppliedRawFlip ?? CVImageFlipMode.None;
                 var snapshot = this with { InterleavedBgr = previous?.InterleavedBgr ?? true, AppliedRawFlip = storedFlip };
-                return snapshot.CreateProperties(canReplay && (!resultFlip.HasValue || resultFlip.Value == storedFlip));
+                // Mirroring changes pixel positions, independently of the per-pixel color transform.
+                return snapshot.CreateProperties(canReplay);
             });
             return previous;
         }

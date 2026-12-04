@@ -112,6 +112,9 @@ namespace ColorVision.ImageEditor
             _binding.CommitSourcePixels(source);
         }
 
+        internal void CommitStreamFrame(ImageSource source)
+            => (_binding.CommitStreamFrame ?? _binding.CommitSourcePixels)(source);
+
         public ImageSource FunctionImage
         {
             get => Presentation.FunctionImage!;
@@ -143,6 +146,9 @@ namespace ColorVision.ImageEditor
         {
             _binding.SetImageSource(imageSource);
         }
+
+        internal void SetEditedImageSource(ImageSource source)
+            => (_binding.SetEditedImageSource ?? _binding.SetImageSource)(source);
 
         internal bool TryBeginAlgorithmPreviewSession(
             Guid sessionId, Guid documentInstanceId, long sourceRevision, out AlgorithmInvocationClaim claim)
@@ -260,6 +266,8 @@ namespace ColorVision.ImageEditor
 
         public required Action<ImageSource> CommitSourcePixels { get; init; }
 
+        internal Action<ImageSource>? CommitStreamFrame { get; init; }
+
         public required Func<ImageSource?> GetViewBitmapSource { get; init; }
 
         public required Action<ImageSource?> SetViewBitmapSource { get; init; }
@@ -269,6 +277,8 @@ namespace ColorVision.ImageEditor
         public Action? RestoreSelectedLayerDisplay { get; init; }
 
         public required Action<ImageSource> SetImageSource { get; init; }
+
+        internal Action<ImageSource>? SetEditedImageSource { get; init; }
 
         public required Action UpdateZoomAndScale { get; init; }
 

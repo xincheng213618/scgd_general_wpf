@@ -84,7 +84,11 @@ public sealed class LocalDeferredColorCalibrationTests
                 full.CvRawFilePath = original;
                 LocalFrameFileService.SaveColorParametersToInput(full);
                 using LocalFlowFrame annotated = LocalFrameFileService.Load(original);
-                Assert.False(annotated.ColorCalibration!.CanReplay);
+                Assert.True(annotated.ColorCalibration!.CanReplay);
+                Assert.Equal(CVImageFlipMode.None, annotated.Metadata.FlipMode);
+                using LocalFlowFrame sensorOrder = CreateFrame(raw, CVImageFlipMode.None);
+                plan.Apply(sensorOrder, CalibrationOutputMode.FullCie);
+                Assert.Equal(Measure(sensorOrder), Measure(annotated));
             }
             string fullPath = LocalFrameFileService.CreateCapturePath(root, "camera");
             LocalFrameFileService.SaveCapture(full, fullPath);
@@ -302,6 +306,54 @@ public sealed class LocalDeferredColorCalibrationTests
         Assert.Equal(original, reader.CopyRawToArray());
         using LocalFlowFrameLease upstream = source.Acquire();
         Assert.Equal(original, upstream.CopyRawToArray());
+    }
+
+    [Fact]
+    public void DeferredColorEnablesReplayForPreviouslySavedMirroredRaw()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"cv-deferred-mirrored-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        try
+        {
+            string path = Path.Combine(root, "capture.cvraw");
+            string darkPath = Path.Combine(root, "dark.dat");
+            string colorPath = Path.Combine(root, "color.dat");
+            File.WriteAllText(darkPath, """{"bpp":16,"Texp_x":1.0,"DarkNoiseRatio":2.0}""");
+            File.WriteAllText(colorPath, ColorJson);
+            DeviceCameraCalibrationFile dark = new("dark", CalibrationType.DarkNoise, "dark", "dark.dat", darkPath);
+            DeviceCameraCalibrationFile color = new("color", CalibrationType.LumFourColor, "color", "color.dat", colorPath);
+
+            using CVCIEFile raw = RawColorCalibrationTests.CreateRaw(97, 73, 16, 3);
+            using LocalFlowFrame captured = CreateFrame(raw, CVImageFlipMode.X);
+            using var cache = new LocalCalibrationCacheManager("deferred-mirrored-replay");
+            cache.Prepare([dark], "basic").Apply(captured, CalibrationOutputMode.RawOnly);
+            Assert.True(captured.IsRawFlipApplied);
+            LocalFrameFileService.SaveCapture(captured, path);
+            using (FileStream saved = File.OpenRead(path))
+                Assert.DoesNotContain(ColorCalibrationSnapshot.PropertyKind, CVFileMetadata.ReadFromStream(saved).Keys);
+            using LocalFlowFrameLease capturedPixels = captured.Acquire();
+            byte[] savedPixels = capturedPixels.CopyRawToArray();
+
+            using LocalFlowFrame deferred = captured.ForkForCalibration();
+            cache.Prepare([color], "color").Apply(deferred, CalibrationOutputMode.DeferredColor);
+            string expected = Measure(deferred);
+            LocalFrameFileService.SaveColorParametersToInput(deferred);
+
+            using LocalFlowFrame reopened = LocalFrameFileService.Load(path);
+            ColorCalibrationSnapshot snapshot = Assert.IsType<ColorCalibrationSnapshot>(reopened.ColorCalibration);
+            Assert.True(snapshot.CanReplay);
+            Assert.Equal(CVImageFlipMode.X, snapshot.AppliedRawFlip);
+            Assert.True(reopened.IsRawFlipApplied);
+            Assert.False(reopened.HasCie);
+            using LocalFlowFrameLease reopenedPixels = reopened.Acquire();
+            Assert.Equal(savedPixels, reopenedPixels.CopyRawToArray());
+            Assert.Equal(expected, Measure(reopened));
+        }
+        finally
+        {
+            foreach (string file in Directory.EnumerateFiles(root)) File.Delete(file);
+            Directory.Delete(root);
+        }
     }
 
     [Theory]

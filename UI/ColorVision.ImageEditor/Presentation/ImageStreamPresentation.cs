@@ -228,18 +228,18 @@ public sealed class ImageStreamPresentation : IDisposable
         long selectionVersion = _context.Presentation.SelectionVersion;
         long epoch = _epoch;
         Guid sourceId = _sourceId;
+        ImageSource presentedDisplay = display ?? source;
+        bool wasPublishing = _publishing;
         _publishing = true;
         try
         {
             using IDisposable? sourceRestore = display != null
                 ? _context.Presentation.DeferSourceRestoreForFrame(source, previousRevision + 1)
                 : null;
-            _context.CommitSourcePixels(source);
+            _context.CommitStreamFrame(source);
             // A synchronous revision subscriber may replace or clear the document. Such a
             // newer publication wins over this frame, just as it does for algorithm previews.
-            if (_disposed || !IsActive || lifetime.IsCancellationRequested || epoch != _epoch || sourceId != _sourceId
-                || _context.IsDisposed || _context.ImageRevision != previousRevision + 1
-                || !ReferenceEquals(_context.ViewBitmapSource, source)
+            if (!OwnsSource()
                 || _context.HasActiveAlgorithmPreview
                 || _context.Presentation.SelectionVersion != selectionVersion)
             {
@@ -251,15 +251,22 @@ public sealed class ImageStreamPresentation : IDisposable
             }
             _expectedRevision = _context.ImageRevision;
             _publishedSequence = sequence;
-            _context.Presentation.PublishFrame(display ?? source, display, renderProxy);
+            _context.Presentation.PublishFrame(presentedDisplay, display, renderProxy);
             ImageMemoryReclaimer.RecordStreamFrame(ImageMemoryReclaimer.GetPixelBytes(source)
                 + ImageMemoryReclaimer.GetPixelBytes(display) + ImageMemoryReclaimer.GetPixelBytes(renderProxy));
         }
         finally
         {
-            _publishing = false;
+            _publishing = wasPublishing;
         }
-        if (!lifetime.IsCancellationRequested) FramePresented?.Invoke(sourceId, source);
+
+        // A synchronous Source listener can publish a newer frame or replace just the visible image.
+        if (OwnsSource() && _publishedSequence == sequence && ReferenceEquals(_context.Presentation.DisplaySource, presentedDisplay))
+            FramePresented?.Invoke(sourceId, source);
+
+        bool OwnsSource() => !_disposed && IsActive && !lifetime.IsCancellationRequested && epoch == _epoch && sourceId == _sourceId
+            && !_context.IsDisposed && _context.ImageRevision == previousRevision + 1
+            && ReferenceEquals(_context.ViewBitmapSource, source);
     }
 
     private void OnDocumentScopeChanged(object? sender, EventArgs e)

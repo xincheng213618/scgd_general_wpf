@@ -247,12 +247,15 @@ namespace ColorVision.ImageEditor
                     GetOriginalGray32Float = _document.GetOriginalGray32Float,
                     IsCurrentImageRevision = IsCurrentImageRevision,
                     NotifySourcePixelsChanged = NotifySourcePixelsChanged,
-                    CommitSourcePixels = _session.CommitSourcePixels,
+                    CommitSourcePixels = CommitSourcePixels,
+                    CommitStreamFrame = source => _session.CommitSourcePixels(source, hasPixelEdits: false),
                     GetViewBitmapSource = () => _document.Source,
                     SetViewBitmapSource = _document.AssignSource,
                     GetSelectedLayerSourceChannelIndex = GetSelectedLayerSourceChannelIndex,
                     RestoreSelectedLayerDisplay = RestoreSelectedLayerDisplay,
                     SetImageSource = SetImageSource,
+                    SetEditedImageSource = source => SetImageSourceCore(source, EnableEditorImageServices, true,
+                        ImageDocumentMutationKind.ImageSourceReplaced, hasPixelEdits: true),
                     UpdateZoomAndScale = UpdateZoomAndScale,
                     BeforeAlgorithmClaimStateUpdate = claim => AlgorithmClaimStateUpdateHook?.Invoke(claim),
                     BeforeAlgorithmPreviewPublication = claim => AlgorithmPreviewPublicationHook?.Invoke(claim),
@@ -846,7 +849,7 @@ namespace ColorVision.ImageEditor
                 ImageMemoryReclaimer.GetPixelBytes(Presentation.DisplaySource));
             _drawing.CancelPendingZoom();
             _channels.CancelPending();
-            ApplyImageDocumentMutation(ImageDocumentMutationKind.ImageCleared);
+            _document.Invalidate(ImageDocumentMutationKind.ImageCleared);
             ClearImageGroup();
             ReleaseImageContent();
             ClearImageEventHandler?.Invoke(this, new EventArgs());
@@ -992,6 +995,8 @@ namespace ColorVision.ImageEditor
             catch (Exception ex) { log.Error("Failed to release image content.", ex); }
         }
 
+        internal bool HasPixelEdits => _document.HasPixelEdits;
+
         public bool CanRestoreOriginalImage
         {
             get
@@ -1028,18 +1033,13 @@ namespace ColorVision.ImageEditor
 
         public void NotifySourcePixelsChanged()
         {
-            ApplyImageDocumentMutation(ImageDocumentMutationKind.SourcePixelsChanged);
+            _document.Invalidate(ImageDocumentMutationKind.SourcePixelsChanged, hasPixelEdits: true);
         }
 
         /// <summary>Commits replacement pixels without reopening the source or resetting view preferences.</summary>
         public void CommitSourcePixels(ImageSource source)
         {
-            _session.CommitSourcePixels(source);
-        }
-
-        private void ApplyImageDocumentMutation(ImageDocumentMutationKind mutationKind)
-        {
-            _session.Invalidate(mutationKind);
+            _session.CommitSourcePixels(source, hasPixelEdits: !_publishingDecodedContent);
         }
 
         public ImageFrameLease? AcquireImageFrame()
@@ -1068,11 +1068,13 @@ namespace ColorVision.ImageEditor
         public void SetImageSource(ImageSource imageSource, bool enableEditorImageServices, bool configureDefaultLayerController)
             => SetImageSourceCore(imageSource, enableEditorImageServices, configureDefaultLayerController, ImageDocumentMutationKind.ImageSourceReplaced);
 
-        private void SetImageSourceCore(ImageSource imageSource, bool enableEditorImageServices, bool configureDefaultLayerController, ImageDocumentMutationKind mutationKind)
+        private void SetImageSourceCore(ImageSource imageSource, bool enableEditorImageServices, bool configureDefaultLayerController,
+            ImageDocumentMutationKind mutationKind, bool? hasPixelEdits = null)
         {
             _drawing.CancelPendingZoom();
             _channels.CancelPending();
-            if (!_session.TryReplaceSource(imageSource, enableEditorImageServices, () => _isLayerSelectorEnabled = enableEditorImageServices, mutationKind))
+            if (!_session.TryReplaceSource(imageSource, enableEditorImageServices, () => _isLayerSelectorEnabled = enableEditorImageServices,
+                mutationKind, hasPixelEdits))
             {
                 PixelFormat unsupportedFormat = ((WriteableBitmap)imageSource).Format;
                 WpfMessageBox.Show(string.Format(Properties.Resources.ImageView_UnsupportedPixelFormat, unsupportedFormat));

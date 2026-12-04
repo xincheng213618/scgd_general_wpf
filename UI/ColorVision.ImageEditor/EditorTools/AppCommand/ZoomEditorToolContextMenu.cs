@@ -25,12 +25,6 @@ namespace ColorVision.ImageEditor.EditorTools.AppCommand
             ];
             if (!hasImage) return items;
 
-            items.Add(new MenuItemMetadata
-            {
-                GuidId = "OpenImageInNewWindow", Order = 10, Header = ImageViewWindow.OpenInNewWindowText,
-                Command = ImageViewWindow.OpenCurrentImageCommand, Icon = MenuItemIcon.TryFindResource("DIOpen")
-            });
-
             PublishCopilotContext();
 
             items.Add(new MenuItemMetadata
@@ -39,11 +33,6 @@ namespace ColorVision.ImageEditor.EditorTools.AppCommand
                 Command = new RelayCommand(_ => PlatformHelper.OpenFolderAndSelectFile(config.FilePath), _ => File.Exists(config.FilePath)),
                 Icon = MenuItemIcon.TryFindResource("DIOpen")
             });
-            items.Add(new MenuItemMetadata() { GuidId = "SaveAsImage", Order = 300, Header = Properties.Resources.SaveAsImage, Command = ApplicationCommands.SaveAs, Icon = MenuItemIcon.TryFindResource("DISave") });
-
-            items.Add(new MenuItemMetadata() { GuidId = "ClearImage", Order = 11, Header = Properties.Resources.Clear, Command = ApplicationCommands.Close, Icon = MenuItemIcon.TryFindResource("DIDelete") });
-            items.Add(new MenuItemMetadata() { GuidId = "Print", Order = 300, Header = Properties.Resources.Print, Command = ApplicationCommands.Print, Icon = MenuItemIcon.TryFindResource("DIPrint"), InputGestureText = "Ctrl+P" });
-
             RelayCommand askCopilotImageCommand = new RelayCommand(a => AskCopilotAboutImage());
             items.Add(new MenuItemMetadata() { GuidId = "AskCopilotAboutImage", Order = 310, Header = Properties.Resources.ImageView_AskAiAboutImage, Command = askCopilotImageCommand });
 
@@ -196,11 +185,13 @@ namespace ColorVision.ImageEditor.EditorTools.AppCommand
             [
                 new() { GuidId = "ImageViewSettings", Order = 303, Header = Properties.Resources.ImageView_ContextSettings, Command = openSettingsCommand, Icon = MenuItemIcon.TryFindResource("DIExpand") },
             ];
-            if (!hasImage) return items;
+            if (!hasImage || !context.ImageView.HasPixelEdits) return items;
+
+            items.Add(new MenuItemMetadata { GuidId = "ClearImage", Order = 11, Header = Properties.Resources.Clear, Command = ApplicationCommands.Close, Icon = MenuItemIcon.TryFindResource("DIDelete") });
 
             RelayCommand restoreOriginalCommand = new(
                 _ => context.ImageView.RestoreOriginalImage(),
-                _ => context.ImageView.CanRestoreOriginalImage);
+                _ => context.ImageView.ImageOpenCompletion.IsCompletedSuccessfully && context.ImageView.CanRestoreOriginalImage);
 
             items.Add(new MenuItemMetadata { GuidId = "RestoreOriginalImage", Order = 12, Header = Properties.Resources.RestoreOriginalImage, Command = restoreOriginalCommand, Icon = MenuItemIcon.TryFindResource("DIRedo") });
             return items;

@@ -286,16 +286,12 @@ namespace ColorVision.Engine.Media
                     {
                         decoded = TryDecodeMappedTiff(stream, (int)encodedBytes, token);
                     }
-                    if (decoded != null && decoded.Empty()) throw new InvalidDataException("关联原图无法解码。");
-                    if (decoded == null
-                        || (decoded.Depth() != OpenCvSharp.MatType.CV_8U && decoded.Depth() != OpenCvSharp.MatType.CV_16U)
-                        || !MediaHelper.TryGetDisplayPixelFormat(decoded.Type(), out _))
+                    if (decoded == null)
                     {
-                        // Float TIFFs still use the encoded bytes in the existing display path.
                         image.Data = GC.AllocateUninitializedArray<byte>((int)encodedBytes);
                         stream.ReadExactly(image.Data);
                         token.ThrowIfCancellationRequested();
-                        decoded ??= image.ToMat(showErrors: false);
+                        decoded = image.ToMat(showErrors: false);
                     }
                     if (decoded == null || decoded.Empty()) throw new InvalidDataException("关联原图无法解码。");
                     image.Rows = decoded.Rows;
@@ -636,7 +632,17 @@ namespace ColorVision.Engine.Media
                 return await _imageView.Dispatcher.InvokeAsync(() => MediaHelper.PrepareRawDisplayAsync(raw.Pixels.ReadExactly, file.Cols, file.Rows, raw.Format, token),
                     DispatcherPriority.Normal, token).Task.Unwrap();
             }
-            if (file.Channels == 1 && file.Bpp is 32 or 64) return MediaHelper.RenderFloatChannel(file, token);
+            if (file.Channels == 1 && file.Bpp is 32 or 64)
+            {
+                if (source.Decoded is { } decoded && EditableBitmapCopy.ShouldCopyInBackground(file.Cols, file.Rows, PixelFormats.Gray8.BitsPerPixel))
+                {
+                    Action<IntPtr, int> write = MediaHelper.PrepareDecodedFloatChannelWriter(decoded, token);
+                    return await _imageView.Dispatcher.InvokeAsync(() =>
+                        EditableBitmapCopy.CreateAsync(file.Cols, file.Rows, 96, 96, PixelFormats.Gray8, null, write, token),
+                        DispatcherPriority.Normal, token).Task.Unwrap();
+                }
+                return MediaHelper.RenderFloatChannel(file, token, source.Decoded);
+            }
             using OpenCvSharp.Mat? loaded = source.Decoded == null ? file.ToMat(showErrors: false) : null;
             OpenCvSharp.Mat mat = RequireDisplayMat(source.Decoded ?? loaded);
             if (MediaHelper.TryGetDisplayPixelFormat(mat.Type(), out PixelFormat format)
@@ -693,7 +699,7 @@ namespace ColorVision.Engine.Media
         internal static WriteableBitmap ConvertForDisplay(CVCIEFile file, CancellationToken token, OpenCvSharp.Mat? decoded = null)
         {
             token.ThrowIfCancellationRequested();
-            if (file.Channels == 1 && file.Bpp is 32 or 64) return MediaHelper.RenderFloatChannel(file, token);
+            if (file.Channels == 1 && file.Bpp is 32 or 64) return MediaHelper.RenderFloatChannel(file, token, decoded);
             using OpenCvSharp.Mat? loaded = decoded == null ? file.ToMat(showErrors: false) : null;
             return CreateFrozenDisplayBitmap(RequireDisplayMat(decoded ?? loaded));
         }

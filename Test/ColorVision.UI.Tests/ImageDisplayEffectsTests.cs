@@ -3,6 +3,7 @@ using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Abstractions;
 using ColorVision.ImageEditor.Presentation;
 using ColorVision.ImageEditor.Presentation.PseudoColor;
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
@@ -602,6 +603,44 @@ public sealed class ImageDisplayEffectsTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ContinuousFrameNotificationFollowsTheDisplayedImageWhenAListenerPublishesAgain(bool replaceWithFrame)
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            using EffectsFixture fixture = new() { SelectedChannel = -1 };
+            fixture.State.IsEnabled = false;
+            fixture.Context.DisplayEffects.Invalidate();
+            ImageStreamPresentation stream = fixture.Context.StreamPresentation;
+            Guid sourceId = Guid.NewGuid();
+            var first = new WriteableBitmap(1, 1, 96, 96, PixelFormats.Gray8, null);
+            var replacement = new WriteableBitmap(1, 1, 96, 96, PixelFormats.Gray8, null);
+            first.Freeze();
+            replacement.Freeze();
+            List<WriteableBitmap> presented = new();
+            stream.FramePresented += (_, bitmap) => presented.Add(bitmap);
+            DependencyPropertyDescriptor sourceProperty = DependencyPropertyDescriptor.FromProperty(DrawCanvas.SourceProperty, typeof(DrawCanvas));
+            EventHandler publishReplacement = (_, _) =>
+            {
+                if (!ReferenceEquals(fixture.Canvas.Source, first)) return;
+                if (replaceWithFrame) stream.Submit(replacement, sourceId);
+                else fixture.Context.Presentation.Publish(replacement, replacement);
+            };
+            sourceProperty.AddValueChanged(fixture.Canvas, publishReplacement);
+            try
+            {
+                stream.Submit(first, sourceId);
+                Assert.Same(replacement, fixture.Context.Presentation.DisplaySource);
+                Assert.Same(replaceWithFrame ? replacement : first, fixture.Context.ViewBitmapSource);
+                if (replaceWithFrame) Assert.Same(replacement, Assert.Single(presented));
+                else Assert.Empty(presented);
+            }
+            finally { sourceProperty.RemoveValueChanged(fixture.Canvas, publishReplacement); }
+        });
+    }
+
+    [Theory]
     [InlineData("direct-display")]
     [InlineData("pending-request")]
     [InlineData("no-final-frame")]
@@ -874,12 +913,13 @@ public sealed class ImageDisplayEffectsTests
         internal Func<ImageFrameLease?>? AcquireFrame { get; set; }
         private long _revision = 1;
         internal ImageProcessingContext Context { get; }
+        internal DrawCanvas Canvas { get; } = new();
         internal PseudoColorState State => Context.DisplayEffects.PseudoColor;
 
         internal EffectsFixture()
         {
             Guid documentId = Guid.NewGuid();
-            Context = new ImageProcessingContext(new ImageViewConfig(), new DrawCanvas(), Dispatcher.CurrentDispatcher,
+            Context = new ImageProcessingContext(new ImageViewConfig(), Canvas, Dispatcher.CurrentDispatcher,
                 new ImageProcessingContextBinding
                 {
                     IsInitialized = () => Initialized,

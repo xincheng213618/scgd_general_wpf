@@ -228,13 +228,28 @@ namespace ColorVision.Engine.Media
                 throw new InvalidDataException($"图像数据长度与尺寸不匹配：需要 {expectedLength} 字节，实际 {dataLength} 字节。");
         }
 
-        internal static WriteableBitmap RenderFloatChannel(CVCIEFile fileInfo, CancellationToken cancellationToken = default)
+        internal static WriteableBitmap RenderFloatChannel(CVCIEFile fileInfo, CancellationToken cancellationToken = default, Mat? decoded = null)
         {
             ArgumentNullException.ThrowIfNull(fileInfo);
             cancellationToken.ThrowIfCancellationRequested();
             if (fileInfo.Channels != 1)
                 throw new InvalidDataException("浮点灰度显示要求单通道 32 位或 64 位数据。");
+            if (decoded != null)
+            {
+                Action<IntPtr, int> write = PrepareDecodedFloatChannelWriter(decoded, cancellationToken);
+                return CreateFrozenDisplayBitmap(decoded.Cols, decoded.Rows, PixelFormats.Gray8, write, cancellationToken);
+            }
             return RenderFloatChannel(fileInfo.Data, fileInfo.Cols, fileInfo.Rows, fileInfo.Bpp, cancellationToken);
+        }
+
+        // ImDecode owns the packed samples. The caller keeps the Mat alive until writing completes.
+        internal static Action<IntPtr, int> PrepareDecodedFloatChannelWriter(Mat decoded, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (decoded.Empty() || !decoded.IsContinuous() || (decoded.Type() != MatType.CV_32FC1 && decoded.Type() != MatType.CV_64FC1))
+                throw new InvalidDataException("解码后的浮点灰度图像布局无效。");
+            int bpp = checked((int)decoded.ElemSize1() * 8);
+            return PrepareFloatChannelWriter(new FloatChannelInput(default, null, DecodedSamples: decoded.Data), decoded.Cols, decoded.Rows, bpp, token);
         }
 
         internal static WriteableBitmap RenderFloatChannel(ReadOnlyMemory<byte> samples, int width, int height, int bpp,
@@ -286,7 +301,8 @@ namespace ColorVision.Engine.Media
 
         private const int FloatChannelChunkSize = 65536;
         private const int LargeFloatChannelPixelCount = 1024 * 1024;
-        private readonly record struct FloatChannelInput(ReadOnlyMemory<byte> Samples, CvcieDiskPixels? File, CvcieDiskPixels.MappedPlane? Mapping = null);
+        private readonly record struct FloatChannelInput(ReadOnlyMemory<byte> Samples, CvcieDiskPixels? File,
+            CvcieDiskPixels.MappedPlane? Mapping = null, IntPtr DecodedSamples = default);
 
         private static Action<IntPtr, int> PrepareFloatChannelWriter<T>(FloatChannelInput source, int width, int height,
             CancellationToken cancellationToken)
@@ -444,7 +460,7 @@ namespace ColorVision.Engine.Media
             private readonly CvcieDiskPixels.Chunk<T> _rented;
             public ReadOnlySpan<T> Samples { get; }
 
-            public FloatChannelChunk(FloatChannelInput source, int pixelCount, int start, CancellationToken token)
+            public unsafe FloatChannelChunk(FloatChannelInput source, int pixelCount, int start, CancellationToken token)
             {
                 int count = Math.Min(FloatChannelChunkSize, pixelCount - start);
                 if (source.Mapping is { } mapping) Samples = mapping.GetSamples<T>(start, count);
@@ -453,6 +469,7 @@ namespace ColorVision.Engine.Media
                     _rented = new CvcieDiskPixels.Chunk<T>(file, pixelCount, 1, start, count, token);
                     Samples = _rented.Samples;
                 }
+                else if (source.DecodedSamples != IntPtr.Zero) Samples = new ReadOnlySpan<T>((T*)source.DecodedSamples + start, count);
                 else Samples = MemoryMarshal.Cast<byte, T>(source.Samples.Span).Slice(start, count);
             }
 
