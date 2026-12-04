@@ -178,7 +178,7 @@ namespace ColorVision.Solution.Workspace
             else
             {
                 log.Warn("The saved layout did not contain a LayoutDocumentPane; creating a replacement pane.");
-                EnsureDocumentPane();
+                WorkspaceManager.LayoutDocumentPane = GetOrCreateDocumentPane(_dockingManager.Layout);
             }
 
             // ShowAllViews adopts restored documents in their original panes, adding only missing views.
@@ -315,18 +315,18 @@ namespace ColorVision.Solution.Workspace
                 defaultLayout.RootPanel = rootPanel;
 
                 // Move the live documents before AvalonDock tears down the old layout and floating windows.
-                var openEditors = _dockingManager.Layout.Descendents().OfType<LayoutDocument>()
-                    .Where(EditorDocumentService.IsManagedDocument)
+                var openDocuments = _dockingManager.Layout.Descendents().OfType<LayoutDocument>()
+                    .Where(document => EditorDocumentService.IsManagedDocument(document) || WorkspaceTabCommands.IsWorkspaceTab(document))
                     .ToArray();
-                LayoutDocument? activeEditor = openEditors.FirstOrDefault(document => document.IsActive);
-                foreach (LayoutDocument editor in openEditors)
+                LayoutDocument? activeDocument = openDocuments.FirstOrDefault(document => document.IsActive);
+                foreach (LayoutDocument document in openDocuments)
                 {
-                    editor.Parent?.RemoveChild(editor);
-                    var previous = (ILayoutPreviousContainer)editor;
+                    document.Parent?.RemoveChild(document);
+                    var previous = (ILayoutPreviousContainer)document;
                     previous.PreviousContainer = null;
                     previous.PreviousContainerId = null;
-                    docPane.Children.Add(editor);
-                    if (DocumentTabPinManager.IsPinned(editor)) DocumentTabPinManager.MoveToFixedBoundary(editor);
+                    docPane.Children.Add(document);
+                    if (DocumentTabPinManager.IsPinned(document)) DocumentTabPinManager.MoveToFixedBoundary(document);
                 }
 
                 var activeTransient = _dockingManager.Layout.ActiveContent as LayoutAnchorable;
@@ -343,10 +343,10 @@ namespace ColorVision.Solution.Workspace
                 DockViewManagerHost.ClearViewDocuments();
                 UI.Views.DockViewManager.GetInstance().ShowAllViews();
 
-                if (activeEditor != null)
+                if (activeDocument != null)
                 {
-                    activeEditor.IsSelected = true;
-                    activeEditor.IsActive = true;
+                    activeDocument.IsSelected = true;
+                    activeDocument.IsActive = true;
                 }
                 else if (activeTransient is { Root: var activeRoot } && activeRoot == defaultLayout)
                 {
@@ -693,16 +693,12 @@ namespace ColorVision.Solution.Workspace
         /// 当加载的布局中所有动态文档被取消后，AvalonDock 可能移除空的 LayoutDocumentPane。
         /// 此方法会在布局树中找到合适的位置创建一个新的 LayoutDocumentPane。
         /// </summary>
-        private void EnsureDocumentPane()
+        internal static LayoutDocumentPane GetOrCreateDocumentPane(LayoutRoot layout)
         {
-            var layout = _dockingManager.Layout;
-            var existingPane = layout.Descendents()
+            var existingPane = layout.RootPanel?.Descendents()
                 .OfType<LayoutDocumentPane>().FirstOrDefault();
             if (existingPane != null)
-            {
-                WorkspaceManager.LayoutDocumentPane = existingPane;
-                return;
-            }
+                return existingPane;
 
             // 创建新的文档窗格
             var docPane = new LayoutDocumentPane();
@@ -729,7 +725,9 @@ namespace ColorVision.Solution.Workspace
                 layout.RootPanel = rootPanel;
             }
 
-            WorkspaceManager.LayoutDocumentPane = docPane;
+            if (ReferenceEquals(layout, WorkspaceManager.layoutRoot))
+                WorkspaceManager.LayoutDocumentPane = docPane;
+            return docPane;
         }
     }
 

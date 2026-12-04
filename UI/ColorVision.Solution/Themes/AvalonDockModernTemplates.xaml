@@ -22,6 +22,7 @@
     </ResourceDictionary.MergedDictionaries>
 
     <workspace:DocumentTabPinStateConverter x:Key="DocumentTabPinStateConverter" />
+    <chrome:WorkspaceNewTabButtonEnabledConverter x:Key="WorkspaceNewTabButtonEnabledConverter" />
 
     <Style TargetType="{x:Type controls:DetachedAnchorableWindow}">
         <Setter Property="Background" Value="{DynamicResource GlobalBackground}" />
@@ -406,8 +407,19 @@
                                 Style="{DynamicResource DropDownControlArea}">
                                 <Border Background="Transparent" />
                             </controls:DropDownControlArea>
-                            <chrome:StableDocumentPaneTabPanel x:Name="HeaderPanel" Grid.Column="0" Panel.ZIndex="1"
-                                IsItemsHost="True" KeyboardNavigation.TabIndex="1" />
+                            <chrome:DocumentTabStripPanel Grid.Column="0" Panel.ZIndex="1">
+                                <chrome:StableDocumentPaneTabPanel x:Name="HeaderPanel"
+                                    IsItemsHost="True" KeyboardNavigation.TabIndex="1" />
+                                <Button x:Name="NewTabButton" Margin="8,0,2,0"
+                                        Style="{StaticResource DockingCaptionButtonStyle}" Focusable="True" Visibility="Collapsed"
+                                        Command="{x:Static workspace:WorkspaceTabCommands.NewTab}"
+                                        CommandTarget="{Binding Model.Root.Manager, RelativeSource={RelativeSource TemplatedParent}}"
+                                        CommandParameter="{Binding Model, RelativeSource={RelativeSource TemplatedParent}}"
+                                        ToolTip="{x:Static workspace:WorkspaceTabCommands.NewTabTitle}"
+                                        AutomationProperties.Name="{x:Static workspace:WorkspaceTabCommands.NewTabTitle}">
+                                    <TextBlock Style="{StaticResource DockingCaptionGlyphStyle}" Text="&#xE710;" />
+                                </Button>
+                            </chrome:DocumentTabStripPanel>
                             <controls:DropDownButton x:Name="MenuDropDownButton" Grid.Column="1" Margin="3,0,2,0"
                                 ToolTip="{x:Static properties:Resources.Active_Files}" AutomationProperties.Name="{x:Static properties:Resources.Active_Files}"
                                 Style="{StaticResource DockingDropDownButtonStyle}">
@@ -448,6 +460,22 @@
                         <DataTrigger Binding="{Binding IsSelectedTabAtStart, ElementName=HeaderPanel}" Value="True">
                             <Setter TargetName="DocumentPaneBorder" Property="CornerRadius" Value="0,4,4,4" />
                         </DataTrigger>
+                        <DataTrigger Binding="{Binding Model.Root.Manager, RelativeSource={RelativeSource Self}, Converter={StaticResource WorkspaceNewTabButtonEnabledConverter}}" Value="True">
+                            <Setter TargetName="NewTabButton" Property="Visibility" Value="Visible" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding Model.ChildrenCount, RelativeSource={RelativeSource Self}}" Value="0">
+                            <Setter TargetName="TabStripSurface" Property="Visibility" Value="Collapsed" />
+                            <Setter TargetName="DocumentPaneBorder" Property="Visibility" Value="Collapsed" />
+                            <Setter TargetName="MenuDropDownButton" Property="Visibility" Value="Collapsed" />
+                        </DataTrigger>
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding Model.ChildrenCount, RelativeSource={RelativeSource Self}}" Value="0" />
+                                <Condition Binding="{Binding Model.Root.Manager, RelativeSource={RelativeSource Self}, Converter={StaticResource WorkspaceNewTabButtonEnabledConverter}}" Value="True" />
+                            </MultiDataTrigger.Conditions>
+                            <Setter TargetName="TabStripSurface" Property="Visibility" Value="Visible" />
+                            <Setter TargetName="DocumentPaneBorder" Property="Visibility" Value="Visible" />
+                        </MultiDataTrigger>
                         <DataTrigger Binding="{Binding Model.ShowHeader, RelativeSource={RelativeSource Self}}" Value="False">
                             <!-- At startup the items host must materialize the selected
                                  editor even when this pane has no visible tab strip. -->
@@ -457,10 +485,6 @@
                             <Setter TargetName="DocumentPaneBorder" Property="Margin" Value="0" />
                             <Setter TargetName="DocumentPaneBorder" Property="BorderThickness" Value="1" />
                             <Setter TargetName="DocumentPaneBorder" Property="CornerRadius" Value="4" />
-                        </DataTrigger>
-                        <DataTrigger Binding="{Binding Model.ChildrenCount, RelativeSource={RelativeSource Self}}" Value="0">
-                            <Setter TargetName="TabStripSurface" Property="Visibility" Value="Collapsed" />
-                            <Setter TargetName="DocumentPaneBorder" Property="Visibility" Value="Collapsed" />
                         </DataTrigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

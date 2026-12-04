@@ -48,6 +48,7 @@ related: ["ui.framework", "ui.menus", "ui.settings", "ui.configuration", "ui.com
 | 操作 | 默认组合 | 边界 |
 | --- | --- | --- |
 | 打开文件 | Ctrl+O | `MenuFileOpen` 选择文件并走统一资源打开路由 |
+| 新建标签页 | Ctrl+N | 主窗口新建工作区标签页。焦点控件自己的 Ctrl+N 优先处理。工程从“文件 → 新建工程”创建 |
 | 打开文件夹工作区 | Ctrl+Shift+O | 复用文件夹选择与工作区切换的保存/取消流程 |
 | 打开工作区列表 | Ctrl+Alt+O | 先显示最近工作区列表，不直接切换；与文件和文件夹入口区分 |
 | 保存当前文档 | Ctrl+S | 沿焦点路由 `ApplicationCommands.Save`，先检查 CanExecute；Copilot 输入框承接其草稿操作 |

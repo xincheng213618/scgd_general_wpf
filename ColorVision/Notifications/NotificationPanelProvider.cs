@@ -40,7 +40,7 @@ public sealed class NotificationPanelProvider : IDockPanelProvider, IStatusBarPr
         {
             Content = "\uEA8F", // Segoe Ringer glyph
             FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
-            FontSize = 16,
+            FontSize = 13,
             Width = 28,
             Height = 28,
             Background = Brushes.Transparent,
@@ -50,7 +50,7 @@ public sealed class NotificationPanelProvider : IDockPanelProvider, IStatusBarPr
             Command = new RelayCommand(_ => WorkspaceManager.LayoutManager?.ShowPanel(PanelId)),
         };
         button.SetResourceReference(Button.StyleProperty, "PanelIconButtonStyle");
-        button.SetResourceReference(Button.ForegroundProperty, "GlobalTextBrush");
+        button.SetResourceReference(Button.ForegroundProperty, "CV.Text.WorkspaceMuted");
         AutomationProperties.SetName(button, NotificationText.Title);
         return button;
     }

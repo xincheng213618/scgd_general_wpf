@@ -14,6 +14,8 @@ related: ["ui.framework", "ui.discovery", "ui.common", "ui.desktop", "ui.setting
 
 按 `Alt+H` 展开帮助菜单，再按下表中的访问键。也可使用方向键选择、Enter 打开、Esc 返回；这些访问键属于菜单本身，不新增全局热键，也不覆盖用户保存的组合键配置。
 
+主窗口的“帮助”“视图”“工具”及其子菜单隐藏访问键标记和右侧快捷键提示。菜单访问键与已注册的快捷键仍可使用。
+
 | 入口 | 访问键 |
 | --- | --- |
 | 检查更新 | U |
@@ -55,7 +57,8 @@ related: ["ui.framework", "ui.discovery", "ui.common", "ui.desktop", "ui.setting
 `LoadMenuForWindow(targetName, menu, typeFilter)` 只选 TargetName 精确匹配或 Global 的条目。Global 表示参与这些已接入 manager 的菜单，不会自动给任意窗口添加菜单栏。
 
 - `OwnerGuid=Menu` 才作为根项；其它项按有效 OwnerGuid 匹配父项 GuidId。没有对应父项的孤儿不会自动提升到顶层。
-- 同级按有效 Order 排序；子项与前一项的 Order 差大于 4 且当前项可见时插入分隔符，不代表业务分组语义。
+- 同级按有效 Order 排序。子项与前一个已装配项的 Order 差大于 4 且当前项可见时插入分隔符。
+- 单项控件创建失败时，记录来源类型、程序集和异常，跳过该项及其子树，继续装配其它菜单。
 - 树构建不按 GuidId 去重或合并。同一窗口中重复 ID 可能显示多个条目、重复挂载子树；沿当前路径遇到循环 ID 时只剪掉该分支，不能把剪枝当成冲突修复。
 - `MenuItemScopeKey(TargetName, GuidId)` 用于覆盖与过滤身份，不是树节点的全局唯一性强制机制。作用域覆盖优先于旧 GuidId-only 覆盖，未覆盖时使用条目的原始值。
 

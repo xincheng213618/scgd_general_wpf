@@ -1367,4 +1367,15 @@
   <data name="文件正在重命名或替换，请稍后再保存。" xml:space="preserve"><value>The file is being renamed or replaced. Try saving again shortly.</value></data>
   <data name="磁盘上的“{0}”已被外部程序修改。重新加载将放弃当前未保存的更改，是否继续？" xml:space="preserve"><value>An external program changed “{0}” on disk. Reloading will discard unsaved changes. Continue?</value></data>
   <data name="重新加载“{0}”将放弃当前未保存的更改，是否继续？" xml:space="preserve"><value>Reloading “{0}” will discard unsaved changes. Continue?</value></data>
+  <data name="新建标签页" xml:space="preserve"><value>New Tab</value></data>
+  <data name="WorkspaceWebAddress" xml:space="preserve"><value>Enter a web address or file path</value></data>
+  <data name="WorkspaceWebOpen" xml:space="preserve"><value>Open</value></data>
+  <data name="WorkspaceWebBack" xml:space="preserve"><value>Back</value></data>
+  <data name="WorkspaceWebForward" xml:space="preserve"><value>Forward</value></data>
+  <data name="WorkspaceWebReload" xml:space="preserve"><value>Reload Webpage</value></data>
+  <data name="WorkspaceBrowseFolder" xml:space="preserve"><value>Browse Folder</value></data>
+  <data name="WorkspaceWebInvalidAddress" xml:space="preserve"><value>Enter an HTTP or HTTPS address or a full file or folder path.</value></data>
+  <data name="WorkspaceWebStarting" xml:space="preserve"><value>Starting browser…</value></data>
+  <data name="WorkspaceWebRuntimeUnavailable" xml:space="preserve"><value>The browser could not start. Install the Microsoft Edge WebView2 Runtime.</value></data>
+  <data name="WorkspaceWebOpenFailed" xml:space="preserve"><value>The webpage could not be opened. Check the address and your connection, then try again.</value></data>
 </root>

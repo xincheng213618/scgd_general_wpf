@@ -177,7 +177,7 @@
     <value>_Print</value>
   </data>
   <data name="MenuNew" xml:space="preserve">
-    <value>_New</value>
+    <value>_New Project</value>
   </data>
   <data name="MenuClose" xml:space="preserve">
     <value>_Close</value>

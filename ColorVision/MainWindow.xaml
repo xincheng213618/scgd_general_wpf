@@ -8,8 +8,10 @@
         xmlns:guidance="clr-namespace:ColorVision.Guidance"
         xmlns:local="clr-namespace:ColorVision"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:menus="clr-namespace:ColorVision.UI.Menus;assembly=ColorVision.UI"
         xmlns:properties="clr-namespace:ColorVision.Properties"
         xmlns:ui="clr-namespace:ColorVision.UI;assembly=ColorVision.UI"
+        xmlns:workspace="clr-namespace:ColorVision.Solution.Workspace;assembly=ColorVision.Solution"
         xmlns:xcad="https://github.com/Dirkster99/AvalonDock"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance Type=local:MainWindowConfig}"
@@ -128,7 +130,8 @@
                     </StackPanel>
                     <Border x:Name="CompactDragRegion" DockPanel.Dock="Right" Width="120" Visibility="Collapsed"
                             Panel.ZIndex="1" Background="Transparent" WindowChrome.IsHitTestVisibleInChrome="False" />
-                    <Menu x:Name="Menu1" Padding="2" HorizontalAlignment="Left" Background="Transparent" WindowChrome.IsHitTestVisibleInChrome="True" />
+                    <Menu x:Name="Menu1" Padding="2" HorizontalAlignment="Left" Background="Transparent" WindowChrome.IsHitTestVisibleInChrome="True"
+                          menus:MenuManager.HideKeyboardCues="True" />
                     <Button x:Name="UpdateNotificationButton"
                             Click="UpdateNotificationButton_Click"
                             Content="{x:Static properties:Resources.UpdatePreviewFoundUpdatesHeading}"
@@ -142,7 +145,8 @@
             <Border x:Name="NativeCaptionButtonsPlaceholder" Grid.Column="1" Width="0" IsHitTestVisible="False" />
         </Grid>
 
-        <xcad:DockingManager x:Name="DockingManager1" Grid.Row="1" Margin="-2,-3,-2,-2" Padding="0" BorderThickness="0" Background="{DynamicResource CV.Surface.WorkspaceChrome}" AllowMixedOrientation="True">
+        <xcad:DockingManager x:Name="DockingManager1" Grid.Row="1" Margin="-2,-3,-2,-2" Padding="0" BorderThickness="0" Background="{DynamicResource CV.Surface.WorkspaceChrome}" AllowMixedOrientation="True"
+                             workspace:WorkspaceTabCommands.ShowNewTabButton="True">
             <xcad:LayoutRoot x:Name="_layoutRoot">
                 <xcad:LayoutPanel Orientation="Horizontal">
                     <xcad:LayoutAnchorablePaneGroup x:Name="LeftPaneGroup" DockWidth="303">

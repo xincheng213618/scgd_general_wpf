@@ -177,7 +177,7 @@
     <value>列印(_P)</value>
   </data>
   <data name="MenuNew" xml:space="preserve">
-    <value>新建(_N)</value>
+    <value>新增專案(_N)</value>
   </data>
   <data name="MenuClose" xml:space="preserve">
     <value>關閉(_C)</value>

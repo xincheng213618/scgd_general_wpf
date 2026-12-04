@@ -216,7 +216,7 @@
     <value>打印(_P)</value>
   </data>
   <data name="MenuNew" xml:space="preserve">
-    <value>新建(_N)</value>
+    <value>新建工程(_N)</value>
   </data>
   <data name="MenuClose" xml:space="preserve">
     <value>关闭(_C)</value>
