@@ -218,7 +218,7 @@ public partial class DeviceSpectrum
         if (result.EqeData is { } eqe)
         {
             view.Eqe = eqe.dEqe; view.V = (float)eqe.dVoltage; view.I = (float)(eqe.dCurrent * 1000.0);
-            view.LuminousFlux = eqe.dIm; view.RadiantFlux = eqe.dW;
+            view.LuminousFlux = eqe.dIm; view.RadiantFlux = eqe.dW; view.LuminousEfficacy = result.LuminousEfficacy;
         }
         return view;
     }
@@ -324,9 +324,9 @@ public partial class DeviceSpectrum
         optics.RequireNdCurrent();
         // Validate the destination before moving, then commit files only after the SDK confirms its position.
         bool allowUnassociated = config.NDConfig.HasBoundWheel;
-        LocalSpectrumNd.Calibration? calibration = port.HasValue ? LocalSpectrumNd.ResolveCalibration(config, port.Value, optics, allowUnassociated) : null;
+        LocalSpectrumNd.Calibration? calibration = port.HasValue ? LocalSpectrumNd.ResolveCalibration(config, port.Value, allowUnassociated) : null;
         int actual = LocalSession.ControlNd(config, port, token, opticalScope: optics);
-        return (actual, port.HasValue ? calibration : LocalSpectrumNd.ResolveCalibration(config, actual, optics, allowUnassociated));
+        return (actual, port.HasValue ? calibration : LocalSpectrumNd.ResolveCalibration(config, actual, allowUnassociated));
     }
 
     internal bool ApplyLocalNdState(int port, LocalSpectrumNd.Calibration? calibration, DeviceConfigurationTarget target, LocalSpectrumOpticalScope? optics = null)

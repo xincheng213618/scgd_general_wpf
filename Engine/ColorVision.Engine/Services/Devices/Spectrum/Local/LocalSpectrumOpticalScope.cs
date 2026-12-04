@@ -1,7 +1,6 @@
 using ColorVision.Engine.Services.Devices.CfwPort;
 using ColorVision.Engine.Services.Devices.CfwPort.Local;
 using ColorVision.Engine.Services.Devices.Spectrum.Configs;
-using ColorVision.Engine.Services.PhyCameras.Configs;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -61,11 +60,12 @@ internal sealed class LocalSpectrumOpticalScope
         bool ndAvailable = ndConfig.HasConfiguredWheel;
         bool ndBound = ndConfig.IsBingNDDevice;
         int ndDarkPort = ndConfig.DarkNDPort;
-        LocalCfwPortConnection directConnection = LocalSpectrumNd.GetDirectConnection(ndConfig);
+        LocalCfwPortConnection? directConnection = includesNd && ndAvailable && !ndBound ? LocalSpectrumNd.GetDirectConnection(ndConfig) : null;
         ownsNd = () => IsDeviceCurrent && live.NDConfig.HasConfiguredWheel == ndAvailable && live.NDConfig.IsBingNDDevice == ndBound
             && string.Equals(live.NDConfig.NDBindDeviceCode, ndCode, StringComparison.Ordinal)
             && (!ndAvailable || (live.NDConfig.DarkNDPort == ndDarkPort
-                && (ndBound || LocalSpectrumNd.GetDirectConnection(live.NDConfig) == directConnection)));
+                && (directConnection == null || (live.NDConfig.LocalNDPortCount == directConnection.Ports
+                    && LocalSpectrumNd.GetDirectConnection(live.NDConfig) == directConnection))));
 
         ShutterConfig shutterConfig = config.ShutterCfg;
         var shutterSettings = ReadShutterSettings(shutterConfig);
@@ -82,7 +82,7 @@ internal sealed class LocalSpectrumOpticalScope
             var wheel = FindWheel(wheels.Where(SameHierarchy), shutterConfig.FilterWheelDeviceCode);
             Shutter = ReferenceEquals(NdDevice, wheel) ? Nd : new LocalSpectrumWheelBinding(wheel, manager!, forceLocal: false);
         }
-        if (includesNd && ndAvailable && !ndBound)
+        if (directConnection != null)
         {
             DirectNdConnection = directConnection;
             directNdPeers = wheels.Where(wheel => UsesPort(wheel, directConnection.PortName)).ToArray();
@@ -104,9 +104,6 @@ internal sealed class LocalSpectrumOpticalScope
     {
         if (!IsNdCurrent) throw new InvalidOperationException("光谱仪或绑定的 ND 滤色轮已更改，请重新选择设备后重试。");
     }
-
-    internal string? GetNdHoleName(int port) => Nd?.Holes.FirstOrDefault(hole => hole.Index == port).Name
-        ?? new FilterWheelConfig().HoleMapping.FirstOrDefault(hole => hole.HoleIndex == port)?.HoleName;
 
     internal void RequireShutterCurrent()
     {

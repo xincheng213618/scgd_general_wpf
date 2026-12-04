@@ -16,6 +16,25 @@ public sealed class DownloadInfrastructureTests : IDisposable
     private string Write(string name, string data) { string path = Path.Combine(_root, name); File.WriteAllText(path, data); return path; }
     private static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 
+    [Fact]
+    public void RestoredToolPackageDownloadSkipsGenericCompletion()
+    {
+        string cacheDirectory = Path.GetFullPath(Environments.DirToolPackageCache);
+        var task = new DownloadTask
+        {
+            SavePath = Path.Combine(cacheDirectory, "Tool", "tool.exe"),
+            ExpectedSha256 = Hash("tool"),
+        };
+        Assert.False(DownloadCompletionNotifier.ShouldNotify(task));
+
+        task.SavePath = Path.Combine(cacheDirectory + "-user", "tool.exe");
+        Assert.True(DownloadCompletionNotifier.ShouldNotify(task));
+
+        task.SavePath = Path.Combine(cacheDirectory, "Tool", "tool.exe");
+        task.ExpectedSha256 = null;
+        Assert.True(DownloadCompletionNotifier.ShouldNotify(task));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

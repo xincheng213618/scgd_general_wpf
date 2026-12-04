@@ -27,7 +27,7 @@ public sealed class LocalSpectrumParameters
     public double AFactor { get; set; } = 1;
     public float Voltage { get; set; }
     public float Current { get; set; }
-    // The service/flow contract stores SMU current in mA; native EQE accepts A.
+    // The service/flow contract stores SMU current in mA; local EQE uses A.
     public FlowEngineLib.SMUResultData? SMUData { get; set; }
 
     internal void ApplySmuData(object? value)
@@ -69,6 +69,17 @@ public sealed class LocalSpectrumCapture
     public float IntegralTime { get; init; }
     public COLOR_PARA Data { get; init; }
     public COLOR_PARA_EQE? EqeData { get; init; }
+    public double? LuminousEfficacy { get; init; }
+
+    internal JObject? CreateFlowEqeData()
+    {
+        if (EqeData is not { } eqe) return null;
+        var result = JObject.FromObject(eqe);
+        foreach (var field in result.Properties())
+            if (field.Value.Type == JTokenType.Float && !double.IsFinite(field.Value.Value<double>())) field.Value = JValue.CreateNull();
+        result[nameof(COLOR_PARA_EQE.dP)] = LuminousEfficacy;
+        return result;
+    }
     public string? AcquisitionParametersJson { get; set; }
     public int? NDPort { get; internal set; }
     internal int? EffectiveAverageCount { get; set; }
@@ -95,6 +106,10 @@ internal interface ILocalSpectrumNative
 
 internal sealed class LocalSpectrumNative : ILocalSpectrumNative
 {
+    private const float EqeStartWavelength = 380;
+    private const float EqeEndWavelength = 780;
+    private const int EqeSampleCount = 4001;
+
     public IntPtr Create(int type, Spectrometer.Emission_CallBack callback) => Spectrometer.CM_CreateEmission(type, callback);
     public int Init(IntPtr h, int port, int baud) => Spectrometer.CM_Emission_Init(h, port, baud);
     public int SerialNumber(IntPtr h, StringBuilder serial) => Spectrometer.CM_GetSpectrSerialNumber(h, serial);
@@ -113,19 +128,55 @@ internal sealed class LocalSpectrumNative : ILocalSpectrumNative
 
     public LocalSpectrumCapture Capture(IntPtr h, LocalSpectrumParameters p, GetDataConfig settings, float[] dark)
     {
-        float time = p.IntegralTime;
-        if (p.Eqe)
-        {
-            COLOR_PARA_EQE eqe = new() { fPL = new float[4001] };
-            LocalSpectrumSession.Check(Spectrometer.CM_Emission_GetDataEQE(h, (TRIGGER_MODE)0, time, p.NumberOfAverage, settings.FilterBW, dark, 0, 0, p.AFactor, p.Voltage, p.Current, ref eqe), "EQE 采集");
-            // Common color fields have the same names, but the native EQE ABI is a different structure.
-            COLOR_PARA data = JsonConvert.DeserializeObject<COLOR_PARA>(JsonConvert.SerializeObject(eqe));
-            return new() { IntegralTime = time, Data = SpectrumColorRendering.Apply(data), EqeData = eqe };
-        }
+        float start = p.Eqe ? EqeStartWavelength : settings.SetWL1;
+        float end = p.Eqe ? EqeEndWavelength : settings.SetWL2;
         COLOR_PARA result = new() { fPL = new float[10000], fRi = new float[15] };
-        int code = Spectrometer.CM_Emission_GetData(h, (TRIGGER_MODE)0, time, p.NumberOfAverage, settings.FilterBW, dark, 0, 0, settings.SetWL1, settings.SetWL2, ref result);
-        LocalSpectrumSession.Check(code, "光谱采集");
-        return new() { IntegralTime = time, Data = SpectrumColorRendering.Apply(result) };
+        int code = Spectrometer.CM_Emission_GetData(h, TRIGGER_MODE.SOFTWARE_SYNCHRONOUS, p.IntegralTime, p.NumberOfAverage, settings.FilterBW, dark, 0, 0, start, end, ref result);
+        LocalSpectrumSession.Check(code, p.Eqe ? "EQE 采集" : "光谱采集");
+        return p.Eqe ? CreateEqeCapture(result, p) : new() { IntegralTime = p.IntegralTime, Data = SpectrumColorRendering.Apply(result) };
+    }
+
+    internal static LocalSpectrumCapture CreateEqeCapture(COLOR_PARA data, LocalSpectrumParameters parameters)
+    {
+        const double planckTimesLightSpeed = 6.62607015e-34 * 299792458.0;
+        const double elementaryCharge = 1.602176634e-19;
+        const double stepNm = 0.1;
+
+        // Apply the optical factor to the measured Y and spectral coefficient as in the former EQE result.
+        data.fPlambda = (float)(data.fPlambda * parameters.AFactor);
+        data.fPL = data.fPL.AsSpan(0, EqeSampleCount).ToArray();
+        float luminousFlux = (float)(data.fCIEy * parameters.AFactor);
+        double radiantFlux = 0;
+        double photonsPerSecond = 0;
+        for (int i = 0; i < data.fPL.Length; i++)
+        {
+            double wavelengthMetres = (EqeStartWavelength + stepNm * i) * 1e-9;
+            double spectralPower = data.fPlambda * data.fPL[i];
+            double power = spectralPower * stepNm;
+            radiantFlux += power;
+            photonsPerSecond += power / (planckTimesLightSpeed / wavelengthMetres);
+        }
+
+        double? efficacy = SpectrumLuminousEfficacy.Calculate(luminousFlux, parameters.Voltage, parameters.Current);
+        var eqe = new COLOR_PARA_EQE
+        {
+            fx = data.fx, fy = data.fy, fu = data.fu, fv = data.fv,
+            fCCT = data.fCCT, dC = data.dC, fLd = data.fLd, fPur = data.fPur,
+            fLp = data.fLp, fHW = data.fHW, fLav = data.fLav, fRa = data.fRa,
+            fRR = data.fRR, fGR = data.fGR, fBR = data.fBR, fIp = data.fIp,
+            fPh = data.fPh, fPhe = data.fPhe, fPlambda = data.fPlambda,
+            fSpect1 = data.fSpect1, fSpect2 = data.fSpect2, fInterval = data.fInterval, fPL = data.fPL.ToArray(),
+            dIm = luminousFlux, dW = radiantFlux,
+            dEqe = parameters.Current == 0 ? 0 : photonsPerSecond / (parameters.Current / elementaryCharge),
+            dVoltage = parameters.Voltage, dCurrent = parameters.Current,
+            dP = efficacy ?? 0 // Compatibility projection for the published struct.
+        };
+
+        // These fields were absent from the EQE capture structure and defaulted to zero in the common result.
+        data.fCIEx = data.fCIEy = data.fCIEz = 0;
+        data.fCIEx_2015 = data.fCIEy_2015 = data.fCIEz_2015 = 0;
+        data.fx_2015 = data.fy_2015 = data.fu_2015 = data.fv_2015 = 0;
+        return new() { IntegralTime = parameters.IntegralTime, Data = SpectrumColorRendering.Apply(data), EqeData = eqe, LuminousEfficacy = efficacy };
     }
 }
 
@@ -247,7 +298,7 @@ internal sealed class LocalSpectrumSession : IDisposable
             bool withNd = parameters.IsWithND && config.NDConfig.IsNDPort;
             using var ndOperation = config.NDConfig.HasConfiguredWheel ? nd.Acquire(config.NDConfig, opticalScope) : null;
             int? ndPort = ndOperation?.GetPort();
-            LocalSpectrumNd.Calibration? calibration = ndPort.HasValue ? LocalSpectrumNd.ResolveCalibration(config, ndPort.Value, opticalScope,
+            LocalSpectrumNd.Calibration? calibration = ndPort.HasValue ? LocalSpectrumNd.ResolveCalibration(config, ndPort.Value,
                 allowUnassociated: config.NDConfig.HasBoundWheel && !(withNd && parameters.AutoIntegration)) : null;
             string wave = calibration?.WavelengthFile ?? ResolvePath(config.WavelengthFile), magnitude = calibration?.MagnitudeFile ?? ResolvePath(config.MaguideFile);
             string? error = DeviceSpectrum.ValidateMeasurementCalibrationFiles(wave, magnitude);
@@ -276,7 +327,7 @@ internal sealed class LocalSpectrumSession : IDisposable
                     if (withNd)
                     {
                         ndPort = ndOperation!.GetPort();
-                        calibration = LocalSpectrumNd.ResolveCalibration(config, ndPort.Value, opticalScope)!;
+                        calibration = LocalSpectrumNd.ResolveCalibration(config, ndPort.Value)!;
                         wave = calibration.WavelengthFile;
                         magnitude = calibration.MagnitudeFile;
                         Check(native.LoadWavelength(handle, wave), "加载 ND 波长校正");
@@ -438,21 +489,21 @@ internal sealed class LocalSpectrumSession : IDisposable
         ref bool moveAttempted, LocalSpectrumOpticalScope? opticalScope)
     {
         NDConfig settings = config.NDConfig;
-        var rates = settings.LocalNDRates?.ToArray() ?? settings.NDRate.Select((rate, port) => KeyValuePair.Create(port, rate)).ToArray();
-        if (rates.Length == 0 || rates.Any(entry => entry.Value < 0) || rates.Select(entry => entry.Value).Distinct().Count() != rates.Length)
+        var rates = settings.LocalNDRates;
+        if (rates == null || rates.Count == 0 || rates.Values.Any(rate => rate < 0) || rates.Values.Distinct().Count() != rates.Count)
             throw new InvalidOperationException("请为自动换档配置非负且不重复的 ND 孔位倍率。");
-        if (settings.LocalNDRates != null)
-        {
-            int portCount = opticalScope?.Nd?.Connection.Ports ?? LocalSpectrumNd.GetDirectPortCount(settings);
-            if (rates.Any(entry => entry.Key < 0 || entry.Key >= portCount))
-                throw new InvalidOperationException($"ND 自动换档孔位超出滤光轮范围（0–{portCount - 1}）。");
-            int darkPort = GetDarkNdPort(config, SharesNdShutter(config, opticalScope));
-            if (settings.LocalNDRates.ContainsKey(darkPort))
-                throw new InvalidOperationException($"ND 校零孔位 {darkPort} 不能参与自动换档。");
-        }
+
+        int portCount = opticalScope?.Nd?.Connection.Ports ?? opticalScope?.DirectNdConnection?.Ports ?? LocalSpectrumNd.GetDirectPortCount(settings);
+        if (rates.Keys.Any(port => port < 0 || port >= portCount))
+            throw new InvalidOperationException($"ND 自动换档孔位超出滤光轮范围（0–{portCount - 1}）。");
+
+        int darkPort = GetDarkNdPort(config, SharesNdShutter(config, opticalScope));
+        if (rates.ContainsKey(darkPort))
+            throw new InvalidOperationException($"ND 校零孔位 {darkPort} 不能参与自动换档。");
+
         int[] ports = rates.OrderBy(entry => entry.Value).Select(entry => entry.Key).ToArray();
-        // Validate every candidate before moving any hardware; a missing file must not cause an uncalibrated capture.
-        foreach (int candidate in ports) LocalSpectrumNd.ResolveCalibration(config, candidate, opticalScope);
+        // Validate every candidate before moving the filter wheel.
+        foreach (int candidate in ports) LocalSpectrumNd.ResolveCalibration(config, candidate);
         if (settings.EnableResetND && current != ports[0])
         {
             token.ThrowIfCancellationRequested();

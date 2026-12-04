@@ -73,7 +73,8 @@ public sealed class SpectrumNdSelectionTests
                 spectrum.Config.NDConfig.IsBingNDDevice = true;
                 spectrum.Config.NDConfig.NDBindDeviceCode = wheel.Code;
                 spectrum.Config.CalibrationGroups = [new() { GroupName = "ND0", NDHoleIndex = 0, WavelengthFile = wave, MaguideFile = first },
-                    new() { GroupName = "ND1", NDHoleIndex = 1, WavelengthFile = wave, MaguideFile = second }];
+                    new() { GroupName = "ND1", NDHoleIndex = 1, WavelengthFile = wave, MaguideFile = second },
+                    new() { GroupName = "ND64", WavelengthFile = wave, MaguideFile = first }];
                 spectrum.Config.ActiveCalibrationGroupName = "ND0";
                 spectrum.Config.WavelengthFile = wave;
                 spectrum.Config.MaguideFile = first;
@@ -453,6 +454,7 @@ public sealed class SpectrumNdSelectionTests
                 var nameRow = Assert.IsType<DockPanel>(name.Parent);
                 var fields = Assert.IsType<StackPanel>(nameRow.Parent);
                 var connectionFields = Assert.IsType<StackPanel>(editor.FindName("DeviceFields"));
+                var autoConnectField = Assert.IsType<StackPanel>(editor.FindName("AutoConnectField"));
                 var licenseFields = Assert.IsType<StackPanel>(editor.FindName("LicenseFields"));
                 Assert.Same(nameRow, fields.Children[1]);
                 Assert.Same(fields, connectionFields.Parent);
@@ -466,8 +468,10 @@ public sealed class SpectrumNdSelectionTests
                 Assert.Equal((true, false), editor.Draft.Apply(device.Config, device.DisplayConfig));
                 Assert.Equal("Renamed wheel", device.Config.Name);
 
+                Assert.Equal(Visibility.Collapsed, autoConnectField.Visibility);
                 Assert.Equal(Visibility.Collapsed, licenseFields.Visibility);
                 editor.Draft.UseLocalCfwPort = false;
+                Assert.Equal(Visibility.Visible, autoConnectField.Visibility);
                 Assert.Equal(Visibility.Visible, licenseFields.Visibility);
                 Assert.True(device.DisplayConfig.UseLocalCfwPort);
             }

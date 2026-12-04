@@ -109,12 +109,6 @@ namespace cvColorVision
         [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_Emission_GetDataWithND", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
         public static extern int CM_Emission_GetDataWithND(IntPtr handle, int nND, TRIGGER_MODE TriggerMode, float fIntTime, int iAveNum, int iFilterBW, float[] fDarkData, float fDx, float fDy, float fSetWL1, float fSetWL2, ref COLOR_PARA dPara);
 
-        [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_Emission_GetDataEQE", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
-        public static extern int CM_Emission_GetDataEQE(IntPtr handle, TRIGGER_MODE TriggerMode, float fIntTime, int iAveNum, int iFilterBW, float[] fDarkData, float fDx, float fDy, double divisor, float dVoltage, float dCurrent, ref COLOR_PARA_EQE dParaEqe);
-
-        [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_Emission_GetDataEQEWithND", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
-        public static extern int CM_Emission_GetDataEQEWithND(IntPtr handle, int nND, TRIGGER_MODE TriggerMode, float fIntTime, int iAveNum, int iFilterBW, float[] fDarkData, float fDx, float fDy, double divisor, float dVoltage, float dCurrent, ref COLOR_PARA_EQE dParaEqe);
-
         [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_Emission_GetDataSyncfreq", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
         public static extern int CM_Emission_GetDataSyncfreq(IntPtr handle, TRIGGER_MODE TriggerMode, double Syncfreq, int m, ref float fIntTime, int iAveNum, int iFilterBW, float[] fDarkData, float fDx, float fDy, float fSetWL1, float fSetWL2, ref COLOR_PARA dPara);
 

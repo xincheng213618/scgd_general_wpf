@@ -103,7 +103,7 @@ internal sealed class LocalSpectrumFlowExecution : FlowLocalExecution
         device.PublishLocalSpectrum(capture, optics, resultDatabase);
         if (model.Id > 0) ResultMessageBus.Default.PublishPersisted(ResultRoutes.Spectrum, ResultKinds.Spectrum, capture.DeviceCode, operation,
             action.SerialNumber, nodeId, zIndex, model.Id, 300, resultDatabase);
-        return new { MasterId = model.Id, MasterResultType = 300, capture.IntegralTime, capture.Data, capture.EqeData };
+        return new { MasterId = model.Id, MasterResultType = 300, capture.IntegralTime, capture.Data, EqeData = capture.CreateFlowEqeData() };
     }
 
     private void Release() { if (Interlocked.Exchange(ref released, 1) == 0) device.SpectrumBackend.EndLocalCommand(); }

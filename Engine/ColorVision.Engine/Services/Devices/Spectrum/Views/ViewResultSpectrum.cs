@@ -9,6 +9,8 @@ using ScottPlot;
 using ScottPlot.DataSources;
 using ScottPlot.Plottables;
 using System;
+using ColorVision.Engine.Services.Devices.Spectrum.Local;
+using Newtonsoft.Json.Linq;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
@@ -309,7 +311,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
 
         public ViewResultSpectrum(SpectumResultEntity item) : this(item, GetMinimumLuminance()) { }
 
-        internal ViewResultSpectrum(SpectumResultEntity item, double? minimumLuminance)
+        internal ViewResultSpectrum(SpectumResultEntity item, double? minimumLuminance, SpectrumMeasurementFileRoots? fileRoots = null)
         {
             Id = item.Id;
             BatchID = item.BatchId;
@@ -351,19 +353,8 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
             Eqe = item.Eqe ?? 0;
             LuminousFlux = item.LuminousFlux;
             RadiantFlux = item.RadiantFlux ?? 0;
-            LuminousEfficacy = item.LuminousEfficacy ?? 0;
-
-            if (!string.IsNullOrWhiteSpace(item.fPL_file_name) && File.Exists(item.fPL_file_name))
-            {
-                string json = File.ReadAllText(item.fPL_file_name);
-                fPL = SpectrumStoredJson.ReadSamples(json) ?? Array.Empty<float>();
-            }
-            else
-            {
-                fPL = SpectrumStoredJson.ReadSamples(item.fPL) ?? Array.Empty<float>();
-            }
-
-
+            LuminousEfficacy = ReadLuminousEfficacy(item);
+            fPL = SpectrumResultFiles.ReadSamples(item, fileRoots);
 
             fRi = SpectrumStoredJson.ReadSamples(item.fRi) ?? Array.Empty<float>();
 
@@ -382,52 +373,34 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
             fCIEy_2015 = cieData.fCIEy_2015;
             fCIEz_2015 = cieData.fCIEz_2015;
 
-            //LuminousFlux = (float)(fCIEy * ViewSpectrumConfig.Instance.Divisor);
-
-            //if (fPL.Length > 0)
-            //{
-            //    double step_nm = 0.1;
-            //    double sum_Power = 0.0;
-
-            //    for (int i = 0; i < 4001; i++)
-            //    {
-            //        double P_val = fPlambda * fPL[i]; // 绝对功率 (W/nm)
-            //        sum_Power += P_val;
-            //    }
-            //    RadiantFlux = sum_Power * step_nm;
-            //}
-
-            //if (item.SmuDataId > 0)
-            //{
-            //    var DB = new SqlSugarClient(new ConnectionConfig { ConnectionString = MySqlControl.GetConnectionString(), DbType = SqlSugar.DbType.MySql, IsAutoCloseConnection = true });
-            //    var smuResult = DB.Queryable<SMUResultModel>().Where(x => x.Id == item.SmuDataId).First();
-            //    DB.Dispose();
-            //    if (smuResult != null)
-            //    {
-            //        V = smuResult.VResult;
-            //        I = smuResult.IResult;
-            //    }
-
-            //    if (I.HasValue && I.Value != 0 && fPL.Length > 0)
-            //    {
-            //        CalculateEqe(I.Value /1000);
-            //    }
-
-            //    if (RadiantFlux.HasValue && RadiantFlux.Value != 0)
-            //    {
-            //        LuminousEfficacy = LuminousFlux / (V*I/1000);
-            //    }
-            //    else
-            //    {
-            //        LuminousEfficacy = 0;
-            //    }
-            //}
-
             Gen(minimumLuminance);
 
             RelayCommand relayCommand = new RelayCommand(a => CalculateEqe());
             //ContextMenu = new ContextMenu();
             //ContextMenu.Items.Add(new MenuItem() { Header ="计算EQE",Command = relayCommand });
+        }
+
+        private static double? ReadLuminousEfficacy(SpectumResultEntity item)
+        {
+            if (item.LuminousEfficacy is double stored)
+                return double.IsFinite(stored) ? stored : null;
+
+            // The historical local writer omitted this column but persisted the actual V/A inputs.
+            // Service Params use a different contract, and their missing values stay missing.
+            if (!item.DataType || item.LuminousFlux is not float flux) return null;
+            try
+            {
+                var parameters = SpectrumStoredJson.Read<JObject>(item.Params);
+                if (parameters?["Eqe"]?.Type != JTokenType.Boolean || parameters.Value<bool>("Eqe") != true
+                    || parameters["Voltage"] is not { Type: JTokenType.Float or JTokenType.Integer } voltage
+                    || parameters["Current"] is not { Type: JTokenType.Float or JTokenType.Integer } current)
+                    return null;
+                return SpectrumLuminousEfficacy.Calculate(flux, voltage.Value<double>(), current.Value<double>());
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
         }
 
         private void CalculateEqe()
@@ -449,14 +422,8 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
             if (float.TryParse(input1, out float v))
             {
                 V=v;
-                if (RadiantFlux.HasValue && RadiantFlux.Value != 0)
-                {
-                    LuminousEfficacy = LuminousFlux / (V * I / 1000);
-                }
-                else
-                {
-                    LuminousEfficacy = 0;
-                }
+                LuminousEfficacy = SpectrumLuminousEfficacy.Calculate(LuminousFlux, v, currentA / 1000d);
+                OnPropertyChanged(nameof(LuminousEfficacy));
             }
             else
             {

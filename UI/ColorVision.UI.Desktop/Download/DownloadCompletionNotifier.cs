@@ -18,9 +18,22 @@ namespace ColorVision.UI.Desktop.Download
 
         private static void OnDownloadCompleted(object? sender, DownloadTask task)
         {
-            // Programmatic downloads report to their own caller.
-            if (task.OnCompletedCallback != null) return;
+            if (!ShouldNotify(task)) return;
             Application.Current?.Dispatcher.BeginInvoke(() => Notify(task, DownloadManagerConfig.Instance));
+        }
+
+        internal static bool ShouldNotify(DownloadTask task)
+        {
+            // Restored tool package downloads no longer have their original completion callback.
+            return task.OnCompletedCallback == null && !IsManagedToolPackage(task);
+        }
+
+        internal static bool IsManagedToolPackage(DownloadTask task)
+        {
+            if (string.IsNullOrWhiteSpace(task.ExpectedSha256)) return false;
+            string toolCachePrefix = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Environments.DirToolPackageCache))
+                + Path.DirectorySeparatorChar;
+            return task.SavePath.StartsWith(toolCachePrefix, StringComparison.OrdinalIgnoreCase);
         }
 
         private static void Notify(DownloadTask task, DownloadManagerConfig config)

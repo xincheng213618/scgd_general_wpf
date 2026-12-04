@@ -261,17 +261,10 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Configs
                 synchronize(group);
         }
 
-        public SpectrumCalibrationGroup? FindCalibrationGroupForND(int holeIndex, string? holeName)
+        public SpectrumCalibrationGroup? FindCalibrationGroupForND(int holeIndex)
         {
-            EnsureCalibrationGroups();
-            SpectrumCalibrationGroup? group = CalibrationGroups.FirstOrDefault(a => a.NDHoleIndex == holeIndex);
-            if (group != null)
-                return group;
-
-            if (string.IsNullOrWhiteSpace(holeName))
-                return null;
-
-            return CalibrationGroups.FirstOrDefault(a => string.Equals(a.GroupName, holeName, StringComparison.OrdinalIgnoreCase));
+            if (holeIndex < 0) return null;
+            return CalibrationGroups.FirstOrDefault(group => group.NDHoleIndex == holeIndex);
         }
 
 
@@ -450,17 +443,6 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Configs
         public bool EnableResetND { get => _EnableResetND; set { _EnableResetND = value; OnPropertyChanged(); } }
         private bool _EnableResetND;
 
-        // Installed spectrum services require these fields when opening an enabled ND wheel.
-        [JsonProperty("NDMaxExpTime", NullValueHandling = NullValueHandling.Ignore)]
-        private int? LegacyServiceMaximumExposureMs => IsNDPort ? AutoIntegrationMaximumMs : null;
-
-        [JsonProperty("NDMinExpTime", NullValueHandling = NullValueHandling.Ignore)]
-        private int? LegacyServiceMinimumExposureMs => IsNDPort ? AutoIntegrationMinimumMs : null;
-
-        [Category("SpectrumDeviceConnection")]
-        [DisplayName("SpectrumNdRates")]
-        public List<int> NDRate { get; set; } = new List<int>();
-
         [Browsable(false), JsonIgnore]
         public bool ShowLocalNdSettingsInAdvanced => false;
 
@@ -472,10 +454,6 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Configs
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
         public int? LocalNDPortCount { get => _LocalNDPortCount; set { _LocalNDPortCount = value; OnPropertyChanged(nameof(HasConfiguredWheel)); } }
         private int? _LocalNDPortCount;
-
-        [Category("SpectrumDeviceConnection")]
-        [DisplayName("SpectrumNdGroups")]
-        public List<string> NDCaliNameGroups { get; set; } = new List<string>();
 
         [DisplayName("DarkNDPort")]
         [Category("SpectrumDeviceConnection")]
