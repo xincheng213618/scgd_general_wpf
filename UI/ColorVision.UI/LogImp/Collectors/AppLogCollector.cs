@@ -11,8 +11,6 @@ namespace ColorVision.UI.LogImp
     public class AppLogCollector : IFeedbackLogCollector, IFeedbackLogTimeRangeCollector, IFeedbackDiagnosticCleanupSource
     {
         private const string EntryPrefix = "AppLogs/";
-        public const string TruncatedEntryPrefix = EntryPrefix + "Tails/";
-        private const int MaxFileBytes = 50 * 1024 * 1024;
         private static readonly ILog log = LogManager.GetLogger(typeof(AppLogCollector));
 
         public string Name => "Application Logs";
@@ -30,44 +28,26 @@ namespace ColorVision.UI.LogImp
             IReadOnlyList<(string EntryPath, FileInfo File)> files)
         {
             var results = new List<(string, string)>(files.Count);
+            byte[] buffer = new byte[81920];
             foreach (var (entryPath, file) in files)
             {
                 string tempCopy = Path.Combine(Path.GetTempPath(), $"ColorVision_AppLog_{Guid.NewGuid():N}.log");
                 try
                 {
                     using var input = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                    long length = input.Length;
-                    bool truncated = length > MaxFileBytes;
-                    if (truncated)
-                    {
-                        input.Position = length - MaxFileBytes;
-                        // A UTF-8 log tail can begin inside a multibyte character.
-                        for (int i = 0; i < 3; i++)
-                        {
-                            int value = input.ReadByte();
-                            if (value < 0)
-                                throw new EndOfStreamException();
-                            if ((value & 0xC0) == 0x80)
-                                continue;
-                            input.Position--;
-                            break;
-                        }
-                    }
-
+                    // Snapshot the length so writes to an active log cannot extend collection indefinitely.
+                    long remaining = input.Length;
                     using (var output = new FileStream(tempCopy, FileMode.CreateNew, FileAccess.Write))
                     {
-                        int remaining = (int)(length - input.Position);
-                        byte[] buffer = new byte[Math.Min(81920, remaining)];
                         while (remaining > 0)
                         {
-                            int count = Math.Min(buffer.Length, remaining);
+                            int count = (int)Math.Min(buffer.Length, remaining);
                             input.ReadExactly(buffer, 0, count);
                             output.Write(buffer, 0, count);
                             remaining -= count;
                         }
                     }
-                    string collectedEntry = truncated ? TruncatedEntryPrefix + entryPath[EntryPrefix.Length..] : entryPath;
-                    results.Add((collectedEntry, tempCopy));
+                    results.Add((entryPath, tempCopy));
                 }
                 catch (Exception ex)
                 {

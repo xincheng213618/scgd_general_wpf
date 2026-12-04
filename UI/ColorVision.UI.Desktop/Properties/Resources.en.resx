@@ -418,9 +418,6 @@
   <data name="LogsPackaged" xml:space="preserve">
     <value>Logs packaged: {0}</value>
   </data>
-  <data name="FeedbackAppLogTailNotice" xml:space="preserve">
-    <value>Application logs over 50 MiB included as tails: {0}.</value>
-  </data>
   <data name="FeedbackLogRange" xml:space="preserve">
     <value>Log range</value>
   </data>
@@ -945,6 +942,8 @@ Review it under Devices.</value></data>
   <data name="LanRemote_RequestUnavailable" xml:space="preserve"><value>This request is no longer available. Refresh status and try again.</value></data>
   <data name="LanRemote_SelectJob" xml:space="preserve"><value>Select a job to approve locally.</value></data>
   <data name="LanRemote_EvidenceFailed" xml:space="preserve"><value>Evidence capture failed: {0}</value></data>
+  <data name="LanRemote_DiagnosticBundleGenerated" xml:space="preserve"><value>The diagnostic bundle is ready for the requesting phone to download over the local connection.</value></data>
+  <data name="LanRemote_DiagnosticBundleGenerationFailed" xml:space="preserve"><value>Diagnostic bundle generation failed. The result has been recorded.</value></data>
   <data name="LanRemote_SnapshotConfirmationTitle" xml:space="preserve"><value>Confirm main window snapshot</value></data>
   <data name="LanRemote_SnapshotConfirmation" xml:space="preserve"><value>A JPEG of the ColorVision main window will be captured immediately.
 
@@ -969,7 +968,7 @@ Continue?</value></data>
   <data name="LanRemote_JobTitle_CancelFlow" xml:space="preserve"><value>Cancel the active main inspection flow</value></data>
   <data name="LanRemote_JobTitle_Other" xml:space="preserve"><value>Maintenance job</value></data>
   <data name="LanRemote_JobNotice_Snapshot" xml:space="preserve"><value>Captures only the ColorVision main window, which may include visible inspection data. Captured immediately after phone confirmation. The JPEG lasts 5 minutes and is deleted after one read by the requesting device.</value></data>
-  <data name="LanRemote_JobNotice_Diagnostics" xml:space="preserve"><value>After explicit phone confirmation, creates a sanitized ZIP excluding images, credentials, usernames, machine names, network addresses, and raw logs.</value></data>
+  <data name="LanRemote_JobNotice_Diagnostics" xml:space="preserve"><value>Local confirmation creates a sanitized ZIP. The requesting phone can download it over the local connection.</value></data>
   <data name="LanRemote_JobNotice_ServiceRestart" xml:space="preserve"><value>Only restarts the fixed Mosquitto service via ServiceHost. Runs after explicit phone confirmation without another local approval.</value></data>
   <data name="LanRemote_JobNotice_ApplicationRestart" xml:space="preserve"><value>Restarts only the current ColorVision app cleanly. Paths, arguments, and other processes are excluded. Rejected during inspection.</value></data>
   <data name="LanRemote_JobNotice_Reconnect" xml:space="preserve"><value>Rebuilds the existing fixed connection and registered subscriptions only when the message client is disconnected or subscriptions are not ready. Accepts no address, topic, credentials, or arguments.</value></data>

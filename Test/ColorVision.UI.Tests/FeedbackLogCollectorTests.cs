@@ -82,11 +82,11 @@ namespace ColorVision.UI.Tests
         }
 
         [Theory]
-        [InlineData(0, "AppLogs/Current/active.txt")]
-        [InlineData(1, "AppLogs/Tails/Current/active.txt")]
-        public void AppLogCollectorPreservesRecentContentAtAndAboveSizeLimit(int extraBytes, string expectedEntry)
+        [InlineData(0)]
+        [InlineData(1)]
+        public void AppLogCollectorPreservesFullContentAtAndAboveFormerSizeLimit(int extraBytes)
         {
-            const int limit = 50 * 1024 * 1024;
+            const int formerLimit = 50 * 1024 * 1024;
             string directory = Path.Combine(Path.GetTempPath(), $"ColorVision_AppLogBoundary_{Guid.NewGuid():N}");
             Directory.CreateDirectory(directory);
             string sourcePath = Path.Combine(directory, "active.txt");
@@ -96,7 +96,7 @@ namespace ColorVision.UI.Tests
             {
                 using var activeLog = new FileStream(sourcePath, FileMode.CreateNew, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
                 activeLog.Write("字|"u8);
-                activeLog.Position = limit + extraBytes - "latest"u8.Length;
+                activeLog.Position = formerLimit + extraBytes - "latest"u8.Length;
                 activeLog.Write("latest"u8);
                 activeLog.Flush();
 
@@ -104,22 +104,19 @@ namespace ColorVision.UI.Tests
                     Path.Combine(directory, "AppData"), Path.Combine(directory, "Application"), 1, DateTime.UtcNow);
                 collected = AppLogCollector.CopyLogFiles(recent);
                 var entry = Assert.Single(collected);
-                Assert.Equal(expectedEntry, entry.EntryPath);
+                Assert.Equal("AppLogs/Current/active.txt", entry.EntryPath);
 
                 using var copy = File.OpenRead(entry.FilePath);
-                Assert.Equal(extraBytes == 0 ? limit : limit - 2, copy.Length);
-                if (extraBytes == 0)
-                {
-                    byte[] firstCharacter = new byte[3];
-                    copy.ReadExactly(firstCharacter);
-                    Assert.Equal("字"u8.ToArray(), firstCharacter);
-                }
+                Assert.Equal(formerLimit + extraBytes, copy.Length);
+                byte[] firstCharacter = new byte[3];
+                copy.ReadExactly(firstCharacter);
+                Assert.Equal("字"u8.ToArray(), firstCharacter);
                 Assert.Equal((int)'|', copy.ReadByte());
                 byte[] end = new byte["latest"u8.Length];
                 copy.Seek(-end.Length, SeekOrigin.End);
                 copy.ReadExactly(end);
                 Assert.Equal("latest"u8.ToArray(), end);
-                Assert.Equal(limit + extraBytes, activeLog.Length);
+                Assert.Equal(formerLimit + extraBytes, activeLog.Length);
             }
             finally
             {

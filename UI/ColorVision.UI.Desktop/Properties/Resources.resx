@@ -398,9 +398,6 @@
   <data name="LogsPackaged" xml:space="preserve">
     <value>日志已打包: {0}</value>
   </data>
-  <data name="FeedbackAppLogTailNotice" xml:space="preserve">
-    <value>{0} 份应用日志超过 50 MiB，诊断包收录其末尾内容。</value>
-  </data>
   <data name="FeedbackLogRange" xml:space="preserve">
     <value>日志范围</value>
   </data>
@@ -953,6 +950,8 @@
   <data name="LanRemote_RequestUnavailable" xml:space="preserve"><value>请求已失效，请刷新状态后重试。</value></data>
   <data name="LanRemote_SelectJob" xml:space="preserve"><value>请先选择要本机确认的作业。</value></data>
   <data name="LanRemote_EvidenceFailed" xml:space="preserve"><value>证据采集失败：{0}</value></data>
+  <data name="LanRemote_DiagnosticBundleGenerated" xml:space="preserve"><value>诊断包已生成，申请手机可通过现场直连下载。</value></data>
+  <data name="LanRemote_DiagnosticBundleGenerationFailed" xml:space="preserve"><value>诊断包生成失败，已记录作业结果。</value></data>
   <data name="LanRemote_SnapshotConfirmationTitle" xml:space="preserve"><value>确认主窗口安全快照</value></data>
   <data name="LanRemote_SnapshotConfirmation" xml:space="preserve"><value>将立即采集一张 ColorVision 主窗口 JPEG。
 
@@ -977,7 +976,7 @@
   <data name="LanRemote_JobTitle_CancelFlow" xml:space="preserve"><value>取消当前主检测流程</value></data>
   <data name="LanRemote_JobTitle_Other" xml:space="preserve"><value>现场运维作业</value></data>
   <data name="LanRemote_JobNotice_Snapshot" xml:space="preserve"><value>只捕获 ColorVision 主窗口；可能包含当前可见的检测数据。手机明确确认后立即采集，JPEG 仅保留 5 分钟，由申请设备读取一次后删除。</value></data>
-  <data name="LanRemote_JobNotice_Diagnostics" xml:space="preserve"><value>手机明确确认后生成不含图像、凭据、用户名、机器名、网络地址或原始日志的脱敏 ZIP。</value></data>
+  <data name="LanRemote_JobNotice_Diagnostics" xml:space="preserve"><value>本机确认后生成脱敏 ZIP。申请手机可在现场直连时下载。</value></data>
   <data name="LanRemote_JobNotice_ServiceRestart" xml:space="preserve"><value>仅允许通过 ServiceHost 重启固定的 Mosquitto 服务；手机明确确认后立即执行，无需电脑端再次共签。</value></data>
   <data name="LanRemote_JobNotice_ApplicationRestart" xml:space="preserve"><value>只干净重启当前 ColorVision 应用，不接受路径、参数或其他进程；检测运行中会拒绝。</value></data>
   <data name="LanRemote_JobNotice_Reconnect" xml:space="preserve"><value>只在 ColorVision 消息客户端断开或订阅未就绪时重建固定现有连接并恢复已登记订阅，不接受地址、Topic、凭据或参数。</value></data>
