@@ -2,8 +2,8 @@
   "manifest_version": 1,
   "Id": "Conoscope",
   "name": "Conoscope",
-  "version": "1.4.7.27",
-  "requires": "1.4.17.86",
+  "version": "1.4.7.28",
+  "requires": "1.4.18.1",
   "description": "Conoscope",
   "dllpath": "Conoscope.dll"
 }

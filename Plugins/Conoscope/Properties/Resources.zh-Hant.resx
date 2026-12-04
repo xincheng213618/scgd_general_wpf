@@ -1434,11 +1434,20 @@
   <data name="Conoscope_Screenshot" xml:space="preserve">
     <value>截圖</value>
   </data>
+  <data name="CvcieChannelBufferNotContiguous" xml:space="preserve">
+    <value>CVCIE 色度通道需要連續的 Float32 緩衝區。</value>
+  </data>
   <data name="CvcieChannelDataTooLarge" xml:space="preserve">
     <value>CVCIE 通道資料過大。</value>
   </data>
+  <data name="CvcieFileChanged" xml:space="preserve">
+    <value>CVCIE 檔案已變更，請重新載入：{0}</value>
+  </data>
   <data name="CvcieIncompleteXyzData" xml:space="preserve">
     <value>CVCIE 資料長度不足以容納 X/Y/Z 通道。</value>
+  </data>
+  <data name="CvcieInvalidHeader" xml:space="preserve">
+    <value>CVCIE 檔頭無效。</value>
   </data>
   <data name="CvcieRequiresColorChannels" xml:space="preserve">
     <value>Conoscope 的 CVCIE 資料至少需要 3 個通道。Channels={0}。</value>

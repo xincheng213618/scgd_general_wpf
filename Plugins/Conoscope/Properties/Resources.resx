@@ -1433,11 +1433,20 @@
   <data name="AngularRayCounts" xml:space="preserve">
     <value>镜像角度采样 {0}，参考缺测 {1}</value>
   </data>
+  <data name="CvcieChannelBufferNotContiguous" xml:space="preserve">
+    <value>CVCIE 色度通道需要连续的 Float32 缓冲。</value>
+  </data>
   <data name="CvcieChannelDataTooLarge" xml:space="preserve">
     <value>CVCIE 通道数据过大。</value>
   </data>
+  <data name="CvcieFileChanged" xml:space="preserve">
+    <value>CVCIE 文件已改变，请重新加载：{0}</value>
+  </data>
   <data name="CvcieIncompleteXyzData" xml:space="preserve">
     <value>CVCIE 数据长度不足以容纳 X/Y/Z 通道。</value>
+  </data>
+  <data name="CvcieInvalidHeader" xml:space="preserve">
+    <value>CVCIE 数据头无效。</value>
   </data>
   <data name="CvcieRequiresColorChannels" xml:space="preserve">
     <value>Conoscope 的 CVCIE 数据至少需要 3 个通道。Channels={0}。</value>

@@ -6,6 +6,7 @@ using Conoscope.Presentation;
 using Conoscope.Processing.Preprocess;
 using log4net;
 using OpenCvSharp;
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.IO;
 using System.Reflection;
@@ -113,6 +114,84 @@ public sealed class ConoscopeAngularWorkflowTests(ITestOutputHelper output)
             Assert.Equal(5, snapshots.Count);
             Assert.All(snapshots.SelectMany(s => s.Values), value => Assert.Equal(12, value, 9));
         });
+    }
+
+    [Fact]
+    public void ViewOpenKeepsYOnlyStatusAfterSourceReplacementAndRetryLoadsNewXyz()
+    {
+        string prefix = Path.Combine(Path.GetTempPath(), $"conoscope-view-source-{Guid.NewGuid():N}");
+        string path = prefix + ".cvcie";
+        string replacement = prefix + "-replacement.cvcie";
+        try
+        {
+            ConoscopeDocumentTests.WriteSample(path, offset: 0);
+            ConoscopeDocumentTests.WriteSample(replacement, offset: 1000);
+            OnSta(() =>
+            {
+                using ConoscopeView view = new();
+                view.State.ApplyFilterOnOpen = false;
+                ConoscopeDocument document = Document(view);
+                ConcurrentQueue<bool> publicationThreads = new();
+                document.Changed += (_, args) =>
+                {
+                    publicationThreads.Enqueue(view.Dispatcher.CheckAccess());
+                    if (args.Kind == ConoscopeDocumentChangeKind.InitialDisplayReady && File.Exists(replacement))
+                        File.Move(replacement, path, overwrite: true);
+                };
+
+                WaitForLoad(() => view.OpenConoscope(path));
+                Assert.False(File.Exists(replacement));
+                Assert.Equal(Conoscope.Properties.Resources.LoadYOnly, view.DocumentLoadStatus);
+                Assert.True(view.CanRetryDocumentLoad);
+                Assert.True(document.HasDisplayData);
+                Assert.False(document.HasXyzData);
+                Assert.Equal(200f, document.Y!.At<float>(0, 0));
+
+                WaitForLoad(view.RetryDocumentLoad);
+                Assert.Empty(view.DocumentLoadStatus);
+                Assert.False(view.CanRetryDocumentLoad);
+                Assert.True(document.HasXyzData);
+                Assert.Equal(1100f, document.X!.At<float>(0, 0));
+                Assert.Equal(1200f, document.Y!.At<float>(0, 0));
+                Assert.Equal(1300f, document.Z!.At<float>(0, 0));
+                Assert.Equal([true, true, true, true, true], publicationThreads);
+
+                void WaitForLoad(Action start)
+                {
+                    DispatcherFrame frame = new();
+                    DispatcherTimer timeout = new() { Interval = TimeSpan.FromSeconds(10) };
+                    timeout.Tick += (_, _) => frame.Continue = false;
+                    EventHandler observe = (_, _) =>
+                    {
+                        if (document.IsLoading) return;
+                        publicationThreads.Enqueue(view.Dispatcher.CheckAccess());
+                        frame.Continue = false;
+                    };
+                    document.LoadStateChanged += observe;
+                    try
+                    {
+                        SynchronizationContext? previous = SynchronizationContext.Current;
+                        SynchronizationContext.SetSynchronizationContext(null);
+                        try { start(); }
+                        finally { SynchronizationContext.SetSynchronizationContext(previous); }
+                        if (!document.IsLoading) return;
+                        timeout.Start();
+                        Dispatcher.PushFrame(frame);
+                        Assert.False(document.IsLoading, "Conoscope view did not finish loading.");
+                    }
+                    finally
+                    {
+                        timeout.Stop();
+                        document.LoadStateChanged -= observe;
+                    }
+                }
+            });
+        }
+        finally
+        {
+            File.Delete(path);
+            File.Delete(replacement);
+        }
     }
 
     // Opt in with a local read-only CVCIE/calibrated CVRAW fixture; never commit customer data.

@@ -177,6 +177,60 @@ public sealed class ConoscopeHorizontalVerticalProjectionTests
     }
 
     [Theory]
+    [InlineData(32767, 128, ConoscopeCoordinateSystem.HorizontalVertical)]
+    [InlineData(40000, 128, ConoscopeCoordinateSystem.NorthPolar)]
+    [InlineData(128, 40000, ConoscopeCoordinateSystem.EastPolar)]
+    public void OversizeRemapMatchesOpenCvOnAStridedSource(int width, int height, ConoscopeCoordinateSystem coordinateSystem)
+    {
+        const int patchSize = 128;
+        using Mat backing = new(height + 2, width + 4, MatType.CV_8UC1, Scalar.All(255));
+        using Mat source = new(backing, new Rect(2, 1, width, height));
+        using Mat patch = new(source, new Rect(width - patchSize, height - patchSize, patchSize, patchSize));
+        Assert.False(source.IsContinuous());
+        for (int row = 0; row < patchSize; row++)
+        for (int column = 0; column < patchSize; column++)
+            patch.Set(row, column, (byte)((row * 17 + column * 7) % 251));
+
+        using var projection = ConoscopeHorizontalVerticalProjection.Create(width, height, new Point(width - 5.375, height - 2.0625),
+            0.75, 60, coordinateSystem, maximumPreviewSide: 91);
+        int size = projection.OutputSize;
+        float[,] x = new float[size, size], y = new float[size, size];
+        for (int row = 0; row < size; row++)
+        for (int column = 0; column < size; column++)
+        {
+            bool valid = projection.TryMapDisplayPointToSource(new Point(column, row), out Point point,
+                out _, out _, out _, out _);
+            // Translate the stored float map to a small ROI while retaining its original precision.
+            x[row, column] = valid ? (float)point.X - (width - patchSize) : -1;
+            y[row, column] = valid ? (float)point.Y - (height - patchSize) : -1;
+        }
+
+        using Mat mapX = Mat.FromArray(x), mapY = Mat.FromArray(y);
+        using Mat expected = new();
+        Cv2.Remap(patch, expected, mapX, mapY, InterpolationFlags.Linear, BorderTypes.Constant, Scalar.All(0));
+        using Mat actual = projection.RemapGray8(source);
+        Assert.Equal(0, Cv2.Norm(expected, actual, NormTypes.INF));
+        Assert.Equal(0, actual.At<byte>(0, 0));
+        Assert.NotEqual(0, actual.At<byte>(size / 2, size / 2));
+    }
+
+    [Fact]
+    public void RemapSplitsTheOutputWhenItsSourceFootprintSpansMoreThanOneRegion()
+    {
+        const int width = 40001, height = 128, size = 41;
+        using Mat source = new(height, width, MatType.CV_8UC1, Scalar.All(57));
+        using Mat right = new(source, new Rect(20000, 0, 20001, height));
+        right.SetTo(Scalar.All(173));
+        using var projection = ConoscopeHorizontalVerticalProjection.Create(width, height, new Point(20000, 64),
+            330, 60, ConoscopeCoordinateSystem.HorizontalVertical, maximumPreviewSide: size);
+        using Mat actual = projection.RemapGray8(source);
+
+        for (int column = 0; column < size; column++)
+            Assert.Equal(column < size / 2 ? 57 : 173, actual.At<byte>(size / 2, column));
+        Assert.Equal(0, actual.At<byte>(0, 0));
+    }
+
+    [Theory]
     [InlineData(ConoscopeCoordinateSystem.HorizontalVertical)]
     [InlineData(ConoscopeCoordinateSystem.NorthPolar)]
     [InlineData(ConoscopeCoordinateSystem.EastPolar)]

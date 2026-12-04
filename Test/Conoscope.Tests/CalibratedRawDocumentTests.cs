@@ -334,6 +334,68 @@ public sealed class CalibratedRawDocumentTests
         finally { File.Delete(path); }
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("11,22,33")]
+    public async Task ReloadCommitsRawPixelsAndExposureTogetherAndPreservesThemOnFailure(string? explicitExposure)
+    {
+        string path = TemporaryFile("cvraw");
+        try
+        {
+            using CVCIEFile raw = WriteRaw(path);
+            RawColorTransformV1 transform = Transform(0, true);
+            SaveCalibration(path, raw, transform);
+            using var document = NewDocument();
+            await document.OpenAsync(path, explicitExposure, NoPreprocess, false);
+            Assert.True(document.HasXyzData);
+            Assert.Equal(explicitExposure ?? "11,22,33", document.ExposureSummary);
+            float originalY = document.Y!.At<float>(10, 10);
+            int openedVersion = document.DataVersion;
+
+            for (int i = 0; i < transform.Coefficients.Length; i++) transform.Coefficients[i] *= 2;
+            SaveCalibration(path, raw, transform, json => json["Exposure"] = new JArray(44, 55, 66));
+            CVFileReadCache.Release(); // Force the file lease rather than a cache hit during the sharing violation.
+            var filter = NoPreprocess with { Filter = new ImageFilterOptions(ImageFilterType.LowPass, 3, 1, 1, 1, 1) };
+            using var reference = NewDocument();
+            await reference.OpenAsync(path, null, filter, true);
+            Assert.True(reference.HasXyzData);
+            Assert.Equal("44,55,66", reference.ExposureSummary);
+
+            Mat? oldX = document.X;
+            Mat? oldY = document.Y;
+            Mat? oldZ = document.Z;
+            string originalDescription = document.ProcessingDescription;
+            using (File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                Assert.ThrowsAny<IOException>(() => document.Reload(filter, applyPreprocess: true));
+                Assert.ThrowsAny<IOException>(() => document.Reload(NoPreprocess));
+                Assert.True(document.HasXyzData);
+                Assert.Same(oldX, document.X);
+                Assert.Same(oldY, document.Y);
+                Assert.Same(oldZ, document.Z);
+                Assert.Equal(originalY, document.Y!.At<float>(10, 10));
+                Assert.Equal(openedVersion, document.DataVersion);
+                Assert.Equal(originalDescription, document.ProcessingDescription);
+                Assert.Equal(explicitExposure ?? "11,22,33", document.ExposureSummary);
+            }
+
+            Assert.True(document.Reload(filter, applyPreprocess: true));
+            AssertMatsEqual(document, reference);
+            Assert.NotEqual(originalY, document.Y!.At<float>(10, 10));
+            Assert.Equal("44,55,66", document.ExposureSummary);
+            Assert.Equal(openedVersion + 1, document.DataVersion);
+            Assert.StartsWith("AppliedPreprocess", document.ProcessingDescription);
+
+            Assert.True(document.Reload(NoPreprocess));
+            Assert.Equal(originalY * 2, document.Y!.At<float>(10, 10));
+            Assert.True(Cv2.Norm(document.Y, reference.Y!, NormTypes.INF) > 0);
+            Assert.Equal("44,55,66", document.ExposureSummary);
+            Assert.Equal(openedVersion + 2, document.DataVersion);
+            Assert.StartsWith("ReloadedSource", document.ProcessingDescription);
+        }
+        finally { File.Delete(path); }
+    }
+
     private static ConoscopeDocument NewDocument() => new(LogManager.GetLogger(typeof(CalibratedRawDocumentTests)));
     private static string TemporaryFile(string extension) => Path.Combine(Path.GetTempPath(), $"conoscope-raw-{Guid.NewGuid():N}.{extension}");
 

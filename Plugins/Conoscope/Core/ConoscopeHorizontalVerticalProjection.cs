@@ -138,8 +138,16 @@ namespace Conoscope.Core
             Mat output = new();
             try
             {
-                Cv2.Remap(source, output, mapX, mapY, InterpolationFlags.Linear, BorderTypes.Constant, Scalar.All(0));
-                output.SetTo(Scalar.All(0), InvalidMask);
+                if (SourceWidth < short.MaxValue && SourceHeight < short.MaxValue && OutputSize < short.MaxValue)
+                {
+                    Cv2.Remap(source, output, mapX, mapY, InterpolationFlags.Linear, BorderTypes.Constant, Scalar.All(0));
+                    output.SetTo(Scalar.All(0), InvalidMask);
+                }
+                else
+                {
+                    output.Create(OutputSize, OutputSize, MatType.CV_8UC1);
+                    RemapLargeGray8(source, output, new Rect(0, 0, OutputSize, OutputSize));
+                }
                 return output;
             }
             catch
@@ -147,6 +155,64 @@ namespace Conoscope.Core
                 output.Dispose();
                 throw;
             }
+        }
+
+        private unsafe void RemapLargeGray8(Mat source, Mat output, Rect region)
+        {
+            // OpenCV remap accepts signed-short dimensions. Split only the output regions
+            // whose source bounds or output bounds exceed that limit.
+            int left = SourceWidth, top = SourceHeight, right = 0, bottom = 0;
+            for (int row = region.Y; row < region.Bottom; row++)
+            {
+                float* mapXRow = (float*)mapX.Ptr(row);
+                float* mapYRow = (float*)mapY.Ptr(row);
+                for (int column = region.X; column < region.Right; column++)
+                {
+                    float x = mapXRow[column], y = mapYRow[column];
+                    if (x < 0 || y < 0)
+                        continue;
+                    left = (int)Math.Min(left, (double)x);
+                    top = (int)Math.Min(top, (double)y);
+                    // Include the right and bottom neighbors for bilinear interpolation.
+                    right = (int)Math.Min(SourceWidth, Math.Max(right, (double)x + 2));
+                    bottom = (int)Math.Min(SourceHeight, Math.Max(bottom, (double)y + 2));
+                }
+            }
+
+            if (left >= right || top >= bottom)
+            {
+                using Mat emptyRegion = new(output, region);
+                emptyRegion.SetTo(Scalar.All(0));
+                return;
+            }
+
+            if (region.Width >= short.MaxValue || region.Height >= short.MaxValue
+                || right - left >= short.MaxValue || bottom - top >= short.MaxValue)
+            {
+                if (region.Width >= region.Height)
+                {
+                    int half = region.Width / 2;
+                    RemapLargeGray8(source, output, new Rect(region.X, region.Y, half, region.Height));
+                    RemapLargeGray8(source, output, new Rect(region.X + half, region.Y, region.Width - half, region.Height));
+                }
+                else
+                {
+                    int half = region.Height / 2;
+                    RemapLargeGray8(source, output, new Rect(region.X, region.Y, region.Width, half));
+                    RemapLargeGray8(source, output, new Rect(region.X, region.Y + half, region.Width, region.Height - half));
+                }
+                return;
+            }
+
+            using Mat sourceRegion = new(source, new Rect(left, top, right - left, bottom - top));
+            using Mat outputRegion = new(output, region);
+            using Mat absoluteX = new(mapX, region), absoluteY = new(mapY, region);
+            using Mat localX = new(), localY = new();
+            Cv2.Subtract(absoluteX, Scalar.All(left), localX);
+            Cv2.Subtract(absoluteY, Scalar.All(top), localY);
+            Cv2.Remap(sourceRegion, outputRegion, localX, localY, InterpolationFlags.Linear, BorderTypes.Constant, Scalar.All(0));
+            using Mat invalidRegion = new(InvalidMask, region);
+            outputRegion.SetTo(Scalar.All(0), invalidRegion);
         }
 
         public bool TryMapDisplayPointToSource(Point displayPoint, out Point sourcePoint, out double horizontalAngle, out double verticalAngle, out double polarAngle, out double azimuthAngle)

@@ -393,11 +393,12 @@ namespace Conoscope
         public void OpenConoscope(string filename, string? exposureSummary = null)
         {
             PrepareDocumentForLoad();
-            _ = document.OpenAsync(
+            // Start on the dispatcher context even before the host begins pumping messages.
+            _ = Dispatcher.Invoke(() => document.OpenAsync(
                 filename,
                 exposureSummary,
                 CreatePreprocessOptions(),
-                State.ApplyFilterOnOpen && HasPreprocessEnabled());
+                State.ApplyFilterOnOpen && HasPreprocessEnabled()));
             RefreshChannelAvailability();
             StatusBarItemsChanged?.Invoke(this, EventArgs.Empty);
         }
@@ -432,7 +433,7 @@ namespace Conoscope
         {
             if (!document.CanRetryLoad) return;
             PrepareDocumentForLoad();
-            _ = document.RetryLoadAsync();
+            _ = Dispatcher.Invoke(document.RetryLoadAsync);
         }
 
         private void Document_LoadStateChanged(object? sender, EventArgs e)
@@ -492,20 +493,6 @@ namespace Conoscope
                     Properties.Resources.TitleError,
                     MessageBoxButton.OK,
                     MessageBoxImage.Error);
-            }
-        }
-
-        private void RestoreOriginalMats()
-        {
-            try
-            {
-                document.Reload(CreatePreprocessOptions());
-            }
-            finally
-            {
-                imageCenterColorDifferenceReference = null;
-                imageCenterColorDifferenceReferenceVersion = -1;
-                RefreshChannelAvailability();
             }
         }
 
@@ -846,89 +833,25 @@ namespace Conoscope
                     return;
                 }
 
-                if (!HasPreprocessEnabled())
-                {
-                    RestoreOriginalMats();
-                    RefreshDisplayedImage();
-                    log.Info("已恢复原始数据");
-                    MessageBox.Show(Properties.Resources.MsgOriginalDataRestored, Properties.Resources.TitleSuccess, MessageBoxButton.OK, MessageBoxImage.Information);
-                    return;
-                }
+                bool applyPreprocess = HasPreprocessEnabled();
+                if (!document.Reload(CreatePreprocessOptions(), applyPreprocess)) return;
 
-                RestoreOriginalMats();
-                log.Info($"开始应用预处理: clamp={State.ClampNonPositiveXyzOnLoad}, dust={State.DustRemovalEnabled}, filter={State.FilterType}");
-                try
-                {
-                    ApplyPreprocessToCurrentMats();
-                }
-                catch
-                {
-                    try
-                    {
-                        // Recovery rereads the source only on the exceptional path. It
-                        // keeps normal 6200² processing on the existing low-peak path.
-                        RestoreOriginalMats();
-                    }
-                    catch (Exception recoveryException)
-                    {
-                        log.Error($"预处理失败后恢复原始数据失败: {recoveryException.Message}", recoveryException);
-                    }
-
-                    throw;
-                }
-
+                imageCenterColorDifferenceReference = null;
+                imageCenterColorDifferenceReferenceVersion = -1;
+                RefreshChannelAvailability();
+                StatusBarItemsChanged?.Invoke(this, EventArgs.Empty);
                 RefreshDisplayedImage();
 
-                log.Info("预处理应用成功，数据已更新");
-                MessageBox.Show(Properties.Resources.MsgPreprocessApplied, Properties.Resources.TitleSuccess, MessageBoxButton.OK, MessageBoxImage.Information);
+                log.Info(applyPreprocess ? "预处理应用成功，数据已更新" : "已恢复原始数据");
+                MessageBox.Show(
+                    applyPreprocess ? Properties.Resources.MsgPreprocessApplied : Properties.Resources.MsgOriginalDataRestored,
+                    Properties.Resources.TitleSuccess, MessageBoxButton.OK, MessageBoxImage.Information);
             }
             catch (Exception ex)
             {
                 log.Error($"应用滤波失败: {ex.Message}", ex);
-                RecoverDisplayAfterPreprocessFailure();
                 MessageBox.Show(Conoscope.Core.CompositeFormatCache.Format(Properties.Resources.MsgPreprocessFailedDetail, ex.Message), Properties.Resources.TitleError, MessageBoxButton.OK, MessageBoxImage.Error);
             }
-        }
-
-        private void ApplyPreprocessToCurrentMats()
-        {
-            try
-            {
-                document.ApplyPreprocess(CreatePreprocessOptions());
-            }
-            finally
-            {
-                imageCenterColorDifferenceReference = null;
-                imageCenterColorDifferenceReferenceVersion = -1;
-                RefreshChannelAvailability();
-            }
-        }
-
-        private void RecoverDisplayAfterPreprocessFailure()
-        {
-            if (HasDisplayData())
-            {
-                try
-                {
-                    RefreshDisplayedImage();
-                    StatusBarItemsChanged?.Invoke(this, EventArgs.Empty);
-                    return;
-                }
-                catch (Exception refreshException)
-                {
-                    log.Error($"预处理失败后刷新显示失败: {refreshException.Message}", refreshException);
-                }
-            }
-
-            currentBitmapSource = null;
-            imageCenterColorDifferenceReference = null;
-            imageCenterColorDifferenceReferenceVersion = -1;
-            DisposeCoordinateAxis();
-            DisposePseudoColorRangeMasks();
-            ImageView.ResetDocument();
-            UpdatePseudoColorLegendVisibility(false);
-            RefreshChannelAvailability();
-            StatusBarItemsChanged?.Invoke(this, EventArgs.Empty);
         }
 
         private ConoscopePreprocessOptions CreatePreprocessOptions()

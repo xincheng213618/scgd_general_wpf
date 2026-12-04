@@ -1433,11 +1433,20 @@ Choose No to discard changes, or Cancel to return.</value>
   <data name="Conoscope_Screenshot" xml:space="preserve">
     <value>Screenshot</value>
   </data>
+  <data name="CvcieChannelBufferNotContiguous" xml:space="preserve">
+    <value>CVCIE color channels require a contiguous Float32 buffer.</value>
+  </data>
   <data name="CvcieChannelDataTooLarge" xml:space="preserve">
     <value>The CVCIE channel data is too large.</value>
   </data>
+  <data name="CvcieFileChanged" xml:space="preserve">
+    <value>The CVCIE file has changed. Reload it: {0}</value>
+  </data>
   <data name="CvcieIncompleteXyzData" xml:space="preserve">
     <value>The CVCIE data is too short to contain the X/Y/Z channels.</value>
+  </data>
+  <data name="CvcieInvalidHeader" xml:space="preserve">
+    <value>The CVCIE header is invalid.</value>
   </data>
   <data name="CvcieRequiresColorChannels" xml:space="preserve">
     <value>Conoscope requires at least three CVCIE channels. Channels={0}.</value>

@@ -117,6 +117,80 @@ public sealed class ConoscopeDocumentTests
         finally { Directory.Delete(directory, recursive: true); }
     }
 
+    [Theory]
+    [InlineData(3, false)]
+    [InlineData(4, false)]
+    [InlineData(3, true)]
+    public async Task SameLengthSourceChangeAfterYDoesNotPublishMixedXyz(int channels, bool rewriteInPlace)
+    {
+        string directory = CreateSampleDirectory();
+        string filePath = Path.Combine(directory, "staged.cvcie");
+        string replacement = Path.Combine(directory, "replacement.cvcie");
+        try
+        {
+            WriteSample(filePath, offset: 0, channels: channels);
+            WriteSample(replacement, offset: 1000, channels: channels);
+            DateTime originalWriteTime = File.GetLastWriteTimeUtc(filePath);
+            DateTime originalCreationTime = File.GetCreationTimeUtc(filePath);
+            File.SetCreationTimeUtc(replacement, originalCreationTime);
+            File.SetLastWriteTimeUtc(replacement, originalWriteTime);
+            Assert.Equal(new FileInfo(filePath).Length, new FileInfo(replacement).Length);
+
+            using ConoscopeDocument document = new(LogManager.GetLogger(typeof(ConoscopeDocumentTests)));
+            List<ConoscopeDocumentChangeKind> changes = [];
+            ConoscopeDocumentLoadFailedEventArgs? failure = null;
+            bool sameMetadataAfterChange = false;
+            document.LoadFailed += (_, args) => failure = args;
+            document.Changed += (_, args) =>
+            {
+                changes.Add(args.Kind);
+                if (changes.Count != 1 || args.Kind != ConoscopeDocumentChangeKind.InitialDisplayReady) return;
+                if (rewriteInPlace)
+                {
+                    File.WriteAllBytes(filePath, File.ReadAllBytes(replacement));
+                    File.SetLastWriteTimeUtc(filePath, originalWriteTime);
+                }
+                else File.Move(replacement, filePath, overwrite: true);
+                sameMetadataAfterChange = File.GetLastWriteTimeUtc(filePath) == originalWriteTime
+                    && File.GetCreationTimeUtc(filePath) == originalCreationTime;
+            };
+
+            await document.OpenAsync(filePath, exposureSummary: null, NoPreprocess, applyPreprocess: false);
+
+            Assert.True(sameMetadataAfterChange);
+            Assert.Equal([ConoscopeDocumentChangeKind.InitialDisplayReady], changes);
+            Assert.NotNull(failure);
+            Assert.True(failure.InitialDisplayCompleted);
+            Assert.Same(failure.Exception, document.LoadError);
+            Assert.IsType<IOException>(failure.Exception);
+            Assert.Equal(string.Format(global::Conoscope.Properties.Resources.CvcieFileChanged, filePath), failure.Exception.Message);
+            Assert.False(document.IsLoading);
+            Assert.True(document.CanRetryLoad);
+            Assert.True(document.HasDisplayData);
+            Assert.False(document.HasXyzData);
+            Assert.Null(document.X);
+            Assert.Equal(200f, document.Y!.At<float>(0, 0));
+            Assert.Null(document.Z);
+            using (File.Open(filePath, FileMode.Open, FileAccess.Read, FileShare.None)) { }
+
+            await document.RetryLoadAsync();
+
+            Assert.Null(document.LoadError);
+            Assert.True(document.HasXyzData);
+            Assert.Equal(ConoscopeDocumentChangeKind.DeferredChannelsReady, changes[^1]);
+            Assert.Equal(1100f, document.X!.At<float>(0, 0));
+            Assert.Equal(1200f, document.Y!.At<float>(0, 0));
+            Assert.Equal(1300f, document.Z!.At<float>(0, 0));
+            using (File.Open(filePath, FileMode.Open, FileAccess.Read, FileShare.None)) { }
+        }
+        finally
+        {
+            File.Delete(filePath);
+            File.Delete(replacement);
+            Directory.Delete(directory);
+        }
+    }
+
     [Fact]
     public async Task NewerOpenRequestWinsAndCanceledDataIsNeverPublished()
     {
@@ -235,7 +309,7 @@ public sealed class ConoscopeDocumentTests
         return directory;
     }
 
-    private static void WriteSample(string filePath, float offset, uint version = 2, int channels = 3)
+    internal static void WriteSample(string filePath, float offset, uint version = 2, int channels = 3)
     {
         float[] values = Enumerable.Range(0, 4 * channels)
             .Select(index => offset + (index / 4 + 1) * 100 + index % 4)

@@ -2114,6 +2114,15 @@ namespace Conoscope.Properties {
         }
         
         /// <summary>
+        ///   查找类似 CVCIE 色度通道需要连续的 Float32 缓冲。 的本地化字符串。
+        /// </summary>
+        public static string CvcieChannelBufferNotContiguous {
+            get {
+                return ResourceManager.GetString("CvcieChannelBufferNotContiguous", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 CVCIE 通道数据过大。 的本地化字符串。
         /// </summary>
         public static string CvcieChannelDataTooLarge {
@@ -2123,11 +2132,29 @@ namespace Conoscope.Properties {
         }
 
         /// <summary>
+        ///   查找类似 CVCIE 文件已改变，请重新加载：{0} 的本地化字符串。
+        /// </summary>
+        public static string CvcieFileChanged {
+            get {
+                return ResourceManager.GetString("CvcieFileChanged", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 CVCIE 数据长度不足以容纳 X/Y/Z 通道。 的本地化字符串。
         /// </summary>
         public static string CvcieIncompleteXyzData {
             get {
                 return ResourceManager.GetString("CvcieIncompleteXyzData", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 CVCIE 数据头无效。 的本地化字符串。
+        /// </summary>
+        public static string CvcieInvalidHeader {
+            get {
+                return ResourceManager.GetString("CvcieInvalidHeader", resourceCulture);
             }
         }
 
