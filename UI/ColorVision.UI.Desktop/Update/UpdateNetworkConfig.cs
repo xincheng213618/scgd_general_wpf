@@ -137,7 +137,7 @@ namespace ColorVision.Update
             return Task.Delay(MetadataRequestRetryDelays[attempt - 1], cancellationToken);
         }
 
-        private static bool IsTransientStatusCode(HttpStatusCode statusCode)
+        internal static bool IsTransientStatusCode(HttpStatusCode statusCode)
         {
             return statusCode is HttpStatusCode.RequestTimeout
                 or HttpStatusCode.TooManyRequests

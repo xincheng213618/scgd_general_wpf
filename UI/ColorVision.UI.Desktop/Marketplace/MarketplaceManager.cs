@@ -18,16 +18,6 @@ namespace ColorVision.UI.Desktop.Marketplace
     public class MarketplaceWindowConfig : WindowConfig
     {
         public static MarketplaceWindowConfig Instance => ConfigService.Instance.GetRequiredService<MarketplaceWindowConfig>();
-
-        /// <summary>
-        /// 是否自动更新插件
-        /// </summary>
-        /// 
-        [ConfigSetting(Order = 999)]
-        [DisplayName("CheckPluginUpdates")]
-        [Description("CheckPluginUpdatesDescription")]
-        public bool IsAutoUpdate { get => _IsAutoUpdate; set { _IsAutoUpdate = value; OnPropertyChanged(); } }
-        private bool _IsAutoUpdate = true;
     }
 
 

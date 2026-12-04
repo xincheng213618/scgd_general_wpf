@@ -2,8 +2,8 @@
 knowledge_id: "ui.settings"
 knowledge_type: "topic"
 status: "current"
-summary: "设置窗口的元数据发现、搜索定位与活对象编辑；选项/搜索入口在关闭窗口后调用保存，关窗不撤销修改，保存失败不回滚；启动检查更新是聚合开关。"
-aliases: ["设置窗口", "选项", "设置搜索", "定位设置项", "自定义设置页", "启动检查更新", "SettingWindow", "SettingWindowController", "SettingRowFactory", "SettingMetadataResolver", "SettingEntryCatalog", "SettingSearchProvider", "SettingNavigation", "NavigateToSetting", "ConfigSettingManager", "IConfigSettingProvider", "ConfigSettingMetadata", "AggregatedBoolSetting", "MenuOptions"]
+summary: "设置窗口的元数据发现、搜索定位与活对象编辑；选项和搜索入口在关闭窗口后保存，关窗不撤销修改，保存失败不回滚；启动时检查更新由主程序开关统一控制。"
+aliases: ["设置窗口", "选项", "设置搜索", "定位设置项", "自定义设置页", "启动检查更新", "SettingWindow", "SettingWindowController", "SettingRowFactory", "SettingMetadataResolver", "SettingEntryCatalog", "SettingSearchProvider", "SettingNavigation", "NavigateToSetting", "ConfigSettingManager", "IConfigSettingProvider", "ConfigSettingMetadata", "AutoUpdateConfig", "MenuOptions"]
 code_paths: ["UI/ColorVision.UI.Desktop/Settings", "UI/ColorVision.UI/ConfigSetting/ConfigSettingManager.cs", "UI/ColorVision.Common/Interfaces/ConfigSetting", "UI/ColorVision.UI/AssemblyHandler.cs"]
 related: ["ui.desktop", "ui.configuration", "ui.property-grid", "ui.discovery", "ui.hotkeys", "ui.search", "ui.localization", "operations.exports", "delivery.update", "ui.storage-maintenance", "ui.desktop-pet"]
 ---
@@ -46,7 +46,7 @@ related: ["ui.desktop", "ui.configuration", "ui.property-grid", "ui.discovery", 
 
 ## 侧栏、搜索与自定义页面
 
-主题模式、预设、颜色、字体和启动页主题使用独立 `Appearance` 导航组，紧跟常规。常规页保留语言、启动恢复窗口和 Windows 经典菜单，仍使用 `Appearance` 分区，显示为“界面”；日志级别使用 `Diagnostics`，排在更新与网络之前。聚合启动更新、更新前快照和代理设置使用 `Updates`；流程后处理时间和实验功能位于“其他”（`Other`）。侧栏固定宽度，内容区限制最大宽度，标题与设置内容共用纵向滚动和左边界；切换导航组或更新搜索会滚动回顶部。分组标题加粗，行标题使用普通字重，说明使用次要颜色；分隔线在卡片内部缩进，说明单行省略，悬停可读完整内容。
+主题模式、预设、颜色、字体和启动页主题使用独立 `Appearance` 导航组，紧跟常规。常规页保留语言、启动恢复窗口和 Windows 经典菜单，仍使用 `Appearance` 分区，显示为“界面”；日志级别使用 `Diagnostics`，排在更新与网络之前。启动检查、更新前快照和代理设置使用 `Updates`；流程后处理时间和实验功能位于“其他”（`Other`）。侧栏固定宽度，内容区限制最大宽度，标题与设置内容共用纵向滚动和左边界；切换导航组或更新搜索会滚动回顶部。分组标题加粗，行标题使用普通字重，说明使用次要颜色；分隔线在卡片内部缩进，说明单行省略，悬停可读完整内容。
 
 普通输入框使用 200 DIP 容器；开关、单个下拉框及 `ConfigSettingLayout.InlineAuto` 编辑器按内容宽度右对齐，下拉框最大宽度为 320 DIP。`Wide` 继续跨行显示空间较大的编辑器。生成单个编辑器后清除原属性面板的标签间距，不再叠加子控件最小宽度；否则 WPF 可能将超出布局槽的左边框裁切。复合属性编辑器保留其内部尺寸规则，不递归强制每个子输入框的宽度。设置行使用显式的 `SettingsComboBoxStyle`：圆角按钮和浮层、浅色悬停、选中项右侧勾选，并保留原生 ComboBox 的绑定、可编辑输入、键盘和滚动行为。它不作为自定义页的隐式样式，避免影响维护等页面的小型选择器。
 
@@ -56,7 +56,7 @@ related: ["ui.desktop", "ui.configuration", "ui.property-grid", "ui.discovery", 
 
 “快捷键”页内部另有动作搜索，匹配名称、说明、ID、分类、来源和键位文字；它与设置窗口侧栏搜索独立。侧栏不会自动递归查询快捷键列表的每个动作，详见[快捷键编辑](./hotkeys.md)。
 
-`SettingWindowController` 在加载时通过 `SettingEntryCatalog` 把元数据变成 `SettingEntry`；缺少属性源、绑定名或对应属性的条目不能成为普通属性行。`SettingMetadataResolver` 负责稳定条目 ID、标题、说明、导航分组、内容分区和搜索文本。窗口与全局搜索共用这一目录投影，包括下述启动更新聚合规则。
+`SettingWindowController` 在加载时通过 `SettingEntryCatalog` 把元数据变成 `SettingEntry`；缺少属性源、绑定名或对应属性的条目不能成为普通属性行。`SettingMetadataResolver` 负责稳定条目 ID、标题、说明、导航分组、内容分区和搜索文本。窗口与全局搜索共用这一目录投影。
 
 | 行为 | 当前规则 |
 | --- | --- |
@@ -81,16 +81,12 @@ related: ["ui.desktop", "ui.configuration", "ui.property-grid", "ui.discovery", 
 搜索结果使用解析后的标题、说明和分组/分区文本，`Aliases` 包含目录已有的 `SearchText`。`CategoryKey=Settings` 与命令结果分开展示；兼容旧开关时仍使用 `SearchType.Menu`，所以 `EnableMenuIndex` 也控制这些设置候选。匹配排序、异步调度和结果执行归[产品搜索契约](./search.md)，不改变设置窗口内部仍按整串匹配的侧栏筛选规则。
 
 - Property 项 ID 根据源类型的程序集名、完整类型名与 BindingName 建立，不随显示标题或界面语言变化；非 Property 项使用来源/View 类型和 Group 等标识，缺少来源及 View 时才以名称补足。它不是持久化配置键，也不能保证未提供稳定来源的任意插件项跨版本不变。
-- 启动更新始终使用 `setting:startup-check-updates`，搜索只出现实际渲染的聚合项，不分别暴露两个已经收起的原始属性。搜索 provider 按 ID 保留首项去重，不改变设置 manager 或窗口可能含重复元数据的原有规则。
+- 启动更新保留 `setting:startup-check-updates` 作为稳定 ID。搜索 provider 按 ID 保留首项去重，不改变设置 manager 或窗口可能含重复元数据的原有规则。
 - 选择结果仅请求导航。`NavigateToSetting` 在当前窗口目录找到 ID 后清除旧筛选、选择其分组，并在布局可见后请求将对应行/页面带入视口；未找到返回 false，不修改设置值，也不扫描自定义页面内部控件。返回 true 只表示找到渲染目标，不证明受动态可见性限制的行已经显示，或自定义页面初始化成功。
 
-## “启动检查更新”是聚合开关
+## 启动时检查更新
 
-`SettingEntryCatalog` 特判 Property 项的 `IsAutoUpdate`：源对象的运行时类型简单名称为 `AutoUpdateConfig` 或 `MarketplaceWindowConfig` 时，收起原始行并组合为“启动检查更新”。每类保留遇到的最后一项；有效目标只有一个时也能生成聚合行，不应假定两个配置一定都被发现。
-
-`AggregatedBoolSetting.IsChecked` 的 getter 使用 `Any`：**打勾只说明至少一个目标为 true，不证明主程序和插件自动更新都开启**。setter 依次将同一个值写入可写目标；不是事务，后面的写入异常不回滚前面的修改。它不订阅目标各自的变化，外部改值也不保证当前勾选立即刷新。
-
-聚合器不保存文件、不联网检查也不直接安装更新。实际启动检查、缓存和安装流程归[更新机制](../../02-developer-guide/deployment/auto-update.md)；界面勾选不能替代更新流程完成证据。
+该条目直接绑定主程序的 `AutoUpdateConfig.IsAutoUpdate`，同时控制主程序和插件的自动更新。`SettingEntryCatalog` 为它提供本地化说明及“插件更新”等搜索词。 [更新机制](../../02-developer-guide/deployment/auto-update.md)
 
 ## 源码定位与验证缺口
 
@@ -98,7 +94,7 @@ related: ["ui.desktop", "ui.configuration", "ui.property-grid", "ui.discovery", 
 | --- | --- |
 | 选项/搜索入口复用与关闭后的保存 | `Settings/MenuOptions.cs`、`SettingSearchProvider.cs` 中的 `SettingNavigation` |
 | 窗口组成和事件转发 | `Settings/SettingWindow.xaml`、`SettingWindow.xaml.cs` |
-| 元数据目录、分组与聚合开关 | `Settings/SettingEntryCatalog.cs`、`SettingMetadataResolver.cs`、`SettingWindowController.cs`、`AggregatedBoolSetting.cs` |
+| 元数据目录与分组 | `Settings/SettingEntryCatalog.cs`、`SettingMetadataResolver.cs`、`SettingWindowController.cs` |
 | 全局设置候选与精确行定位 | `Settings/SettingSearchProvider.cs`、`SettingWindow.NavigateToSetting` |
 | 活对象编辑、自定义页面复用 | `Settings/SettingRowFactory.cs`、`SettingEntry.cs` |
 | 设置发现与失效范围 | `UI/ColorVision.UI/ConfigSetting/ConfigSettingManager.cs` |

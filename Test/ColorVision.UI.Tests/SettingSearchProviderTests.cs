@@ -1,4 +1,5 @@
 using ColorVision.UI.Desktop.Settings;
+using ColorVision.Update;
 using System.Globalization;
 using System.Reflection;
 using System.Windows.Controls;
@@ -47,18 +48,18 @@ public sealed class SettingSearchProviderTests
     }
 
     [Fact]
-    public void StartupUpdateSearchMatchesTheSingleAggregatedWindowEntryWithoutReadingFlags()
+    public void StartupUpdateSearchMatchesTheSingleSettingBoundToTheApplicationConfig()
     {
-        var application = new AutoUpdateConfig();
-        var plugin = new MarketplaceWindowConfig();
-        IReadOnlyList<ISearch> results = Build(
-        [
-            new() { Source = application, BindingName = nameof(AutoUpdateConfig.IsAutoUpdate), Name = "App updates" },
-            new() { Source = plugin, BindingName = nameof(MarketplaceWindowConfig.IsAutoUpdate), Name = "Plugin updates" }
-        ], _ => { });
-        ISearch result = Assert.Single(results);
-        Assert.Equal("setting:startup-check-updates", result.GuidId);
-        Assert.Equal(0, application.Reads + plugin.Reads);
+        var application = new AutoUpdateConfig { IsAutoUpdate = false };
+        ConfigSettingMetadata[] settings =
+        [new() { Source = application, BindingName = nameof(AutoUpdateConfig.IsAutoUpdate), Section = ConfigSettingConstants.SectionUpdates }];
+
+        SettingEntry entry = Assert.Single(SettingEntryCatalog.Create(settings));
+        Assert.Same(application, entry.Metadata.Source);
+        Assert.Equal(nameof(AutoUpdateConfig.IsAutoUpdate), entry.PropertyInfo?.Name);
+        Assert.False(Assert.IsType<bool>(entry.PropertyInfo!.GetValue(entry.Metadata.Source)));
+        Assert.Equal("setting:startup-check-updates", entry.Id);
+        Assert.Equal(entry.Id, Assert.Single(Build(settings, _ => { })).GuidId);
     }
 
     [Fact]
@@ -93,18 +94,6 @@ public sealed class SettingSearchProviderTests
     {
         public static int ConstructorCalls;
         public UnconstructedPage() { ConstructorCalls++; throw new InvalidOperationException("Do not construct UI to index it."); }
-    }
-
-    private sealed class AutoUpdateConfig
-    {
-        public int Reads;
-        public bool IsAutoUpdate { get { Reads++; throw new InvalidOperationException(); } set { } }
-    }
-
-    private sealed class MarketplaceWindowConfig
-    {
-        public int Reads;
-        public bool IsAutoUpdate { get { Reads++; throw new InvalidOperationException(); } set { } }
     }
 
     private sealed class SafeSettings

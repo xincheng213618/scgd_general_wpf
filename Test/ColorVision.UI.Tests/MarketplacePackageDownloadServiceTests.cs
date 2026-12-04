@@ -44,9 +44,11 @@ namespace ColorVision.UI.Tests
         [Fact]
         public async Task EnsurePackageAvailableAsync_DownloadsFromTheSourceCapturedByThePlan()
         {
+            string cachedPath = CreatePackage("PluginA", "1.0.0", """{"id":"PluginA","name":"Package from another source"}""");
             var downloader = new FakeMarketplacePackageDownloader();
-            var service = CreateService(new FakeMarketplacePackageClient(), downloader,
-                new FakeMarketplacePackageInstaller(), new FakeMarketplacePackageUi(_downloadDirectory));
+            var installer = new FakeMarketplacePackageInstaller();
+            var client = new FakeMarketplacePackageClient { ExistingFileResolver = (_, _, _, _) => cachedPath };
+            var service = CreateService(client, downloader, installer, new FakeMarketplacePackageUi(_downloadDirectory));
             var request = new MarketplacePackageRequest
             {
                 PluginId = "PluginA",
@@ -57,6 +59,8 @@ namespace ColorVision.UI.Tests
             await service.EnsurePackageAvailableAsync(request, showFailureDialog: false);
 
             Assert.Equal("http://relay.test:9998/api/packages/PluginA/1.0.0", Assert.Single(downloader.Invocations).Url);
+            Assert.True(File.Exists(cachedPath));
+            Assert.Empty(installer.InstallCalls);
         }
 
         [Theory]

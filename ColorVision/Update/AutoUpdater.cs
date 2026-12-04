@@ -83,11 +83,21 @@ namespace ColorVision.Update
         public static AutoUpdateConfig Instance  => ConfigService.Instance.GetRequiredService<AutoUpdateConfig>();
 
         /// <summary>
-        /// 是否自动更新
+        /// 启动时检查主程序及插件更新，并允许退出时自动安装已准备的更新。
         /// </summary>
-        [ConfigSetting(Order = 500, Section = ConfigSettingConstants.SectionBasic, Description = "CheckUpdatesOnStartupDescription")]
+        [ConfigSetting(Order = 500, Section = ConfigSettingConstants.SectionUpdates, Description = "CheckUpdatesOnStartupDescription")]
         [DisplayName("CheckUpdatesOnStartup")]
-        public bool IsAutoUpdate { get => _IsAutoUpdate; set { _IsAutoUpdate = value; OnPropertyChanged(); } }
+        public bool IsAutoUpdate
+        {
+            get => _IsAutoUpdate;
+            set
+            {
+                if (_IsAutoUpdate == value)
+                    return;
+                _IsAutoUpdate = value;
+                OnPropertyChanged();
+            }
+        }
         private bool _IsAutoUpdate = true;
 
     }

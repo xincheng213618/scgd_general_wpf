@@ -7,6 +7,7 @@ using ColorVision.UI.Marketplace;
 using log4net;
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
@@ -137,8 +138,6 @@ namespace ColorVision.Update
                     try
                     {
                         UpdatePlansResult plansResult = await GetUpdatePlansAsync(
-                            includeApplicationUpdates: true,
-                            includePluginUpdates: true,
                             includeCurrentHostPluginUpdatesWhenFullApplicationUpdate: false,
                             requestKind: UpdateCheckRequestKind.Interactive,
                             cancellationToken: previewCancellation.Token);
@@ -147,8 +146,6 @@ namespace ColorVision.Update
                             log.Info("Retrying the interactive update check after a transient update-service failure.");
                             await Task.Delay(InteractiveRetryDelay, previewCancellation.Token);
                             plansResult = await GetUpdatePlansAsync(
-                                includeApplicationUpdates: true,
-                                includePluginUpdates: true,
                                 includeCurrentHostPluginUpdatesWhenFullApplicationUpdate: false,
                                 requestKind: UpdateCheckRequestKind.Interactive,
                                 cancellationToken: previewCancellation.Token);
@@ -266,25 +263,26 @@ namespace ColorVision.Update
             if (Debugger.IsAttached)
                 return;
 
-            bool includeApplicationUpdates = AutoUpdateConfig.Instance.IsAutoUpdate;
-            bool includePluginUpdates = MarketplaceWindowConfig.Instance.IsAutoUpdate;
-
-            if (!includeApplicationUpdates && !includePluginUpdates)
+            AutoUpdateConfig config = AutoUpdateConfig.Instance;
+            config.PropertyChanged -= AutoUpdateSettingChanged;
+            config.PropertyChanged += AutoUpdateSettingChanged;
+            if (!config.IsAutoUpdate)
                 return;
 
             await _locker.WaitAsync(cancellationToken);
             try
             {
+                if (!config.IsAutoUpdate)
+                    return;
+
                 UpdatePlansResult plansResult = await GetUpdatePlansAsync(
-                    includeApplicationUpdates: includeApplicationUpdates,
-                    includePluginUpdates: includePluginUpdates,
                     includeCurrentHostPluginUpdatesWhenFullApplicationUpdate: true,
                     requestKind: UpdateCheckRequestKind.Startup,
                     cancellationToken: cancellationToken);
                 AutoUpdatePlan? applicationPlan = plansResult.ApplicationPlan;
                 CombinedPluginUpdatePlan? pluginPlan = plansResult.PluginPlan;
 
-                if (!HasUpdates(applicationPlan, pluginPlan))
+                if (!config.IsAutoUpdate || !HasUpdates(applicationPlan, pluginPlan))
                 {
                     ClearPendingStartupUpdate();
                     return;
@@ -306,12 +304,29 @@ namespace ColorVision.Update
             }
         }
 
+        private static void AutoUpdateSettingChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(AutoUpdateConfig.IsAutoUpdate) && sender is AutoUpdateConfig { IsAutoUpdate: false })
+                ClearPendingStartupUpdate();
+        }
+
         public static async Task StartPendingStartupUpdateAsync(CancellationToken cancellationToken = default)
         {
             await _locker.WaitAsync(cancellationToken);
             try
             {
-                (AutoUpdatePlan? applicationPlan, CombinedPluginUpdatePlan? pluginPlan) = await BuildPendingStartupPlansAsync(cancellationToken);
+                if (!AutoUpdateConfig.Instance.IsAutoUpdate)
+                    return;
+
+                UpdatePlansResult result = await GetUpdatePlansAsync(
+                    includeCurrentHostPluginUpdatesWhenFullApplicationUpdate: false,
+                    requestKind: UpdateCheckRequestKind.Refresh,
+                    cancellationToken: cancellationToken);
+                AutoUpdatePlan? applicationPlan = result.ApplicationPlan;
+                CombinedPluginUpdatePlan? pluginPlan = result.PluginPlan;
+
+                if (!AutoUpdateConfig.Instance.IsAutoUpdate)
+                    return;
 
                 if (!HasUpdates(applicationPlan, pluginPlan))
                 {
@@ -322,6 +337,9 @@ namespace ColorVision.Update
 
                 UpdatePreviewDialogContext defaultContext = UpdatePreviewContextFactory.Build(applicationPlan, pluginPlan, isStartupCheck: true);
                 await FinishPendingPrefetchAsync(cancellationToken);
+                if (!AutoUpdateConfig.Instance.IsAutoUpdate)
+                    return;
+
                 ApplySelectedApplicationChoices(
                     ref applicationPlan,
                     GetSelectedApplicationUpdateMode(defaultContext));
@@ -514,7 +532,7 @@ namespace ColorVision.Update
         {
             AutoUpdatePlan? applicationPlan = _pendingStartupApplicationPlan;
             CombinedPluginUpdatePlan? pluginPlan = _pendingStartupPluginPlan;
-            if (!HasUpdates(applicationPlan, pluginPlan))
+            if (!HasUpdates(applicationPlan, pluginPlan) || !AutoUpdateConfig.Instance.IsAutoUpdate)
                 return false;
 
             bool applicationPackagesReady = false;
@@ -666,27 +684,11 @@ namespace ColorVision.Update
             return paths.Count == plan.Updates.Count;
         }
 
-        private static async Task<(AutoUpdatePlan? ApplicationPlan, CombinedPluginUpdatePlan? PluginPlan)> BuildPendingStartupPlansAsync(CancellationToken cancellationToken)
-        {
-            UpdatePlansResult result = await GetUpdatePlansAsync(
-                includeApplicationUpdates: AutoUpdateConfig.Instance.IsAutoUpdate,
-                includePluginUpdates: MarketplaceWindowConfig.Instance.IsAutoUpdate,
-                includeCurrentHostPluginUpdatesWhenFullApplicationUpdate: false,
-                requestKind: UpdateCheckRequestKind.Refresh,
-                cancellationToken: cancellationToken);
-            return (result.ApplicationPlan, result.PluginPlan);
-        }
-
         private static async Task<UpdatePlansResult> GetUpdatePlansAsync(
-            bool includeApplicationUpdates,
-            bool includePluginUpdates,
             bool includeCurrentHostPluginUpdatesWhenFullApplicationUpdate,
             UpdateCheckRequestKind requestKind,
             CancellationToken cancellationToken)
         {
-            bool includeCurrentHostPlugins = includeApplicationUpdates
-                && includePluginUpdates
-                && includeCurrentHostPluginUpdatesWhenFullApplicationUpdate;
             SharedUpdateCheck sharedCheck;
             bool reused;
             lock (_updateCheckLock)
@@ -696,9 +698,7 @@ namespace ColorVision.Update
                     && ReferenceEquals(_sharedUpdateCheck.Sources, sources)
                     && CanReuseSharedUpdateCheck(
                         _sharedUpdateCheck,
-                        includeApplicationUpdates,
-                        includePluginUpdates,
-                        includeCurrentHostPlugins,
+                        includeCurrentHostPluginUpdatesWhenFullApplicationUpdate,
                         requestKind);
                 if (reused)
                 {
@@ -708,16 +708,12 @@ namespace ColorVision.Update
                 {
                     UpdateCheckReuseState reuseState = new(requestKind == UpdateCheckRequestKind.Startup);
                     sharedCheck = new SharedUpdateCheck(
-                        includeApplicationUpdates,
-                        includePluginUpdates,
-                        includeCurrentHostPlugins,
+                        includeCurrentHostPluginUpdatesWhenFullApplicationUpdate,
                         sources,
                         requestKind,
                         reuseState,
                         BuildSharedUpdateCheckAsync(
-                            includeApplicationUpdates,
-                            includePluginUpdates,
-                            includeCurrentHostPlugins,
+                            includeCurrentHostPluginUpdatesWhenFullApplicationUpdate,
                             requestKind != UpdateCheckRequestKind.Startup,
                             reuseState));
                     _sharedUpdateCheck = sharedCheck;
@@ -728,23 +724,15 @@ namespace ColorVision.Update
                 log.Info("Reusing the update check already in progress or the unconsumed recent startup result.");
 
             UpdatePlanCheckResult result = await sharedCheck.Task.WaitAsync(cancellationToken);
-            return CopyUpdatePlansForConsumer(
-                result,
-                includeApplicationUpdates,
-                includePluginUpdates,
-                includeCurrentHostPlugins);
+            return CopyUpdatePlansForConsumer(result, includeCurrentHostPluginUpdatesWhenFullApplicationUpdate);
         }
 
         private static async Task<UpdatePlanCheckResult> BuildSharedUpdateCheckAsync(
-            bool includeApplicationUpdates,
-            bool includePluginUpdates,
             bool includeCurrentHostPluginUpdatesWhenFullApplicationUpdate,
             bool refreshSource,
             UpdateCheckReuseState reuseState)
         {
             UpdatePlansResult plansResult = await BuildUpdatePlansAsync(
-                includeApplicationUpdates,
-                includePluginUpdates,
                 includeCurrentHostPluginUpdatesWhenFullApplicationUpdate,
                 refreshSource,
                 CancellationToken.None);
@@ -760,17 +748,11 @@ namespace ColorVision.Update
 
         private static bool CanReuseSharedUpdateCheck(
             SharedUpdateCheck sharedCheck,
-            bool includeApplicationUpdates,
-            bool includePluginUpdates,
             bool includeCurrentHostPluginUpdatesWhenFullApplicationUpdate,
             UpdateCheckRequestKind requestKind)
         {
-            if (!CanReuseUpdateCheckOptions(
-                sharedCheck.IncludeApplicationUpdates,
-                sharedCheck.IncludePluginUpdates,
+            if (!CanReusePluginCoverage(
                 sharedCheck.IncludeCurrentHostPluginUpdatesWhenFullApplicationUpdate,
-                includeApplicationUpdates,
-                includePluginUpdates,
                 includeCurrentHostPluginUpdatesWhenFullApplicationUpdate))
             {
                 return false;
@@ -787,18 +769,8 @@ namespace ColorVision.Update
                 DateTimeOffset.UtcNow);
         }
 
-        internal static bool CanReuseUpdateCheckOptions(
-            bool existingIncludesApplicationUpdates,
-            bool existingIncludesPluginUpdates,
-            bool existingIncludesCurrentHostPlugins,
-            bool requestedIncludesApplicationUpdates,
-            bool requestedIncludesPluginUpdates,
-            bool requestedIncludesCurrentHostPlugins)
-        {
-            return existingIncludesApplicationUpdates == requestedIncludesApplicationUpdates
-                && existingIncludesPluginUpdates == requestedIncludesPluginUpdates
-                && (!requestedIncludesCurrentHostPlugins || existingIncludesCurrentHostPlugins);
-        }
+        internal static bool CanReusePluginCoverage(bool existingIncludesCurrentHostPlugins, bool requestedIncludesCurrentHostPlugins)
+            => !requestedIncludesCurrentHostPlugins || existingIncludesCurrentHostPlugins;
 
         internal static bool ShouldRetryInteractiveCheck(UpdateServerCheckStatus status)
         {
@@ -807,11 +779,9 @@ namespace ColorVision.Update
 
         private static UpdatePlansResult CopyUpdatePlansForConsumer(
             UpdatePlanCheckResult result,
-            bool includeApplicationUpdates,
-            bool includePluginUpdates,
             bool includeCurrentHostPluginUpdatesWhenFullApplicationUpdate)
         {
-            AutoUpdatePlan? applicationPlan = includeApplicationUpdates && result.ApplicationPlan != null
+            AutoUpdatePlan? applicationPlan = result.ApplicationPlan != null
                 ? new AutoUpdatePlan
                 {
                     CurrentVersion = result.ApplicationPlan.CurrentVersion,
@@ -821,8 +791,7 @@ namespace ColorVision.Update
                     SourceUrl = result.ApplicationPlan.SourceUrl,
                 }
                 : null;
-            bool canUsePluginPlan = includePluginUpdates
-                && result.PluginPlan != null
+            bool canUsePluginPlan = result.PluginPlan != null
                 && (applicationPlan?.IsIncremental != false || includeCurrentHostPluginUpdatesWhenFullApplicationUpdate);
             CombinedPluginUpdatePlan? pluginPlan = canUsePluginPlan
                 ? ClonePluginPlan(result.PluginPlan!)
@@ -844,8 +813,6 @@ namespace ColorVision.Update
         }
 
         private static async Task<UpdatePlansResult> BuildUpdatePlansAsync(
-            bool includeApplicationUpdates,
-            bool includePluginUpdates,
             bool includeCurrentHostPluginUpdatesWhenFullApplicationUpdate,
             bool refreshSource,
             CancellationToken cancellationToken)
@@ -858,18 +825,15 @@ namespace ColorVision.Update
 
             Stopwatch stopwatch = Stopwatch.StartNew();
             UpdateSourceSelection source = await UpdateSourceSelector.GetUpdateSourceAsync(cancellationToken, refreshSource);
-            MarketplaceManager? marketplaceManager = includePluginUpdates ? MarketplaceManager.GetInstance() : null;
-            Task<AutoUpdatePlanCheckResult> applicationTask = includeApplicationUpdates
-                ? AutoUpdater.GetUpdatePlanCheckResultAsync(forceRefresh: false, cancellationToken, source)
-                : Task.FromResult(new AutoUpdatePlanCheckResult(null, UpdateServerCheckStatus.Success));
-            Task<IReadOnlyDictionary<string, string?>>? pluginVersionsTask = marketplaceManager?.RefreshVersionsForSourceAsync(source.Url, cancellationToken);
+            MarketplaceManager marketplaceManager = MarketplaceManager.GetInstance();
+            Task<AutoUpdatePlanCheckResult> applicationTask = AutoUpdater.GetUpdatePlanCheckResultAsync(forceRefresh: false, cancellationToken, source);
+            Task<IReadOnlyDictionary<string, string?>> pluginVersionsTask = marketplaceManager.RefreshVersionsForSourceAsync(source.Url, cancellationToken);
 
             bool pluginVersionsAvailable = true;
             IReadOnlyDictionary<string, string?>? pluginVersions = null;
             try
             {
-                if (pluginVersionsTask != null)
-                    pluginVersions = await pluginVersionsTask;
+                pluginVersions = await pluginVersionsTask;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -885,7 +849,7 @@ namespace ColorVision.Update
             AutoUpdatePlan? applicationPlan = applicationResult.Plan;
 
             CombinedPluginUpdatePlan? pluginPlan = null;
-            if (marketplaceManager != null && pluginVersions != null)
+            if (pluginVersions != null)
             {
                 Version? hostVersion = ResolvePluginPlanHostVersion(
                     applicationPlan,
@@ -930,8 +894,6 @@ namespace ColorVision.Update
             UpdateServerCheckStatus ServerCheckStatus);
 
         private sealed record SharedUpdateCheck(
-            bool IncludeApplicationUpdates,
-            bool IncludePluginUpdates,
             bool IncludeCurrentHostPluginUpdatesWhenFullApplicationUpdate,
             IReadOnlyList<string> Sources,
             UpdateCheckRequestKind RequestKind,

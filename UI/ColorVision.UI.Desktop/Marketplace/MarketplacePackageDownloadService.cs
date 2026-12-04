@@ -362,6 +362,10 @@ namespace ColorVision.UI.Desktop.Marketplace
             if (MarketplaceConfig.IsFolderSource(downloadUrl))
                 return await Task.Run(() => PrepareOfflinePackageAsync(request, downloadUrl, showFailureDialog, cancellationToken), cancellationToken).ConfigureAwait(false);
 
+            // A shared cache filename does not identify the source. Let the downloader validate against the requested URL.
+            if (request.SourceUrl != null && string.IsNullOrWhiteSpace(request.ExpectedHash))
+                return (null, new PackageDownload(request, downloadUrl, request.ExpectedHash, IsOffline: false));
+
             string? existingFile = _client.GetExistingFileIfValid(_ui.DownloadDirectory, request.PluginId, request.Version, request.ExpectedHash);
             if (existingFile != null)
             {

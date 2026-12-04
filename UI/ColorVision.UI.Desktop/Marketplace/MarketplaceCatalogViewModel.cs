@@ -1,6 +1,7 @@
 using ColorVision.Common.MVVM;
 using ColorVision.UI.Desktop.Properties;
 using ColorVision.UI.Marketplace;
+using ColorVision.Update;
 using log4net;
 using System.Collections.ObjectModel;
 using System.Net.Http;
@@ -17,6 +18,7 @@ namespace ColorVision.UI.Desktop.Marketplace
         private readonly Action<MarketplaceDetailContext?> _detailChanged;
         private CancellationTokenSource? _loadPageCancellation;
         private CancellationTokenSource? _loadDetailCancellation;
+        private string? _loadedCatalogSource;
         private MarketplacePluginSummary? _selectedPlugin;
         private MarketplaceDetailContext? _selectedDetailContext;
         private bool _isInitialized;
@@ -40,6 +42,7 @@ namespace ColorVision.UI.Desktop.Marketplace
             {
                 OnPropertyChanged(nameof(HasItems));
                 OnPropertyChanged(nameof(IsEmpty));
+                OnPropertyChanged(nameof(HasBlockingError));
             };
         }
 
@@ -107,6 +110,7 @@ namespace ColorVision.UI.Desktop.Marketplace
                 _hasError = value;
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(IsEmpty));
+                OnPropertyChanged(nameof(HasBlockingError));
             }
         }
 
@@ -142,6 +146,7 @@ namespace ColorVision.UI.Desktop.Marketplace
 
         public bool HasItems => MarketplacePlugins.Count > 0;
         public bool IsEmpty => !IsLoading && !HasError && MarketplacePlugins.Count == 0;
+        public bool HasBlockingError => HasError && !HasItems;
 
         public async Task InitializeAsync(CancellationToken cancellationToken = default)
         {
@@ -170,9 +175,11 @@ namespace ColorVision.UI.Desktop.Marketplace
             IsOffline = false;
             StatusText = Resources.Loading + "...";
 
+            string? sourceUrl = null;
             try
             {
-                List<MarketplacePluginSummary> plugins = await _client.LoadCatalogAsync(cancellationToken);
+                sourceUrl = await UpdateSourceSelector.GetUpdateSourceUrlAsync(cancellationToken);
+                List<MarketplacePluginSummary> plugins = await _client.LoadCatalogAsync(sourceUrl, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
 
                 string? selectedPluginId = SelectedPlugin?.PluginId;
@@ -205,9 +212,10 @@ namespace ColorVision.UI.Desktop.Marketplace
                 {
                     SelectedDetailContext = null;
                 }
+                _loadedCatalogSource = sourceUrl;
                 _isInitialized = true;
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 if (ReferenceEquals(_loadPageCancellation, operationCancellation))
                     _isInitialized = false;
@@ -220,12 +228,19 @@ namespace ColorVision.UI.Desktop.Marketplace
                 log.Debug($"LoadCatalogAsync failed: {ex.Message}");
                 _isInitialized = false;
                 HasError = true;
-                IsOffline = ex is HttpRequestException || ex is TaskCanceledException;
-                ReplaceCollection(MarketplacePlugins, Array.Empty<MarketplacePluginSummary>());
-                ReplaceCollection(PackageSuggestions, Array.Empty<string>());
-                TotalCount = 0;
-                SelectedPlugin = null;
-                SelectedDetailContext = null;
+                bool isTransient = ex is OperationCanceledException
+                    || ex is HttpRequestException httpError
+                    && (httpError.StatusCode == null || UpdateHttpClientProvider.IsTransientStatusCode(httpError.StatusCode.Value));
+                IsOffline = ex is HttpRequestException or OperationCanceledException;
+                if (!isTransient || sourceUrl == null || !string.Equals(sourceUrl, _loadedCatalogSource, StringComparison.Ordinal))
+                {
+                    _loadedCatalogSource = null;
+                    ReplaceCollection(MarketplacePlugins, Array.Empty<MarketplacePluginSummary>());
+                    ReplaceCollection(PackageSuggestions, Array.Empty<string>());
+                    TotalCount = 0;
+                    SelectedPlugin = null;
+                    SelectedDetailContext = null;
+                }
                 StatusText = Resources.MarketplaceLoadFailed;
             }
             finally
@@ -245,10 +260,10 @@ namespace ColorVision.UI.Desktop.Marketplace
                 return;
 
             CancelAndDispose(ref _loadDetailCancellation);
+            SelectedDetailContext = null;
             if (summary == null)
             {
                 IsLoadingDetail = false;
-                SelectedDetailContext = null;
                 return;
             }
 
@@ -259,13 +274,12 @@ namespace ColorVision.UI.Desktop.Marketplace
             try
             {
                 IsLoadingDetail = true;
-                MarketplacePluginDetail? detail = await _client.GetPluginDetailAsync(summary.PluginId, cancellationToken);
+                MarketplacePluginDetail? detail = summary.UpdateSourceUrl is string sourceUrl
+                    ? await _client.GetPluginDetailFromSourceAsync(sourceUrl, summary.PluginId, cancellationToken)
+                    : await _client.GetPluginDetailAsync(summary.PluginId, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 if (detail == null)
-                {
-                    SelectedDetailContext = null;
                     return;
-                }
 
                 PluginInfoVM? installedPlugin = _installedPluginLookup(summary.PluginId);
                 var context = new MarketplaceDetailContext(detail, installedPlugin);

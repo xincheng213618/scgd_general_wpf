@@ -2,6 +2,7 @@ using ColorVision.Settings.Maintenance;
 using ColorVision.Themes;
 using ColorVision.UI.Desktop.Settings;
 using ColorVision.UI.Maintenance;
+using ColorVision.Update;
 using System.Globalization;
 using System.IO;
 using System.Reflection;
@@ -709,8 +710,7 @@ public sealed class StorageMaintenanceTests
                     BindingName = nameof(ThemeConfig.Theme), Source = theme, Layout = ConfigSettingLayout.Wide, Order = -40 },
                 new() { Name = "用户界面语言", Description = "选择界面显示语言，跟随系统时使用系统语言。", Section = ConfigSettingConstants.SectionAppearance,
                     BindingName = nameof(PreviewSettings.Language), Source = values, Order = -30 },
-                new() { Name = "主程序更新", Section = ConfigSettingConstants.SectionUpdates, BindingName = "IsAutoUpdate", Source = new AutoUpdateConfig(), Order = 500 },
-                new() { Name = "插件更新", Section = ConfigSettingConstants.SectionUpdates, BindingName = "IsAutoUpdate", Source = new MarketplaceWindowConfig(), Order = 510 },
+                new() { Section = ConfigSettingConstants.SectionUpdates, BindingName = nameof(AutoUpdateConfig.IsAutoUpdate), Source = new AutoUpdateConfig(), Order = 500 },
                 new() { Name = "更新前创建程序快照", Description = "在安装更新前保留当前程序文件，以便回退。", Section = ConfigSettingConstants.SectionUpdates,
                     BindingName = nameof(PreviewSettings.CreateSnapshot), Source = values, Order = 520 },
                 new() { Name = "不使用系统代理", Description = "network-only-fixture：仅用于验证搜索不会访问网络。", Section = ConfigSettingConstants.SectionUpdates,
@@ -956,8 +956,6 @@ public sealed class StorageMaintenanceTests
         public bool NoProxy { get; set; } = true;
         public bool EnableDiagnostics { get; set; }
     }
-    public sealed class AutoUpdateConfig { public bool IsAutoUpdate { get; set; } = true; }
-    public sealed class MarketplaceWindowConfig { public bool IsAutoUpdate { get; set; } = true; }
     public sealed class PreviewToolsPage : UserControl
     {
         public PreviewToolsPage() => Content = new Border { Height = 1600, Child = new TextBlock { Text = "Isolated UI fixture", VerticalAlignment = VerticalAlignment.Top } };

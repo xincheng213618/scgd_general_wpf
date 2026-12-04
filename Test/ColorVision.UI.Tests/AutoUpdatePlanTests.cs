@@ -1,4 +1,5 @@
 using ColorVision.UI.Desktop.Download;
+using ColorVision.UI.Desktop.Marketplace;
 using ColorVision.Update;
 using Newtonsoft.Json;
 using System.Diagnostics;
@@ -18,6 +19,17 @@ namespace ColorVision.UI.Tests
             Assert.NotNull(config);
             Assert.False(config.IsAutoUpdate);
             Assert.Null(typeof(AutoUpdateConfig).GetProperty("SkippedVersion"));
+        }
+
+        [Fact]
+        public void LegacyPluginAutoUpdateFlagDoesNotOverrideApplicationOptOut()
+        {
+            AutoUpdateConfig application = JsonConvert.DeserializeObject<AutoUpdateConfig>("""{"IsAutoUpdate":false}""")!;
+            MarketplaceWindowConfig marketplace = JsonConvert.DeserializeObject<MarketplaceWindowConfig>("""{"IsAutoUpdate":true,"Width":850}""")!;
+
+            Assert.False(application.IsAutoUpdate);
+            Assert.Equal(850, marketplace.Width);
+            Assert.DoesNotContain("IsAutoUpdate", JsonConvert.SerializeObject(marketplace), StringComparison.Ordinal);
         }
 
         [Fact]
@@ -549,29 +561,18 @@ namespace ColorVision.UI.Tests
         }
 
         [Theory]
-        [InlineData(true, true, true, true, true, false, true)]
-        [InlineData(true, true, false, true, true, true, false)]
-        [InlineData(true, false, false, true, true, false, false)]
-        [InlineData(true, true, true, false, true, false, false)]
-        [InlineData(true, true, false, true, true, false, true)]
-        public void UpdateCheckReuseRequiresTheSameScopeAndCompatiblePluginCoverage(
-            bool existingApplication,
-            bool existingPlugins,
+        [InlineData(true, false, true)]
+        [InlineData(false, true, false)]
+        [InlineData(false, false, true)]
+        [InlineData(true, true, true)]
+        public void UpdateCheckReuseRequiresCompatiblePluginCoverage(
             bool existingCurrentHostPlugins,
-            bool requestedApplication,
-            bool requestedPlugins,
             bool requestedCurrentHostPlugins,
             bool expected)
         {
             Assert.Equal(
                 expected,
-                CombinedUpdateCoordinator.CanReuseUpdateCheckOptions(
-                    existingApplication,
-                    existingPlugins,
-                    existingCurrentHostPlugins,
-                    requestedApplication,
-                    requestedPlugins,
-                    requestedCurrentHostPlugins));
+                CombinedUpdateCoordinator.CanReusePluginCoverage(existingCurrentHostPlugins, requestedCurrentHostPlugins));
         }
 
         [Fact]

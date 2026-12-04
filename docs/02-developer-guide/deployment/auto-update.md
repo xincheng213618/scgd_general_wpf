@@ -3,7 +3,7 @@ knowledge_id: "delivery.update"
 knowledge_type: "topic"
 status: "current"
 summary: "检查更新、重新安装与程序备份入口，以及主程序和插件的检查复用、下载安装、失败回退与启动恢复。"
-aliases: ["检查更新","变更日志","程序备份","更新前创建程序快照","正常启动后自动存档","自动更新","更新失败","重新安装","最新完整安装包","插件回滚","重复检查更新","更新检查缓存","十分钟缓存","空结果不缓存","启动检查结果","PluginUpdater","CombinedUpdateCoordinator","UpdateCheckReuseState","LatestVersionCheckRequestCache","CanReuseUpdateCheckOptions","GetPluginUpdateMetadataAsync","ServerUnavailable","NoInternetConnection","forceRefresh","ApplicationSnapshotService","ApplicationSnapshotConfig","ApplicationSnapshotsWindow","自动存档位置","autosave.zip","还原所选",".cvx","离线升级","增量包版本链","IncrementalUpdatePackageFileProcessor","更新服务器地址","内网更新源","UpdateServerUrls","UpdateSourceSelector","CanReachUpdateService","离线更新文件夹","断网更新","OfflineUpdateFolder","export_offline_updates.py"]
+aliases: ["检查更新","变更日志","程序备份","更新前创建程序快照","正常启动后自动存档","自动更新","更新失败","重新安装","最新完整安装包","插件回滚","重复检查更新","更新检查缓存","十分钟缓存","空结果不缓存","启动检查结果","PluginUpdater","CombinedUpdateCoordinator","UpdateCheckReuseState","LatestVersionCheckRequestCache","CanReusePluginCoverage","GetPluginUpdateMetadataAsync","ServerUnavailable","NoInternetConnection","forceRefresh","ApplicationSnapshotService","ApplicationSnapshotConfig","ApplicationSnapshotsWindow","自动存档位置","autosave.zip","还原所选",".cvx","离线升级","增量包版本链","IncrementalUpdatePackageFileProcessor","更新服务器地址","内网更新源","UpdateServerUrls","UpdateSourceSelector","CanReachUpdateService","离线更新文件夹","断网更新","OfflineUpdateFolder","export_offline_updates.py"]
 code_paths: ["ColorVision/Update","ColorVision/Recovery","UI/ColorVision.UI.Desktop/Update/","UI/ColorVision.UI/Marketplace/MarketplaceConfig.cs","Scripts/export_offline_updates.py","UI/ColorVision.UI/ServiceHost/ApplicationUpdatePrivilegeBroker.cs","UI/ColorVision.UI.Desktop/Plugins/PluginUpdater.cs","UI/ColorVision.UI.Desktop/Plugins/PluginRecoveryBackupService.cs","UI/ColorVision.UI.Desktop/Marketplace/MarketplaceClient.cs","UI/ColorVision.UI.Desktop/Marketplace/MarketplaceManager.cs"]
 related: ["delivery.deployment","delivery.scripts","platform.service-host","delivery.update-scan-protection","platform.startup-integrity"]
 ---
@@ -84,6 +84,8 @@ py Scripts\export_offline_updates.py --out D:\CVUpdates --from-version 1.4.17.10
 还原按原进程 PID 等待，不按进程名关闭其他 ColorVision 实例；ShellExtension 文件保留在快照中，但不在线覆盖。当前还原路径不验证发布者签名或执行完整安装包的版本校验，不能直接套用下载包的校验保证。运行期恢复入口的任务检查、文档保存和取消规则见本页“启动恢复”。
 
 ## 后台下载与退出时更新
+
+**启动时检查更新** 由主程序的 `AutoUpdateConfig.IsAutoUpdate` 统一控制。开启时一起检查主程序和插件。关闭时清除待更新计划并取消后台预下载，退出时也跳过自动安装。旧配置沿用主程序开关的值，已保存的插件开关不再读取。手动打开 **帮助 → 检查更新** 仍会检查两类更新。
 
 更新提示显示 30 秒后会静默预下载主程序和插件包。退出时只自动应用已经完整缓存并通过校验的增量包；程序目录不可写时，必须由 `ColorVisionServiceHost` 在 3 秒内静默准备好目录权限，否则本次退出直接跳过，不弹 UAC。这3秒只约束权限准备请求，不是全部退出更新准备阶段的耗时上限。主程序和插件分别判断包是否可用：任意一方未准备好不会阻止另一方更新。完整安装程序可以预下载和复用，但不会在退出时自动运行；后台启动检查仍会按当前主程序版本独立查询和预下载兼容插件，使已经准备好的插件可以在退出时单独更新。
 
@@ -167,7 +169,7 @@ flowchart LR
 
 `AutoUpdater` 保存同 URL 的最后成功版本和 ETag。后续请求可带 `If-None-Match`，服务器返回 304 时使用旧版本并报告 `Success`。断网、超时、HTTP 异常或无效载荷可能返回旧版本，并携带 `NoInternetConnection` 或 `ServerUnavailable`；组合更新要求检查成功。交互入口仅对 `ServerUnavailable` 重试一次。
 
-`MarketplaceClient` 按来源及插件 ID 或 ID 集合保存成功响应，请求失败时可回退到同一来源的旧结果。
+`MarketplaceClient` 按来源及插件 ID 或 ID 集合保存成功响应，请求失败时可回退到同一来源的旧结果。单插件详情或更新元数据返回 404 时，清除该来源和插件 ID 的两种旧响应。较早发出的请求即使稍后成功，也不能恢复旧缓存。绑定来源的 HTTP 插件包缺少预期摘要时，由下载器向该来源校验本地文件，避免仅凭同名文件复用其它来源的包。
 
 显式刷新重新选择来源，同源进行中的请求和失败后的缓存回退仍适用。磁盘中的安装包、`.cvx`、`.cvxp` 及程序快照按包校验与恢复规则管理。
 
