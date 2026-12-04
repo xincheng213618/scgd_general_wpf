@@ -463,13 +463,13 @@ namespace Spectrum.Data
             ArgumentNullException.ThrowIfNull(item);
             ArgumentNullException.ThrowIfNull(profile);
             long preparationStarted = Stopwatch.GetTimestamp();
-            item.ColorParam = ViewResultSpectrum.NormalizeColorParam(item.ColorParam);
             ViewResultSpectrum viewResultSpectrum = new(item) { AcquisitionFluxMode = eqeVoltage.HasValue && eqeCurrentMA.HasValue };
             viewResultSpectrum.AcquisitionParametersJson = JsonConvert.SerializeObject(new
             {
                 profile.MeasurementMode, profile.InputParametersJson, profile.StepDetailsJson
             });
             COLOR_PARA color = item.ColorParam;
+            color.fPL = viewResultSpectrum.GetSpectrumSamplesForStorage(color.fPL);
             color.fCCT = viewResultSpectrum.fCCT;
             color.dC = viewResultSpectrum.dC;
             color.fLd = viewResultSpectrum.fLd;
