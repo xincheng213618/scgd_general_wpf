@@ -519,6 +519,24 @@
   <data name="MySqlApplicationRestartFailed" xml:space="preserve">
     <value>ColorVision 重启失败：{0}</value>
   </data>
+  <data name="MySqlApplyingRootPassword" xml:space="preserve">
+    <value>正在应用 root 密码...</value>
+  </data>
+  <data name="MySqlRootPasswordNotApplied" xml:space="preserve">
+    <value>root 密码操作未完成，请查看服务日志。</value>
+  </data>
+  <data name="MySqlRootPasswordApplyFailed" xml:space="preserve">
+    <value>应用 root 密码或保存连接配置失败，请查看服务日志。</value>
+  </data>
+  <data name="MySqlUpdatingAppUser" xml:space="preserve">
+    <value>正在创建或更新业务用户...</value>
+  </data>
+  <data name="MySqlAppUserNotUpdated" xml:space="preserve">
+    <value>业务账号操作未完成，请查看服务日志。</value>
+  </data>
+  <data name="MySqlAppUserUpdateFailed" xml:space="preserve">
+    <value>更新业务账号或同步连接配置失败，请查看服务日志。</value>
+  </data>
   <data name="MySqlSqlScriptFilter" xml:space="preserve">
     <value>SQL 文件 (*.sql)|*.sql</value>
   </data>

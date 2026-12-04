@@ -400,11 +400,38 @@ namespace WindowsServicePlugin.Properties {
         }
         
         /// <summary>
+        ///   查找类似 业务账号操作未完成，请查看服务日志。 的本地化字符串。
+        /// </summary>
+        public static string MySqlAppUserNotUpdated {
+            get {
+                return ResourceManager.GetString("MySqlAppUserNotUpdated", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 更新业务账号或同步连接配置失败，请查看服务日志。 的本地化字符串。
+        /// </summary>
+        public static string MySqlAppUserUpdateFailed {
+            get {
+                return ResourceManager.GetString("MySqlAppUserUpdateFailed", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 ColorVision 重启失败：{0} 的本地化字符串。
         /// </summary>
         public static string MySqlApplicationRestartFailed {
             get {
                 return ResourceManager.GetString("MySqlApplicationRestartFailed", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 正在应用 root 密码... 的本地化字符串。
+        /// </summary>
+        public static string MySqlApplyingRootPassword {
+            get {
+                return ResourceManager.GetString("MySqlApplyingRootPassword", resourceCulture);
             }
         }
 
@@ -562,6 +589,24 @@ namespace WindowsServicePlugin.Properties {
         }
 
         /// <summary>
+        ///   查找类似 应用 root 密码或保存连接配置失败，请查看服务日志。 的本地化字符串。
+        /// </summary>
+        public static string MySqlRootPasswordApplyFailed {
+            get {
+                return ResourceManager.GetString("MySqlRootPasswordApplyFailed", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 root 密码操作未完成，请查看服务日志。 的本地化字符串。
+        /// </summary>
+        public static string MySqlRootPasswordNotApplied {
+            get {
+                return ResourceManager.GetString("MySqlRootPasswordNotApplied", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 正在执行 SQL 脚本... 的本地化字符串。
         /// </summary>
         public static string MySqlRunningSqlScript {
@@ -648,6 +693,15 @@ namespace WindowsServicePlugin.Properties {
         public static string MySqlUninstallingViaHost {
             get {
                 return ResourceManager.GetString("MySqlUninstallingViaHost", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 正在创建或更新业务用户... 的本地化字符串。
+        /// </summary>
+        public static string MySqlUpdatingAppUser {
+            get {
+                return ResourceManager.GetString("MySqlUpdatingAppUser", resourceCulture);
             }
         }
 

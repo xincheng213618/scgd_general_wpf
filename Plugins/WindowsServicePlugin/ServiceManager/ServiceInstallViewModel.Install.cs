@@ -207,9 +207,9 @@ namespace WindowsServicePlugin.ServiceManager
                         }
 
                         // 5. 数据库成功后再切换配置，避免失败时让服务提前指向空的目标库。
-                        if (databaseUpdated && !serviceManager.MySqlManager.CreateOrUpdateUser(targetDatabase, log.Info))
+                        if (databaseUpdated && !serviceManager.MySqlManager.EnsureBusinessUserForInstall(targetDatabase, log.Info))
                         {
-                            throw new InvalidOperationException($"业务用户无法访问目标数据库 {targetDatabase}");
+                            throw new InvalidOperationException($"数据库 {targetDatabase} 已更新，但业务账号授权或连接验证失败，请查看安装日志");
                         }
 
                         serviceManager.MySqlManager.ApplyDatabaseName(targetDatabase);

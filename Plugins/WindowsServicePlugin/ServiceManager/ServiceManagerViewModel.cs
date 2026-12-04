@@ -77,6 +77,7 @@ namespace WindowsServicePlugin.ServiceManager
         public RelayCommand MySqlApplyRootPasswordCommand { get; }
         public RelayCommand MySqlCreateOrUpdateUserCommand { get; }
         public RelayCommand MySqlGenerateRandomRootPasswordCommand { get; }
+        public RelayCommand MySqlGenerateRandomAppPasswordCommand { get; }
 
         public ServiceManagerViewModel()
         {
@@ -109,9 +110,10 @@ namespace WindowsServicePlugin.ServiceManager
             MySqlBrowseSqlScriptCommand = new RelayCommand(a => BrowseSqlScriptPath());
             MySqlResetDatabaseCommand = new RelayCommand(a => _ = ResetDatabaseAsync(), a => !IsBusy && MySqlManager.Config.IsRunning);
             MySqlBrowseCommand = new RelayCommand(a => BrowseMySqlPath());
-            MySqlApplyRootPasswordCommand = new RelayCommand(a => _ = Task.Run(() => DoApplyRootPassword()), a => !IsBusy);
-            MySqlCreateOrUpdateUserCommand = new RelayCommand(a => _ = Task.Run(() => DoCreateOrUpdateUser()), a => !IsBusy && MySqlManager.Config.IsRunning);
-            MySqlGenerateRandomRootPasswordCommand = new RelayCommand(a => GenerateRandomRootPassword());
+            MySqlApplyRootPasswordCommand = new RelayCommand(a => _ = DoApplyRootPasswordAsync(), a => !IsBusy);
+            MySqlCreateOrUpdateUserCommand = new RelayCommand(a => _ = DoCreateOrUpdateUserAsync(), a => !IsBusy && MySqlManager.Config.IsRunning);
+            MySqlGenerateRandomRootPasswordCommand = new RelayCommand(a => GenerateRandomRootPassword(), a => !IsBusy);
+            MySqlGenerateRandomAppPasswordCommand = new RelayCommand(a => GenerateRandomAppPassword(), a => !IsBusy);
 
             Initialize();
         }
@@ -173,6 +175,8 @@ namespace WindowsServicePlugin.ServiceManager
             Application.Current?.Dispatcher.Invoke(() =>
             {
                 MySqlManager.RefreshStatus(Services, Config.MySqlPort);
+                OnPropertyChanged(nameof(MySqlRootPasswordInput));
+                OnPropertyChanged(nameof(MySqlAppPasswordInput));
             });
         }
 

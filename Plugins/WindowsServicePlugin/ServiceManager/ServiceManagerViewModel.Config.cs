@@ -13,6 +13,7 @@ namespace WindowsServicePlugin.ServiceManager
     public partial class ServiceManagerViewModel
     {
         private const string MonitorServices = "MySQL,CVMainService_x64,CVMainService_dev";
+        private static readonly string[] MainServiceFolders = ["CVMainWindowsService_x64", "CVMainWindowsService_dev", "TPAWindowsService", "TPAWindowsService32", "CVFlowWindowsService"];
 
         private void UpdateConfig()
         {
@@ -84,14 +85,26 @@ namespace WindowsServicePlugin.ServiceManager
                 UpdateServiceConfigFiles(regDir, isRC: true, monitorServices: MonitorServices);
             }
 
-            string[] serviceFolders = ["CVMainWindowsService_x64", "CVMainWindowsService_dev", "TPAWindowsService", "TPAWindowsService32", "CVFlowWindowsService"];
-            foreach (var folderName in serviceFolders)
+            foreach (var folderName in MainServiceFolders)
             {
                 string svcDir = Path.Combine(baseLocation, folderName);
                 if (!Directory.Exists(svcDir)) continue;
 
                 UpdateServiceConfigFiles(svcDir, isRC: false, monitorServices: null);
             }
+        }
+
+        private void SyncMySqlCredentials()
+        {
+            MySqlManager.ApplyDatabaseName(MySqlManager.Config.Database);
+
+            string baseLocation = ResolveManagedServiceInstallRoot() ?? Config.BaseLocation;
+            if (string.IsNullOrWhiteSpace(baseLocation) || !Directory.Exists(baseLocation))
+                return;
+
+            UpdateMysqlCfgFile(Path.Combine(baseLocation, "RegWindowsService", "cfg", "MySql.config"));
+            foreach (string folderName in MainServiceFolders)
+                UpdateMysqlCfgFile(Path.Combine(baseLocation, folderName, "cfg", "MySql.config"));
         }
 
         private void UpdateRegistrationCenterMonitorServices(string monitorServices)

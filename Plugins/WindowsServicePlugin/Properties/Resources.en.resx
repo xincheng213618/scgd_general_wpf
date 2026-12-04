@@ -539,6 +539,24 @@ Existing tables and data will be deleted. Previous workflows, templates, and res
   <data name="MySqlApplicationRestartFailed" xml:space="preserve">
     <value>ColorVision failed to restart: {0}</value>
   </data>
+  <data name="MySqlApplyingRootPassword" xml:space="preserve">
+    <value>Applying the root password…</value>
+  </data>
+  <data name="MySqlRootPasswordNotApplied" xml:space="preserve">
+    <value>The root password operation did not complete. Check the service log.</value>
+  </data>
+  <data name="MySqlRootPasswordApplyFailed" xml:space="preserve">
+    <value>Could not apply the root password or save the connection settings. Check the service log.</value>
+  </data>
+  <data name="MySqlUpdatingAppUser" xml:space="preserve">
+    <value>Creating or updating the application user…</value>
+  </data>
+  <data name="MySqlAppUserNotUpdated" xml:space="preserve">
+    <value>The application account operation did not complete. Check the service log.</value>
+  </data>
+  <data name="MySqlAppUserUpdateFailed" xml:space="preserve">
+    <value>Could not update the application account or sync the connection settings. Check the service log.</value>
+  </data>
   <data name="MySqlSqlScriptFilter" xml:space="preserve">
     <value>SQL Files (*.sql)|*.sql</value>
   </data>

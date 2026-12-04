@@ -162,7 +162,7 @@
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Text="{x:Static res:Resources.RootPassword}" VerticalAlignment="Center" />
-                                    <TextBox Grid.Column="1" Text="{Binding MySqlManager.Config.RootPassword, UpdateSourceTrigger=PropertyChanged}" />
+                                    <TextBox Grid.Column="1" Text="{Binding MySqlRootPasswordInput, UpdateSourceTrigger=PropertyChanged}" />
                                     <Button Grid.Column="2" Content="{x:Static res:Resources.GenerateRandom}" Command="{Binding MySqlGenerateRandomRootPasswordCommand}" Margin="10,0,0,0" />
                                     <Button Grid.Column="3" Content="{x:Static res:Resources.ApplyRootPassword}" Command="{Binding MySqlApplyRootPasswordCommand}" Margin="8,0,0,0" />
                                 </Grid>
@@ -170,7 +170,7 @@
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="20" />
-                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="1.5*" />
                                         <ColumnDefinition Width="20" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
@@ -180,7 +180,15 @@
                                     </StackPanel>
                                     <StackPanel Grid.Column="2">
                                         <TextBlock Text="{x:Static res:Resources.AppPassword}" Margin="0,0,0,8" />
-                                        <TextBox Text="{Binding MySqlManager.Config.AppPassword, UpdateSourceTrigger=PropertyChanged}" />
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox Text="{Binding MySqlAppPasswordInput, UpdateSourceTrigger=PropertyChanged}" />
+                                            <Button Grid.Column="1" Content="{x:Static res:Resources.GenerateRandom}"
+                                                    Command="{Binding MySqlGenerateRandomAppPasswordCommand}" Margin="10,0,0,0" />
+                                        </Grid>
                                     </StackPanel>
                                     <StackPanel Grid.Column="4">
                                         <TextBlock Text="{x:Static res:Resources.Database}" Margin="0,0,0,8" />

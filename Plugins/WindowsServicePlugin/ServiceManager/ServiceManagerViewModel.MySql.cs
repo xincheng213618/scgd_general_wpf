@@ -1,3 +1,5 @@
+using ColorVision.Database;
+using ColorVision.UI;
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
@@ -9,6 +11,20 @@ namespace WindowsServicePlugin.ServiceManager
     /// </summary>
     public partial class ServiceManagerViewModel
     {
+        public string MySqlRootPasswordInput
+        {
+            get => _mySqlRootPasswordInput ?? MySqlManager.Config.RootPassword;
+            set { _mySqlRootPasswordInput = value; OnPropertyChanged(); }
+        }
+        private string? _mySqlRootPasswordInput;
+
+        public string MySqlAppPasswordInput
+        {
+            get => _mySqlAppPasswordInput ?? MySqlManager.Config.AppPassword;
+            set { _mySqlAppPasswordInput = value; OnPropertyChanged(); }
+        }
+        private string? _mySqlAppPasswordInput;
+
         private async Task MySqlInstallZipAsync()
         {
             var dlg = new Microsoft.Win32.OpenFileDialog
@@ -274,27 +290,92 @@ namespace WindowsServicePlugin.ServiceManager
             }
         }
 
-        private void DoApplyRootPassword()
+        private async Task DoApplyRootPasswordAsync()
         {
-            if (MySqlManager.ApplyRootPassword(log.Info))
+            string previousPassword = MySqlManager.Config.RootPassword;
+            string targetPassword = MySqlRootPasswordInput;
+            SetBusy(true, Properties.Resources.MySqlApplyingRootPassword);
+            try
             {
+                bool applied = await Task.Run(() => MySqlManager.ApplyRootPassword(targetPassword, log.Info));
+                if (applied || previousPassword != MySqlManager.Config.RootPassword)
+                    _mySqlRootPasswordInput = null;
+
+                if (!applied)
+                {
+                    ShowUiMessage(Properties.Resources.MySqlRootPasswordNotApplied, Properties.Resources.ApplyRootPassword, MessageBoxButton.OK, MessageBoxImage.Error);
+                    return;
+                }
+
+                MySqlConfig desktop = MySqlSetting.Instance.MySqlConfig;
+                if (ServiceInstallBusinessCredentials.IsRootUser(desktop.UserName)
+                    && ServiceInstallBusinessCredentials.MatchesHost(MySqlManager.Config.Host, desktop.Host)
+                    && desktop.Port == MySqlManager.GetConfiguredPort(Config.MySqlPort))
+                {
+                    desktop.UserPwd = MySqlManager.Config.RootPassword;
+                    if (!ConfigHandler.GetInstance().TrySave(MySqlSetting.Instance, out string error))
+                        throw new InvalidOperationException($"无法保存桌面端 root 密码: {error}");
+
+                    RefreshMySqlStatus();
+                    if (MySqlManager.Config.IsRunning)
+                        await ReconnectDesktopMySqlAsync();
+                }
+            }
+            catch (Exception ex)
+            {
+                log.Error("应用 root 密码或更新连接配置失败", ex);
+                ShowUiMessage(Properties.Resources.MySqlRootPasswordApplyFailed, Properties.Resources.ApplyRootPassword, MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                SetBusy(false);
                 RefreshMySqlStatus();
             }
         }
 
-        private void DoCreateOrUpdateUser()
+        private async Task DoCreateOrUpdateUserAsync()
         {
-            if (MySqlManager.CreateOrUpdateUser(log.Info))
+            string previousPassword = MySqlManager.Config.AppPassword;
+            string targetPassword = MySqlAppPasswordInput;
+            string database = MySqlManager.Config.Database;
+            SetBusy(true, Properties.Resources.MySqlUpdatingAppUser);
+            try
             {
-                SyncAllConfigs(false);
-                log.Info("业务用户配置已更新到 MySqlServiceConfig");
+                bool applied = await Task.Run(() => MySqlManager.EnsureBusinessUserForInstall(database, log.Info, targetPassword));
+                if (applied || previousPassword != MySqlManager.Config.AppPassword)
+                    _mySqlAppPasswordInput = null;
+
+                if (!applied)
+                {
+                    ShowUiMessage(Properties.Resources.MySqlAppUserNotUpdated, Properties.Resources.CreateOrUpdateUser, MessageBoxButton.OK, MessageBoxImage.Error);
+                    return;
+                }
+
+                await Task.Run(SyncMySqlCredentials);
+                log.Info("业务账号已同步到桌面端和受管理服务的 MySQL 配置");
+                await ReconnectDesktopMySqlAsync();
+            }
+            catch (Exception ex)
+            {
+                log.Error("更新业务账号或同步连接配置失败", ex);
+                ShowUiMessage(Properties.Resources.MySqlAppUserUpdateFailed, Properties.Resources.CreateOrUpdateUser, MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                SetBusy(false);
+                RefreshMySqlStatus();
             }
         }
 
-        private void GenerateRandomRootPassword()
+        private async Task ReconnectDesktopMySqlAsync()
         {
-            MySqlManager.GenerateRandomRootPassword(log.Info);
+            if (!await MySqlControl.GetInstance().Connect())
+                log.Warn("已保存 MySQL 连接配置，桌面端重新连接未成功，请查看 MySQL 日志");
         }
+
+        private void GenerateRandomRootPassword() => MySqlRootPasswordInput = ServiceInstallBusinessCredentials.GeneratePassword();
+
+        private void GenerateRandomAppPassword() => MySqlAppPasswordInput = ServiceInstallBusinessCredentials.GeneratePassword();
 
         private void BrowseSqlScriptPath()
         {

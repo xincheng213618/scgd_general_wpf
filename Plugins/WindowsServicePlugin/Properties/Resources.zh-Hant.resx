@@ -539,6 +539,24 @@
   <data name="MySqlApplicationRestartFailed" xml:space="preserve">
     <value>ColorVision 重新啟動失敗：{0}</value>
   </data>
+  <data name="MySqlApplyingRootPassword" xml:space="preserve">
+    <value>正在套用 root 密碼…</value>
+  </data>
+  <data name="MySqlRootPasswordNotApplied" xml:space="preserve">
+    <value>root 密碼作業未完成。請查看服務日誌。</value>
+  </data>
+  <data name="MySqlRootPasswordApplyFailed" xml:space="preserve">
+    <value>無法套用 root 密碼或儲存連線設定。請查看服務日誌。</value>
+  </data>
+  <data name="MySqlUpdatingAppUser" xml:space="preserve">
+    <value>正在建立或更新應用程式帳號…</value>
+  </data>
+  <data name="MySqlAppUserNotUpdated" xml:space="preserve">
+    <value>應用程式帳號作業未完成。請查看服務日誌。</value>
+  </data>
+  <data name="MySqlAppUserUpdateFailed" xml:space="preserve">
+    <value>無法更新應用程式帳號或同步連線設定。請查看服務日誌。</value>
+  </data>
   <data name="MySqlSqlScriptFilter" xml:space="preserve">
     <value>SQL 檔案 (*.sql)|*.sql</value>
   </data>
