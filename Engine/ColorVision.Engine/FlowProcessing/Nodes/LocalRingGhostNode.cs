@@ -53,12 +53,15 @@ internal static class LocalRingGhostResultPersistence
     {
         if (batchId <= 0) throw new ArgumentOutOfRangeException(nameof(batchId));
         request.Measurement.Validate();
+        string? warning = request.Measurement.PrimarySaturationWarning;
         return new()
         {
             TId = null, TName = "LocalRingGhost", ImgFileType = ViewResultAlgType.Ghost,
             version = LocalRingGhostResult.ResultVersion, BatchId = batchId, Zindex = request.ZIndex,
-            ImgFile = request.ImageFile, Params = JsonConvert.SerializeObject(request.Parameters), ResultCode = 0,
-            Result = request.Measurement.MeasurementStatus, TotalTime = request.TotalTime, CreateDate = DateTime.Now
+            ImgFile = request.ImageFile, Params = JsonConvert.SerializeObject(request.Parameters),
+            // Keep diagnostic measurements available without marking them valid for customer judgment.
+            ResultCode = warning == null ? 0 : 1,
+            Result = warning ?? request.Measurement.MeasurementStatus, TotalTime = request.TotalTime, CreateDate = DateTime.Now
         };
     }
 
@@ -102,7 +105,7 @@ internal static class LocalRingGhostResultPersistence
 [STNode("Flow_LocalAlgorithms", "圆环鬼影", CategoryOrder = 9910, NodeOrder = 80)]
 [FlowEngineLib.FlowNodeDocumentation("定位完整主环及内侧弱环，按原始环带区域平均信号比输出 GMR1、GMR2。",
     Usage = "连接线性 RAW 或 TIFF 图像，并确认内外环与一阶、二阶的对应关系；主环周围保留完整边距。",
-    Notes = "当前流程采用一阶必有、正常未检出输出零的约定；算法失败、主像无效或饱和时不补零。",
+    Notes = "当前流程采用一阶必有、正常未检出输出零的约定。主环饱和时继续检测并保存参考数值，带告警的结果不可用于客户判定。",
     TopicId = "algorithms.ring-ghost")]
 public sealed class LocalRingGhostNode : LocalFlowNodeBase
 {
@@ -121,7 +124,11 @@ public sealed class LocalRingGhostNode : LocalFlowNodeBase
     protected override LocalNodeExecutionResult ExecuteLocal(CVStartCFC action)
     {
         var result = ExecuteSynchronously(action);
-        return new() { Data = new { GMR1 = result.Measurement.GMR1, GMR2 = result.Measurement.GMR2 } };
+        return new()
+        {
+            Message = result.Measurement.PrimarySaturationWarning ?? "Finish",
+            Data = new { GMR1 = result.Measurement.GMR1, GMR2 = result.Measurement.GMR2 }
+        };
     }
 
     internal (LocalRingGhostSavedResult Saved, LocalRingGhostResult Measurement) ExecuteSynchronously(CVStartCFC action)

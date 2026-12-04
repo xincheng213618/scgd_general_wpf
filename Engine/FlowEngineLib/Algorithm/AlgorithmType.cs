@@ -3,7 +3,7 @@ namespace FlowEngineLib.Algorithm;
 public enum AlgorithmType
 {
 	// Values 7 (FocusPoints), 8 (OLED.GetRIAandPT), and 9 (JND) retired on 2026-10-11.
-	// Keep persisted numeric IDs stable; see ColorVision.Engine/Templates/FindLightArea/RETIREMENT.md.
+	// Keep persisted numeric IDs stable; see docs/04-api-reference/algorithms/templates/find-light-area.md.
 	MTF = 0,
 	SFR = 1,
 	FOV = 2,

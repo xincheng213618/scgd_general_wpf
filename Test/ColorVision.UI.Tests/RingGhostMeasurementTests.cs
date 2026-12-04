@@ -1,4 +1,5 @@
 using ColorVision.Algorithms;
+using ColorVision.Engine.Templates.Jsons.RingGhost;
 using ColorVision.ImageEditor.Algorithms;
 using OpenCvSharp;
 using System.Buffers.Binary;
@@ -134,7 +135,6 @@ public sealed class RingGhostMeasurementTests
     [InlineData("blank", "primary_ring_missing")]
     [InlineData("disk", "primary_ring_missing")]
     [InlineData("clipped", "primary_ring_missing")]
-    [InlineData("saturated", "saturated_primary_ring")]
     public async Task InvalidReferenceCannotProduceARatio(string mode, string reason)
     {
         using var image = Pattern(160, mode: mode);
@@ -177,34 +177,46 @@ public sealed class RingGhostMeasurementTests
     }
 
     [Theory]
-    [InlineData(65535, 1, 1, "saturated_primary_ring")]
-    [InlineData(65280, 256, 1, "suspected_saturated_primary_ring")]
-    [InlineData(65472, 64, 1, "suspected_saturated_primary_ring")]
-    [InlineData(65520, 1, 1, "suspected_saturated_primary_ring")]
-    [InlineData(65520, 16, 5, "suspected_saturated_primary_ring")]
-    [InlineData(65532, 4, 1, "suspected_saturated_primary_ring")]
+    [InlineData(65535, 1, 1, "存在存储满量程")]
+    [InlineData(65280, 256, 1, "接近 16 位存储满量程")]
+    [InlineData(65472, 64, 1, "接近 16 位存储满量程")]
+    [InlineData(65520, 1, 1, "接近 16 位存储满量程")]
+    [InlineData(65520, 16, 5, "接近 16 位存储满量程")]
+    [InlineData(65532, 4, 1, "接近 16 位存储满量程")]
     [InlineData(65279, 1, 1, null)]
     [InlineData(60000, 1, 1, null)]
     [InlineData(16000, 16, 1, null)]
     [InlineData(4095, 1, 1, null)]
-    public async Task RawPrimaryHeadroomIsCheckedBeforeSignalDecoding(int primaryDn, int quantizationStep,
-        double decodeExponent, string? expectedFailure)
+    public async Task RawPrimarySaturationWarnsWithoutHidingDiagnosticResults(int primaryDn, int quantizationStep,
+        double decodeExponent, string? expectedWarning)
     {
         // The power-of-two steps represent lower-bit-depth images stored left-aligned in Gray16.
+        int secondGhostDn = Math.Max(100, quantizationStep);
         using var image = RadialPattern(280, r => Math.Abs(r - 280) <= 6 ? primaryDn
-            : Math.Abs(r - 196) <= 6 ? 200 : Math.Abs(r - 126) <= 6 ? 100 : 0,
+            : Math.Abs(r - 196) <= 6 ? 2 * secondGhostDn : Math.Abs(r - 126) <= 6 ? secondGhostDn : 0,
             quantizationStep: quantizationStep);
-        using var result = await Run(image, decodeExponent: decodeExponent);
-        if (expectedFailure is null)
+        const RingGhostOrderMapping mapping = RingGhostOrderMapping.OuterIsFirst;
+        using var result = await Run(image, mapping, decodeExponent);
+        Assert.True(result.Status == AlgorithmResultStatus.Succeeded, string.Join(";", result.Failures.Select(f => f.Message)));
+        var data = result.GetArtifact<AlgorithmStructuredDataArtifact>("ring-ghost-measurement")!.Data;
+        string? warning = data.GetProperty("primarySaturationWarning").GetString();
+        var measurement = LocalRingGhostResult.FromAlgorithm(result, image.Width, image.Height, mapping);
+        Assert.Equal(warning, measurement.PrimarySaturationWarning);
+        if (decodeExponent == 1)
         {
-            Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
             Assert.Equal(2, result.GetArtifact<AlgorithmTableArtifact>("ring-ghost-candidates")!.Rows.Count);
+            Assert.Equal("MEASURED", measurement.MeasurementStatus);
+            Assert.True(measurement.GMR1 > 0 && measurement.GMR2 > 0);
+        }
+        if (expectedWarning is null)
+        {
+            Assert.Null(warning);
         }
         else
         {
-            Assert.Equal(AlgorithmResultStatus.Failed, result.Status);
-            Assert.Contains(result.Failures, failure => failure.Code == expectedFailure);
-            Assert.Empty(result.Artifacts);
+            Assert.Contains(expectedWarning, warning);
+            var quality = result.GetArtifact<AlgorithmTableArtifact>("ring-ghost-quality")!;
+            Assert.Equal(warning, quality.Rows[0]["说明"].GetString());
         }
     }
 
@@ -362,7 +374,6 @@ public sealed class RingGhostMeasurementTests
                 if (mode == "blank") signal = 0;
                 if (mode == "disk") signal = r < radius ? .6 : 0;
                 signal = Math.Max(0, signal + .00005 + (random.NextDouble() - .5) * .0001) * exposure;
-                if (mode == "saturated" && Math.Abs(r - radius) < sigma / 2) signal = 1;
                 BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan((y * width + x) * 2, 2), (ushort)Math.Clamp(Math.Round(signal * 65535), 0, 65535));
             }
         return new AlgorithmImageBuffer(width, height, width * 2, AlgorithmImageFormat.Gray16, data);

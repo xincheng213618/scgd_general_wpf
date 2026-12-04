@@ -99,6 +99,7 @@ public sealed class GhostFlowAndProcessTests
         Assert.Throws<InvalidDataException>(() => RingGhostBatchResults.Select([local], 6, Details));
         Assert.Throws<InvalidDataException>(() => RingGhostBatchResults.Select([local, local], 5, Details));
         local.ResultCode = null; Assert.Throws<InvalidDataException>(() => RingGhostBatchResults.Select([local], 5, Details));
+        local.ResultCode = 1; Assert.Throws<InvalidDataException>(() => RingGhostBatchResults.Select([local], 5, Details));
         local.ResultCode = 0; Assert.Throws<InvalidDataException>(() => RingGhostBatchResults.Select([local], 5, _ => []));
     }
 

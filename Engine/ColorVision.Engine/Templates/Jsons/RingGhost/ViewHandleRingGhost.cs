@@ -1,12 +1,16 @@
 using ColorVision.Database;
 using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Results;
+using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Algorithms;
+using log4net;
 using Newtonsoft.Json;
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows.Controls;
 using System.Windows.Data;
 
@@ -23,6 +27,8 @@ public sealed class RingGhostView : IViewResult
 
 public sealed class ViewHandleRingGhost : IResultHandleBase
 {
+    private static readonly ILog Log = LogManager.GetLogger(typeof(ViewHandleRingGhost));
+
     public override string Name => "圆环鬼影";
     public override List<ViewResultAlgType> CanHandle { get; } = [ViewResultAlgType.Ghost];
     public override bool CanHandle1(ViewResultAlg result) => result.Version == LocalRingGhostResult.ResultVersion && base.CanHandle1(result);
@@ -41,16 +47,42 @@ public sealed class ViewHandleRingGhost : IResultHandleBase
         Load(context, result);
         OpenSourceImage(context, result);
         var view = result.ViewResults.OfType<RingGhostView>().Single();
-        RingGhostOverlayRenderer.Render(context.ImageView, view.Measurement.ImageWidth, view.Measurement.ImageHeight, view.Measurement.Regions);
         if (context.ListView.View is GridView grid)
         {
             context.LeftGridViewColumnVisibilitys.Clear(); grid.Columns.Clear();
             foreach (string key in new[] { "GMR1", "GMR2" }) grid.Columns.Add(new GridViewColumn
             { Header = key + " (%)", DisplayMemberBinding = new Binding(key) { StringFormat = "F4" } });
-            context.ListView.ItemsSource = result.ViewResults;
         }
+        context.ListView.ItemsSource = result.ViewResults;
         context.SideTextBox.Text = $"GMR1: {view.GMR1:F4}%\nGMR2: {view.GMR2:F4}%\n{view.Status}";
+        if (view.Measurement.PrimarySaturationWarning is { } warning)
+            context.SideTextBox.Text += $"\n{warning}";
+        _ = RenderWhenImageReadyAsync(context, result, view.Measurement);
     }
+
+    private static async Task RenderWhenImageReadyAsync(ViewResultContext context, ViewResultAlg result, LocalRingGhostResult measurement)
+    {
+        ImageView image = context.ImageView;
+        var rows = result.ViewResults;
+        string path = result.FilePath;
+        Task imageOpen = image.ImageOpenCompletion;
+        try
+        {
+            // A pending CVRAW open can retain the prior bitmap until its new pixels are committed.
+            await imageOpen;
+            if (!ReferenceEquals(context.ListView.ItemsSource, rows) || !ReferenceEquals(image.ImageOpenCompletion, imageOpen) ||
+                !string.Equals(image.Config.GetProperties<string>(ImageViewPropertyKeys.FilePath), path, StringComparison.Ordinal)) return;
+
+            RingGhostOverlayRenderer.Render(image, measurement.ImageWidth, measurement.ImageHeight, measurement.Regions);
+        }
+        catch (Exception error)
+        {
+            // AlgorithmResultPresenter already handles file-open failures.
+            if (imageOpen.IsCompletedSuccessfully)
+                Log.Warn($"圆环鬼影叠图失败：resultId={result.Id}", error);
+        }
+    }
+
     public override void SideSave(ViewResultAlg result, string directory)
     {
         var view = result.ViewResults.OfType<RingGhostView>().Single();

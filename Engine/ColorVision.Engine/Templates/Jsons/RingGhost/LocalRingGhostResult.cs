@@ -23,6 +23,8 @@ public sealed class LocalRingGhostResult
     [JsonRequired] public RingGhostOrderMapping OrderMapping { get; set; }
     [JsonRequired] public bool SingleCandidateAssignedToFirst { get; set; }
     [JsonRequired] public string MeasurementStatus { get; set; } = "MEASURED";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PrimarySaturationWarning { get; set; }
     public string DiagnosticJson { get; set; } = "";
     [JsonRequired] public AlgorithmGeometry[] Regions { get; set; } = [];
 
@@ -32,6 +34,10 @@ public sealed class LocalRingGhostResult
             throw new InvalidDataException("圆环鬼影算法未成功完成，不能生成零值结果。");
         if (mapping is not RingGhostOrderMapping.OuterIsFirst and not RingGhostOrderMapping.InnerIsFirst)
             throw new InvalidDataException("必须确定两个候选内外位置与鬼影阶次的对应关系。");
+        var context = result.GetArtifact<AlgorithmStructuredDataArtifact>("ring-ghost-measurement")?.Data;
+        string? primarySaturationWarning = context is { ValueKind: JsonValueKind.Object } data
+            && data.TryGetProperty("primarySaturationWarning", out var warning) && warning.ValueKind == JsonValueKind.String
+            ? warning.GetString() : null;
         var rows = result.GetArtifact<AlgorithmTableArtifact>("ring-ghost-candidates")?.Rows
             ?? throw new InvalidDataException("圆环鬼影结果缺少候选记录。");
         if (rows.Count > 2) throw new InvalidDataException("存在两个以上鬼影候选，阶次不明确。");
@@ -45,10 +51,11 @@ public sealed class LocalRingGhostResult
             ImageWidth = width, ImageHeight = height, CandidateCount = rows.Count, OrderMapping = mapping,
             SingleCandidateAssignedToFirst = rows.Count == 1,
             MeasurementStatus = rows.Count == 0 ? "NOT_DETECTED" : rows.Count == 1 ? "SECOND_NOT_DETECTED" : "MEASURED",
+            PrimarySaturationWarning = primarySaturationWarning,
             DiagnosticJson = JsonSerializer.Serialize(new
             {
                 algorithmId = result.AlgorithmId.Value, algorithmVersion = result.AlgorithmVersion.ToString(),
-                context = result.GetArtifact<AlgorithmStructuredDataArtifact>("ring-ghost-measurement")?.Data,
+                context,
                 candidates = rows, policy = "first-order-always-present; normal non-detection reported as zero"
             }),
             Regions = result.GetArtifact<AlgorithmGeometryArtifact>("display-regions")?.Geometries.ToArray()

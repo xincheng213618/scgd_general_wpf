@@ -96,7 +96,7 @@ public sealed partial class DisplayMetrologyProvider
         if (primary.Mean <= 1e-8 || mainBand.Prominence <= 1e-8 || primary.Coverage < .9)
             throw new MeasurementException("primary_ring_incomplete", "主亮环不完整或对比不足，不能建立可靠亮度参考。");
         // Check original pixels, including isolated saturated pixels missed by polar resampling.
-        RejectSaturatedRing(image, p.Channel, ellipse, mainBand, step, token);
+        string? primarySaturationWarning = GetPrimaryRingSaturationWarning(image, p.Channel, ellipse, mainBand, step, token);
 
         var differences = Enumerable.Range(1, Math.Max(2, (int)(main * .75)))
             .Select(i => Math.Abs(profile[i] - profile[i - 1])).ToArray();
@@ -141,6 +141,7 @@ public sealed partial class DisplayMetrologyProvider
             "局部背景扣除值用于观察弱环对比，不替代客户 GMR 测量口径；未作瑞淀数值等效或产品合格判定。",
             "从主像内侧约 0.15～0.90 倍半径搜索完整弱环，自动精修可跟踪的偏心椭圆；外侧、交叠或无法可靠跟踪的鬼影需要另行评价。"
         };
+        if (primarySaturationWarning != null) warnings.Insert(0, primarySaturationWarning);
         if (!mapped) warnings.Add("物理阶次未确认或未恰好分离出两个候选，GMR1/GMR2 留空；候选编号按半径从外到内排列，不代表阶次。");
         if (accepted.Count < 2) warnings.Add("未可靠分离出两个鬼影环，弱环可能与背景或光晕混合。未检出不等于 0，也不能判定通过。");
         for (int i = 0; i < accepted.Count; i++)
@@ -175,6 +176,7 @@ public sealed partial class DisplayMetrologyProvider
             gmr1Percent = mapped ? accepted[p.OrderMapping == RingGhostOrderMapping.OuterIsFirst ? 0 : 1].Mean / primary.Mean * 100 : (double?)null,
             gmr2Percent = mapped ? accepted[p.OrderMapping == RingGhostOrderMapping.OuterIsFirst ? 1 : 0].Mean / primary.Mean * 100 : (double?)null,
             productPass = (bool?)null,
+            primarySaturationWarning,
             centerX = ellipse.Center.X, centerY = ellipse.Center.Y,
             axisWidth = ellipse.Size.Width, axisHeight = ellipse.Size.Height, angleDegrees = ellipse.Angle,
             primaryMean = primary.Mean, primaryBackground = primary.Background,

@@ -281,6 +281,7 @@
         "Engine/ColorVision.Engine/Templates/Jsons/AAFindPoints",
         "Engine/ColorVision.Engine/FlowProcessing/Nodes/Compatibility/Algorithm/AlgorithmFindLightAreaNode.cs",
         "Engine/ColorVision.Engine/PropertyEditor/FlowTemplatePropertiesEditors.cs",
+        "Engine/FlowEngineLib/Algorithm/AlgorithmType.cs",
         "Engine/ColorVision.Engine/Abstractions/ViewResultAlgType.cs",
         "Engine/cvColorVision/CVCommCore/CVResultType.cs",
         "Engine/FlowEngineLib/Node/Algorithm/CVResultType.cs",
@@ -1740,13 +1741,13 @@
         "TemplateMatch"
       ],
       "code_paths": [
-        "Engine/ColorVision.Engine/Templates/FindLightArea",
         "Engine/ColorVision.Engine/Templates/POI",
         "Engine/ColorVision.Engine/Templates/Matching"
       ],
       "related": [
         "algorithms.index",
         "algorithms.roi-routes",
+        "algorithms.find-light-area",
         "algorithms.poi-routes",
         "algorithms.matching",
         "algorithms.platform"

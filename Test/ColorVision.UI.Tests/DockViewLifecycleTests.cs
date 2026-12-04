@@ -8,6 +8,7 @@ using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices.Algorithm;
 using ColorVision.Engine.Services.Devices.Calibration;
 using ColorVision.Engine.Services.Devices.Camera;
+using ColorVision.Engine.Services.Devices.Camera.Controls;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.Devices.Camera.Video;
 using ColorVision.Engine.Services.Devices.Camera.Views;
@@ -15,6 +16,8 @@ using ColorVision.Engine.Services.Devices.SMU;
 using ColorVision.Engine.Services.Devices.SMU.Views;
 using ColorVision.Engine.Services.Devices.Spectrum;
 using ColorVision.Engine.Services.Devices.Spectrum.Views;
+using ColorVision.Engine.Services.PhyCameras;
+using ColorVision.Engine.Services.PhyCameras.Configs;
 using ColorVision.Engine.Services.POI;
 using ColorVision.Engine.Services.Results;
 using ColorVision.Engine.Templates.Jsons.FOV2;
@@ -986,6 +989,50 @@ public sealed class DockViewLifecycleTests
             var current = camera.View;
             Assert.NotSame(previous, current);
             Assert.Same(current.ImageView, pipeline.CaptureSession()?.View);
+        });
+    }
+
+    [Fact]
+    public void SharedLocalVideoUsesThePhysicalMotorConfiguration()
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            using var scope = new Scope();
+            using var camera = new DeviceCamera(Resource("video-motor-panel"));
+            var physical = (PhyCamera)RuntimeHelpers.GetUninitializedObject(typeof(PhyCamera));
+            physical.SysResourceModel = Resource("physical-video-motor");
+            physical.VisualChildren = [];
+            physical.CalibrationParams = [];
+            physical.Config = new ConfigPhyCamera();
+            physical.Config.MotorConfig.IsUseMotor = true;
+            camera.PhyCamera = physical;
+            Assert.False(camera.Config.MotorConfig.IsUseMotor);
+
+            var display = Assert.IsType<DisplayCamera>(camera.GetDisplayControl());
+            var capture = Assert.IsType<CameraCaptureControl>(display.FindName("Capture"));
+            camera.CameraBackend.SetLocalStatus(DeviceStatusType.LiveOpened);
+            camera.DisplayConfig.IsLocalVideoOpen = true;
+            Pump();
+
+            Assert.Equal(Visibility.Collapsed, capture.CaptureOnlyPanel.Visibility);
+            Assert.Equal(Visibility.Visible, capture.Visibility);
+            Assert.Same(capture.CaptureOnlyPanel.Parent, capture.MotorControls.Parent);
+            Assert.Equal(Visibility.Visible, capture.MotorControls.Visibility);
+            Assert.Equal(Visibility.Visible, capture.MotorPanel.Visibility);
+
+            camera.Config.MotorConfig.IsUseMotor = true;
+            physical.Config.MotorConfig = new MotorConfig();
+            Pump();
+            Assert.Equal(Visibility.Collapsed, capture.MotorPanel.Visibility);
+
+            camera.PhyCamera = null;
+            Pump();
+            Assert.Equal(Visibility.Visible, capture.MotorPanel.Visibility);
+
+            camera.CameraBackend.SetLocalStatus(DeviceStatusType.Closed);
+            camera.CameraBackend.BeginLocalOpen(video: true);
+            Pump();
+            Assert.Equal(Visibility.Collapsed, capture.MotorControls.Visibility);
         });
     }
 

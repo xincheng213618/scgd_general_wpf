@@ -196,6 +196,8 @@ internal sealed class DisplayMetrologyResultWindow : Window, IDisposable
                 note += details.GetProperty("physicalOrderConfirmed").GetBoolean()
                     ? "阶次按已选择的对应关系标注。" : "候选 A/B 按半径从外到内编号，物理阶次尚未确认。";
                 note += "百分比为区域平均信号比；输入须为经校正的线性亮度信号才能作为 GMR。";
+                if (details.TryGetProperty("primarySaturationWarning", out var warning) && warning.ValueKind == JsonValueKind.String)
+                    note = warning.GetString() + Environment.NewLine + note;
                 var notice = new TextBlock { Text = LocalizedText.Get(note), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(12) };
                 DockPanel.SetDock(notice, Dock.Top); content.Children.Insert(0, notice);
             }

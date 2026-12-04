@@ -22,6 +22,7 @@ public sealed class LightAreaResultHandlerTests
     [InlineData(ViewResultAlgType.FindLightArea, "AA", "RobustV2", true, false)]
     [InlineData(ViewResultAlgType.ARVR_AAFindPoints, "AA", "aa-template", true, false)]
     [InlineData(ViewResultAlgType.FindLightArea, "RobustV2", "aa-template", false, true)]
+    [InlineData(ViewResultAlgType.FindLightArea, "CurvedBoundary", "CurvedBoundary", false, true)]
     [InlineData(ViewResultAlgType.FindLightArea, null, "RobustV2", false, true)]
     [InlineData(ViewResultAlgType.FindLightArea, "", "RobustV2", false, true)]
     [InlineData(ViewResultAlgType.FindLightArea, "JND", "RobustV2", false, false)]

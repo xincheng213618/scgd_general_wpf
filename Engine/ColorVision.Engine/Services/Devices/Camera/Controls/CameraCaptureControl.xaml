@@ -113,94 +113,111 @@
                     </DockPanel>
                 </StackPanel>
             </StackPanel>
-            <StackPanel x:Name="MotorControls">
-                <StackPanel x:Name="MotorPanel" Visibility="{Binding Config.MotorConfig.IsUseMotor, Converter={StaticResource bool2VisibilityConverter}}">
-                    <StackPanel Margin="0,5,0,0">
-                        <DockPanel>
-                            <Button Content="{x:Static properties:Resources.AutoFocus}" Padding="5,1" DockPanel.Dock="Right" x:Name="AutoFocusButton"/>
-                            <Button x:Name="FineFocusButton" DockPanel.Dock="Right" Margin="0,0,3,0" Padding="5,1" Visibility="Collapsed"
-                                    Content="{engine:EngineLang CameraPanel_FineFocus}" ToolTip="{engine:EngineLang CameraPanel_FineFocusHint}"/>
-                            <Grid Width="20" Margin="5,0" HorizontalAlignment="Left" DockPanel.Dock="Right">
-                                <TextBlock HorizontalAlignment="Center" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="{DynamicResource GlobalTextBrush}" RenderTransformOrigin="0.5,0.5" Text="">
-                                    <TextBlock.RenderTransform>
-                                        <RotateTransform x:Name="rotateTransform10"/>
-                                    </TextBlock.RenderTransform>
-                                </TextBlock>
-                                <Button Width="20" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" x:Name="EditFocusButton">
-                                    <Button.Triggers>
-                                        <EventTrigger RoutedEvent="Button.Click">
-                                            <BeginStoryboard>
-                                                <Storyboard>
-                                                    <DoubleAnimation FillBehavior="Stop" Storyboard.TargetName="rotateTransform10" Storyboard.TargetProperty="Angle" From="0" To="360" Duration="0:0:0.5"/>
-                                                </Storyboard>
-                                            </BeginStoryboard>
-                                        </EventTrigger>
-                                    </Button.Triggers>
-                                </Button>
-                            </Grid>
-                            <ComboBox d:DataContext="{d:DesignInstance local:DisplayCameraConfig}" x:Name="ComboxAutoFocus" DisplayMemberPath="Key" SelectedIndex="{Binding AutoFocusTemplateIndex}" SelectedValuePath="Value" Style="{StaticResource ComboBox.Small}"/>
+        </StackPanel>
+        <StackPanel x:Name="MotorControls">
+            <StackPanel x:Name="MotorPanel">
+                <StackPanel.Style>
+                    <Style TargetType="StackPanel">
+                        <Setter Property="Visibility" Value="{Binding Config.MotorConfig.IsUseMotor, Converter={StaticResource bool2VisibilityConverter}, FallbackValue=Collapsed}"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding RoutesLocally}" Value="True">
+                                <Setter Property="Visibility">
+                                    <Setter.Value>
+                                        <PriorityBinding FallbackValue="Collapsed">
+                                            <Binding Path="PhyCamera.Config.MotorConfig.IsUseMotor" Converter="{StaticResource bool2VisibilityConverter}"/>
+                                            <Binding Path="Config.MotorConfig.IsUseMotor" Converter="{StaticResource bool2VisibilityConverter}"/>
+                                        </PriorityBinding>
+                                    </Setter.Value>
+                                </Setter>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </StackPanel.Style>
+                <StackPanel Margin="0,5,0,0">
+                    <DockPanel>
+                        <Button Content="{x:Static properties:Resources.AutoFocus}" Padding="5,1" DockPanel.Dock="Right" x:Name="AutoFocusButton"/>
+                        <Button x:Name="FineFocusButton" DockPanel.Dock="Right" Margin="0,0,3,0" Padding="5,1" Visibility="Collapsed"
+                                Content="{engine:EngineLang CameraPanel_FineFocus}" ToolTip="{engine:EngineLang CameraPanel_FineFocusHint}"/>
+                        <Grid Width="20" Margin="5,0" HorizontalAlignment="Left" DockPanel.Dock="Right">
+                            <TextBlock HorizontalAlignment="Center" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="{DynamicResource GlobalTextBrush}" RenderTransformOrigin="0.5,0.5" Text="">
+                                <TextBlock.RenderTransform>
+                                    <RotateTransform x:Name="rotateTransform10"/>
+                                </TextBlock.RenderTransform>
+                            </TextBlock>
+                            <Button Width="20" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" x:Name="EditFocusButton">
+                                <Button.Triggers>
+                                    <EventTrigger RoutedEvent="Button.Click">
+                                        <BeginStoryboard>
+                                            <Storyboard>
+                                                <DoubleAnimation FillBehavior="Stop" Storyboard.TargetName="rotateTransform10" Storyboard.TargetProperty="Angle" From="0" To="360" Duration="0:0:0.5"/>
+                                            </Storyboard>
+                                        </BeginStoryboard>
+                                    </EventTrigger>
+                                </Button.Triggers>
+                            </Button>
+                        </Grid>
+                        <ComboBox d:DataContext="{d:DesignInstance local:DisplayCameraConfig}" x:Name="ComboxAutoFocus" DisplayMemberPath="Key" SelectedIndex="{Binding AutoFocusTemplateIndex}" SelectedValuePath="Value" Style="{StaticResource ComboBox.Small}"/>
+                    </DockPanel>
+                    <StackPanel x:Name="MotorMovementPanel">
+                        <DockPanel Margin="0,1,0,0">
+                            <Button Content="{x:Static properties:Resources.Move}" Padding="5,1" DockPanel.Dock="Right" x:Name="MoveButton"/>
+                            <CheckBox x:Name="CheckBoxIsAbs" Content="{x:Static properties:Resources.AbsolutePosition}"/>
+                            <TextBox x:Name="TextPos" Margin="4,0" BorderThickness="0,0,0,1" Text="0"/>
                         </DockPanel>
-                        <StackPanel x:Name="MotorMovementPanel">
-                            <DockPanel Margin="0,1,0,0">
-                                <Button Content="{x:Static properties:Resources.Move}" Padding="5,1" DockPanel.Dock="Right" x:Name="MoveButton"/>
-                                <CheckBox x:Name="CheckBoxIsAbs" Content="{x:Static properties:Resources.AbsolutePosition}"/>
-                                <TextBox x:Name="TextPos" Margin="4,0" BorderThickness="0,0,0,1" Text="0"/>
+                        <DockPanel x:Name="VidTargetPanel" Margin="0,1,0,0" Visibility="Collapsed">
+                            <Button x:Name="MoveToVidButton" DockPanel.Dock="Right" Padding="5,1"
+                                    Content="{engine:EngineLang CameraPanel_VidMove}" ToolTip="{engine:EngineLang CameraPanel_VidMoveHint}"/>
+                            <TextBlock Text="{engine:EngineLang CameraPanel_VidTarget}"/>
+                            <TextBox x:Name="VidTargetBox" Margin="4,0" ToolTip="{engine:EngineLang CameraPanel_VidMoveHint}"
+                                     AutomationProperties.Name="{engine:EngineLang CameraPanel_VidTarget}"/>
+                        </DockPanel>
+                        <Grid Margin="0,1,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="24"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="24"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Button x:Name="JogLeftButton" Height="24" Padding="0" Content="←"
+                                    ToolTip="{engine:EngineLang CameraPanel_MotorJogLeft}"
+                                    AutomationProperties.Name="{engine:EngineLang CameraPanel_MotorJogLeft}"/>
+                            <DockPanel Grid.Column="1" Margin="3,0">
+                                <TextBlock Margin="0,0,3,0" Text="{engine:EngineLang CameraPanel_MotorJogStep}"/>
+                                <TextBox x:Name="JogStepBox" Padding="2,0" TextAlignment="Center" Text="100"
+                                         ToolTip="{engine:EngineLang CameraPanel_MotorJogStepHint}"
+                                         AutomationProperties.Name="{engine:EngineLang CameraPanel_MotorJogStep}"/>
                             </DockPanel>
-                            <DockPanel x:Name="VidTargetPanel" Margin="0,1,0,0" Visibility="Collapsed">
-                                <Button x:Name="MoveToVidButton" DockPanel.Dock="Right" Padding="5,1"
-                                        Content="{engine:EngineLang CameraPanel_VidMove}" ToolTip="{engine:EngineLang CameraPanel_VidMoveHint}"/>
-                                <TextBlock Text="{engine:EngineLang CameraPanel_VidTarget}"/>
-                                <TextBox x:Name="VidTargetBox" Margin="4,0" ToolTip="{engine:EngineLang CameraPanel_VidMoveHint}"
-                                         AutomationProperties.Name="{engine:EngineLang CameraPanel_VidTarget}"/>
+                            <Button Grid.Column="2" x:Name="JogRightButton" Height="24" Padding="0" Content="→"
+                                    ToolTip="{engine:EngineLang CameraPanel_MotorJogRight}"
+                                    AutomationProperties.Name="{engine:EngineLang CameraPanel_MotorJogRight}"/>
+                            <DockPanel Grid.Column="3" Margin="6,0,0,0">
+                                <Button x:Name="ApertureButton" Width="30" Padding="2,1" DockPanel.Dock="Right"
+                                        Content="{engine:EngineLang CameraPanel_MotorSetAperture}"
+                                        ToolTip="{x:Static properties:Resources.AdjustAperture}"
+                                        AutomationProperties.Name="{x:Static properties:Resources.AdjustAperture}"/>
+                                <TextBlock Text="{engine:EngineLang CameraPanel_MotorAperture}"
+                                           ToolTip="{x:Static properties:Resources.ApertureF}"/>
+                                <TextBox x:Name="TextDiaphragm" Width="37" Margin="3,0" Padding="2,0" BorderThickness="0,0,0,1" Text="0"
+                                         AutomationProperties.Name="{x:Static properties:Resources.ApertureF}"/>
                             </DockPanel>
-                            <Grid Margin="0,1,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="24"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="24"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <Button x:Name="JogLeftButton" Height="24" Padding="0" Content="←"
-                                        ToolTip="{engine:EngineLang CameraPanel_MotorJogLeft}"
-                                        AutomationProperties.Name="{engine:EngineLang CameraPanel_MotorJogLeft}"/>
-                                <DockPanel Grid.Column="1" Margin="3,0">
-                                    <TextBlock Margin="0,0,3,0" Text="{engine:EngineLang CameraPanel_MotorJogStep}"/>
-                                    <TextBox x:Name="JogStepBox" Padding="2,0" TextAlignment="Center" Text="100"
-                                             ToolTip="{engine:EngineLang CameraPanel_MotorJogStepHint}"
-                                             AutomationProperties.Name="{engine:EngineLang CameraPanel_MotorJogStep}"/>
-                                </DockPanel>
-                                <Button Grid.Column="2" x:Name="JogRightButton" Height="24" Padding="0" Content="→"
-                                        ToolTip="{engine:EngineLang CameraPanel_MotorJogRight}"
-                                        AutomationProperties.Name="{engine:EngineLang CameraPanel_MotorJogRight}"/>
-                                <DockPanel Grid.Column="3" Margin="6,0,0,0">
-                                    <Button x:Name="ApertureButton" Width="30" Padding="2,1" DockPanel.Dock="Right"
-                                            Content="{engine:EngineLang CameraPanel_MotorSetAperture}"
-                                            ToolTip="{x:Static properties:Resources.AdjustAperture}"
-                                            AutomationProperties.Name="{x:Static properties:Resources.AdjustAperture}"/>
-                                    <TextBlock Text="{engine:EngineLang CameraPanel_MotorAperture}"
-                                               ToolTip="{x:Static properties:Resources.ApertureF}"/>
-                                    <TextBox x:Name="TextDiaphragm" Width="37" Margin="3,0" Padding="2,0" BorderThickness="0,0,0,1" Text="0"
-                                             AutomationProperties.Name="{x:Static properties:Resources.ApertureF}"/>
-                                </DockPanel>
-                            </Grid>
-                            <DockPanel Margin="0,1,0,0">
-                                <Button x:Name="HomeButton" DockPanel.Dock="Right" Padding="5,1"
-                                        Content="{engine:EngineLang CameraPanel_MotorHome}"
-                                        ToolTip="{x:Static properties:Resources.HomePosition}"
-                                        AutomationProperties.Name="{x:Static properties:Resources.HomePosition}"/>
-                                <Button x:Name="ReadPositionButton" DockPanel.Dock="Right" Padding="5,1" Margin="0,0,3,0"
-                                        Content="{engine:EngineLang CameraPanel_MotorReadPosition}"
-                                        ToolTip="{x:Static properties:Resources.AcquirePosition}"
-                                        AutomationProperties.Name="{x:Static properties:Resources.AcquirePosition}"/>
-                                <TextBlock Text="{engine:EngineLang CameraPanel_MotorPosition}"/>
-                                <TextBox Margin="4,0" Background="Transparent" BorderThickness="0" IsReadOnly="True"
-                                         Text="{Binding Config.MotorConfig.Position, Mode=OneWay}"
-                                         AutomationProperties.Name="{x:Static properties:Resources.CurrentPosition}"/>
-                            </DockPanel>
-                        </StackPanel>
-                        <Button x:Name="MotorPowerButton" Visibility="Collapsed" Margin="0,3,0,0"
-                                Padding="5,1" HorizontalAlignment="Right"/>
+                        </Grid>
+                        <DockPanel Margin="0,1,0,0">
+                            <Button x:Name="HomeButton" DockPanel.Dock="Right" Padding="5,1"
+                                    Content="{engine:EngineLang CameraPanel_MotorHome}"
+                                    ToolTip="{x:Static properties:Resources.HomePosition}"
+                                    AutomationProperties.Name="{x:Static properties:Resources.HomePosition}"/>
+                            <Button x:Name="ReadPositionButton" DockPanel.Dock="Right" Padding="5,1" Margin="0,0,3,0"
+                                    Content="{engine:EngineLang CameraPanel_MotorReadPosition}"
+                                    ToolTip="{x:Static properties:Resources.AcquirePosition}"
+                                    AutomationProperties.Name="{x:Static properties:Resources.AcquirePosition}"/>
+                            <TextBlock Text="{engine:EngineLang CameraPanel_MotorPosition}"/>
+                            <TextBox Margin="4,0" Background="Transparent" BorderThickness="0" IsReadOnly="True"
+                                     Text="{Binding Config.MotorConfig.Position, Mode=OneWay}"
+                                     AutomationProperties.Name="{x:Static properties:Resources.CurrentPosition}"/>
+                        </DockPanel>
                     </StackPanel>
+                    <Button x:Name="MotorPowerButton" Visibility="Collapsed" Margin="0,3,0,0"
+                            Padding="5,1" HorizontalAlignment="Right"/>
                 </StackPanel>
             </StackPanel>
         </StackPanel>

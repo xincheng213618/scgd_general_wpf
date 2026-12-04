@@ -14,9 +14,11 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -178,6 +180,7 @@ namespace ColorVision.ImageEditor
     {
         [Category("定位"), DisplayName("算法")]
         [Description("鲁棒自动用于普通发光区；FOV 亮度边界先作鲁棒粗定位，再按中心亮度比例细化；经典定位仅兼容旧流程。")]
+        [PropertyEditorType(typeof(LuminousAreaAlgorithmEditor))]
         public LuminousAreaDetectionMode Algorithm { get => _Algorithm; set { _Algorithm = value; OnPropertyChanged(); } }
         private LuminousAreaDetectionMode _Algorithm = LuminousAreaDetectionMode.RobustV2;
 
@@ -222,6 +225,25 @@ namespace ColorVision.ImageEditor
         [PropertyVisibility(nameof(Algorithm), LuminousAreaDetectionMode.Legacy)]
         public bool UseRotatedRect { get => _UseRotatedRect; set { _UseRotatedRect = value; OnPropertyChanged(); } }
         private bool _UseRotatedRect = true;
+    }
+
+    internal sealed class FindLuminousAreaOptions : FindLuminousAreaCorner
+    {
+    }
+
+    internal sealed class LuminousAreaAlgorithmEditor : IPropertyEditor
+    {
+        private static readonly EnumPropertiesEditor AllModes = new();
+        private static readonly EnumPropertiesEditor FourCornerModes = new FourCornerModeEditor();
+
+        public DockPanel GenProperties(PropertyInfo property, object obj) =>
+            (obj is FindLuminousAreaOptions ? AllModes : FourCornerModes).GenProperties(property, obj);
+
+        private sealed class FourCornerModeEditor : EnumPropertiesEditor
+        {
+            protected override IEnumerable<Enum> GetValues(Type enumType) =>
+                base.GetValues(enumType).Where(value => !value.Equals(LuminousAreaDetectionMode.CurvedBoundary));
+        }
     }
 
     public class FindLightBeadsConfig : Common.MVVM.ViewModelBase

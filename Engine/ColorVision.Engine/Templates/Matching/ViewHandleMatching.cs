@@ -1,5 +1,6 @@
 ﻿#pragma warning disable CA1725
-using ColorVision.Common.Algorithms;
+using ColorVision.Common.Algorithms;
+
 using ColorVision.Engine.Services;
 using ColorVision.Database;
 using ColorVision.ImageEditor.Draw;

@@ -39,7 +39,8 @@ namespace ColorVision.Engine.Services.PhyCameras.Configs
         public ImageChannel Channel { get => CameraChannels.Resolve(CameraMode, _Channel); set { _Channel = value; OnPropertyChanged(); } }
         private ImageChannel _Channel = ImageChannel.Three;
 
-        public MotorConfig MotorConfig { get; set; } = new MotorConfig();
+        public MotorConfig MotorConfig { get => _motorConfig; set => SetProperty(ref _motorConfig, value); }
+        private MotorConfig _motorConfig = new();
         public PhyCameraCfg CameraCfg { get; set; } = new PhyCameraCfg();
         public CFWPORT CFW { get; set; } = new CFWPORT();
         [Browsable(false)]

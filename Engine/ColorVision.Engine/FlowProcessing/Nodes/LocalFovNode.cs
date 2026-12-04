@@ -86,6 +86,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
         public MeasureResultImgModel? ImageResult { get; init; }
         public string? AlgorithmImageFilePath { get; init; }
         public IReadOnlyList<LuminousAreaPoint>? Corners { get; init; }
+        public LocalLuminousAreaContourResult? UpstreamContour { get; init; }
     }
 
     internal sealed record LocalFovNodeResultData
@@ -427,7 +428,13 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                 string? frameCameraDeviceCode = null;
                 int frameMasterId = -1;
                 Guid? frameId = null;
-                if (input.Corners == null || selectedMode == FovMeasurementMode.CurvedBoundary)
+                if (input.UpstreamContour is { } upstreamContour)
+                {
+                    imageFile = ResolveImageFile(input);
+                    frameCameraDeviceCode = upstreamContour.CameraDeviceCode;
+                    if (Guid.TryParse(upstreamContour.FrameId, out Guid measuredFrameId)) frameId = measuredFrameId;
+                }
+                else if (input.Corners == null)
                 {
                     LocalFlowFrame frame = ResolveFrame(action, input, out ownedFrame, out imageFile);
                     lease = frame.Acquire();
@@ -456,14 +463,12 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                 FovCalculationResult calculation;
                 try
                 {
-                    calculation = FlowNodeTiming.Run("Algorithm", () => services.DetectAndCalculate(
-                        lease == null ? new HImage() : LocalFindLuminousAreaNode.CreateBorrowedImage(lease),
-                        new RoiRect(),
-                        selectedFovDist,
-                        selectedCameraDegrees,
-                        input.Corners,
-                        selectedMode,
-                        selectedMinimumConfidence));
+                    calculation = FlowNodeTiming.Run("Algorithm", () => input.UpstreamContour is { } contour
+                        ? FovCalculator.CalculateFromBoundary(contour.Boundary, selectedFovDist, selectedCameraDegrees,
+                            contour.Confidence, contour.Diagnostic ?? string.Empty)
+                        : services.DetectAndCalculate(
+                            lease == null ? new HImage() : LocalFindLuminousAreaNode.CreateBorrowedImage(lease),
+                            new RoiRect(), selectedFovDist, selectedCameraDegrees, input.Corners, selectedMode, selectedMinimumConfidence));
                     stopwatch.Stop();
                 }
                 catch (Exception calculationException) when (calculationException is InvalidOperationException or ArgumentException)
@@ -588,11 +593,19 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                 MySqlConnectedEndpoint database = RequireEndpoint(endpoint);
                 AlgResultMasterModel areaResult = FlowNodeTiming.Run("ResolveAlgorithmResult", () => services.GetAlgorithmResult(database, masterId))
                     ?? throw new InvalidOperationException($"找不到 IN 发光区结果：MasterId={masterId}。");
+                LocalLuminousAreaContourResult? upstreamContour = null;
+                if (areaResult.version == LocalLuminousAreaResultPersistence.ContourResultVersion)
+                {
+                    if (mode != FovMeasurementMode.CurvedBoundary)
+                        throw new InvalidOperationException("IN 是曲边发光区结果，请将 FOV 测量模式设为轮廓模式。");
+                    upstreamContour = LocalLuminousAreaResultPersistence.ReadContour(areaResult)
+                        ?? throw new InvalidOperationException("IN 曲边发光区结果没有可用轮廓。");
+                }
                 IReadOnlyList<LuminousAreaPoint>? corners = mode == FovMeasurementMode.CurvedBoundary
                     ? null : FlowNodeTiming.Run("LoadCorners", () => services.GetLightAreaCorners(database, masterId));
                 if (corners != null && corners.Count != 4)
                     throw new InvalidOperationException($"IN 发光区结果必须包含 4 个角点，当前为 {corners.Count} 个。");
-                int sourceMasterId = ReadSourceMasterId(areaResult.Params);
+                int sourceMasterId = upstreamContour?.SourceMasterId ?? ReadSourceMasterId(areaResult.Params);
                 MeasureResultImgModel? imageResult = sourceMasterId > 0
                     ? FlowNodeTiming.Run("ResolveImageResult", () => services.GetImageResult(database, sourceMasterId))
                     : FlowNodeTiming.Run("ResolveImageResult", () => services.FindImageResult(database, areaResult.ImgFile));
@@ -603,8 +616,9 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                     SourceMasterId = sourceMasterId > 0 ? sourceMasterId : imageResult?.Id ?? -1,
                     LightAreaMasterId = masterId,
                     ImageResult = imageResult,
-                    AlgorithmImageFilePath = areaResult.ImgFile,
-                    Corners = corners
+                    AlgorithmImageFilePath = areaResult.ImgFile ?? upstreamContour?.ImageFilePath,
+                    Corners = corners,
+                    UpstreamContour = upstreamContour
                 };
             }
 
@@ -693,6 +707,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                 Localization = calculation == null ? null : new
                 {
                     UsedUpstreamCorners = calculation.UsedProvidedCorners,
+                    UsedUpstreamContour = input.UpstreamContour != null,
                     Algorithm = calculation.Detection?.Algorithm,
                     calculation.Detection?.Confidence,
                     calculation.Detection?.SideQuality,

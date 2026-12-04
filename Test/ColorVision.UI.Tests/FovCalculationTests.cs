@@ -99,6 +99,51 @@ public sealed class FovCalculationTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LuminousContourReturnsAnEnclosingQuadrilateralInImageCoordinates(bool ellipse)
+    {
+        using SyntheticImage image = new(16, 3, (x, y) =>
+        {
+            double nx = (x - 155) / 95d;
+            double ny = (y - 135) / 85d;
+            return ellipse ? nx * nx + ny * ny <= 1
+                : Math.Abs(nx) <= 0.75 + 0.25 * ny * ny && Math.Abs(ny) <= 0.75 + 0.25 * nx * nx;
+        });
+        RoiRect roi = new(25, 30, 260, 215);
+        var result = LuminousAreaNative.DetectCurvedBoundary(image.Image, roi);
+
+        Assert.True(result.HasValidContour, result.Diagnostic);
+        Assert.Empty(result.Corners);
+        Assert.InRange(result.ContourCenter!.Value.X, 154, 156);
+        Assert.InRange(result.ContourCenter!.Value.Y, 134, 136);
+        var quad = result.EnclosingQuadrilateral;
+        Assert.True(LuminousAreaResultParser.TryValidateOrderedCorners(quad, out string error), error);
+        for (int index = 0; index < quad.Count; index++)
+        {
+            var a = quad[index];
+            var b = quad[(index + 1) % quad.Count];
+            Assert.All(result.Contour, point =>
+                Assert.True((b.X - a.X) * (point.Y - a.Y) - (b.Y - a.Y) * (point.X - a.X) >= -1e-6));
+        }
+    }
+
+    [Fact]
+    public void EnclosingQuadrilateralStaysInFrameForAnAsymmetricClippedContour()
+    {
+        LuminousAreaPoint[] contour = [new(27, 35), new(49, 2), new(142, 25), new(169, 91), new(150, 119), new(70, 119), new(25, 100)];
+        var quad = LuminousAreaEnclosingQuadrilateral.Calculate(contour, new RoiRect(0, 0, 200, 120));
+
+        Assert.True(LuminousAreaResultParser.TryValidateOrderedCorners(quad, out string error), error);
+        Assert.All(quad, point =>
+        {
+            Assert.InRange(point.X, 0, 199);
+            Assert.InRange(point.Y, 0, 119);
+        });
+        Assert.Equal(119, quad.Max(point => point.Y));
+    }
+
+    [Theory]
     [InlineData(1, false)]
     [InlineData(3, false)]
     [InlineData(3, true)]
@@ -359,6 +404,51 @@ public sealed class FovCalculationTests
         Assert.Equal(0, services.CornerReads);
         Assert.Throws<InvalidOperationException>(() => node.ResolveInput(action, FovMeasurementMode.FourCorners, endpoint));
         Assert.Equal(1, services.CornerReads);
+    }
+
+    [Fact]
+    public void ContourFlowReusesUpstreamMeasurementWithoutReadingPixelsOrEnclosingCorners()
+    {
+        using SyntheticImage image = new(8, 1, (x, y) => Math.Pow(x - 150, 2) + Math.Pow(y - 130, 2) <= 80 * 80);
+        var upstream = LuminousAreaNative.DetectCurvedBoundary(image.Image, default);
+        Assert.True(upstream.HasValidContour, upstream.Diagnostic);
+        Guid frameId = Guid.NewGuid();
+        var services = new FovTestServices
+        {
+            AlgorithmResult = new AlgResultMasterModel
+            {
+                ImgFileType = ViewResultAlgType.FindLightArea,
+                version = LocalLuminousAreaResultPersistence.ContourResultVersion,
+                ResultCode = 0,
+                Params = JsonConvert.SerializeObject(new
+                {
+                    Boundary = upstream.BoundaryGeometry,
+                    upstream.EnclosingQuadrilateral,
+                    upstream.Confidence,
+                    FrameId = frameId.ToString("N"),
+                    SourceMasterId = 5
+                })
+            }
+        };
+        LocalFovNode node = new(services) { MeasurementMode = FovMeasurementMode.CurvedBoundary };
+        CVStartCFC action = new("contour-source");
+        using var resources = action.RuntimeResources;
+        var endpoint = new MySqlConnectedEndpoint(_ => true, () => throw new NotSupportedException());
+        new FlowMeasurementBatch(action.SerialNumber, 1, string.Empty, Stopwatch.GetTimestamp(), endpoint).Bind(resources);
+        action.MasterValue(null!, 10, (int)ViewResultAlgType.FindLightArea);
+
+        LocalFovNodeResultData result = node.ExecuteSynchronously(action);
+
+        Assert.Equal(0, services.CornerReads);
+        Assert.Null(services.ReceivedMinimumConfidence);
+        Assert.Equal(5, result.SourceMasterId);
+        Assert.Equal(10, result.LightAreaMasterId);
+        Assert.Empty(result.Calculation.Measurement.Corners);
+        Assert.Equal(upstream.Contour, result.Calculation.Measurement.Boundary!.Contour);
+        JObject parameters = JObject.FromObject(services.Persisted!.Parameters);
+        Assert.True(parameters["Localization"]!.Value<bool>("UsedUpstreamContour"));
+        Assert.Equal(frameId.ToString("N"), parameters.Value<string>("FrameId"));
+        Assert.Throws<InvalidOperationException>(() => node.ResolveInput(action, FovMeasurementMode.FourCorners, endpoint));
     }
 
     [Theory]
@@ -887,7 +977,9 @@ public sealed class FovCalculationTests
     {
         public int CornerReads { get; private set; }
         public double? ReceivedMinimumConfidence { get; private set; }
-        public AlgResultMasterModel? GetAlgorithmResult(MySqlConnectedEndpoint endpoint, int masterId) => new() { Params = "{\"SourceMasterId\":5}" };
+        public AlgResultMasterModel AlgorithmResult { get; init; } = new() { Params = "{\"SourceMasterId\":5}" };
+        public LocalFovPersistenceRequest? Persisted { get; private set; }
+        public AlgResultMasterModel? GetAlgorithmResult(MySqlConnectedEndpoint endpoint, int masterId) => AlgorithmResult;
         public MeasureResultImgModel? GetImageResult(MySqlConnectedEndpoint endpoint, int masterId) => new() { Id = masterId };
         public IReadOnlyList<LuminousAreaPoint> GetLightAreaCorners(MySqlConnectedEndpoint endpoint, int masterId)
         {
@@ -903,7 +995,11 @@ public sealed class FovCalculationTests
             ReceivedMinimumConfidence = minimumConfidence;
             return LocalFovNodeServices.Instance.DetectAndCalculate(image, roi, fovDist, cameraDegrees, coarseCorners, mode, minimumConfidence);
         }
-        public LocalFovPersistenceResult Persist(LocalFovPersistenceRequest request) => new() { MasterId = 1, ResultFilePath = "fixture.json" };
+        public LocalFovPersistenceResult Persist(LocalFovPersistenceRequest request)
+        {
+            Persisted = request;
+            return new() { MasterId = 1, ResultFilePath = "fixture.json" };
+        }
         public void Publish(LocalFovPublishRequest request) { }
     }
 }

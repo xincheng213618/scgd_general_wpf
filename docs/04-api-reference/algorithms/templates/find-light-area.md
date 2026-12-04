@@ -4,7 +4,7 @@ knowledge_type: "topic"
 status: "current"
 summary: "AA 模板与本地发光区定位(V2)的入口、图像来源、POI保存模板和结果边界。"
 aliases: ["寻找AA区","AA发光区定位","TemplateAAFindPoints","AaFindPointsTemplatePropertiesEditor","本地发光区定位(V2)","本地发光区定位V2为什么拒绝","原生亮区四角点置信度","发光区检测失败原因","POI保存模板","SavePOITempName","最小置信度","搜索区域","cvnative::luminous","FindLuminousAreaV2Result","hasCorners","LocalFindLuminousAreaNode","M_FindLuminousAreaV2","RobustV2"]
-code_paths: ["Engine/ColorVision.Engine/Templates/Jsons/AAFindPoints","Engine/ColorVision.Engine/FlowProcessing/Nodes/Compatibility/Algorithm/AlgorithmFindLightAreaNode.cs","Engine/ColorVision.Engine/PropertyEditor/FlowTemplatePropertiesEditors.cs","Engine/ColorVision.Engine/Abstractions/ViewResultAlgType.cs","Engine/cvColorVision/CVCommCore/CVResultType.cs","Engine/FlowEngineLib/Node/Algorithm/CVResultType.cs","Engine/cvColorVision/MQTTMessageLib/Algorithm/MQTTAlgorithmEventEnum.cs","Engine/ColorVision.Engine/Services/Results/LightArea","Engine/ColorVision.Engine/Services/Results/LocalFindLuminousArea","Engine/ColorVision.Engine/Templates/ITemplate.cs","Engine/ColorVision.Engine/Templates/POI/LocalLuminousAreaPoiTemplateUpdater.cs","Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalFindLuminousAreaNode.cs","Engine/ColorVision.Engine/Services/Devices/Camera/Local/LocalFlowResultPersistence.cs","Engine/ColorVision.Engine/Services/Devices/Camera/Local/LocalFrameFileService.cs","UI/ColorVision.Core/LuminousAreaDetection.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/FindLuminousArea","UI/ColorVision.ImageEditor/EditorTools/GraphicEditing/GraphicEditingWindow.xaml.cs","Native/opencv_helper/algorithm/luminous_area/luminous_area_v2.h","Native/opencv_helper/algorithm/luminous_area/luminous_area_v2.cpp","Native/include/opencv_media_export.h","Native/opencv_helper/opencv_media_export.cpp"]
+code_paths: ["Engine/ColorVision.Engine/Templates/Jsons/AAFindPoints","Engine/ColorVision.Engine/FlowProcessing/Nodes/Compatibility/Algorithm/AlgorithmFindLightAreaNode.cs","Engine/ColorVision.Engine/PropertyEditor/FlowTemplatePropertiesEditors.cs","Engine/FlowEngineLib/Algorithm/AlgorithmType.cs","Engine/ColorVision.Engine/Abstractions/ViewResultAlgType.cs","Engine/cvColorVision/CVCommCore/CVResultType.cs","Engine/FlowEngineLib/Node/Algorithm/CVResultType.cs","Engine/cvColorVision/MQTTMessageLib/Algorithm/MQTTAlgorithmEventEnum.cs","Engine/ColorVision.Engine/Services/Results/LightArea","Engine/ColorVision.Engine/Services/Results/LocalFindLuminousArea","Engine/ColorVision.Engine/Templates/ITemplate.cs","Engine/ColorVision.Engine/Templates/POI/LocalLuminousAreaPoiTemplateUpdater.cs","Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalFindLuminousAreaNode.cs","Engine/ColorVision.Engine/Services/Devices/Camera/Local/LocalFlowResultPersistence.cs","Engine/ColorVision.Engine/Services/Devices/Camera/Local/LocalFrameFileService.cs","UI/ColorVision.Core/LuminousAreaDetection.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/FindLuminousArea","UI/ColorVision.ImageEditor/EditorTools/GraphicEditing/GraphicEditingWindow.xaml.cs","Native/opencv_helper/algorithm/luminous_area/luminous_area_v2.h","Native/opencv_helper/algorithm/luminous_area/luminous_area_v2.cpp","Native/include/opencv_media_export.h","Native/opencv_helper/opencv_media_export.cpp"]
 related: ["algorithms.index","algorithms.roi-routes","algorithms.template-management","engine.native-integration","engine.results"]
 ---
 
@@ -12,15 +12,17 @@ related: ["algorithms.index","algorithms.roi-routes","algorithms.template-manage
 
 已有流程中的 AA 服务节点继续用原参数和连线执行。可在该节点的 **参数模板** 字段选择、编辑 AA JSON 模板。`TemplateAAFindPoints` 的字典号为 `42`，编码为 `FindLightArea`。
 
-旧定位字典 `31` 和 FocusPoints 字典 `15` 原样保留。使用这些模板的流程须手动选择 AA 模板。通用算法编号 `7/8/9` 为保留位，旧流程使用这些编号时拒绝执行。
+客户端已移除旧 JND 定位模板（字典 `31`）和 FocusPoints 模板（字典 `15`）的加载及手动入口。数据库保留原有记录。使用这些模板的 AA 流程须手动选择字典 `42` 下的模板。通用算法编号 `7/8/9` 保留空位，旧流程使用这些编号时拒绝执行。
 
-**本地发光区定位(V2)** 使用本机 `RobustV2` 算法，不需要检测参数模板。本地计算不依赖远端算法服务；本地 Flow 节点的结果保存仍依赖 MySQL 和已有流程批次。两条 Engine 链路共用角点模型、DAO 和点位明细表；AA 与本地 V2 分别由各自的结果处理器加载和展示。
+原始退役记录和恢复说明见仓库归档 `docs/_history/find-light-area-retirement-2026-10-11.md`。
+
+**本地发光区定位(V2)** 默认使用本机 `RobustV2` 算法，并提供曲边轮廓模式。本地 Flow 节点的结果保存依赖 MySQL 和已有流程批次。AA 与本地四角模式共用角点模型、DAO 和点位明细表，分别由各自的结果处理器加载和展示。
 
 <!-- algorithm-help:start -->
 
 ## 发光区定位原理 {#algorithm-principles}
 
-本地发光区定位 V2 用 `RobustV2` 从当前图像寻找有四边证据支持的发光区域，输出原图中的 **LT、RT、RB、LB** 四个几何角点。它不测量亮度均匀性或视场角，也不需要检测参数模板；成功四角可交给后续 FOV、布点和搜索区域使用。
+本地发光区定位默认用 `RobustV2` 从当前图像寻找有四边证据支持的发光区域，输出原图中的 **LT、RT、RB、LB** 四个几何角点。曲边区域可选择轮廓模式。两种模式都直接使用图像像素，无需检测参数模板。
 
 <figure class="algorithm-figure" style="overflow-x:auto">
   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 320" role="img" aria-labelledby="luminous-principle-title luminous-principle-desc" style="display:block;min-width:720px;width:100%;height:auto;color:#1f2937">
@@ -64,17 +66,24 @@ $$
 
 例如 ROI 左上角为 `(100,50)`，局部 LT 为 `(20.5,10.25)`，最终 LT 为原图的 `(120.5,60.25)`，单位为 **px**。下游使用同一幅已完成方向变换的图像，不能再把这些点当作 ROI 局部坐标或变换前坐标。
 
+### 轮廓模式
+
+图像窗口的 **寻找发光区** 和本地流程节点均可选择 **轮廓（曲边/非四边形）**。该模式复用 [本地 FOV 轮廓定位](../detectors/fov-v2-local.md#参数归属)，适用于单块连续填充、从中心向外每个方向有一次外边界交点的发光区域。搜索框须包含完整目标。
+
+结果包含原图像素坐标下的实测闭合轮廓、中心和外接四边形 `EnclosingQuadrilateral`。外接四边形由覆盖全部实测轮廓点的支撑线求交，顶点顺序为 **LT、RT、RB、LB**。实测轮廓用青色实线显示，外接四边形用橙色虚线显示。接入 FOV 轮廓模式时直接使用实测轮廓和截线端点；需要布点范围时可选用外接四边形写入 POI 模板。
+
 ## 配置本地发光区定位(V2)
 
 右键单击流程画布空白处，选择 **算法 → 发光区定位** 即可加入本地 V2 节点。连接相机取图或校正节点，本地文件通过 **加载图片 → 发光区定位** 输入。图像方向变换须已完成。节点借用上游图像计算，保留源像素。缺少图像时会提示连接取图、校正或加载图片节点。
 
 | 界面选项 | 属性 / 默认值 | 使用方式 |
 | --- | --- | --- |
+| 定位模式 | `LocalizationMode` / `FourCorners` | 矩形默认选 **四角**，曲边区域选 **轮廓** |
 | 搜索区域 | `SearchRegion` / 整图 | `0,0,0,0` 表示整图；指定 ROI 时宽高必须大于零且完全位于图像内，输出还原为整图坐标 |
-| 最小置信度 | `MinimumConfidence` / `0.25` | 必须是 `0` 到 `1` 的有限数值；低于门限拒绝结果，不会静默改用旧算法 |
+| 最小置信度 | `MinimumConfidence` / `0.25` | 用于四角模式，低于门限拒绝结果；轮廓模式显示最弱弧边缘对比度作为诊断 |
 | POI保存模板 | `SavePOITempName` / 空 | 可选的数据库回写目标，见下文；不是检测输入参数模板 |
 
-运行包含该节点的流程后，检查 `Success`、置信度、警告与四角顺序，并在历史结果中核对本次主结果。成功四角按 **LT、RT、RB、LB** 保存；生成四个坐标本身不能作为成功判据。
+运行节点后在历史结果中核对本次定位结果和诊断。四角模式的实测角点和轮廓模式的外接四边形均按 **LT、RT、RB、LB** 排列。
 
 `Confidence` 是 0～1 的定位质量评分，不是检测正确率概率。最低门限包含等于，例如门限 `0.25` 时，`0.23` 被拒绝；通过总分门限仍必须满足角点及逐边检查。`SideQuality` 保留逐边覆盖、内点、对比度、残差和缺口等诊断，供区分遮挡、弱边缘和拟合不稳定。
 
@@ -93,6 +102,8 @@ $$
 
 填写 **POI保存模板** 会在定位成功后更新已有 POI 模板的点位，留空则跳过。本地工位在 SQLite 按名称查找唯一模板，保留编辑器的形状和点序。MySQL 工位按名称、租户 `0` 和未删除条件查询，同名时取最小 ID。`IsEnable` 不参与筛选。
 
+轮廓模式以外接四边形作为回写输入。后续布点节点通过 **布点 ROI** 选择同一个模板。
+
 - 一个 `Rect` 或 `LTRect` 明细：写入四角的外接矩形；前者记录中心，后者记录左上角。宽高采用 `floor(max) - floor(min) + 1`。
 - 四个角点明细：按明细 ID 顺序写入 LT、RT、RB、LB，坐标转为整数，宽高归零。服务库按 `POIPointTypes` 判断类型，首行允许 `PolygonFour` 或兼容的 `LTRect` 数值表示，写回时统一为 `PolygonFour`。
 - 其它形状、明细数量或不存在的模板会报错，不会自动创建新模板。
@@ -103,7 +114,7 @@ $$
 
 ### 结果提交与失败状态
 
-成功路径为：检测与四角校验 → 可选 POI 回写 → 主结果及四条明细提交 → 设置流程主结果引用 → 发布结果消息。主结果和明细使用同一事务，数据库表需支持事务；若保存或回滚失败，异常会向上抛出。
+检测和几何校验成功后执行可选 POI 回写，提交算法结果，设置流程主结果引用并发布结果消息。四角模式在同一事务提交主结果和四条角点明细。轮廓模式使用 `FindLightArea` / `CurvedBoundary` 版本，将 `Boundary`、`EnclosingQuadrilateral` 和源图标识保存至主记录参数。历史结果按版本显示对应图形。
 
 | 失败位置 | 可观察结果 |
 | --- | --- |
