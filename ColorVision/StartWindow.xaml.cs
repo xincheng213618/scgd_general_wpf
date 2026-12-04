@@ -1,6 +1,7 @@
 ﻿using ColorVision.Themes;
 using ColorVision.UI;
 using ColorVision.Startup;
+using ColorVision.Recovery;
 using ColorVision.ServiceHost;
 using ColorVision.UI.Shell;
 using ColorVision.UI.Desktop.Operations;
@@ -415,13 +416,31 @@ namespace ColorVision
             catch (Exception ex)
             {
                 log.Error("Main window creation failed.", ex);
-                MessageBox.Show("MainWindow Create Error:" + ex.Message);
+                string title = StartupMaintenanceText.Get("RecoveryTitle");
+                string message = string.Format(StartupMaintenanceText.Get("MainWindowStartupFailed"), ex.GetBaseException().Message);
+                if (MessageBox.Show(this, message, title, MessageBoxButton.YesNo, MessageBoxImage.Error, MessageBoxResult.Yes) == MessageBoxResult.Yes)
+                {
+                    try
+                    {
+                        var startInfo = StartupMaintenanceController.CreateRestartStartInfo(
+                            Environment.ProcessPath ?? string.Empty, Environment.ProcessId, StartupMaintenanceMode.Recovery);
+                        using Process replacement = Process.Start(startInfo)
+                            ?? throw new InvalidOperationException(StartupMaintenanceText.Get("ApplicationUnavailable"));
+                    }
+                    catch (Exception restartError)
+                    {
+                        log.Error("Failed to restart into startup recovery.", restartError);
+                        MessageBox.Show(this, string.Format(StartupMaintenanceText.Get("RestartFailed"), restartError.Message),
+                            title, MessageBoxButton.OK, MessageBoxImage.Warning);
+                    }
+                }
                 Environment.Exit(-1);
             }
         }
 
         private void CreateAndShowMainWindow()
         {
+            StartupRegistryChecker.MarkStage("CreatingMainWindow");
             StartupUiTrace? trace = StartupUiTrace.Start(Application.Current.Dispatcher);
             try
             {

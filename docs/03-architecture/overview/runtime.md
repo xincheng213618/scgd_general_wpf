@@ -108,7 +108,7 @@ related: ["platform.architecture", "platform.startup-integrity", "delivery.updat
 
 | 记录处理 | 含义 |
 | --- | --- |
-| `MarkStage` | 更新当前阶段/组件并替换旧恢复来源；如 `LoadingPlugin`、`StartupInitializer`、`MainWindowInitializer` |
+| `MarkStage` | 更新当前阶段和组件并替换旧恢复来源，例如 `LoadingPlugin`、`StartupInitializer`、`CreatingMainWindow` 和 `MainWindowInitializer` |
 | `Clear` | 清理当前记录并向启动 guard 标记 ready；业务健康边界见上一节 |
 | `CompleteForRecoveryRestart` | 清理当前尝试，但不据此认证新进程已成功启动；独立文件处理、更新或实例接管等路径使用它 |
 | 恢复窗口取消或准备失败 | 通常保留故障来源；健康启动中显式请求 `recovery` 后取消，只清理健康的本次尝试 |
@@ -117,7 +117,7 @@ related: ["platform.architecture", "platform.startup-integrity", "delivery.updat
 
 ## 打开故障恢复与初始化向导
 
-发生真实启动故障时，恢复窗口在插件装载前打开。主程序已运行时，可以在[应用搜索](../../04-api-reference/ui-components/search.md)中查找 **故障恢复** 或 **初始化向导** 并执行；入口来自 `StartupMaintenanceSearchProvider`，不依赖菜单注册。
+主窗口创建失败时，错误提示可重启到故障恢复。也可在安装目录使用 `& .\ColorVision.exe --startup-maintenance recovery` 打开该窗口。启动阶段的恢复窗口先于插件装载，可直接在 **应用更新与修复** 中安装主程序更新。主程序已运行时，可以在[应用搜索](../../04-api-reference/ui-components/search.md)中查找 **故障恢复** 或 **初始化向导**。入口来自 `StartupMaintenanceSearchProvider`，无需菜单注册。
 
 搜索目录只提供名称、说明、别名和命令。执行时要求当前主窗口已加载且可见，并通过 `MaintenanceAccess` 对 `application` 资源检查实际动作：故障恢复使用 `maintenance.recovery.open`，初始化向导使用 `maintenance.setup.open`，默认策略均要求应用管理员。执行前重新决策，不只使用搜索结果显示时的按钮状态；两种动作可由替换策略分别决定。随后以主窗口为 Owner 居中打开对话框。打开时不要求结束运行任务，也不先重启或关闭主窗口。运行期向导使用 `runInitializers: false`，不重复首次初始化器，但步骤本身的刷新、配置或安装行为仍然保留。
 
