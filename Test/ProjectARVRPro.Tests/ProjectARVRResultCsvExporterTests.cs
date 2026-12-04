@@ -8,6 +8,7 @@ using ProjectARVRPro.Process.OpticCenter;
 using ProjectARVRPro.Process.POI;
 using ProjectARVRPro.Process.Uniformity;
 using ProjectARVRPro.Process.W255;
+using ProjectARVRPro.Recipe;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
@@ -17,6 +18,100 @@ namespace ProjectARVRPro.Tests;
 
 public sealed class ProjectARVRResultCsvExporterTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void HistoryCsvUsesRgbCrossSummaryForMissingRows(bool replayStep)
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("ProjectARVRPro-RgbHistoryCsv-");
+        string path = Path.Combine(directory.FullName, "history.csv");
+        try
+        {
+            RgbCrossPoint summaryPoint = new()
+            {
+                Id = "P1",
+                Comparisons = new()
+                {
+                    ["R-G"] = new() { Value = 1.5, JudgedValue = 2, Judgment = "PASS" },
+                    ["B-G"] = new() { Value = 3.12345, Judgment = "MEASURED" }
+                }
+            };
+            RgbCrossPoint missingPoint = new()
+            {
+                Id = "P2",
+                Comparisons = new()
+                {
+                    ["R-G"] = new() { Judgment = "INVALID" },
+                    ["B-G"] = new() { Value = 4.25, Judgment = "FAIL" }
+                }
+            };
+            var summary = new ObjectiveTestResult
+            {
+                DynamicRgbCrossResults = new()
+                {
+                    ["Screen"] = new() { ExportName = "RgbCross", AppliedRecipe = new RecipeBase(1, 4), Points = [summaryPoint, missingPoint] }
+                }
+            };
+            var step = new ProjectARVRReuslt
+            {
+                ViewResultJson = """{"ExportName":"Screen","AppliedRecipe":{"Min":0,"Max":8},"Points":[{"Id":"P1","Comparisons":{"R-G":{"JudgedValue":6,"Judgment":"PASS"},"B-G":{"JudgedValue":7,"Judgment":"PASS"}}}]}"""
+            };
+            ResultProcessResolver.Capture(step, new RgbCrossProcess());
+
+            ProjectARVRResultCsvExporter.ExportHistoryCsv(replayStep ? [step] : [], summary, path);
+
+            Assert.Equal(new[]
+            {
+                ProjectARVRResultCsvExporter.Header,
+                replayStep ? "Screen,P1_R-G,6.000,px,0,8,PASS" : "Screen,P1_R-G,2.000,px,1,4,PASS",
+                replayStep ? "Screen,P1_B-G,7.000,px,0,8,PASS" : "Screen,P1_B-G,3.123,px,1,4,MEASURED",
+                "Screen,P2_R-G,,px,1,4,INVALID",
+                "Screen,P2_B-G,4.250,px,1,4,FAIL"
+            }, File.ReadAllLines(path));
+        }
+        finally
+        {
+            File.Delete(path);
+            directory.Delete();
+        }
+    }
+
+    [Fact]
+    public async Task AutomaticCsvPublishesSameSnAndSecondInSeparateFiles()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("ProjectARVRPro-AutoCsv-");
+        string fileName = ProjectARVRResultCsvExporter.BuildFileName("sameSN", new DateTime(2026, 11, 28, 16, 0, 0));
+        string path = Path.Combine(directory.FullName, fileName);
+        try
+        {
+            var summary = new ObjectiveTestResult { W255TestResult = new() { LuminanceUniformity = PercentageUniformity() } };
+            string original = ARVRWindow.WriteAutomaticResultCsv(path, summary, false, () => []);
+            Assert.Equal(path, original);
+            byte[] originalBytes = File.ReadAllBytes(original);
+
+            var step = new ProjectARVRReuslt { ViewResultJson = """{"OptCenterRotation":{"Name":"Distance","Value":23}}""" };
+            ResultProcessResolver.Capture(step, new OpticCenterProcess { Config = new() { Key = "ScreenA" } });
+            string[] exports = await Task.WhenAll(
+                Task.Run(() => ARVRWindow.WriteAutomaticResultCsv(path, summary, false, () => [step])),
+                Task.Run(() => ARVRWindow.WriteAutomaticResultCsv(path, summary, true,
+                    () => throw new InvalidOperationException("Legacy output should not query flow results."))));
+
+            Assert.Equal(3, Directory.GetFiles(directory.FullName).Length);
+            Assert.Equal(2, exports.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+            Assert.DoesNotContain(path, exports);
+            Assert.Equal(originalBytes, File.ReadAllBytes(original));
+            Assert.Contains("W255,PercentUniformity,87.5,", File.ReadAllText(original));
+            Assert.Contains("ScreenA,Distance,23,", File.ReadAllText(exports[0]));
+            Assert.Contains("TotalResultString", File.ReadAllText(exports[1]));
+        }
+        finally
+        {
+            foreach (FileInfo file in directory.EnumerateFiles())
+                file.Delete();
+            directory.Delete();
+        }
+    }
+
     [Theory]
     [InlineData("fixed", false)]
     [InlineData("fixed", true)]

@@ -2056,22 +2056,12 @@ namespace ProjectARVRPro
                     await csvWrite.EnsureSpaceAsync();
                     Directory.CreateDirectory(csvOutputDirectory);
 
-                    if (outputConfig.UseLegacyARVROutput)
+                    WriteAutomaticResultCsv(filePath, ObjectiveTestResult, outputConfig.UseLegacyARVROutput, () =>
                     {
-                        var legacyResult = LegacyARVRConverter.ToLegacy(ObjectiveTestResult);
-                        LegacyARVRCsvExporter.ExportToCsv(new List<LegacyARVRObjectiveTestResult> { legacyResult }, filePath);
-                    }
-                    else
-                    {
-                        IReadOnlyList<ProjectARVRReuslt> flowResults = exportFlowResults = ViewResultManager.GetObjectiveTestFlowResults(objectiveRecordId);
+                        exportFlowResults = ViewResultManager.GetObjectiveTestFlowResults(objectiveRecordId);
                         // An extension's CSV extractor can modify its input. Preserve the saved rows for the LUX report.
-                        IReadOnlyList<ObjectiveTestCsvRow> rows = ProjectARVRResultCsvExporter.CollectRows(
-                            usesLuxReport ? flowResults.Select(static result => result.CopyForCsvExport()) : flowResults);
-                        if (rows.Count > 0)
-                            ProjectARVRResultCsvExporter.ExportRows(rows, filePath);
-                        else
-                            ObjectiveTestResultCsvExporter.ExportToCsv(ObjectiveTestResult, filePath);
-                    }
+                        return usesLuxReport ? exportFlowResults.Select(static result => result.CopyForCsvExport()) : exportFlowResults;
+                    });
                 }
                 catch (Exception ex)
                 {
@@ -2116,6 +2106,25 @@ namespace ProjectARVRPro
                 log.Error("生成 ProjectARVRResult 响应失败", ex);
                 return null;
             }
+        }
+
+        internal static string WriteAutomaticResultCsv(string filePath, ObjectiveTestResult result, bool useLegacyOutput,
+            Func<IEnumerable<ProjectARVRReuslt>> getFlowResults)
+        {
+            if (useLegacyOutput)
+            {
+                var legacyResult = LegacyARVRConverter.ToLegacy(result);
+                return AtomicResultFile.WriteUnique(filePath, path => LegacyARVRCsvExporter.WriteCsv([legacyResult], path));
+            }
+
+            IReadOnlyList<ObjectiveTestCsvRow> rows = ProjectARVRResultCsvExporter.CollectRows(getFlowResults());
+            return AtomicResultFile.WriteUnique(filePath, path =>
+            {
+                if (rows.Count > 0)
+                    ProjectARVRResultCsvExporter.WriteRows(rows, path);
+                else
+                    ObjectiveTestResultCsvExporter.WriteCsv(result, path, useUniformityDisplayUnits: true);
+            });
         }
 
         private static void SendCompletedTestResponse(SocketResponse response)

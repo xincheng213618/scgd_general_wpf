@@ -13,7 +13,8 @@ internal sealed class ResultStorageSpaceManager
     internal const long BytesPerGB = 1024L * 1024 * 1024;
     private static readonly ILog Log = LogManager.GetLogger(typeof(ResultStorageSpaceManager));
     internal static ResultStorageSpaceManager Instance { get; } = new();
-    private static readonly Regex CsvName = new(@"^TestResults_.*_\d{8}_\d{6}_\.csv$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex CsvName = new(@"^TestResults_.*_\d{8}_\d{6}_(?:_[0-9]+)?\.csv$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex CsvCollisionSuffix = new(@"_[0-9]+(?=\.csv$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex XlsxName = new(@"^(\d{4}-\d{1,2}-\d{1,2})TestResults\+.+\.xlsx$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly TimeSpan CandidateLifetime = TimeSpan.FromSeconds(30);
     private const int MaximumCachedRoots = 4;
@@ -213,8 +214,14 @@ internal sealed class ResultStorageSpaceManager
         return stem.Contains('_') && (stem.EndsWith("result", StringComparison.OrdinalIgnoreCase) || stem.EndsWith("source", StringComparison.OrdinalIgnoreCase));
     }
 
-    private bool IsProtected(string path) => activeWrites.Values.SelectMany(paths => paths).Any(protectedPath =>
-        string.Equals(path, protectedPath, StringComparison.OrdinalIgnoreCase) || IsWithin(path, protectedPath));
+    private bool IsProtected(string path)
+    {
+        // A lease reserves the preferred CSV name before atomic promotion picks its final suffix.
+        string basePath = CsvName.IsMatch(Path.GetFileName(path)) ? CsvCollisionSuffix.Replace(path, string.Empty) : path;
+        return activeWrites.Values.SelectMany(paths => paths).Any(protectedPath =>
+            string.Equals(path, protectedPath, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(basePath, protectedPath, StringComparison.OrdinalIgnoreCase) || IsWithin(path, protectedPath));
+    }
 
     private static bool IsWithin(string path, string directory) => path.StartsWith(
         Path.TrimEndingDirectorySeparator(directory) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);

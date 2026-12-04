@@ -1,6 +1,7 @@
 using ColorVision.Common.MVVM;
 using ColorVision.Engine.Services.Results.LightArea;
 using ColorVision.Engine.Templates.POI.AlgorithmImp;
+using Newtonsoft.Json;
 
 namespace ProjectARVRPro.Process.W255
 {
@@ -21,6 +22,9 @@ namespace ProjectARVRPro.Process.W255
             ColorCenterRmsToD65 = ColorCenterRmsToD65,
             CenterCorrelatedColorTemperature = CenterCorrelatedColorTemperature,
             CenterLunimance = CenterLunimance,
+            AverageLuminance = AverageLuminance,
+            MaximumLuminance = MaximumLuminance,
+            MinimumLuminance = MinimumLuminance,
             CenterCIE1931ChromaticCoordinatesx = CenterCIE1931ChromaticCoordinatesx,
             CenterCIE1931ChromaticCoordinatesy = CenterCIE1931ChromaticCoordinatesy,
             CenterCIE1976ChromaticCoordinatesu = CenterCIE1976ChromaticCoordinatesu,
@@ -67,6 +71,14 @@ namespace ProjectARVRPro.Process.W255
         /// 中心点亮度
         /// </summary>
         public ObjectiveTestItem CenterLunimance { get; set; } = new ObjectiveTestItem() { Name = "Center_Lunimance ", Unit = "cd/m^2" };
+
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public ObjectiveTestItem? AverageLuminance { get; set; }
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public ObjectiveTestItem? MaximumLuminance { get; set; }
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public ObjectiveTestItem? MinimumLuminance { get; set; }
+
         /// <summary>
         /// CenterCIE1931ChromaticCoordinatesx
         /// </summary>

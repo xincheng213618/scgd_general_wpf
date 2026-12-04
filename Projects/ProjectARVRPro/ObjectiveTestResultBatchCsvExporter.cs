@@ -94,13 +94,14 @@ namespace ProjectARVRPro
             ProjectARVRResultCsvExporter.FlowCsvReader fallbackReader,
             Func<ObjectiveTestResultRecord, string?>? getFallbackSummary)
         {
+            IReadOnlyList<ObjectiveTestResultMetric> flowMetrics = [];
             if (flowRow.Results is { } flowResults)
             {
                 try
                 {
                     flowRow.Payloads?.Decode(flowResults);
-                    IReadOnlyList<ObjectiveTestResultMetric> flowMetrics = (flowRow.Reader ?? fallbackReader).CollectMetrics(flowResults);
-                    if (flowMetrics.Count > 0)
+                    flowMetrics = (flowRow.Reader ?? fallbackReader).CollectMetrics(flowResults, out bool hasUnreplayedSteps);
+                    if (flowMetrics.Count > 0 && !hasUnreplayedSteps)
                         return flowMetrics;
                 }
                 finally
@@ -110,7 +111,12 @@ namespace ProjectARVRPro
             }
 
             ObjectiveTestResult? summary = ReadSummary(record, getFallbackSummary);
-            return summary == null ? Array.Empty<ObjectiveTestResultMetric>() : ObjectiveTestResultMetricCollector.Collect(summary);
+            if (summary == null)
+                return flowMetrics;
+
+            // The summary is record-wide. Add only missing metric identities; a replayed blank is still authoritative.
+            return flowMetrics.Concat(ObjectiveTestResultMetricCollector.Collect(summary))
+                .DistinctBy(metric => metric.Key, StringComparer.OrdinalIgnoreCase).ToArray();
         }
 
         private static void CollectMetricValues(
@@ -125,8 +131,8 @@ namespace ProjectARVRPro
                 try
                 {
                     flowRow.Payloads?.Decode(flowResults);
-                    (flowRow.Reader ?? fallbackReader).CollectMetricValues(flowResults, values);
-                    if (values.Count > 0)
+                    (flowRow.Reader ?? fallbackReader).CollectMetricValues(flowResults, values, out bool hasUnreplayedSteps);
+                    if (values.Count > 0 && !hasUnreplayedSteps)
                         return;
                 }
                 finally

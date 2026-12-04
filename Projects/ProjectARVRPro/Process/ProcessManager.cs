@@ -15,6 +15,7 @@ using System.IO;
 using System.Text;
 using Microsoft.Win32;
 using ProjectARVRPro.Process.Blank;
+using ProjectARVRPro.Process.Ghost;
 using ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity;
 using ProjectARVRPro.Recipe;
 
@@ -705,6 +706,9 @@ namespace ProjectARVRPro.Process
         {
             foreach (Type type in AssemblyHandler.GetInstance().GetImplementationTypes(typeof(IProcess)))
             {
+                if (type.FullName == typeof(DragGhostProcess).FullName)
+                    continue;
+
                 try
                 {
                     if (Activator.CreateInstance(type) is IProcess process)
@@ -1459,8 +1463,9 @@ namespace ProjectARVRPro.Process
 
         private ProcessMeta DeserializeProcessMeta(ProcessMetaPersist item)
         {
+            bool isRetiredDragGhost = item.ProcessTypeFullName == typeof(DragGhostProcess).FullName;
             IProcess templateProc = Processes.FirstOrDefault(p => p.GetType().FullName == item.ProcessTypeFullName);
-            if (templateProc == null)
+            if (templateProc == null && !isRetiredDragGhost)
             {
                 try
                 {
@@ -1478,7 +1483,7 @@ namespace ProjectARVRPro.Process
                 }
             }
 
-            if (templateProc == null)
+            if (templateProc == null && !isRetiredDragGhost)
             {
                 templateProc = FindUniqueProcessTemplateByClassName(item.ProcessTypeFullName);
                 if (templateProc != null)

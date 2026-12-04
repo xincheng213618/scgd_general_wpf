@@ -46,7 +46,7 @@ public sealed class VRMtfPartitionProcess : ProcessWithRecipeBase<VRMtfPartition
                 throw new ArgumentException($"VR分区结果详情数量应为1，实际为{details.Count}。");
 
             var detail = new MTFDetailViewReslut(details[0]);
-            VRMtfPartitionViewTestResult result = VRMtfPartitionCalculator.Calculate(detail.MTFResult?.result, Config, new MtfRecipeCorrection(master.Params));
+            VRMtfPartitionViewTestResult result = VRMtfPartitionCalculator.Calculate(detail.MTFResult?.result, Config, new MtfRecipeCorrection(master, ctx.Log));
             result.MTFDetailViewReslut = detail;
             string snapshot = JsonConvert.SerializeObject(result);
             bool allRegionsPassed = result.Items.Skip(result.PointCount).All(item => item.TestResult);

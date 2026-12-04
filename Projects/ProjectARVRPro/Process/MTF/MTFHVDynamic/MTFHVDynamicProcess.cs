@@ -60,7 +60,7 @@ namespace ProjectARVRPro.Process.MTF.MTFHVDynamic
                     if (groupData is not JArray groups)
                         throw new InvalidDataException($"MTF 结果 ID {master.Id} 的 resultChild 不是分组列表。");
 
-                    var correction = new MtfRecipeCorrection(master.Params);
+                    var correction = new MtfRecipeCorrection(master, ctx.Log);
                     bool hasMeasuredGroup = false;
                     foreach (var entry in groups)
                     {
@@ -193,8 +193,8 @@ namespace ProjectARVRPro.Process.MTF.MTFHVDynamic
                 Unit = Config.Unit,
                 Value = fixedValue,
                 TestValue = fixedValue.ToString(Config.ShowConfig),
-                LowLimit = recipe.Min,
-                UpLimit = recipe.Max
+                LowLimit = correction.ToRatio(recipe.Min),
+                UpLimit = correction.ToRatio(recipe.Max)
             };
         }
 

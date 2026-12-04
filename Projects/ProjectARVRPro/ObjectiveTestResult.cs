@@ -56,6 +56,10 @@ namespace ProjectARVRPro
         [DisplayName("圆环鬼影")]
         public Dictionary<string, Process.Ghost.RingGhostTestResult> RingGhostTestResults { get; set; } = new();
 
+        [DisplayName("拖影亮度比")]
+        public Dictionary<string, Process.Ghost.DragGhostTestResult> DragGhostTestResults { get; set; } = new();
+        public bool ShouldSerializeDragGhostTestResults() => DragGhostTestResults is { Count: > 0 };
+
         [DisplayName("亮色度测试")]
         public Dictionary<string, LuminanceChromaticityTestResult> LuminanceChromaticityTestResults { get; set; } = new();
 

@@ -24,7 +24,8 @@ public sealed record ObjectiveTestCsvRow(
 {
     private static readonly SearchValues<char> CsvSpecialCharacters = SearchValues.Create(",\"\r\n");
 
-    public string MetricKey => TestScreen + ObjectiveTestResultMetricCollector.KeySeparator + TestItem;
+    public string MetricKey => (string.IsNullOrWhiteSpace(TestScreen) ? "Result" : TestScreen.Trim()) +
+        ObjectiveTestResultMetricCollector.KeySeparator + (string.IsNullOrWhiteSpace(TestItem) ? "Item" : TestItem.Trim());
     public string MetricHeader => $"{TestScreen}_{TestItem}";
 
     public string ToCsvLine() => FormatCsvLine(TestScreen, TestItem, TestValue, Unit, LowerLimit, UpperLimit, TestResult);

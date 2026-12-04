@@ -1,6 +1,7 @@
 using log4net;
 using Newtonsoft.Json;
 using ProjectARVRPro.Process.Chessboard;
+using ProjectARVRPro.Process.Ghost;
 using ProjectARVRPro.Process.MTF.MTFHV058;
 using ProjectARVRPro.Process.POI;
 using ProjectARVRPro.Process.W51;
@@ -137,7 +138,9 @@ namespace ProjectARVRPro.Process
                 template = matches.Length == 1 ? matches[0] : null;
             }
 
-            IProcess? processInstance = template?.CreateInstance();
+            IProcess? processInstance = processTypeFullName == typeof(DragGhostProcess).FullName
+                ? new DragGhostProcess()
+                : template?.CreateInstance();
             if (processInstance == null)
             {
                 if (requireSavedConfig)

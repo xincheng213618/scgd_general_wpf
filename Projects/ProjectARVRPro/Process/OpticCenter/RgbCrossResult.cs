@@ -279,14 +279,19 @@ internal static class RgbCrossResultParser
 
     internal static void PopulateComparisons(RgbCrossPoint point)
     {
-        var green = point.Channels.SingleOrDefault(c => c.Name == "G");
         foreach (string channel in new[] { "R", "B" })
         {
-            var value = point.Channels.SingleOrDefault(c => c.Name == channel);
             if (!point.Comparisons.TryGetValue(channel + "-G", out var comparison))
                 point.Comparisons[channel + "-G"] = comparison = new();
-            comparison.Value = green != null && value != null ? Offsets(value, green).Select(Math.Abs).Max() : null;
+            comparison.Value = MeasureSeparation(point, channel);
         }
+    }
+
+    internal static double? MeasureSeparation(RgbCrossPoint point, string channel)
+    {
+        var green = point.Channels?.SingleOrDefault(c => c.Name == "G");
+        var value = point.Channels?.SingleOrDefault(c => c.Name == channel);
+        return green != null && value != null ? Offsets(value, green).Select(Math.Abs).Max() : null;
     }
 
     private static void ValidateComparisons(JToken row, RgbCrossPoint point)

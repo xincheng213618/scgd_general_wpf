@@ -1394,6 +1394,14 @@
   <data name="重新选择流程模板" xml:space="preserve">
     <value>重新选择流程模板</value>
   </data>
+  <data name="没有可导出的单流程结果或聚合结果。" xml:space="preserve">
+    <value>没有可导出的单流程结果或聚合结果。</value>
+  </data>
+  <data name="参考亮度  {0} nit&#10;拖影亮度  {1} nit&#10;拖影亮度比  {2}%  {3}" xml:space="preserve">
+    <value>参考亮度  {0} nit
+拖影亮度  {1} nit
+拖影亮度比  {2}%  {3}</value>
+  </data>
   <data name="R/G/B 分色叠图与候选框。点击开始验证后运行。" xml:space="preserve">
     <value>R/G/B 分色叠图与候选框。点击开始验证后运行。</value>
   </data>

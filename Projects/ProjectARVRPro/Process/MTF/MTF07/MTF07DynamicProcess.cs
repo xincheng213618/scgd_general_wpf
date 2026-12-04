@@ -91,7 +91,7 @@ namespace ProjectARVRPro.Process.MTF.MTF07
                     if (detail.MTFResult?.result == null)
                         continue;
 
-                    var correction = new MtfRecipeCorrection(master.Params);
+                    var correction = new MtfRecipeCorrection(master, ctx.Log);
                     foreach (var mtf in detail.MTFResult.result)
                     {
                         if (!Config.TryGetItemName(mtf.name, out string itemName) ||

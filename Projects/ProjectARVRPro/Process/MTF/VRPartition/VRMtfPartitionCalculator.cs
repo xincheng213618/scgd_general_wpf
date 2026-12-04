@@ -106,8 +106,8 @@ internal static class VRMtfPartitionCalculator
             Value = value,
             TestValue = value.ToString(config.ShowConfig),
             Unit = config.Unit,
-            LowLimit = recipe.Min,
-            UpLimit = recipe.Max
+            LowLimit = correction.ToRatio(recipe.Min),
+            UpLimit = correction.ToRatio(recipe.Max)
         });
     }
 }

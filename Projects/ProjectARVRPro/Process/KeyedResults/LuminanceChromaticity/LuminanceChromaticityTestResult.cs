@@ -1,5 +1,6 @@
 using ColorVision.Common.MVVM;
 using ColorVision.Engine.Templates.POI.AlgorithmImp;
+using Newtonsoft.Json;
 
 namespace ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity
 {
@@ -16,6 +17,12 @@ namespace ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity
         public ObjectiveTestItem ColorCenterRmsToD65 { get; set; } = new() { Name = "Color_Center_RMS_To_D65(Δu'v')" };
         public ObjectiveTestItem CenterCorrelatedColorTemperature { get; set; } = new();
         public ObjectiveTestItem CenterLuminance { get; set; } = new();
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public ObjectiveTestItem? AverageLuminance { get; set; }
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public ObjectiveTestItem? MaximumLuminance { get; set; }
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public ObjectiveTestItem? MinimumLuminance { get; set; }
         public ObjectiveTestItem CenterCIE1931ChromaticCoordinatesx { get; set; } = new();
         public ObjectiveTestItem CenterCIE1931ChromaticCoordinatesy { get; set; } = new();
         public ObjectiveTestItem CenterCIE1976ChromaticCoordinatesu { get; set; } = new();

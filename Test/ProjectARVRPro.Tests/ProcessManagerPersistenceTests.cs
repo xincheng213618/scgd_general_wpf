@@ -432,6 +432,40 @@ public sealed class ProcessManagerPersistenceTests
     }
 
     [Fact]
+    public void RetiredDragGhostConfigurationLoadsWithoutAnExecutableProcessor()
+    {
+        RunInTemporaryPersistenceDirectory(() =>
+        {
+            const string typeName = DragGhostProcessTests.HistoricalProcessType;
+            const string settings = """{"AutoDetect":true,"OutputKey":"LeftGhost","RecipeConfig":{"UpperLimitPercent":2}}""";
+            var root = new ProcessGroupsRoot
+            {
+                Groups = [new ProcessGroupPersist
+                {
+                    Name = "Retest",
+                    Metas = [new ProcessMetaPersist
+                    {
+                        Name = "Ghost",
+                        FlowTemplate = "GhostFlow",
+                        ProcessTypeFullName = typeName,
+                        ConfigJson = settings,
+                    }],
+                }],
+            };
+            File.WriteAllText(ProcessManager.GroupPersistFilePath, JsonConvert.SerializeObject(root));
+
+            var manager = new ProcessManager();
+            ProcessMeta restored = Assert.Single(Assert.Single(manager.ProcessGroups).ProcessMetas);
+
+            Assert.DoesNotContain(manager.Processes, process => process.GetType().FullName == typeName);
+            Assert.Null(restored.Process);
+            Assert.Equal(typeName, restored.ProcessTypeFullName);
+            Assert.Equal(settings, restored.ConfigJson);
+            Assert.NotEmpty(Assert.Throws<InvalidOperationException>(() => restored.GetProcessForExecution()).Message);
+        });
+    }
+
+    [Fact]
     public void ImportedGroupsDoNotReplaceMemoryOrDiskWhenPersistenceFails()
     {
         RunInTemporaryPersistenceDirectory(() =>

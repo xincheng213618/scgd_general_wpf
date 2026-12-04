@@ -81,6 +81,18 @@ internal sealed class LuminanceChromaticityBatchResults
         }
     }
 
+    internal static double ReadMeasuredLuminance(PoiResultCIExyuvData point)
+    {
+        string? payload = point.POIPointResultModel.Value;
+        if (string.IsNullOrWhiteSpace(payload)
+            || !JObject.Parse(payload).TryGetValue(nameof(POIResultDataCIExyuv.Y), StringComparison.Ordinal, out var token)
+            || !TryReadFiniteMeasurement(token, out _)
+            || !double.IsFinite(point.Y))
+            throw new InvalidDataException($"点位 [{point.Name}] 缺少有限的实测亮度 Y。");
+
+        return point.Y;
+    }
+
     private static bool TryReadFiniteMeasurement(JToken token, out double numeric)
     {
         if (token.Type is JTokenType.Integer or JTokenType.Float)

@@ -19,8 +19,8 @@ namespace ProjectARVRPro.Process.MTF.MTF07
             item.Unit = unit;
             item.Value = value;
             item.TestValue = value.ToString(showConfig);
-            item.LowLimit = recipe.Min;
-            item.UpLimit = recipe.Max;
+            item.LowLimit = correction.ToRatio(recipe.Min);
+            item.UpLimit = correction.ToRatio(recipe.Max);
         }
     }
 }

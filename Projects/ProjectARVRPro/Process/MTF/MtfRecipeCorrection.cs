@@ -1,3 +1,5 @@
+using ColorVision.Engine;
+using log4net;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using ProjectARVRPro.Recipe;
@@ -6,10 +8,17 @@ namespace ProjectARVRPro.Process.MTF;
 
 internal readonly struct MtfRecipeCorrection
 {
-    private readonly double? maximum;
+    private readonly bool percentage;
+    private readonly ILog? log;
+    private readonly int? batchId;
+    private readonly int masterId;
 
-    public MtfRecipeCorrection(string? resultParameters)
+    public MtfRecipeCorrection(AlgResultMasterModel master, ILog log)
     {
+        this.log = log;
+        batchId = master.BatchId;
+        masterId = master.Id;
+        string? resultParameters = master.Params;
         if (string.IsNullOrWhiteSpace(resultParameters)) return;
 
         try
@@ -19,8 +28,7 @@ internal readonly struct MtfRecipeCorrection
             JObject? parameters = snapshot["Algorithm"] is JValue { Value: "StripeMtf" }
                 ? snapshot["Parameters"] as JObject : snapshot;
             if (ReferenceEquals(parameters, snapshot) && !JToken.DeepEquals(snapshot["CalcMethod"], new JValue(0))) return;
-            if (parameters?["PercentageDisplay"] is JValue { Value: bool percentage })
-                maximum = percentage ? 100 : 1;
+            percentage = parameters?["PercentageDisplay"] is JValue { Value: true };
         }
         catch (JsonException)
         {
@@ -31,11 +39,15 @@ internal readonly struct MtfRecipeCorrection
     public double Apply(double rawValue, RecipeBase recipe, string pointName)
     {
         double value = recipe.Apply(rawValue);
-        if (!double.IsFinite(value) || (maximum is double max && (value < 0 || value > max)))
-        {
-            string range = maximum is double limit ? $"0～{limit}" : "有限数值";
-            throw new InvalidOperationException($"MTF 修正越界 [{pointName}]，原值={rawValue}，修正值={value}，Fix={recipe.Fix}，B={recipe.B}，允许范围={range}。");
-        }
-        return value;
+        if (!double.IsFinite(value))
+            throw new InvalidOperationException($"MTF 修正值无效 [{pointName}]，原值={rawValue}，修正值={value}，Fix={recipe.Fix}，B={recipe.B}。");
+
+        double ratio = ToRatio(value);
+        double limited = Math.Clamp(ratio, 0, 1);
+        if (limited != ratio)
+            log?.Warn(FormattableString.Invariant($"MTF 修正越界 [{pointName}]，批次ID={batchId}，结果ID={masterId}，原值={rawValue:R}，Fix={recipe.Fix:R}，B={recipe.B:R}，修正值={value:R}，修正比例={ratio:R}，限幅后={limited:R}。"));
+        return limited;
     }
+
+    public double ToRatio(double value) => percentage ? value / 100 : value;
 }

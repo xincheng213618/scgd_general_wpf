@@ -1,4 +1,8 @@
+using ColorVision.Engine;
 using ColorVision.Engine.Templates.Jsons.MTF2;
+using log4net.Appender;
+using log4net.Core;
+using log4net.Repository.Hierarchy;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using ProjectARVRPro.Process.KeyedResults;
@@ -34,7 +38,7 @@ public sealed class MTF07DynamicResultBuilderTests
         var source = new MTFItem { name = "LeftUp_0.7F_H", mtfValue = 0.3 };
         var recipe = new RecipeBase(0.5, 0.9, 2, 0.1);
 
-        var correction = new MtfRecipeCorrection("""{"Algorithm":"StripeMtf","Parameters":{"PercentageDisplay":false}}""");
+        var correction = default(MtfRecipeCorrection);
         MTF07DynamicResultBuilder.PopulateItem(item, source, recipe, "F3", "%", correction);
 
         Assert.Equal(0.7, item.Value, 10);
@@ -45,32 +49,67 @@ public sealed class MTF07DynamicResultBuilderTests
     }
 
     [Theory]
-    [InlineData("""{"Algorithm":"StripeMtf","Parameters":{"PercentageDisplay":false}}""", 0.5, 0.5, true)]
-    [InlineData("""{"Algorithm":"StripeMtf","Parameters":{"PercentageDisplay":false}}""", 0.5, 0.6, false)]
-    [InlineData("""{"Algorithm":"StripeMtf","Parameters":{"PercentageDisplay":true}}""", 50, 50, true)]
-    [InlineData("""{"Algorithm":"StripeMtf","Parameters":{"PercentageDisplay":true}}""", 50, 51, false)]
-    [InlineData("""{"CalcMethod":0,"PercentageDisplay":false}""", 0.5, -0.5, true)]
-    [InlineData("""{"CalcMethod":0,"PercentageDisplay":false}""", 0.5, -0.6, false)]
-    [InlineData("""{"CalcMethod":1,"PercentageDisplay":false}""", 2, 1, true)]
-    [InlineData(null, 2, 1, true)]
-    [InlineData(null, 2, double.PositiveInfinity, false)]
-    public void PopulateItem_ValidatesTheCorrectedValueUsingTheRecordedScale(string? parameters, double rawValue, double offset, bool accepted)
+    [InlineData("""{"Algorithm":"StripeMtf","Parameters":{"PercentageDisplay":false}}""", 0.5, 0.5, 1, false)]
+    [InlineData("""{"Algorithm":"StripeMtf","Parameters":{"PercentageDisplay":false}}""", 0.5, 0.6, 1, true)]
+    [InlineData("""{"Algorithm":"StripeMtf","Parameters":{"PercentageDisplay":true}}""", 50, 10, 0.6, false)]
+    [InlineData("""{"CalcMethod":0,"PercentageDisplay":true}""", 50, 51, 1, true)]
+    [InlineData("""{"CalcMethod":0,"PercentageDisplay":false}""", 0.5, -0.5, 0, false)]
+    [InlineData("""{"CalcMethod":0,"PercentageDisplay":false}""", 0.5, -0.6, 0, true)]
+    [InlineData("""{"CalcMethod":1,"PercentageDisplay":false}""", 2, 1, 1, true)]
+    [InlineData(null, 2, 1, 1, true)]
+    public void PopulateItem_LimitsTheCorrectedRatioAndLogsOutOfRangeValues(string? parameters, double rawValue, double offset, double expected, bool warns)
     {
+        var repository = new Hierarchy { Configured = true };
+        var appender = new MemoryAppender();
+        repository.Root.AddAppender(appender);
+        var log = new LogImpl(repository.GetLogger(nameof(MTF07DynamicResultBuilderTests)));
+        var master = new AlgResultMasterModel { Id = 23, BatchId = 41, Params = parameters };
         var item = new ObjectiveTestItem();
         var source = new MTFItem { name = "Center_0F_H", mtfValue = rawValue };
         var recipe = new RecipeBase(0, 0, 1, offset);
-        var correction = new MtfRecipeCorrection(parameters);
+        var correction = new MtfRecipeCorrection(master, log);
 
-        if (accepted)
+        MTF07DynamicResultBuilder.PopulateItem(item, source, recipe, "F3", "%", correction);
+        Assert.Equal(expected, item.Value, 10);
+        if (warns)
         {
-            MTF07DynamicResultBuilder.PopulateItem(item, source, recipe, "F3", "%", correction);
-            Assert.Equal(rawValue + offset, item.Value);
-            return;
+            var entry = Assert.Single(appender.GetEvents());
+            Assert.Equal(Level.Warn, entry.Level);
+            Assert.Contains("MTF 修正越界 [Center_0F_H]，批次ID=41，结果ID=23", entry.RenderedMessage);
+            Assert.Contains(FormattableString.Invariant($"原值={rawValue:R}，Fix=1，B={offset:R}，修正值={rawValue + offset:R}"), entry.RenderedMessage);
+            Assert.Contains(FormattableString.Invariant($"限幅后={expected:R}"), entry.RenderedMessage);
         }
+        else
+            Assert.Empty(appender.GetEvents());
+    }
 
-        var error = Assert.Throws<InvalidOperationException>(() => MTF07DynamicResultBuilder.PopulateItem(item, source, recipe, "F3", "%", correction));
-        Assert.Contains("MTF 修正越界 [Center_0F_H]", error.Message);
-        Assert.Contains($"原值={rawValue}，修正值={rawValue + offset}，Fix=1，B={offset}", error.Message);
+    [Fact]
+    public void PopulateItem_NormalizesPercentageRecipeLimitsForJudgment()
+    {
+        var item = new ObjectiveTestItem();
+        var source = new MTFItem { name = "Center_0F_H", mtfValue = 50 };
+        var master = new AlgResultMasterModel { Params = """{"CalcMethod":0,"PercentageDisplay":true}""" };
+        var log = new LogImpl(new Hierarchy().GetLogger(nameof(MTF07DynamicResultBuilderTests)));
+        var correction = new MtfRecipeCorrection(master, log);
+
+        MTF07DynamicResultBuilder.PopulateItem(item, source, new RecipeBase(55, 65, 1, 10), "F3", "%", correction);
+
+        Assert.Equal(0.6, item.Value);
+        Assert.Equal(0.55, item.LowLimit);
+        Assert.Equal(0.65, item.UpLimit);
+        Assert.True(item.TestResult);
+    }
+
+    [Fact]
+    public void PopulateItem_RejectsNonFiniteCorrections()
+    {
+        var item = new ObjectiveTestItem();
+        var source = new MTFItem { name = "Center_0F_H", mtfValue = 2 };
+        var recipe = new RecipeBase(0, 0, 1, double.PositiveInfinity);
+
+        var error = Assert.Throws<InvalidOperationException>(() => MTF07DynamicResultBuilder.PopulateItem(item, source, recipe, "F3", "%", default));
+
+        Assert.Contains("MTF 修正值无效 [Center_0F_H]", error.Message);
         Assert.Null(item.TestValue);
     }
 

@@ -89,6 +89,7 @@ namespace ProjectARVRPro
             CollectKeyedObjects(result.LuminanceChromaticityYWTestResults, addMetric);
             CollectKeyedObjects(result.FieldOfViewTestResults, addMetric);
             CollectKeyedObjects(result.RingGhostTestResults, addMetric);
+            CollectKeyedObjects(result.DragGhostTestResults, addMetric);
             CollectKeyedObjects(result.ChessboardTestResults, addMetric);
             CollectDynamicPois(result.DynamicPoixyuvDatas, addMetric);
             if (result.DynamicRgbCrossResults != null)
@@ -117,6 +118,7 @@ namespace ProjectARVRPro
                    propertyName == nameof(ObjectiveTestResult.LuminanceChromaticityYWTestResults) ||
                    propertyName == nameof(ObjectiveTestResult.FieldOfViewTestResults) ||
                    propertyName == nameof(ObjectiveTestResult.RingGhostTestResults) ||
+                   propertyName == nameof(ObjectiveTestResult.DragGhostTestResults) ||
                    propertyName == nameof(ObjectiveTestResult.ChessboardTestResults);
         }
 

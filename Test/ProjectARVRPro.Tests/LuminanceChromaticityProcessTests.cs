@@ -1,6 +1,7 @@
 using ColorVision.Engine;
 using ColorVision.Engine.Templates.Jsons;
 using ColorVision.Engine.Templates.POI.AlgorithmImp;
+using ColorVision.Testing;
 using Newtonsoft.Json;
 using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.KeyedResults;
@@ -8,12 +9,126 @@ using ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity;
 using ProjectARVRPro.Process.W255;
 using System.Globalization;
 using System.IO;
+using System.Windows.Documents;
+using System.Windows.Media;
 
 namespace ProjectARVRPro.Tests;
 
 public sealed class LuminanceChromaticityProcessTests
 {
     private const string PassingFovJson = """{"result":{"clolorVisionH_Fov":24,"clolorVisionV_Fov":18,"D_Fov":30}}""";
+
+    [Theory]
+    [InlineData(false, 320, 330, 467, 98, null)]
+    [InlineData(true, 300, 320, 467, 98, null)]
+    [InlineData(true, 321, 330, 467, 98, "AverageLuminance")]
+    [InlineData(false, 300, 319, 467, 98, "AverageLuminance")]
+    [InlineData(true, 320, 330, 466, 98, "MaximumLuminance")]
+    [InlineData(false, 320, 330, 467, 99, "MinimumLuminance")]
+    public async Task KeyedLuminanceStatisticsApplyEachRecipeToCorrectedPointsAndGateTheStep(
+        bool useTemplate, int averageMin, int averageMax, int maximumMax, int minimumMin, string? failingItem)
+    {
+        using var data = new BatchData();
+        data.Points.AddRange([CreatePoint("P_5", 100), CreatePoint("P_1", 90), CreatePoint("P_2", 110)]);
+        if (useTemplate)
+            data.AddUniformityFiles();
+
+        var process = new LuminanceChromaticityProcess { BatchResults = data.Source };
+        var recipe = process.Config.RecipeConfig;
+        recipe.CenterLuminance.Fix = 2;
+        recipe.CenterLuminance.B = 10;
+        recipe.AverageLuminance.Fix = 1.5;
+        recipe.AverageLuminance.B = 5;
+        recipe.AverageLuminance.Min = averageMin;
+        recipe.AverageLuminance.Max = averageMax;
+        recipe.MaximumLuminance.Fix = 2;
+        recipe.MaximumLuminance.B = 7;
+        recipe.MaximumLuminance.Min = 400;
+        recipe.MaximumLuminance.Max = maximumMax;
+        recipe.MinimumLuminance.Fix = 0.5;
+        recipe.MinimumLuminance.B = 3;
+        recipe.MinimumLuminance.Min = minimumMin;
+        recipe.MinimumLuminance.Max = 120;
+        var ctx = CreateContext();
+
+        Assert.True(await process.Execute(ctx));
+        Assert.Equal(failingItem == null, ctx.Result.Result);
+        var measured = ctx.ObjectiveTestResult.LuminanceChromaticityTestResults["White"];
+        var average = Assert.IsType<ObjectiveTestItem>(measured.AverageLuminance);
+        var maximum = Assert.IsType<ObjectiveTestItem>(measured.MaximumLuminance);
+        var minimum = Assert.IsType<ObjectiveTestItem>(measured.MinimumLuminance);
+
+        var white = Assert.IsType<W255TestResult>(ctx.ObjectiveTestResult.W255TestResult);
+        Assert.Same(average, white.AverageLuminance);
+        Assert.Same(maximum, white.MaximumLuminance);
+        Assert.Same(minimum, white.MinimumLuminance);
+
+        var rows = process.GetObjectiveCsvRows(ctx.Result);
+        var expected = new[]
+        {
+            (Item: average, Name: "AverageLuminance", Value: 320, Min: averageMin, Max: averageMax),
+            (Item: maximum, Name: "MaximumLuminance", Value: 467, Min: 400, Max: maximumMax),
+            (Item: minimum, Name: "MinimumLuminance", Value: 98, Min: minimumMin, Max: 120),
+        };
+        foreach (var (item, name, value, lower, upper) in expected)
+        {
+            bool passed = name != failingItem;
+            Assert.Equal(value, item.Value);
+            Assert.Equal(passed, item.TestResult);
+            var row = Assert.Single(rows, row => row.TestItem == name);
+            Assert.Equal(value.ToString(CultureInfo.InvariantCulture), row.TestValue);
+            Assert.Equal(lower.ToString(CultureInfo.InvariantCulture), row.LowerLimit);
+            Assert.Equal(upper.ToString(CultureInfo.InvariantCulture), row.UpperLimit);
+            Assert.Equal(passed ? "pass" : "fail", row.TestResult);
+        }
+
+        StaTest.Run(() =>
+        {
+            var paragraph = new Paragraph();
+            process.GenText(ctx, paragraph, Brushes.Black, 12);
+            string summary = new TextRange(paragraph.ContentStart, paragraph.ContentEnd).Text;
+            foreach (var (item, name, _, lower, upper) in expected)
+            {
+                string status = name == failingItem ? "Fail" : "PASS";
+                Assert.Contains($"{name}:{item.TestValue}nit LowLimit:{lower} UpLimit:{upper},Result:{status}", summary);
+            }
+        });
+    }
+
+    [Fact]
+    public async Task KeyedLuminanceStatisticsRetainARealZeroWithTemplateUniformity()
+    {
+        using var data = new BatchData();
+        var center = CreatePoint("P_5", 0);
+        data.Points.Add(center);
+        data.AddUniformityFiles();
+        var process = new LuminanceChromaticityProcess { BatchResults = data.Source };
+        process.Config.RecipeConfig.CenterLuminance.B = -new PoiResultCIExyuvData(center).Y;
+        process.Config.RecipeConfig.CenterCorrelatedColorTemperature.Min = 0;
+        process.Config.RecipeConfig.CenterCorrelatedColorTemperature.Max = 0;
+        var ctx = CreateContext();
+
+        Assert.True(await process.Execute(ctx));
+        Assert.True(ctx.Result.Result);
+        var rows = process.GetObjectiveCsvRows(ctx.Result);
+        Assert.All(new[] { "AverageLuminance", "MaximumLuminance", "MinimumLuminance" }, name =>
+            Assert.Equal("0", Assert.Single(rows, row => row.TestItem == name).TestValue));
+    }
+
+    [Fact]
+    public void SavedKeyedResultWithoutLuminanceStatisticsDoesNotExportSyntheticValues()
+    {
+        var process = new LuminanceChromaticityProcess();
+        var saved = new ProjectARVRReuslt
+        {
+            ViewResultJson = """{"CenterLuminance":{"Name":"CenterLuminance","Value":120,"Unit":"nit"}}"""
+        };
+
+        var rows = process.GetObjectiveCsvRows(saved);
+
+        Assert.Contains(rows, row => row.TestItem == "CenterLuminance" && row.TestValue == "120");
+        Assert.DoesNotContain(rows, row => row.TestItem is "AverageLuminance" or "MaximumLuminance" or "MinimumLuminance");
+    }
 
     [Theory]
     [InlineData(false, "missing", "缺少已配置中心点")]

@@ -31,7 +31,7 @@ public sealed class VRMtfPartitionTests
         }
         var source = Enumerable.Range(0, 900).Select(index => new MTFItem
         {
-            name = $"P_{index + 1}", mtfValue = index
+            name = $"P_{index + 1}", mtfValue = index / 1000d
         }).Reverse().ToArray();
 
         VRMtfPartitionViewTestResult result = VRMtfPartitionCalculator.Calculate(source, config, default);
@@ -45,9 +45,9 @@ public sealed class VRMtfPartitionTests
             string name = ((char)('A' + region)).ToString();
             Assert.Equal(counts[region], result.RegionPointCounts[name]);
             Assert.Equal(counts[region], result.PointRegions.Count(item => item == region));
-            Assert.Equal(minima[region], Find(result, $"Region_{name}_Min").Value);
-            Assert.Equal(maxima[region], Find(result, $"Region_{name}_Max").Value);
-            Assert.Equal(449.5, Find(result, $"Region_{name}_Average").Value);
+            Assert.Equal(minima[region] / 1000, Find(result, $"Region_{name}_Min").Value);
+            Assert.Equal(maxima[region] / 1000, Find(result, $"Region_{name}_Max").Value);
+            Assert.Equal(0.4495, Find(result, $"Region_{name}_Average").Value, 10);
         }
     }
 
@@ -60,10 +60,12 @@ public sealed class VRMtfPartitionTests
         config.RecipeConfig.Region_A_Min.Fix = 2;
         config.RecipeConfig.Region_A_Min.B = 0.1;
         var source = Enumerable.Range(0, 25).Select(index => new MTFItem { name = $"P_{index + 1}", mtfValue = 0.5 }).ToArray();
+        source[0].mtfValue = 1.2;
         var result = VRMtfPartitionCalculator.Calculate(source, config, default);
         var configured = Find(result, "Region_A_Min");
 
-        Assert.Equal(1.1, configured.Value, 10);
+        Assert.Equal(1.2, result.Items[0].Value);
+        Assert.Equal(1, configured.Value);
         Assert.False(configured.TestResult);
         Assert.Equal(0.5, Find(result, "Region_B_Min").Value);
         Assert.Equal(string.Empty, configured.Unit);
@@ -75,7 +77,7 @@ public sealed class VRMtfPartitionTests
         ObjectiveTestCsvRow row = Assert.Single(rows, item => item.TestItem == "Region_A_Min");
         Assert.Equal("VRMTFV", row.TestScreen);
         Assert.Equal("fail", row.TestResult);
-        Assert.Equal("1.100", row.MetricValue);
+        Assert.Equal("1.000", row.MetricValue);
         Assert.Equal(37, rows.Count);
 
         var destination = new ObjectiveTestResult();
@@ -84,7 +86,7 @@ public sealed class VRMtfPartitionTests
         try
         {
             ObjectiveTestResultCsvExporter.ExportToCsv(destination, path);
-            Assert.Contains("VRMTFV,Region_A_Min,1.1,,2,0,fail", File.ReadAllLines(path));
+            Assert.Contains("VRMTFV,Region_A_Min,1,,2,0,fail", File.ReadAllLines(path));
         }
         finally { File.Delete(path); }
 

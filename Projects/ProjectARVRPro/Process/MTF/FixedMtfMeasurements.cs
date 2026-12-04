@@ -30,7 +30,7 @@ internal static class FixedMtfMeasurements
             if (collection is not JArray rows)
                 throw new InvalidDataException($"MTF 结果 {master.Id} 的 {collectionName} 不是列表。");
 
-            var correction = new MtfRecipeCorrection(master.Params);
+            var correction = new MtfRecipeCorrection(master, context.Log);
             bool contributed = false;
             foreach (JToken entry in rows)
             {
@@ -80,8 +80,8 @@ internal static class FixedMtfMeasurements
     {
         item.Value = correction.Apply(measured, recipe, item.Name);
         item.TestValue = item.Value.ToString();
-        item.LowLimit = recipe.Min;
-        item.UpLimit = recipe.Max;
+        item.LowLimit = correction.ToRatio(recipe.Min);
+        item.UpLimit = correction.ToRatio(recipe.Max);
         return item.TestResult;
     }
 

@@ -45,7 +45,7 @@ namespace ProjectARVRPro.Process.MTF
                     if (detail.MTFResult?.result is not { Count: > 0 } measurements)
                         continue;
 
-                    var correction = new MtfRecipeCorrection(master.Params);
+                    var correction = new MtfRecipeCorrection(master, ctx.Log);
                     foreach (var mtf in measurements)
                     {
                         if (mtf?.mtfValue is not double measured || !double.IsFinite(measured))
@@ -58,8 +58,8 @@ namespace ProjectARVRPro.Process.MTF
                             Unit = Config.Unit,
                             Value = corrected,
                             TestValue = corrected.ToString(Config.ShowConfig),
-                            LowLimit = recipe.Min,
-                            UpLimit = recipe.Max,
+                            LowLimit = correction.ToRatio(recipe.Min),
+                            UpLimit = correction.ToRatio(recipe.Max),
                         };
                         allPassed &= item.TestResult;
                         testResult.Items.Add(item);

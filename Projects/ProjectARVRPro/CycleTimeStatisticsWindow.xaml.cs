@@ -1720,13 +1720,7 @@ namespace ProjectARVRPro
                     else
                     {
                         IReadOnlyList<ProjectARVRReuslt> flowResults = _statisticsStore.QueryFlowDetailsForExport(row);
-                        IReadOnlyList<ObjectiveTestCsvRow> rows = ProjectARVRResultCsvExporter.CollectRows(flowResults);
-                        if (rows.Count > 0)
-                            ProjectARVRResultCsvExporter.ExportRows(rows, fileName);
-                        else if (result != null)
-                            ObjectiveTestResultCsvExporter.ExportToCsv(result, fileName);
-                        else
-                            throw new InvalidOperationException("没有可导出的单流程结果或聚合结果。");
+                        ProjectARVRResultCsvExporter.ExportHistoryCsv(flowResults, result, fileName);
                     }
                 });
                 MessageBox.Show(this, LocalizedText.Format($"导出完成：{fileName}"), "ColorVision", MessageBoxButton.OK, MessageBoxImage.Information);

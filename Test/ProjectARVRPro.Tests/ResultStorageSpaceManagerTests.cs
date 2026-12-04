@@ -48,7 +48,8 @@ public sealed class ResultStorageSpaceManagerTests
             files.Add(".image_Whiteresult.png.123.arvrexport.tmp"),
             files.Add($"{DateTime.Today:yyyy-M-d}TestResults+ProjectARVRPro.xlsx")];
         string[] exports = [files.Add("SN/image_Whiteresult.jpg"), files.Add("SN/image_Whitesource.bmp"),
-            files.Add("TestResults_SN_20200101_120000_.csv"), files.Add("2020-1-1TestResults+ProjectARVRPro.xlsx")];
+            files.Add("TestResults_SN_20200101_120000_.csv"), files.Add("TestResults_SN_20200101_120000__2.csv"),
+            files.Add("2020-1-1TestResults+ProjectARVRPro.xlsx")];
         List<string> warnings = [];
         var manager = new ResultStorageSpaceManager(_ => (0, 10 * GB), warnings.Add);
         using var write = manager.BeginWrite(files.Root, true, 1);
@@ -95,6 +96,7 @@ public sealed class ResultStorageSpaceManagerTests
         string first = files.Add("SN1/image_Whiteresult.png");
         string second = files.Add("SN2/image_Whiteresult.png");
         string csv = files.Add("TestResults_SN2_20200101_120000_.csv");
+        string collision = files.Add("TestResults_SN2_20200101_120000__2.csv");
         var manager = new ResultStorageSpaceManager(_ => (0, 10 * GB));
         using var firstWrite = manager.BeginWrite(files.Root, true, 1, Path.GetDirectoryName(first)!);
         var secondWrite = manager.BeginWrite(files.Root, true, 1, Path.GetDirectoryName(second)!, csv);
@@ -102,11 +104,13 @@ public sealed class ResultStorageSpaceManagerTests
         Assert.True(File.Exists(first));
         Assert.True(File.Exists(second));
         Assert.True(File.Exists(csv));
+        Assert.True(File.Exists(collision));
         secondWrite.Dispose();
         await firstWrite.EnsureSpaceAsync();
         Assert.True(File.Exists(first));
         Assert.False(File.Exists(second));
         Assert.False(File.Exists(csv));
+        Assert.False(File.Exists(collision));
     }
 
     [Fact]
