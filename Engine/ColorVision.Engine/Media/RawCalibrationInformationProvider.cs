@@ -64,7 +64,7 @@ public sealed class RawCalibrationInformationProvider : IImageComponent
         if (snapshot.SpectrumCorrection is { } correction)
         {
             yield return (EngineLocalization.Get("光谱参考修正"), $"{correction.Mode} / {correction.PointName}");
-            yield return (EngineLocalization.Get("XYZ 修正倍率"), Values(correction.Factors));
+            yield return (EngineLocalization.Get(snapshot.Channels == 1 ? "亮度修正倍率" : "XYZ 修正倍率"), Values(correction.Factors));
         }
     }
 }

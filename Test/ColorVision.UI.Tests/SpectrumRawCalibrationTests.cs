@@ -6,13 +6,17 @@ using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.Devices.Spectrum.Dao;
 using ColorVision.Engine.Services.Results;
+using ColorVision.Engine.Templates;
 using ColorVision.Engine.Templates.POI;
 using ColorVision.Engine.Templates.POI.POIGenCali;
 using ColorVision.FileIO;
 using CVCommCore.CVAlgorithm;
+using FlowEngineLib.Algorithm;
 using FlowEngineLib.Base;
+using MQTTMessageLib.Algorithm;
 using SqlSugar;
 using System.IO;
+using System.Runtime.InteropServices;
 
 namespace ColorVision.UI.Tests;
 
@@ -60,11 +64,81 @@ public sealed class SpectrumRawCalibrationTests
             for (int c = 0; c < 3; c++)
             {
                 using CVCIEFile channel = reader.ReadChannel(c);
-                double expected = corrected.SpectrumCorrection.ReferenceXyz[c] * corrected.SpectrumCorrection.Factors[c];
+                double expected = corrected.SpectrumCorrection.ReferenceXyz![c] * corrected.SpectrumCorrection.Factors[c];
                 // Native output is float32; this is its rounding bound, not a measurement tolerance.
                 Assert.InRange(Math.Abs(BitConverter.ToSingle(channel.Data, 0) - expected), 0, Math.Abs(expected) * 2e-7);
             }
             Assert.False(File.Exists(Path.ChangeExtension(path, ".cvcie")));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void MonochromeBrightnessOnlyReplaysUnchangedRawWithoutCompounding()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"spectrum-mono-{Guid.NewGuid():N}.cvraw");
+        try
+        {
+            using CVCIEFile raw = WriteRaw(path, monochrome: true);
+            byte[] originalPixelsAndHeader = File.ReadAllBytes(path);
+            ColorCalibrationSnapshot original = MonochromeSnapshot();
+            original.Save(path, true);
+            using LocalFlowFrame frame = LocalFrameFileService.Load(path);
+            LocalPoiPointResult point = Assert.Single(MeasureLuminancePoi(frame).Points);
+            Assert.Equal(70, Assert.IsType<POIResultDataCIEY>(point.Value).Y);
+
+            ColorCalibrationSnapshot corrected = SpectrumRawCalibrationService.Calculate(frame, point, null, null, 210,
+                GenCalibrationType.BrightnessOnly, 12, 34);
+            Assert.Equal(1.5, corrected.Coefficients[0]);
+            Assert.Equal(original.Coefficients.Skip(1), corrected.Coefficients.Skip(1));
+            SpectrumRawCalibrationService.Save(frame, corrected, () => 45);
+            Assert.Equal(originalPixelsAndHeader, File.ReadAllBytes(path).Take(originalPixelsAndHeader.Length));
+
+            using LocalFlowFrame reopened = LocalFrameFileService.Load(path);
+            SpectrumColorCorrection correction = Assert.IsType<SpectrumColorCorrection>(reopened.ColorCalibration?.SpectrumCorrection);
+            Assert.Equal(GenCalibrationType.BrightnessOnly, correction.Mode);
+            Assert.Equal(70d, correction.ReferenceLuminance);
+            Assert.Equal(210d, correction.SpectrumLuminance);
+            Assert.Equal(3, Assert.Single(correction.Factors));
+            Assert.Empty(correction.ReferenceXyz ?? []);
+            Assert.Empty(correction.SpectrumXyz ?? []);
+            Assert.Equal(original.Coefficients, correction.OriginalCoefficients);
+
+            LocalPoiPointResult reopenedPoint = Assert.Single(MeasureLuminancePoi(reopened).Points);
+            Assert.Equal(210, Assert.IsType<POIResultDataCIEY>(reopenedPoint.Value).Y);
+            Assert.Equal(corrected.Coefficients,
+                SpectrumRawCalibrationService.Calculate(reopened, reopenedPoint, null, null, 210,
+                    GenCalibrationType.BrightnessOnly, 12, 34).Coefficients);
+            using var reader = new CalibratedRawFileReader(path);
+            using CVCIEFile luminance = reader.ReadChannel(0);
+            Assert.Equal(150f, BitConverter.ToSingle(luminance.Data, 0));
+            Assert.Equal(210f, BitConverter.ToSingle(luminance.Data, 4 * sizeof(float)));
+            Assert.False(File.Exists(Path.ChangeExtension(path, ".cvcie")));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void MonochromeRejectsChromaOnlyAndInvalidOrMissingBaseLuminance()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"spectrum-mono-invalid-{Guid.NewGuid():N}.cvraw");
+        try
+        {
+            using CVCIEFile raw = WriteRaw(path, monochrome: true);
+            using LocalFlowFrame frame = LocalFrameFileService.Load(path);
+            Assert.Throws<InvalidOperationException>(() => SpectrumRawCalibrationService.Calculate(frame, Point(), null, null, 210,
+                GenCalibrationType.BrightnessOnly, 12, 34));
+
+            frame.ColorCalibration = MonochromeSnapshot();
+            LocalPoiPointResult point = Assert.Single(MeasureLuminancePoi(frame).Points);
+            Assert.Throws<InvalidOperationException>(() => SpectrumRawCalibrationService.Calculate(frame, point, .3, .4, 210,
+                GenCalibrationType.ChromaOnly, 12, 34));
+            Assert.Throws<InvalidOperationException>(() => SpectrumRawCalibrationService.Calculate(frame, point, null, null, 0,
+                GenCalibrationType.BrightnessOnly, 12, 34));
+
+            frame.ColorCalibration = MonochromeSnapshot() with { Coefficients = new double[9] };
+            Assert.Throws<InvalidOperationException>(() => SpectrumRawCalibrationService.Calculate(frame, point, null, null, 210,
+                GenCalibrationType.BrightnessOnly, 12, 34));
         }
         finally { File.Delete(path); }
     }
@@ -128,15 +202,17 @@ public sealed class SpectrumRawCalibrationTests
     }
 
     [Theory]
-    [InlineData("success")]
-    [InlineData("foreign-batch")]
-    [InlineData("insert-error")]
-    public void NodeKeepsSpectrumAndCalibratedImageInTheFlowDatabase(string outcome)
+    [InlineData("success", false, false)]
+    [InlineData("success", true, false)]
+    [InlineData("success", true, true)]
+    [InlineData("foreign-batch", false, false)]
+    [InlineData("insert-error", false, false)]
+    public void NodeKeepsSpectrumAndCalibratedImageInTheFlowDatabase(string outcome, bool monochrome, bool mirrored)
     {
         DirectoryInfo directory = Directory.CreateTempSubdirectory("cv-spectrum-calibration-");
         try
         {
-            StaTest.Run(() =>
+            WpfTestHost.Invoke(() =>
             {
                 MySqlConnectedEndpoint? current = null;
                 MySqlConnectedEndpoint OpenEndpoint(string file) => new(candidate => ReferenceEquals(candidate, current),
@@ -161,9 +237,11 @@ public sealed class SpectrumRawCalibrationTests
                 var batchB = new MeasureBatchModel { Code = action.SerialNumber };
                 _ = FlowMeasurementBatch.Insert(batchB, b);
                 Assert.Equal(batchA.Id, batchB.Id);
+                int spectrumLuminance = mirrored ? 255 : monochrome ? 210 : 120;
                 int spectrumId = dbA.Insertable(new SpectumResultEntity
                 {
-                    BatchId = outcome == "foreign-batch" ? batchA.Id + 1 : batchA.Id, fx = .3f, fy = .4f, fPh = 120
+                    BatchId = outcome == "foreign-batch" ? batchA.Id + 1 : batchA.Id,
+                    fx = monochrome ? null : .3f, fy = monochrome ? null : .4f, fPh = spectrumLuminance
                 }).ExecuteReturnIdentity();
                 int otherSpectrumId = dbB.Insertable(new SpectumResultEntity
                 {
@@ -174,10 +252,26 @@ public sealed class SpectrumRawCalibrationTests
                     dbA.Ado.ExecuteCommand("CREATE TRIGGER reject_image BEFORE INSERT ON t_scgd_measure_result_img BEGIN SELECT RAISE(ABORT, 'synthetic image insert failure'); END");
 
                 string path = Path.Combine(directory.FullName, "camera.cvraw");
-                using var raw = WriteRaw(path);
-                Snapshot(0).Save(path, true);
+                using var raw = CreateRaw(monochrome);
+                ColorCalibrationSnapshot baseline = monochrome ? MonochromeSnapshot() : Snapshot(0);
+                if (!mirrored)
+                {
+                    Assert.True(CVFileUtil.WriteCIEFile(path, raw));
+                    baseline.Save(path, true);
+                }
+                var frame = mirrored ? CreateMirrorPendingFrame(raw, baseline) : LocalFrameFileService.Load(path);
+                if (monochrome)
+                {
+                    LocalFrameCalibrationService.ReuseColorCalibration(frame, LocalColorCalibrationOutput.FullCie);
+                    Assert.True(frame.HasCie);
+                    if (mirrored)
+                    {
+                        Assert.True(frame.IsCieFlipApplied);
+                        Assert.False(frame.IsRawFlipApplied);
+                        LocalFrameFileService.SaveCapture(frame, path);
+                    }
+                }
                 byte[] originalFile = File.ReadAllBytes(path);
-                var frame = LocalFrameFileService.Load(path);
                 action.SetCurrentFrame(frame);
                 ColorCalibrationSnapshot originalCalibration = frame.ColorCalibration!;
                 const int sourceImageId = 117;
@@ -186,10 +280,12 @@ public sealed class SpectrumRawCalibrationTests
                 sibling.MasterValue(null!, sourceImageId, (int)CVCommCore.CVResultType.Camera_Img);
 
                 const int poiId = 42;
-                resources.Set(LocalPoiCalculator.ResultResourceKey(poiId),
-                    new LocalPoiResultSet { FrameId = frame.FrameId.ToString("N"), Points = [Point()] });
+                int referenceRow = mirrored ? 0 : 1;
+                LocalPoiResultSet poiResult = monochrome ? MeasureLuminancePoi(frame, referenceRow)
+                    : new LocalPoiResultSet { FrameId = frame.FrameId.ToString("N"), Points = [Point()] };
+                resources.Set(LocalPoiCalculator.ResultResourceKey(poiId), poiResult);
                 var poi = new CVStartCFC(action);
-                poi.MasterValue(null!, poiId, (int)ViewResultAlgType.POI_XYZ);
+                poi.MasterValue(null!, poiId, (int)LocalPoiCalculator.ResolveResultType(frame.Metadata.Channels));
                 var spectrum = new CVStartCFC(action);
                 spectrum.MasterValue(null!, spectrumId, 300);
                 var node = new LocalSpectrumCalibrationNode();
@@ -215,12 +311,44 @@ public sealed class SpectrumRawCalibrationTests
                     Assert.Same(frame, siblingFrame);
                     Assert.True(action.TryGetCurrentFrame(out var outputFrame));
                     Assert.NotEqual(frame.FrameId, outputFrame!.FrameId);
-                    Assert.Equal((batchA.Id, path, stored.Id), (stored.BatchId, stored.RawFile, outputFrame.MasterId));
-                    Assert.Equal(120.0, ColorCalibrationSnapshot.Read(path, raw)!.SpectrumCorrection!.SpectrumXyz[1]);
-                    Assert.Equal(120.0, outputFrame.ColorCalibration!.SpectrumCorrection!.SpectrumXyz[1]);
+                    string resultPath = outputFrame.CvRawFilePath;
+                    Assert.Equal((batchA.Id, resultPath, stored.Id), (stored.BatchId, stored.RawFile, outputFrame.MasterId));
+                    SpectrumColorCorrection storedCorrection = ColorCalibrationSnapshot.Read(resultPath, raw)!.SpectrumCorrection!;
+                    SpectrumColorCorrection outputCorrection = outputFrame.ColorCalibration!.SpectrumCorrection!;
+                    if (monochrome)
+                    {
+                        Assert.Equal(GenCalibrationType.BrightnessOnly, storedCorrection.Mode);
+                        Assert.Equal((double)spectrumLuminance, storedCorrection.SpectrumLuminance);
+                        Assert.Equal((double)spectrumLuminance, outputCorrection.SpectrumLuminance);
+                        Assert.True(frame.HasCie);
+                        Assert.False(outputFrame.HasCie);
+                        Assert.Equal(mirrored ? 85 : 70, Assert.IsType<POIResultDataCIEY>(Assert.Single(poiResult.Points).Value).Y);
+                        int downstreamRow = mirrored ? 2 : 1;
+                        double expectedDownstreamY = mirrored ? 165 : 210;
+                        Assert.Equal(expectedDownstreamY, MeasureLuminanceWithLocalPoiNode(action, downstreamRow));
+                        if (mirrored)
+                        {
+                            Assert.NotEqual(path, resultPath);
+                            Assert.False(frame.IsRawFlipApplied);
+                            Assert.True(outputFrame.IsRawFlipApplied);
+                            Assert.Equal(originalFile, File.ReadAllBytes(path));
+                            ColorCalibrationSnapshot savedBaseline = ColorCalibrationSnapshot.Read(path, raw)!;
+                            Assert.Equal(baseline.Coefficients, savedBaseline.Coefficients);
+                            Assert.Null(savedBaseline.SpectrumCorrection);
+                            using LocalFlowFrame reopened = LocalFrameFileService.Load(resultPath);
+                            Assert.Equal(CVImageFlipMode.X, reopened.Metadata.FlipMode);
+                            LocalPoiPointResult point = Assert.Single(MeasureLuminancePoi(reopened, downstreamRow).Points);
+                            Assert.Equal(expectedDownstreamY, Assert.IsType<POIResultDataCIEY>(point.Value).Y);
+                        }
+                    }
+                    else
+                    {
+                        Assert.Equal(120.0, storedCorrection.SpectrumXyz![1]);
+                        Assert.Equal(120.0, outputCorrection.SpectrumXyz![1]);
+                    }
                     using (LocalFlowFrameLease input = frame.Acquire())
                     using (LocalFlowFrameLease output = outputFrame.Acquire())
-                        Assert.Equal(input.RawPointer, output.RawPointer);
+                        Assert.Equal(!mirrored, input.RawPointer == output.RawPointer);
                     ResultMessage notice = Assert.Single(messages);
                     Assert.Equal((ResultRoutes.Camera, ResultKinds.Image, stored.Id, (int)ViewResultAlgType.Calibration),
                         (notice.Route, notice.ResultKind, notice.Data.MasterId, notice.Data.MasterResultType));
@@ -280,11 +408,72 @@ public sealed class SpectrumRawCalibrationTests
         Exposure = [10, 20, 30], Template = "CameraOriginal", CanReplay = true
     };
 
-    private static CVCIEFile WriteRaw(string path)
+    private static ColorCalibrationSnapshot MonochromeSnapshot() => new()
     {
-        var raw = new CVCIEFile { Version = 2, Rows = 3, Cols = 3, Bpp = 16, Channels = 3, FileExtType = CVType.Raw,
-            Exp = [10,20,30], Data = Enumerable.Range(0, 9).SelectMany(_ => new ushort[] { 100,200,300 }).SelectMany(BitConverter.GetBytes).ToArray() };
+        Width = 3, Height = 3, RawBpp = 16, Channels = 1, TransformKind = 2,
+        CalibrationType = (int)cvColorVision.CalibrationType.Luminance,
+        Coefficients = [.5, 0, 0, 0, 0, 0, 0, 0, 0], Exposure = [10, 10, 10], Template = "CameraLuminance", CanReplay = true
+    };
+
+    private static LocalFlowFrame CreateMirrorPendingFrame(CVCIEFile raw, ColorCalibrationSnapshot calibration)
+    {
+        var frame = LocalFlowFrame.Allocate(new LocalFrameMetadata
+        {
+            Width = raw.Cols, Height = raw.Rows, Channels = raw.Channels, SourceBpp = raw.Bpp,
+            Exposure = raw.Exp, PrimaryBufferKind = LocalFrameBufferKind.CvRaw, FlipMode = CVImageFlipMode.X
+        }, raw.Data.Length, 0);
+        using LocalFlowFrameLease lease = frame.Acquire();
+        Marshal.Copy(raw.Data, 0, lease.RawPointer, lease.RawLength);
+        frame.ColorCalibration = calibration;
+        return frame;
+    }
+
+    private static LocalPoiResultSet MeasureLuminancePoi(LocalFlowFrame frame, int row = 1)
+    {
+        using LocalFlowFrameLease lease = frame.Acquire();
+        return LocalPoiCalculator.Calculate(lease, LuminancePoiTemplate(row));
+    }
+
+    private static double MeasureLuminanceWithLocalPoiNode(CVStartCFC correctedImage, int row)
+    {
+        var template = new TemplateModel<PoiParam>($"Spectrum calibration {correctedImage.SerialNumber}", LuminancePoiTemplate(row));
+        TemplatePoi.Params.Add(template);
+        try
+        {
+            var action = new CVStartCFC(correctedImage) { PersistResults = false };
+            var node = new LocalPoiNode { POITempName = template.Key };
+            node.Create();
+            using var execution = node.CreateCompatibilityExecution(new CVMQTTRequest { SerialNumber = correctedImage.SerialNumber }, null, correctedImage);
+            execution.Bind(action);
+            execution.Execute();
+            var measured = Assert.IsType<LocalPoiNodeResultData>(execution.Complete(action));
+            Assert.Equal((int)ViewResultAlgType.POI_Y, measured.MasterResultType);
+            Assert.True(action.RuntimeResources.TryGet(measured.ResultHandle!, out LocalPoiResultSet? result));
+            return Assert.IsType<POIResultDataCIEY>(Assert.Single(result!.Points).Value).Y;
+        }
+        finally
+        {
+            TemplatePoi.Params.Remove(template);
+        }
+    }
+
+    private static PoiParam LuminancePoiTemplate(int row) => new()
+    {
+        PoiPoints = [new PoiPoint { Name = "Reference", PointType = PoiShape.Point, PixX = 1, PixY = row }]
+    };
+
+    private static CVCIEFile WriteRaw(string path, bool monochrome = false)
+    {
+        CVCIEFile raw = CreateRaw(monochrome);
         Assert.True(CVFileUtil.WriteCIEFile(path, raw));
         return raw;
+    }
+
+    private static CVCIEFile CreateRaw(bool monochrome)
+    {
+        IEnumerable<ushort> pixels = monochrome ? Enumerable.Range(0, 9).Select(index => (ushort)(100 + index * 10))
+            : Enumerable.Range(0, 9).SelectMany(_ => new ushort[] { 100, 200, 300 });
+        return new CVCIEFile { Version = 2, Rows = 3, Cols = 3, Bpp = 16, Channels = monochrome ? 1 : 3, FileExtType = CVType.Raw,
+            Exp = monochrome ? [10] : [10, 20, 30], Data = pixels.SelectMany(BitConverter.GetBytes).ToArray() };
     }
 }

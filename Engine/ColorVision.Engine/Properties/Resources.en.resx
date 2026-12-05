@@ -6805,6 +6805,7 @@ Continue investigating with the original error below.</value></data>
   <data name="X 偏移（px）" xml:space="preserve"><value>X Offset (px)</value></data>
   <data name="X=aR+dB，Y=bG，Z=cB；按实际采集曝光和文件通道增益归一化。" xml:space="preserve"><value>X=aR+dB, Y=bG, Z=cB; normalized by actual capture exposure and channel gains in the file.</value></data>
   <data name="XYZ 修正倍率" xml:space="preserve"><value>XYZ Correction Factors</value></data>
+  <data name="亮度修正倍率" xml:space="preserve"><value>Luminance Correction Factor</value></data>
   <data name="Y 偏移（px）" xml:space="preserve"><value>Y Offset (px)</value></data>
   <data name="a：亮度比例" xml:space="preserve"><value>a: Luminance Factor</value></data>
   <data name="cameraMatrix[{0}] 超出鱼眼中心的整数范围。" xml:space="preserve"><value>cameraMatrix[{0}] exceeds the integer range for the fisheye center.</value></data>
