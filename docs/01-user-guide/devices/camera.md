@@ -63,9 +63,21 @@ MVS 拍照使用单帧软件触发、视频使用连续采集，打开时设置�
 
 LV 优先选用原生 Mono8/Mono16。单色相机缺少 Mono16 时，可将 Mono10/12/14（含支持的 Packed 格式）解包并左对齐到 16 位输出，保留有效位数。彩色相机在 LV 使用 Bayer8/Bayer16 原始单通道数据，须使用对应校正。MVS 16 位彩色测量会先尝试启用相机支持的 16 位 ADC，再按相机实际可用的像素格式优先选择同相位 Bayer16。若仍缺少 Bayer16，可选用相机列出或当前启用的同相位非打包 Bayer12，保留全部 12 位有效数据并输出 16 位 RGB/BGR。没有可用格式时，连接返回错误。
 
-9568 × 6380 全幅 BayerRG16 普通拍照使用质量档 3 并启用 BGR 输出时，当前连接可自动校验加速转换。首张符合条件的实拍 RAW 先用 SDK 转成 RGB16 再交换红蓝通道，输出这份 BGR16，并以它为基准逐值校验同一帧的 SDK 直出。GigE 型号 `MV-CH610-10TC-TF` 满足零偏移、紧凑帧布局、相机参数读回及合成探针校验时，再独立比对本地 RGGB 转换。SDK 版本、曝光和增益使用当前会话的实际值，由像素校验结果决定加速路径。
+海康 MVS 相机以原生 BayerRG16 拍照、输出 16 位三通道 BGR 时，「3－最优+」使用实际 2 档插值。全幅与 ROI 均按输入格式选择算法。
 
-后续帧优先使用已通过校验的本地转换（`Route=CustomBGR16`），其次使用已通过校验的 SDK 直出（`Route=DirectBGR16`），否则使用 RGB16 加换色（`Route=RGB+Swap`）。已启用的路径出错时，按同一顺序用本帧原始数据回退。现场对照时保持曝光、增益、ROI、平均次数、校正、翻转及保存设置一致。用 `[CameraCaptureCompare]` 核对相机实际配置，在 `HikMvsCapture` 日志中单列首帧校验时间 `QualificationMs`，再比较后续帧的 `Route`、`ConvertMs` 和结果表用时。
+支持 AVX2 的电脑上，软件触发的紧凑 BayerRG16 图像可启用自研 2 档。图宽至少 32 像素且为 16 的倍数，图高至少 4 像素且为偶数。首次用合成图和同帧实拍验证，交付 SDK 参考图。
+
+同一 Windows 用户重新打开相机或重启程序后，设备、固件、转换组件和图像尺寸匹配时，首帧即可使用 `Route=CustomQ2BGR16`。换曝光或画面继续使用已通过的算法。
+
+自研转换执行失败时撤销该路径的通过记录，并用同一 RAW 回退 SDK。新分配的大输出缓冲在触发后准备，`PrepareOutputMs` 已包含在 `WaitMs` 中。
+
+现场对照时保持曝光、增益、ROI、平均次数、校正、翻转及保存设置一致。`HikMvsCapture` 的 `RequestedBayerQuality` 为配置档位，`BayerQuality` 为实际 SDK 档位。分别查看首帧校验时间 `QualificationMs`、后续帧的 `Route`、`ConvertMs` 和结果表用时。
+
+离线复现可运行 `HikBayerCompare.exe --benchmark-custom-q2 --raw frame.bayer16.raw`。使用从海康诊断 ZIP 解出的全幅 BayerRG16 单通道文件。工具交错测量 SDK 2 档直出与自研转换，记录各通道和四边的差异。构建含自研模式的工具需要与相机 DLL 相同的原生内核源码。
+
+**SDK 2 档插值线程调优。** 在目标电脑运行 `Test/HikBayerCompare/Optimize-Q2Threads.ps1`，可用 `-Raw` 指定从海康诊断 ZIP 解出的全幅 `frame.bayer16.raw`。工具需 x64 MVS 运行库和同目录的 `HikBayerCompare.exe`，开发环境可在 VS x64 Developer PowerShell 中用同目录的 `Build.ps1` 生成。工具在运行库副本中交错测试线程数，对照整帧 BGR16 摘要并输出 `results.json`。传入实拍 RAW 时还会用合成图复核。候选须在多数轮次更快，配对耗时改善中位数至少为 5%。默认仅测速。
+
+加上 `-Apply` 才会将选出的 `BayerCvtThreadNum` 写入目标 SDK 的 `CommonParameters.ini`。该操作需要该目录的写权限，影响所有加载这份 SDK 的程序，重启后生效。工具会输出原配置的备份路径；需要恢复时用该备份还原并重启。现场提速以取图日志的 `ConvertMs` 和 `TotalMs` 为准。
 
 ### 通道数与滤光轮
 

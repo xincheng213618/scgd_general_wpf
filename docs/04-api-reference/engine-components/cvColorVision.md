@@ -46,11 +46,21 @@ Release 构建的 `ValidateGaolitongNativeDependencies` 会在 Build 前检查 `
 
 默认交付也不捆绑 `cfg_files` 中的 IKap `510.vlcf` 和 MIL 的位深映射/DCF 采集配置。HK 的 MVS、GenTL、MVFG 驱动分支不使用这组默认配置；相机驱动仍须按实际设备安装。IKap/MIL 设备需要另行提供与设备匹配的采集配置，这不代表移除了这些相机 SDK 或改变了相机类型枚举。
 
-内部版 `cvCamera.dll` 对 `HK_USB` 和 `HK_CARD` 的 BV/LV/LVTOBV 普通测量及视频采集默认直接调用已安装的 MVS x64 SDK；WPF 继续使用原有 `CM_*` 接口，不另设 HK 会话或兼容分支。旧后端预览的回调注销同时停止该回调启动的采集，重复注销及随后关闭不重复停止；重新注册先清理旧预览，再注册并启动。`CM_SetCallBack` 启动失败返回 `CV_ERR_CAM_BEGIN_LIVE`，注销时停止失败返回 `CV_ERR_CAM_STOP_LIVE`，回调设置失败返回 `CV_ERR_CAM_SET_PARAM`，原生 SDK 返回值和具体步骤写入 `CameraPreview` 日志；MVS 错误保留原始错误码。打开前通过 `CM_UpdateCfgJson(Cfg_Camera)` 顶层布尔字段 `useHikMvs` 选择后端：`true` 使用 MVS，`false` 使用旧 SCGDCamLayer。同一 JSON 的顶层整数 `hikBayerQuality` 可选 0 快速、1 均衡、2 最优、3 最优+，仅用于 MVS 彩色拍照；视频固定使用 2（最优）。顶层布尔字段 `hikOutputBgr` 选择彩色输出顺序：`true` 输出 BGR，与旧后端及现有校正契约一致；`false` 保留 RGB，仅供对照。新管理器默认后端 `true`、质量 3、BGR 输出 `true`；后续配置缺少字段时保留已设置值。只传后端、质量或通道顺序字段不重置物理相机参数；非布尔后端/通道顺序、非整数或超出 0–3 的质量、已打开时改变任一偏好均失败，已有连接及输出设置保持不变。WPF 的本机偏好允许随时编辑，仅下次实际打开时下发。彩色 MVS 拍照默认使用 Bayer 插值质量 3（最优+），视频固定使用 2（最优）；打开及切换模式时调用 SDK 设置对应质量，切回拍照恢复本次连接保存的拍照质量，失败回滚同时恢复原模式的质量，默认交付 BGR24/BGR48。
+内部版 `cvCamera.dll` 对 `HK_USB` 和 `HK_CARD` 的 BV/LV/LVTOBV 普通测量及视频采集默认直接调用已安装的 MVS x64 SDK；WPF 继续使用原有 `CM_*` 接口，不另设 HK 会话或兼容分支。旧后端预览的回调注销同时停止该回调启动的采集，重复注销及随后关闭不重复停止；重新注册先清理旧预览，再注册并启动。`CM_SetCallBack` 启动失败返回 `CV_ERR_CAM_BEGIN_LIVE`，注销时停止失败返回 `CV_ERR_CAM_STOP_LIVE`，回调设置失败返回 `CV_ERR_CAM_SET_PARAM`，原生 SDK 返回值和具体步骤写入 `CameraPreview` 日志；MVS 错误保留原始错误码。打开前通过 `CM_UpdateCfgJson(Cfg_Camera)` 顶层布尔字段 `useHikMvs` 选择后端：`true` 使用 MVS，`false` 使用旧 SCGDCamLayer。同一 JSON 的顶层整数 `hikBayerQuality` 可选 0 快速、1 均衡、2 最优、3 最优+，仅用于 MVS 彩色拍照；视频固定使用 2（最优）。顶层布尔字段 `hikOutputBgr` 选择彩色输出顺序：`true` 输出 BGR，与旧后端及现有校正契约一致；`false` 保留 RGB，仅供对照。新管理器默认后端 `true`、质量 3、BGR 输出 `true`；后续配置缺少字段时保留已设置值。只传后端、质量或通道顺序字段不重置物理相机参数；非布尔后端/通道顺序、非整数或超出 0–3 的质量、已打开时改变任一偏好均失败，已有连接及输出设置保持不变。WPF 的本机偏好允许随时编辑，仅下次实际打开时下发。彩色 MVS 拍照默认配置档位为 3（最优+）。打开及切换模式时，按目标模式和像素格式设置实际 SDK 档位。切换失败时恢复原模式对应的档位。默认交付 BGR24/BGR48。
 
-9568 × 6380 全幅 BayerRG16 以质量档 3 拍照并输出 BGR 时，首张符合条件的实拍 RAW 先由同一 SDK 转成 RGB16 并交换红蓝通道。本帧交付这份 BGR16 作为像素基准。SDK `BGR16_Packed` 直出与本地 RGGB 转换各自基于同一张 RAW 独立校验，所有 BGR 样本逐值一致才启用对应路径。本地转换仍限 GigE `MV-CH610-10TC-TF`、紧凑零偏移全幅布局和相机配置读回匹配，并须先通过合成探针比对。现有 SDK 版本、曝光和增益随相机连接使用，候选资格取决于像素校验。
+海康 MVS 在原生 BayerRG16 输出 BGR16 的拍照配置上将「最优+」映射到实际 2 档，全幅与 ROI 使用同一规则。旧自研 3 档转换仍保留。
 
-后续帧按本地转换、SDK 直出、RGB16 加换色的优先级选择通过校验的路径。已启用的候选无法转换或 SDK 返回长度异常时，用同一 RAW 继续尝试下一条可用路径。`HikMvsCapture` 日志的 `Route` 表示实际交付路径，`QualificationMs` 记录首帧校验耗时，`SdkConvertMs`、`SwapMs` 和 `CustomConvertMs` 记录对应转换。其它格式按 SDK RGB 输出及 `hikOutputBgr` 通道顺序处理。旧 SCGDCamLayer 的 HK 16 位转换也在需要时执行红蓝交换。
+9568 × 6380 全幅 BayerRG16 普通拍照输出 BGR 时，实际 SDK 档位 2 或 3 可校验 `BGR16_Packed` 直出。校验帧由 SDK 按实际档位转成 RGB16，再交换红蓝通道。这份 BGR16 用作本帧交付结果和同帧逐值比对的基准。直出转换失败或长度异常时，用同一 RAW 回退至实际档位的 RGB16 加换色。其它格式按 SDK RGB 输出及 `hikOutputBgr` 通道顺序处理。旧 SCGDCamLayer 的 HK 16 位转换也在需要时执行红蓝交换。
+
+支持 AVX2 的电脑可对软件触发的紧凑 BayerRG16 图像进行 2 档方向插值。宽度至少 32 且为 16 的倍数，高度至少 4 且为偶数。首次用独立 SDK 句柄转换带低位变化与饱和边缘的合成图，并对同帧实拍的 SDK RGB16 加换色结果逐值比对。两项均一致后启用 `CustomQ2BGR16`。
+
+`HKCU\Software\ColorVision\HikMvs\BayerQualification\Q2` 下的 `DirectBgr16` 和 `CustomQ2` 分别保存两条路径的通过结果。同一 Windows 用户重启后，在相同图像尺寸、实际 2 档的紧凑 BayerRG16 转 BGR16 拍照时复用，且相机序列号、型号、固件与运行库身份须匹配。运行库身份包含 SDK 版本及 `MvCameraControl.dll`、已加载的 `MediaProcess.dll`、`FormatConversion.dll` 和 `CommonParameters.ini`（有则计入）以及 `cvCamera.dll` 的内容标识。持久身份或注册表不可用时按当前条件校验，可继续使用匹配的进程内记录。
+
+命中自研记录后直接转换首张适用的 RAW。换曝光、增益或画面可继续复用。仅有 SDK 直出记录时，自研仍需完成首次验证。
+
+自研转换失败时撤销对应记录，由 SDK 转换同一 RAW。自研插值使用当前帧的像素；局部 SDK 版本在连续转图时可能保留上一帧首列偶数行的红蓝位。
+
+`HikMvsCapture` 的 `RequestedBayerQuality` 和 `BayerQuality` 分别记录配置档位与实际 SDK 档位。`Route` 表示实际交付路径，`QualificationMs` 记录逐值校验耗时，`SdkConvertMs`、`SwapMs` 和 `CustomConvertMs` 记录各转换耗时。`HikMvsBayerQ2` 和 `HikMvsBgr16` 以 `Qualification=Reused` 记录复用。
 
 LV 为 Mono8/Mono16，忽略通道顺序偏好。平均取图与自动曝光仍使用原生相机层的既有逻辑，本地校正、翻转、缓存和保存仍由现有上层链路处理。CV 滤轮模式、其它采集卡型号及其它相机继续走原接口；MVS 后端不支持 HK 的 QHY 专用 Fast/FastEx 模式。
 

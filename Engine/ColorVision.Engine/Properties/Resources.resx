@@ -2779,7 +2779,7 @@
   <data name="Camera_UseHikMvs" xml:space="preserve"><value>海康使用新取图</value></data>
   <data name="Camera_UseHikMvsHint" xml:space="preserve"><value>默认开启，使用 MVS；关闭使用旧 SCGDCamLayer。适用于 HK_USB 和 HK_CARD 的 BV/LV/LVTOBV。只在下次打开前设置，修改不会关闭或切换当前连接。</value></data>
   <data name="Camera_HikBayerQuality" xml:space="preserve"><value>MVS 拍照插值质量</value></data>
-  <data name="Camera_HikBayerQualityHint" xml:space="preserve"><value>默认 3（最优+）。0 快速、1 均衡、2 最优、3 最优+；只影响 MVS 彩色拍照，视频固定使用 2（最优）。旧后端和灰度取图忽略此项。拍照配置在下次打开相机时生效，切回拍照时恢复本次连接的配置。</value></data>
+  <data name="Camera_HikBayerQualityHint" xml:space="preserve"><value>默认 3（最优+）。0 快速、1 均衡、2 最优、3 最优+。海康 MVS 使用原生 BayerRG16 拍照并输出 BGR16 时，选 3 使用 2 档插值。通过校验后启用自研加速。视频固定使用 2（最优）。旧后端和灰度取图忽略此项。拍照配置在下次打开相机时生效，切回拍照时恢复本次连接的配置。</value></data>
   <data name="Camera_HikBayerQuality0" xml:space="preserve"><value>0 - 快速</value></data>
   <data name="Camera_HikBayerQuality1" xml:space="preserve"><value>1 - 均衡</value></data>
   <data name="Camera_HikBayerQuality2" xml:space="preserve"><value>2 - 最优</value></data>

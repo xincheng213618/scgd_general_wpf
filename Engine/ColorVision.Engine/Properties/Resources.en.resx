@@ -6020,7 +6020,7 @@ Active cache operations will finish first. Disk files will be kept, and the cach
   <data name="Camera_UseHikMvs" xml:space="preserve"><value>Use new Hikrobot capture</value></data>
   <data name="Camera_UseHikMvsHint" xml:space="preserve"><value>Enabled by default: MVS; disabled: legacy SCGDCamLayer. Applies to HK_USB and HK_CARD BV/LV/LVTOBV. Set before the next open; changing this preference does not close or switch the current connection.</value></data>
   <data name="Camera_HikBayerQuality" xml:space="preserve"><value>MVS capture Bayer quality</value></data>
-  <data name="Camera_HikBayerQualityHint" xml:space="preserve"><value>Default: 3 (Optimal+). 0 Fast, 1 Balanced, 2 Optimal, 3 Optimal+. Applies to MVS color still capture; video always uses 2 (Optimal). Ignored by legacy and monochrome capture. The preference applies on the next camera open and is restored when switching back to capture.</value></data>
+  <data name="Camera_HikBayerQualityHint" xml:space="preserve"><value>Default: 3 (Optimal+). 0 Fast, 1 Balanced, 2 Optimal, 3 Optimal+. For MVS native BayerRG16 still captures with BGR16 output, selecting 3 uses quality 2 interpolation. A successful comparison enables the accelerated converter. Video always uses 2 (Optimal). Legacy and monochrome capture ignore this setting. The preference applies the next time the camera opens and is restored when switching back to still capture.</value></data>
   <data name="Camera_HikBayerQuality0" xml:space="preserve"><value>0 - Fast</value></data>
   <data name="Camera_HikBayerQuality1" xml:space="preserve"><value>1 - Balanced</value></data>
   <data name="Camera_HikBayerQuality2" xml:space="preserve"><value>2 - Optimal</value></data>
