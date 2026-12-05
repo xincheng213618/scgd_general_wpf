@@ -50,9 +50,10 @@ namespace ColorVision.Engine.Services.Devices.CfwPort
             {
                 if (!CanConfigure) return;
                 var window = new EditCfwPort(this) { Owner = Application.Current.GetActiveWindow() };
+                var audit = new DeviceConfigurationAudit(DisplayConfig, [nameof(DisplayCfwPortConfig.UseLocalCfwPort)]);
                 if (window.ShowDialog() != true || !CanConfigure || !TryAdmitConfigurationEdit(window.OpeningTarget, window.Owner)) return;
                 var (serviceChanged, displayChanged) = window.Draft.Apply(Config, DisplayConfig);
-                if (displayChanged) ConfigService.Instance.Save<DisplayConfigManager>();
+                if (displayChanged) audit.SaveDisplaySettings(Code, ConfigService.Instance);
                 if (serviceChanged) TryCommitConfiguration(window.Owner, expectedTarget: window.OpeningTarget);
             }, a => CanConfigure);
         }

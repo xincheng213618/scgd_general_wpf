@@ -105,14 +105,15 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
         internal void SaveAcquisitionSettings(CameraAcquisitionSettingsDraft draft)
         {
+            var audit = new DeviceConfigurationAudit(DisplayConfig, CameraAcquisitionSettingsDraft.EditableProperties);
             applyingAcquisitionSettings = true;
             try
             {
-                draft.Apply(DisplayConfig, () =>
+                if (draft.Apply(DisplayConfig, () =>
                 {
                     if (!ConfigHandler.GetInstance().TrySave(DisplayConfigManager.Instance, out string error))
                         throw new InvalidOperationException(error);
-                });
+                })) audit.LogDisplayChanges(Code);
             }
             finally { applyingAcquisitionSettings = false; }
         }

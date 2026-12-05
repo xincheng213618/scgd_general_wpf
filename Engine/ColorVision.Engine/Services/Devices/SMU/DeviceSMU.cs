@@ -147,10 +147,12 @@ namespace ColorVision.Engine.Services.Devices.SMU
             EditCommand = new RelayCommand(a =>
             {
                 var window = new EditSMU(this) { Owner = Application.Current.GetActiveWindow(), WindowStartupLocation = WindowStartupLocation.CenterOwner };
+                var audit = new DeviceConfigurationAudit(DisplayConfig, [nameof(DisplaySMUConfig.UseLocalSmu), nameof(DisplaySMUConfig.LocalBaudRate),
+                    nameof(DisplaySMUConfig.IsUseLimitSigned), nameof(DisplaySMUConfig.IsSourceV), nameof(DisplaySMUConfig.Channel)]);
                 if (window.ShowDialog() == true && window.OpeningConfigurationTarget is { } target
                     && TryAdmitConfigurationEdit(target, window.Owner))
                 {
-                    if (window.Draft.DisplaySettingsChanged) ConfigHandler.GetInstance().Save<DisplayConfigManager>();
+                    if (window.Draft.DisplaySettingsChanged) audit.SaveDisplaySettings(Code, ConfigHandler.GetInstance());
                     if (window.Draft.ServiceSettingsChanged) TryConfigurationAction(window.Owner, () => SaveEditedConfiguration(target, null));
                 }
             });

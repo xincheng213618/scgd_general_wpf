@@ -34,10 +34,12 @@ namespace ColorVision.Engine.Services.Devices.PG
                 EditPG window = new(this);
                 window.Owner = Application.Current.GetActiveWindow();
                 window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+                var audit = new DeviceConfigurationAudit(DisplayConfig,
+                    [nameof(DisplayPGConfig.UseLocalPG), nameof(DisplayPGConfig.ConnectTimeout), nameof(DisplayPGConfig.CommandTimeout)]);
                 if (window.ShowDialog() == true && window.OpeningConfigurationTarget is { } target
                     && TryAdmitConfigurationEdit(target, window.Owner))
                 {
-                    if (window.Draft.DisplaySettingsChanged) ConfigService.Instance.Save<DisplayConfigManager>();
+                    if (window.Draft.DisplaySettingsChanged) audit.SaveDisplaySettings(Code, ConfigService.Instance);
                     if (window.Draft.ServiceSettingsChanged) TryCommitConfiguration(window.Owner, expectedTarget: target);
                 }
             }, a => CanConfigure);

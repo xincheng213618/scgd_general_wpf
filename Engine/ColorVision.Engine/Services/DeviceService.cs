@@ -439,9 +439,12 @@ namespace ColorVision.Engine.Services
         private protected void SaveEditedConfiguration(DeviceConfigurationTarget target, Action? prepare)
         {
             RequireConfigurationTarget(target);
+            var (previousValue, previousName, previousCode) = (SysResourceModel.Value, SysResourceModel.Name, SysResourceModel.Code);
             prepare?.Invoke();
             RequireConfigurationTarget(target);
             Save();
+            if (ConfigurationIdentity is DeviceServiceConfig config)
+                DeviceConfigurationAudit.LogSavedDeviceConfig(SysResourceModel, config.GetType(), previousValue, previousName, previousCode);
         }
 
         internal bool TryCommitConfiguration(Window? owner, Action? prepare = null, DeviceConfigurationTarget? expectedTarget = null)

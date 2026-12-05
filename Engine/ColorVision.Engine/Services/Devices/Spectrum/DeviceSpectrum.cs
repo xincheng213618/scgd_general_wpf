@@ -428,10 +428,12 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                 EditSpectrum window = new EditSpectrum(this);
                 window.Owner = Application.Current.GetActiveWindow();
                 window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+                var audit = new DeviceConfigurationAudit(DisplayConfig,
+                    [nameof(DisplaySpectrumConfig.UseLocalSpectrum), nameof(DisplaySpectrumConfig.IsLuminousFluxMode)]);
                 if (window.ShowDialog() == true && window.OpeningConfigurationTarget is { } target
                     && TryAdmitConfigurationEdit(target, window.Owner))
                 {
-                    if (window.Draft.DisplaySettingsChanged) ConfigService.Instance.Save<DisplayConfigManager>();
+                    if (window.Draft.DisplaySettingsChanged) audit.SaveDisplaySettings(Code, ConfigService.Instance);
                     if (window.Draft.ServiceSettingsChanged) TryCommitConfiguration(window.Owner, expectedTarget: target);
                 }
 

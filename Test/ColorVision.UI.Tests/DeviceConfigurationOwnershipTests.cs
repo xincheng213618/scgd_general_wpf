@@ -4,10 +4,15 @@ using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices;
 using ColorVision.Engine.Services.Devices.Algorithm;
 using ColorVision.Engine.Services.Devices.Calibration;
+using ColorVision.Engine.Services.Devices.CfwPort;
 using ColorVision.Engine.Services.Types;
 using ColorVision.Themes;
 using ColorVision.UI;
 using ColorVision.UI.Authorizations;
+using log4net;
+using log4net.Appender;
+using log4net.Core;
+using log4net.Repository.Hierarchy;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using SqlSugar;
@@ -23,6 +28,69 @@ namespace ColorVision.UI.Tests;
 public sealed class DeviceConfigurationOwnershipTests
 {
     private const string OriginalCode = "offline-config-owner";
+
+    [Fact]
+    public void DeviceConfigurationAuditRecordsPersistedChangesAndRedactsLicenseValues() => AsAdministrator(() =>
+    {
+        using var fixture = new Fixture(ServiceTypes.FilterWheel);
+        var previousConfig = ConfigService.Instance;
+        var handler = new ConfigHandler { IsAutoSave = false };
+        TestEnvironment.SetConfig(handler);
+        var logger = (Logger)LogManager.GetLogger(typeof(DeviceConfigurationAudit)).Logger;
+        var hierarchy = (Hierarchy)logger.Repository;
+        bool wasConfigured = hierarchy.Configured;
+        var previousLevel = logger.Level;
+        var appender = new MemoryAppender();
+        hierarchy.Configured = true;
+        logger.Level = Level.Info;
+        logger.AddAppender(appender);
+        try
+        {
+            using var device = new DeviceCfwPort(fixture.ReadRow("original"))
+            {
+                ResultDatabaseEndpoint = fixture.Original, RestartRequest = fixture.RecordRestart
+            };
+            device.CommitConfiguration(() =>
+            {
+                device.Config.IsAutoOpen = false;
+                device.Config.SN = "license-value-must-not-appear";
+            });
+            var audit = new DeviceConfigurationAudit(device.DisplayConfig, [nameof(DisplayCfwPortConfig.UseLocalCfwPort)]);
+            device.DisplayConfig.UseLocalCfwPort = true;
+            audit.SaveDisplaySettings(device.Code, handler);
+            new DeviceConfigurationAudit(device.DisplayConfig, [nameof(DisplayCfwPortConfig.UseLocalCfwPort)])
+                .SaveDisplaySettings(device.Code, handler);
+            var failedSave = new DeviceConfigurationAudit(device.DisplayConfig, [nameof(DisplayCfwPortConfig.UseLocalCfwPort)]);
+            File.WriteAllText(handler.ConfigFilePath, string.Empty);
+            device.DisplayConfig.UseLocalCfwPort = false;
+            failedSave.SaveDisplaySettings(device.Code, handler);
+
+            var events = appender.GetEvents().Select(entry => JObject.Parse(entry.RenderedMessage)).ToArray();
+            Assert.Equal(2, events.Length);
+            Assert.All(events, entry =>
+            {
+                Assert.Equal("SettingsChanged", entry.Value<string>("Event"));
+                Assert.Equal(OriginalCode, entry.Value<string>("DeviceCode"));
+            });
+            var serviceChanges = Assert.IsType<JArray>(events[0]["Changes"]).ToDictionary(change => change.Value<string>("Setting")!);
+            Assert.Equal(2, serviceChanges.Count);
+            Assert.True(serviceChanges["ConfigCfwPort.IsAutoOpen"].Value<bool>("PreviousValue"));
+            Assert.False(serviceChanges["ConfigCfwPort.IsAutoOpen"].Value<bool>("Value"));
+            Assert.Equal("[REDACTED]", serviceChanges["ConfigCfwPort.SN"].Value<string>("Value"));
+            var displayChange = Assert.Single(Assert.IsType<JArray>(events[1]["Changes"]));
+            Assert.Equal("DisplayCfwPortConfig.UseLocalCfwPort", displayChange.Value<string>("Setting"));
+            Assert.False(displayChange.Value<bool>("PreviousValue"));
+            Assert.True(displayChange.Value<bool>("Value"));
+        }
+        finally
+        {
+            logger.RemoveAppender(appender);
+            appender.Close();
+            logger.Level = previousLevel;
+            hierarchy.Configured = wasConfigured;
+            TestEnvironment.SetConfig(previousConfig);
+        }
+    });
 
     [Theory]
     [InlineData("current")]
