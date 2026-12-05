@@ -15,6 +15,7 @@ public partial class ImageView
 {
     private readonly List<IImageContentProvider> _contentProviders = new();
     private CancellationTokenSource? _staticOpenCancellation;
+    private CancellationToken _preserveViewportOpenToken;
     private IImageOpen? _retainedOpenerDuringProbe;
     private bool _publishingDecodedContent;
     private long _cameraRecordContentVersion = -1;
@@ -67,10 +68,10 @@ public partial class ImageView
     }
 
     public Task PublishDecodedImageContentAsync(DecodedImageContent content, BitmapSource displaySource, CancellationToken cancellationToken = default)
-        => PublishDecodedImageContentAsync(content, displaySource, cancellationToken, channelSourceMatchesDisplay: false);
+        => PublishDecodedImageContentAsync(content, displaySource, cancellationToken, channelSourceMatchesDisplay: false, fileOpenToken: cancellationToken);
 
     internal async Task PublishDecodedImageContentAsync(DecodedImageContent content, BitmapSource displaySource,
-        CancellationToken cancellationToken, bool channelSourceMatchesDisplay)
+        CancellationToken cancellationToken, bool channelSourceMatchesDisplay, CancellationToken fileOpenToken)
     {
         Dispatcher.VerifyAccess();
         long version = _document.ContentVersion;
@@ -112,7 +113,7 @@ public partial class ImageView
                 _cameraRecordContentVersion = ContentVersion;
             }
             finally { _publishingDecodedContent = false; }
-            UpdateZoomAndScale();
+            FitOpenedImage(fileOpenToken);
             NotifyImageSourceLoaded();
         }
         finally { capability?.Dispose(); }
@@ -155,10 +156,18 @@ public partial class ImageView
         catch (Exception ex) { log.Error($"Failed to open image: {path}", ex); throw; }
     }
 
-    private void BeginFileOpen(IImageOpen opener, string path, bool showOpenError)
+    /// <summary>Fits a decoded image unless its open request is preserving an existing viewport.</summary>
+    public void FitOpenedImage(CancellationToken cancellationToken)
+    {
+        if (!cancellationToken.IsCancellationRequested && (!cancellationToken.CanBeCanceled || cancellationToken != _preserveViewportOpenToken))
+            UpdateZoomAndScale();
+    }
+
+    private void BeginFileOpen(IImageOpen opener, string path, bool showOpenError, bool preserveViewport)
     {
         var request = new CancellationTokenSource();
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _preserveViewportOpenToken = preserveViewport ? request.Token : default;
         ImageOpenCompletion = completion.Task;
         _ = opener is IPreparedImageOpen prepared
             ? CompletePreparedFileOpenAsync(prepared, path, request, completion)

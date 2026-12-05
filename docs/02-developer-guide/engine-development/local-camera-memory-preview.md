@@ -79,7 +79,7 @@ flowchart LR
 
 ### RAW 转换与源像素一致性
 
-`CameraLocalWindow.CaptureAndPrepareDisplay` 当前把 RAW/CIE 复制为托管数组，用 `LocalCameraPreview.CreateRawBitmap` 生成并 Freeze 位图，在后台完成这些独立数据后释放流程帧，再把结果交给 UI。ShowImageInView 负责重置 opener、工具、图层和属性，随后打开位图；像素转换并不在 ShowImageInView 中。
+`CameraLocalWindow.CaptureAndPrepareDisplay` 在后台取得独立的图像数据与冻结位图，释放流程帧后再交给 UI。`LocalCameraPreview.Show` 重置原图的打开器、工具、图层和属性，然后发布内存位图。`CVRawOpen` 将当前采集快照交给原生导出器，编码前再恢复 CVRAW 像素排列和文件方向。已有 `CvRawFilePath` 同时用于文件定位和多图浏览。
 
 当前主面板与本地管理窗口共用 RAW 位图 helper，映射为单通道 8/16-bit → Gray8/Gray16、三通道 8/16-bit → Bgr24/Rgb48。helper 拒绝其它组合和长度不匹配，使用紧凑源 stride 和 CVRAW 解码链相同的 OpenCV 位图转换；16 位三通道 BGR 在显示副本中转为 RGB48，不交换第 2、3 通道，不修改源分量顺序或数值。实机颜色仍需核对。
 

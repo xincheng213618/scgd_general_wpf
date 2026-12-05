@@ -37,7 +37,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
         private bool _updatingCalibrationTemplates;
         private bool _isCapturing;
         private bool _synchronizingSession;
-        private bool _hasDisplayedCapture;
         private readonly string _captureComparisonSession = Guid.NewGuid().ToString("N");
         private int _captureComparisonIndex;
 
@@ -751,17 +750,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
             };
         }
 
-        private void FitFirstCaptureToWindow()
-        {
-            if (_hasDisplayedCapture)
-            {
-                return;
-            }
-
-            _hasDisplayedCapture = true;
-            ImageView.UpdateZoomAndScale();
-        }
-
         private CameraRunParam BuildLocalCameraParameters()
         {
             int averageCount = Math.Max(1, Device.DisplayConfig.AvgCount);
@@ -782,7 +770,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
             srcrawArray = rawData;
             rawArray = preview.CieData;
             preview.Show(ImageView, copyBitmap: false);
-            FitFirstCaptureToWindow();
         }
 
         private async void btn_CalAutoExp_Click(object sender, RoutedEventArgs e)
@@ -812,7 +799,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 srcrawArray = Array.Empty<byte>();
                 // The preview owns its bitmap; the native/flow frame is already released.
                 preview.Show(ImageView);
-                FitFirstCaptureToWindow();
             }
             catch (Exception ex) { MessageBox1.Show(Application.Current.GetActiveWindow(), ex.Message, "ColorVision"); }
             finally { _isCapturing = false; UpdateConnectionState(Device.CameraBackend.LocalOwned); }

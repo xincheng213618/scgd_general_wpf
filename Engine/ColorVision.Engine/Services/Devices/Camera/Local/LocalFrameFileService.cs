@@ -137,27 +137,11 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                 using LocalFlowFrameLease? copy = mirrored?.Acquire();
                 if (copy != null) CopyMirroredRaw(lease, copy.RawPointer);
                 bool storedFlipApplied = lease.IsRawFlipApplied || mirrorForReplay;
-                using CVCIEFile rawFile = new()
-                {
-                    Version = 1,
-                    FileExtType = CVType.Raw,
-                    Rows = lease.Metadata.Height,
-                    Cols = lease.Metadata.Width,
-                    Bpp = lease.Metadata.SourceBpp,
-                    Channels = lease.Metadata.Channels,
-                    Gain = lease.Metadata.Gain,
-                    Exp = lease.Metadata.Exposure,
-                    SrcFileName = string.Empty,
-                    Data = Array.Empty<byte>()
-                };
+                using CVCIEFile rawFile = CreateRawHeader(lease.Metadata, lease.Metadata.Exposure);
                 ColorCalibrationSnapshot? stored = lease.ColorCalibration;
                 if (stored != null)
                     stored = stored with { AppliedRawFlip = storedFlipApplied ? lease.Metadata.FlipMode : CVImageFlipMode.None };
-                Dictionary<string, CVFileProperty> properties = stored?.CreateProperties(stored.CanReplay) ?? new();
-                if (lease.Metadata.Acquisition != null)
-                    properties.Add(CameraFileMetadata.AcquisitionKind, CameraFileMetadata.CreateProperty(lease.Metadata.Acquisition));
-                if (lease.ColorCalibration == null && lease.CalibrationProvenance != null)
-                    properties.Add(CameraFileMetadata.ProvenanceKind, CameraFileMetadata.CreateProperty(lease.CalibrationProvenance));
+                var properties = CreateRawProperties(lease.Metadata, stored, lease.CalibrationProvenance);
                 FlowNodeTiming.Run("WriteRawFile", () =>
                 {
                     if (!CVFileUtil.WriteCVRaw(
@@ -175,6 +159,29 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                 frame.SavedRawFlipApplied = storedFlipApplied;
             }
             saveStage?.Complete();
+        }
+
+        internal static CVCIEFile CreateRawHeader(LocalFrameMetadata metadata, float[] exposure)
+        {
+            float[] fileExposure = new float[metadata.Channels];
+            Array.Copy(exposure, fileExposure, Math.Min(exposure.Length, fileExposure.Length));
+            return new CVCIEFile
+            {
+                Version = 1, FileExtType = CVType.Raw, Rows = metadata.Height, Cols = metadata.Width,
+                Bpp = metadata.SourceBpp, Channels = metadata.Channels, Gain = metadata.Gain,
+                Exp = fileExposure, SrcFileName = string.Empty, Data = Array.Empty<byte>()
+            };
+        }
+
+        internal static IReadOnlyDictionary<string, CVFileProperty> CreateRawProperties(LocalFrameMetadata metadata,
+            ColorCalibrationSnapshot? calibration, ImageCalibrationSummary? provenance)
+        {
+            Dictionary<string, CVFileProperty> properties = calibration?.CreateProperties(calibration.CanReplay) ?? new();
+            if (metadata.Acquisition != null)
+                properties.Add(CameraFileMetadata.AcquisitionKind, CameraFileMetadata.CreateProperty(metadata.Acquisition));
+            if (calibration == null && provenance != null)
+                properties.Add(CameraFileMetadata.ProvenanceKind, CameraFileMetadata.CreateProperty(provenance));
+            return properties;
         }
 
         private static unsafe void CopyMirroredRaw(LocalFlowFrameLease source, IntPtr destination)
@@ -366,7 +373,10 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                 using LocalFlowFrameLease lease = frame.Acquire();
                 using var stage = FlowNodeTiming.Measure("DecodePixels");
                 source.CopyPixels(Int32Rect.Empty, measuredY ? lease.CiePointer : lease.RawPointer, length, stride);
-                if (swapRgb48) SwapRgb48ToBgr48(lease.RawPointer, length);
+                if (swapRgb48)
+                {
+                    unsafe { SwapRgb48ToBgr48(new Span<byte>(lease.RawPointer.ToPointer(), length)); }
+                }
                 if (measuredY) frame.CvCieFilePath = filePath;
                 if (snapshot != null)
                 {
@@ -415,9 +425,9 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
             }
         }
 
-        private static unsafe void SwapRgb48ToBgr48(IntPtr pixels, int length)
+        internal static void SwapRgb48ToBgr48(Span<byte> pixels)
         {
-            Span<ushort> samples = new(pixels.ToPointer(), length / sizeof(ushort));
+            Span<ushort> samples = MemoryMarshal.Cast<byte, ushort>(pixels);
             for (int i = 0; i < samples.Length; i += 3)
             {
                 (samples[i], samples[i + 2]) = (samples[i + 2], samples[i]);

@@ -896,18 +896,24 @@ namespace ColorVision.ImageEditor
             }
         }
 
-        public void OpenImage(string? filePath)
+        public void OpenImage(string? filePath) => OpenImage(filePath, preserveViewport: false);
+
+        /// <summary>Opens a file with the caller's choice of whether to retain the current zoom and pan.</summary>
+        public void OpenImage(string? filePath, bool preserveViewport)
         {
-            if (!TryOpenImageCore(filePath, showOpenError: true)) ShowUnsupportedImageFormat(filePath!);
+            if (!TryOpenImageCore(filePath, showOpenError: true, preserveViewport: preserveViewport)) ShowUnsupportedImageFormat(filePath!);
         }
 
         /// <summary>Accepts a supported path. Observe <see cref="ImageOpenCompletion"/> for the file open result.</summary>
         public bool TryOpenImage(string? filePath) => TryOpenImageCore(filePath, showOpenError: false);
 
-        private bool TryOpenImageCore(string? filePath, bool showOpenError)
+        /// <summary>Accepts a supported path with the caller's choice of whether to retain the current zoom and pan.</summary>
+        public bool TryOpenImage(string? filePath, bool preserveViewport) => TryOpenImageCore(filePath, showOpenError: false, preserveViewport: preserveViewport);
+
+        private bool TryOpenImageCore(string? filePath, bool showOpenError, bool preserveViewport = false)
         {
             if (!Dispatcher.CheckAccess())
-                return Dispatcher.Invoke(() => TryOpenImageCore(filePath, showOpenError));
+                return Dispatcher.Invoke(() => TryOpenImageCore(filePath, showOpenError, preserveViewport));
 
             if (string.IsNullOrWhiteSpace(filePath))
             {
@@ -918,7 +924,7 @@ namespace ColorVision.ImageEditor
             if (FindImageOpener(filePath) is not { } imageOpen) return false;
 
             if (_imageGroup.SetSingle(filePath))
-                OpenImageCore(filePath, imageOpen, showOpenError: showOpenError);
+                OpenImageCore(filePath, imageOpen, showOpenError: showOpenError, preserveViewport: preserveViewport);
             return true;
         }
 
@@ -932,7 +938,7 @@ namespace ColorVision.ImageEditor
             WpfMessageBox.Show(string.Format(Properties.Resources.ImageView_UnsupportedImageFormat, Path.GetExtension(filePath)));
         }
 
-        private void OpenImageCore(string filePath, IImageOpen imageOpen, bool forceReload = false, bool showOpenError = true)
+        private void OpenImageCore(string filePath, IImageOpen imageOpen, bool forceReload = false, bool showOpenError = true, bool preserveViewport = false)
         {
             // The configured path identifies the request even if no pixels were published.
             if (!forceReload && !ImageOpenCompletion.IsFaulted && !ImageOpenCompletion.IsCanceled
@@ -942,7 +948,7 @@ namespace ColorVision.ImageEditor
                 return;
             }
             RetainDisplayedSnapshotMetadata();
-            BeginFileOpen(imageOpen, filePath, showOpenError);
+            BeginFileOpen(imageOpen, filePath, showOpenError, preserveViewport);
         }
 
         /// <summary>Ends the file opener's content before replacing it with another file or a camera source.</summary>

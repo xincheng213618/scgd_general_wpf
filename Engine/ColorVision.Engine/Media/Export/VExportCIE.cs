@@ -10,6 +10,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Drawing.Imaging;
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -22,6 +23,9 @@ namespace ColorVision.Engine.Media
     {
         private static readonly ILog Log = LogManager.GetLogger(typeof(VExportCIE));
         private static readonly IReadOnlyDictionary<string, CVFileProperty> EmptyProperties = ReadOnlyDictionary<string, CVFileProperty>.Empty;
+        private readonly LocalCameraPreview? capturedRaw;
+        internal bool HasCapturedSource => capturedRaw != null;
+        public string SourceDisplayName => string.IsNullOrWhiteSpace(FilePath) ? capturedRaw?.Metadata.CaptureTime.ToString("yyyyMMdd_HHmmss_fff", CultureInfo.InvariantCulture) ?? string.Empty : FilePath;
 
         public const int DefaultTiffCompression = 5;
         public const int ZipTiffCompression = 8;
@@ -397,7 +401,7 @@ namespace ColorVision.Engine.Media
         internal static string ResolveSaveDirectory(string? savePath, string filePath)
         {
             string? candidate = savePath?.Trim();
-            if (string.IsNullOrWhiteSpace(candidate))
+            if (string.IsNullOrWhiteSpace(candidate) && !string.IsNullOrWhiteSpace(filePath))
                 candidate = Path.GetDirectoryName(Path.GetFullPath(filePath));
             if (string.IsNullOrWhiteSpace(candidate))
                 candidate = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
@@ -420,14 +424,19 @@ namespace ColorVision.Engine.Media
             if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
                 throw new InvalidOperationException($"The export file name contains invalid characters: {name}");
 
-            using Stream input = CVFileReadCache.OpenRead(fileName, populateCache: false);
-            int index = ReadExportHeader(input, fileName, out CVCIEFile cvcie);
+            LocalCameraPreview? capturedRaw = export.capturedRaw;
+            using Stream? input = capturedRaw == null ? CVFileReadCache.OpenRead(fileName, populateCache: false) : null;
+            CVCIEFile cvcie;
+            int index = 0;
+            if (input != null) index = ReadExportHeader(input, fileName, out cvcie);
+            else cvcie = capturedRaw!.CreateExportHeader();
             using var headerLifetime = cvcie;
             if (index < 0)
                 throw new InvalidDataException($"Unable to read the CIE file header: {fileName}");
 
             CVType fileType = cvcie.FileExtType;
-            IReadOnlyDictionary<string, CVFileProperty> properties = fileType == CVType.Raw ? ReadExportProperties(input) : EmptyProperties;
+            IReadOnlyDictionary<string, CVFileProperty> properties = capturedRaw?.CreateExportProperties()
+                ?? (fileType == CVType.Raw ? ReadExportProperties(input!) : EmptyProperties);
             ColorCalibrationSnapshot? recordedCalibration = ReadCalibration(properties, cvcie);
             ColorCalibrationSnapshot? calibration = recordedCalibration?.CanReplay == true ? recordedCalibration : null;
             int measurementChannels = fileType == CVType.CIE ? cvcie.Channels : calibration?.Channels ?? 0;
@@ -467,7 +476,7 @@ namespace ColorVision.Engine.Media
                 case CVType.Raw:
                 case CVType.Src:
                     if (!exportSource && selectedMeasurementCount == 0) break;
-                    if (fileType == CVType.Raw && exportSource && export.IsPng
+                    if (input != null && fileType == CVType.Raw && exportSource && export.IsPng
                         && TryReadExactRgb48Source(input, index, cvcie, recordedCalibration) is Mat rawSource)
                     {
                         using (rawSource)
@@ -477,10 +486,17 @@ namespace ColorVision.Engine.Media
                         }
                         break;
                     }
-                    if (!CVFileUtil.ReadCIEFileData(input, cvcie, index))
-                        throw new InvalidDataException($"Unable to read the CIE image data: {fileName}");
-                    if (fileType == CVType.Src) properties = ReadExportProperties(input);
-                    input.Dispose(); // Encoding uses only the captured data and never needs to lock the input.
+                    if (input == null)
+                    {
+                        cvcie.Data = capturedRaw!.CopyExportPixels();
+                    }
+                    else
+                    {
+                        if (!CVFileUtil.ReadCIEFileData(input, cvcie, index))
+                            throw new InvalidDataException($"Unable to read the CIE image data: {fileName}");
+                        if (fileType == CVType.Src) properties = ReadExportProperties(input);
+                        input.Dispose(); // Encoding uses only the captured data and never needs to lock the input.
+                    }
                     if (exportSource)
                     {
                         using (src = CreateSourceMat(cvcie, recordedCalibration))
@@ -523,13 +539,13 @@ namespace ColorVision.Engine.Media
                                 SaveImage(src, "_Src", cvraw, "Src", sourceProperties, sourceCalibration);
                         }
                     }
-                    if (selectedMeasurementCount > 0 && CvcieDiskPixels.TryLocate((FileStream)input, cvcie, index, out long declaredLength) is { } pixels)
+                    if (selectedMeasurementCount > 0 && CvcieDiskPixels.TryLocate((FileStream)input!, cvcie, index, out long declaredLength) is { } pixels)
                     {
                         int planeBytes = GetSingleChannelByteCount(cvcie);
                         if (declaredLength < (long)planeBytes * cvcie.Channels)
                             throw new InvalidDataException($"CIE data length is insufficient for the complete image: {fileName}");
 
-                        properties = ReadExportProperties(input);
+                        properties = ReadExportProperties(input!);
                         const int minimumMappedPlaneBytes = 64 * 1024 * 1024;
                         using var mapped = cvcie.Bpp == 32 && planeBytes >= minimumMappedPlaneBytes && Environment.Is64BitProcess
                             && export.TiffCompression is DefaultTiffCompression or ZipTiffCompression
@@ -578,14 +594,30 @@ namespace ColorVision.Engine.Media
         {
         }
 
-        internal VExportCIE(string filePath, MruPathService recentExportLocations)
+        internal VExportCIE(LocalCameraPreview capture, MruPathService? recentExportLocations = null)
+            : this(capture.RawFilePath, recentExportLocations ?? MruPathService.CreateLocal("recent-image-export-locations.json"), capture)
         {
-            ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
+        }
+
+        internal VExportCIE(string filePath, MruPathService recentExportLocations) : this(filePath, recentExportLocations, null)
+        {
+        }
+
+        private VExportCIE(string filePath, MruPathService recentExportLocations, LocalCameraPreview? capture)
+        {
+            if (capture == null) ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
             ArgumentNullException.ThrowIfNull(recentExportLocations);
+            capturedRaw = capture;
             RecentExportLocations = recentExportLocations;
             FilePath = filePath;
-            FileExtType = GetExportFileType(filePath);
-            if (FileExtType == CVType.CIE)
+            FileExtType = capture != null ? CVType.Raw : GetExportFileType(filePath);
+            if (capture != null)
+            {
+                _CVCIEFile = capture.CreateExportHeader();
+                IsCanExportSrc = true;
+                HasCieChannels = ReadCalibration(capture.CreateExportProperties(), _CVCIEFile)?.CanReplay == true;
+            }
+            else if (FileExtType == CVType.CIE)
             {
                 IsExportChannelX = true;
                 IsExportChannelY = true;
@@ -616,16 +648,19 @@ namespace ColorVision.Engine.Media
                 {
                     Log.Warn("Unable to read image export options.", ex);
                 }
+            }
+
+            if (FileExtType is CVType.Raw or CVType.Src)
+            {
                 IsExportChannelX = IsExportChannelZ = HasCieChannels && Channels == 3;
                 IsExportChannelY = HasCieChannels;
                 IsChannelOne = CVCIEFile.Channels == 0;
             }
-
             RefreshRecentExportLocations();
             if (RecentImageSaveList.Count == 0)
             {
                 string defaultPath = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-                if (!Directory.Exists(defaultPath))
+                if (!Directory.Exists(defaultPath) && !string.IsNullOrWhiteSpace(filePath))
                     defaultPath = Path.GetDirectoryName(Path.GetFullPath(filePath)) ?? defaultPath;
                 SavePath = defaultPath;
                 RememberExportLocation(defaultPath);
@@ -635,7 +670,7 @@ namespace ColorVision.Engine.Media
                 SavePath = RecentImageSaveList[0];
             }
 
-            Name = Path.GetFileNameWithoutExtension(FilePath);
+            Name = string.IsNullOrWhiteSpace(FilePath) ? SourceDisplayName : Path.GetFileNameWithoutExtension(FilePath);
         }
 
         internal void PrepareForInteractiveExport()
@@ -743,7 +778,7 @@ namespace ColorVision.Engine.Media
         public bool IsChannelOne { get; set; }
 
 
-        public string FilePath { get => _FilePath; set { _FilePath = value; OnPropertyChanged(); } }
+        public string FilePath { get => _FilePath; set { _FilePath = value; OnPropertyChanged(); OnPropertyChanged(nameof(SourceDisplayName)); } }
         private string _FilePath;
 
         public string Name { get => _Name; set { _Name = value; OnPropertyChanged(); } }

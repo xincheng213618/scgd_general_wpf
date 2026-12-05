@@ -24,6 +24,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -42,6 +43,7 @@ namespace ColorVision.Engine.Media
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(CVRawOpen));
         public long? GetCachedFileLength(string filePath) => CVFileReadCache.GetCachedLength(filePath);
+        private LocalCameraPreview? _capturedRaw;
         private readonly object _bufferSync = new();
         private CvRawPixelBuffer _rawPixels = new();
         private readonly SemaphoreSlim _fileOpenGate = new(1, 1);
@@ -95,11 +97,6 @@ namespace ColorVision.Engine.Media
 
         private bool CanCalculateCieForCurrentRaw()
         {
-            if (EditorContext.Config.GetProperties<bool>("IsCVCIE"))
-            {
-                return false;
-            }
-
             string? filePath = GetCurrentFilePath();
             if (string.IsNullOrWhiteSpace(filePath) || !(CVFileReadCache.GetCachedLength(filePath).HasValue || File.Exists(filePath)))
             {
@@ -1064,17 +1061,34 @@ namespace ColorVision.Engine.Media
                     })
                 });
             }
-            if (CVFileUtil.IsCIEFile(GetCurrentFilePath() ?? string.Empty)) menuItems.Add(new MenuItemMetadata()
+            LocalCameraPreview? capturedRaw = GetCapturedRawExportSource();
+            WeakReference<LocalCameraPreview>? captureReference = capturedRaw == null ? null : new(capturedRaw);
+            string? exportPath = GetExportSourcePath();
+            if (captureReference != null || exportPath != null) menuItems.Add(new MenuItemMetadata()
             {
                 Header = ColorVision.Engine.Properties.Resources.Export,
                 GuidId = "CVCIEExport",
                 Order = 301,
-                Command = new RelayCommand(a =>
+                Command = new RelayCommand(_ =>
                 {
-                    if (EditorContext.Config.GetProperties<string>("FilePath") is string FilePath && (CVFileReadCache.GetCachedLength(FilePath).HasValue || File.Exists(FilePath)))
+                    if (captureReference != null)
                     {
-                        new ExportCVCIE(FilePath).ShowDialog();
+                        if (captureReference.TryGetTarget(out var source) && ReferenceEquals(GetCapturedRawExportSource(), source))
+                            new ExportCVCIE(new VExportCIE(source)).ShowDialog();
+                        return;
                     }
+                    if (exportPath == null || !string.Equals(GetExportSourcePath(), exportPath, StringComparison.OrdinalIgnoreCase)) return;
+                    try
+                    {
+                        using (CVFileReadCache.OpenRead(exportPath, populateCache: false)) { }
+                    }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                    {
+                        MessageBox.Show(string.Format(CultureInfo.CurrentCulture, ColorVision.Engine.Properties.Resources.ExportFailedMessage, error.Message),
+                            ColorVision.Engine.Properties.Resources.Export, MessageBoxButton.OK, MessageBoxImage.Warning);
+                        return;
+                    }
+                    new ExportCVCIE(exportPath).ShowDialog();
                 })
             });
 
@@ -1103,6 +1117,39 @@ namespace ColorVision.Engine.Media
             return menuItems;
         }
 
+        private LocalCameraPreview? GetCapturedRawExportSource()
+        {
+            if (!ReferenceEquals(EditorContext.IImageOpen, this) || _capturedRaw is not { } capturedRaw) return null;
+            return string.Equals(capturedRaw.RawFilePath, EditorContext.Config.FilePath, StringComparison.OrdinalIgnoreCase)
+                && ReferenceEquals(capturedRaw.RawCalibration, EditorContext.Config.GetProperties<ColorCalibrationSnapshot>(RawCalibrationInformationProvider.MetadataKey))
+                ? capturedRaw : null;
+        }
+
+        internal void BindCapturedRawImage(LocalCameraPreview capture)
+        {
+            _capturedRaw = capture;
+            ImageViewConfig config = EditorContext.Config;
+            if (!string.IsNullOrWhiteSpace(capture.RawFilePath))
+            {
+                config.SetImageMetadata(ImageViewPropertyKeys.FilePath, capture.RawFilePath, nameof(CVRawOpen), "当前采集帧保存的 CVRAW 路径");
+                config.SetImageMetadata(ImageViewPropertyKeys.FileSource, capture.RawFilePath, nameof(CVRawOpen), "当前采集帧保存的 CVRAW 路径");
+                config.SetImageMetadata(ImageViewPropertyKeys.FileName, Path.GetFileName(capture.RawFilePath), nameof(CVRawOpen), "当前文件名");
+            }
+            config.SetImageMetadata("FileExtType", CVType.Raw, nameof(CVRawOpen), "相机 RAW 数据格式");
+            config.SetImageMetadata("CVRawSourceChannel", capture.Metadata.Channels, nameof(CVRawOpen), "CVRAW 原始通道数");
+            config.SetImageMetadata("CVRawSourceBpp", capture.Metadata.SourceBpp, nameof(CVRawOpen), "CVRAW 原始位深");
+            config.SetImageMetadata(RawCalibrationInformationProvider.MetadataKey, capture.RawCalibration, nameof(CVRawOpen), "本次采集的色度校正参数（只读）");
+            EditorContext.IImageOpen = this;
+        }
+
+        private string? GetExportSourcePath()
+        {
+            if (!ReferenceEquals(EditorContext.IImageOpen, this)) return null;
+            string? path = EditorContext.Config.GetProperties<string>(ImageViewPropertyKeys.FileSource);
+            return !string.IsNullOrWhiteSpace(path) && string.Equals(path, GetCurrentFilePath(), StringComparison.OrdinalIgnoreCase)
+                && EditorContext.Config.GetProperties<CVType>("FileExtType") is CVType.Raw or CVType.CIE ? path : null;
+        }
+
         public static string FormatMessage(string template, PoiResultCIExyuvData properties)
         {
             template = template.Replace("\\n", Environment.NewLine);
@@ -1124,6 +1171,7 @@ namespace ColorVision.Engine.Media
 
         public async Task ReleaseContentAsync(bool reuseBuffers)
         {
+            _capturedRaw = null;
             Interlocked.Increment(ref _latestOpenRequest);
             ReplaceMeasurementBuffer(null);
             _probeOptions = null;
@@ -1164,6 +1212,7 @@ namespace ColorVision.Engine.Media
             cancellationToken.ThrowIfCancellationRequested();
             ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
 
+            _capturedRaw = null;
             context.ImageView.AttachImageContentCapability(null);
             string requestedFilePath = filePath;
             long requestId = Interlocked.Increment(ref _latestOpenRequest);
@@ -1533,7 +1582,7 @@ namespace ColorVision.Engine.Media
                         {
                             view.SetImageSource(source, view.EnableEditorImageServices, configureDefaultLayerController: false);
                             VerifyPublishedSource();
-                            view.UpdateZoomAndScale();
+                            view.FitOpenedImage(cancellationToken);
                         }
                         VerifyPublishedSource();
                         view.AttachImageContentCapability(this);

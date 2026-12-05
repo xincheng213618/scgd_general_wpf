@@ -109,38 +109,38 @@ namespace ColorVision.ImageEditor.Tif
 
             string requestedFilePath = filePath;
             using var request = _requests.Start(cancellationToken);
-            cancellationToken = request.Token;
-            ImageFileMetadata metadata = file ?? await Task.Run(() => ImageFileMetadata.Read(requestedFilePath), cancellationToken);
-            BitmapOpenRequests.VerifyTarget(context, requestedFilePath, cancellationToken);
+            CancellationToken token = request.Token;
+            ImageFileMetadata metadata = file ?? await Task.Run(() => ImageFileMetadata.Read(requestedFilePath), token);
+            BitmapOpenRequests.VerifyTarget(context, requestedFilePath, token);
             metadata.Apply(context, requestedFilePath, nameof(Opentif));
 
             var (original, decodedMetadata, writeableBitmap) = await _requests.PrepareAsync(async () =>
             {
-                BitmapOpenRequests.VerifyTarget(context, requestedFilePath, cancellationToken);
-                using DecodedImage decoded = await Task.Run(() => DecodeImage(requestedFilePath), cancellationToken);
-                BitmapOpenRequests.VerifyTarget(context, requestedFilePath, cancellationToken);
+                BitmapOpenRequests.VerifyTarget(context, requestedFilePath, token);
+                using DecodedImage decoded = await Task.Run(() => DecodeImage(requestedFilePath), token);
+                BitmapOpenRequests.VerifyTarget(context, requestedFilePath, token);
 
                 // Providers may await or cancel before publication; keep the display staging private.
                 // 测量型 Gray32Float 通常不是可直接显示的归一化范围；Gray16 仅作为显示代理，
                 // 测量和无损导出仍持有原始浮点样本，不能从此显示代理反推。
                 BitmapSource source = decoded.BitmapSource;
                 bool normalizeFloat = source.Format == PixelFormats.Gray32Float && TifOpenConfig.Current.ConvertGray32FloatToGray16OnOpen;
-                var display = await PrepareDisplayBitmapAsync(source, 96, 96, normalizeFloat, cancellationToken);
+                var display = await PrepareDisplayBitmapAsync(source, 96, 96, normalizeFloat, token);
                 return (decoded.RetainedOriginal, decoded.Metadata, display);
-            }, cancellationToken);
+            }, token);
 
-            BitmapOpenRequests.VerifyTarget(context, requestedFilePath, cancellationToken);
+            BitmapOpenRequests.VerifyTarget(context, requestedFilePath, token);
             context.Config.SetImageMetadata(ImageViewPropertyKeys.ImageWidth, writeableBitmap.PixelWidth, nameof(Opentif), "位图像素宽度");
             context.Config.SetImageMetadata(ImageViewPropertyKeys.ImageHeight, writeableBitmap.PixelHeight, nameof(Opentif), "位图像素高度");
             ApplyMetadata(context, decodedMetadata);
 
-            BitmapOpenRequests.VerifyTarget(context, requestedFilePath, cancellationToken);
+            BitmapOpenRequests.VerifyTarget(context, requestedFilePath, token);
             await context.ImageView.PublishDecodedImageContentAsync(
                 new DecodedImageContent(original ?? writeableBitmap, decodedMetadata.ColorVisionParameters, requestedFilePath)
                 {
                     IndependentPixelSnapshot = original?.IsFrozen == true ? original : null,
                 },
-                writeableBitmap, cancellationToken, channelSourceMatchesDisplay: original?.Format == PixelFormats.Rgb48);
+                writeableBitmap, token, channelSourceMatchesDisplay: original?.Format == PixelFormats.Rgb48, fileOpenToken: cancellationToken);
         }
 
         private static DecodedImage DecodeImage(string filePath)

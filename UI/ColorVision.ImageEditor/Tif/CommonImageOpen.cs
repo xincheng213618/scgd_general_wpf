@@ -38,34 +38,34 @@ namespace ColorVision.ImageEditor.Tif
 
             string requestedFilePath = filePath;
             using var request = _requests.Start(cancellationToken);
-            cancellationToken = request.Token;
-            ImageFileMetadata metadata = file ?? await Task.Run(() => ImageFileMetadata.Read(requestedFilePath), cancellationToken);
-            BitmapOpenRequests.VerifyTarget(context, requestedFilePath, cancellationToken);
+            CancellationToken token = request.Token;
+            ImageFileMetadata metadata = file ?? await Task.Run(() => ImageFileMetadata.Read(requestedFilePath), token);
+            BitmapOpenRequests.VerifyTarget(context, requestedFilePath, token);
             metadata.Apply(context, requestedFilePath, nameof(CommonImageOpen));
 
             var (original, decodedMetadata, writeableBitmap) = await _requests.PrepareAsync(async () =>
             {
-                BitmapOpenRequests.VerifyTarget(context, requestedFilePath, cancellationToken);
-                using DecodedImage decoded = await Task.Run(() => DecodeImage(requestedFilePath), cancellationToken);
-                BitmapOpenRequests.VerifyTarget(context, requestedFilePath, cancellationToken);
+                BitmapOpenRequests.VerifyTarget(context, requestedFilePath, token);
+                using DecodedImage decoded = await Task.Run(() => DecodeImage(requestedFilePath), token);
+                BitmapOpenRequests.VerifyTarget(context, requestedFilePath, token);
 
                 // Stage a private, editable copy before publishing any metadata for this request.
                 BitmapSource source = decoded.BitmapSource;
                 WriteableBitmap display = decoded.SourceStream != null || (source.IsFrozen && EditableBitmapCopy.ShouldCopyInBackground(source))
-                    ? await EditableBitmapCopy.CreateAsync(source, cancellationToken)
+                    ? await EditableBitmapCopy.CreateAsync(source, token)
                     : new WriteableBitmap(source);
                 return (decoded.Metadata.ColorVisionParameters == null ? display : source, decoded.Metadata, display);
-            }, cancellationToken);
+            }, token);
 
-            BitmapOpenRequests.VerifyTarget(context, requestedFilePath, cancellationToken);
+            BitmapOpenRequests.VerifyTarget(context, requestedFilePath, token);
             context.Config.SetImageMetadata(ImageViewPropertyKeys.ImageWidth, writeableBitmap.PixelWidth, nameof(CommonImageOpen), "位图像素宽度");
             context.Config.SetImageMetadata(ImageViewPropertyKeys.ImageHeight, writeableBitmap.PixelHeight, nameof(CommonImageOpen), "位图像素高度");
             ApplyMetadata(context, decodedMetadata);
 
-            BitmapOpenRequests.VerifyTarget(context, requestedFilePath, cancellationToken);
+            BitmapOpenRequests.VerifyTarget(context, requestedFilePath, token);
             await context.ImageView.PublishDecodedImageContentAsync(
                 new DecodedImageContent(original, decodedMetadata.ColorVisionParameters, requestedFilePath),
-                writeableBitmap, cancellationToken);
+                writeableBitmap, token, channelSourceMatchesDisplay: false, fileOpenToken: cancellationToken);
         }
 
         private static DecodedImage DecodeImage(string filePath)

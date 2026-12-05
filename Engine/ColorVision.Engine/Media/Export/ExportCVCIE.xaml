@@ -51,9 +51,9 @@
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <StackPanel>
-                        <TextBlock Text="{Binding FilePath}"
+                        <TextBlock Text="{Binding SourceDisplayName}"
                                    FontWeight="SemiBold"
-                                   ToolTip="{Binding FilePath}"/>
+                                   ToolTip="{Binding SourceDisplayName}"/>
                         <TextBlock Margin="0,4,0,0"
                                    Foreground="{DynamicResource SecondaryTextBrush}">
                             <Run Text="{Binding Cols, Mode=OneWay}"/><Run Text=" × "/><Run Text="{Binding Rows, Mode=OneWay}"/>

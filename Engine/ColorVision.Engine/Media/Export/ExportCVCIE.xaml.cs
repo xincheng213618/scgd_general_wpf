@@ -38,7 +38,7 @@ namespace ColorVision.Engine.Media
         }
         private void Window_Initialized(object sender, EventArgs e)
         {
-            if (!CVFileUtil.IsCIEFile(VExportCIE.FilePath))
+            if (!VExportCIE.HasCapturedSource && !CVFileUtil.IsCIEFile(VExportCIE.FilePath))
             {
                 MessageBox.Show(WindowHelpers.GetActiveWindow(), ColorVision.Engine.Properties.Resources.ExportSupportsCieFilesOnly, "ColorVision");
                 return;
